@@ -129,15 +129,24 @@ type Application struct {
 	SubtitleStreamSlots chan struct{}
 	// One copy of a track is shared between streams that ask for it; the
 	// extract slots let one source (and one small source) copy at a time.
+	// CopyGroup shares the file read itself with WebVTT requests, which take
+	// no slot.
 	SubtitleTrackCacheGroup       singleflight.Group
+	SubtitleTrackCopyGroup        singleflight.Group
 	SubtitleTrackExtractSlot      chan struct{}
 	SubtitleTrackSmallExtractSlot chan struct{}
-	// Generation counts cache invalidations: a copy begun before one is not
-	// published. Removing holds directories an invalidation is still removing;
-	// their copies are not served.
-	SubtitleTrackCacheMu         sync.Mutex
-	SubtitleTrackCacheGeneration uint64
-	SubtitleTrackCacheRemoving   map[string]int
+	// Sequence numbers the invalidations: MovedAt is the last of the whole
+	// cache and InvalidatedAt the last of each file's copies. A copy begun
+	// before either is not published, and a request that read the file's rows
+	// before InvalidatedAt neither finds nor makes one. An InvalidatedAt
+	// entry is never dropped, since work begun before it would then count as
+	// current. Removing holds directories an invalidation is still removing;
+	// their copies are neither served nor made.
+	SubtitleTrackCacheMu            sync.Mutex
+	SubtitleTrackCacheSequence      uint64
+	SubtitleTrackCacheMovedAt       uint64
+	SubtitleTrackCacheInvalidatedAt map[subtitleTrackFile]uint64
+	SubtitleTrackCacheRemoving      map[string]int
 
 	plannerStatsMu      sync.Mutex
 	plannerStatsRunning bool

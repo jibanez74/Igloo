@@ -21,7 +21,7 @@ import (
 // Variables so tests can exercise timeout cancellation.
 var (
 	subtitleStartProbeTimeout = 10 * time.Second
-	subtitleExtractTimeout    = 60 * time.Second
+	subtitleExtractTimeout    = 30 * time.Minute
 )
 
 const (
@@ -48,6 +48,8 @@ type subtitleTrackRequest struct {
 	Source   playbackSource
 	Subtitle database.Subtitle
 	StartSec float64
+	// The track cache's sequence, read before Source and Subtitle were.
+	ResolvedAt uint64
 }
 
 // trackIndex is the subtitle row order, not the raw ffprobe stream index.
@@ -72,6 +74,8 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		return subtitleTrackRequest{}, false
 	}
 
+	// Capture before reading source/track rows: a rescan can commit meanwhile.
+	resolvedAt := app.subtitleTrackCacheSnapshot()
 	source, err := app.loadPlaybackSource(r.Context(), media)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -93,10 +97,11 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		return subtitleTrackRequest{}, false
 	}
 	return subtitleTrackRequest{
-		Media:    media,
-		Source:   source,
-		Subtitle: subtitles[trackIndex],
-		StartSec: startSec,
+		Media:      media,
+		Source:     source,
+		Subtitle:   subtitles[trackIndex],
+		StartSec:   startSec,
+		ResolvedAt: resolvedAt,
 	}, true
 }
 
@@ -123,13 +128,20 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// The same plan as the subtitle stream's, so a copy made for one serves the
+	// other. A track converted to SubRip is not copied for this request: for
+	// mov_text the conversion drops text the direct read keeps.
+	plan := helpers.SubtitleMatroskaPlanFor(sub.Codec, track.Source.Container)
 	ref := subtitleTrackRef{
-		Kind:        kind,
-		FileID:      track.Source.FileID,
-		StreamIndex: sub.StreamIndex,
-		SourcePath:  track.Source.FilePath,
+		Kind:            kind,
+		FileID:          track.Source.FileID,
+		StreamIndex:     sub.StreamIndex,
+		SourcePath:      track.Source.FilePath,
+		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
+		ResolvedAt:      track.ResolvedAt,
 	}
-	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, generation)
+	copyTrack := plan == helpers.SubtitleMatroskaCopy
+	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
@@ -148,7 +160,7 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 // rebase, and canceling the shared run would fail all joined requests and waste
 // a whole-file read for Matroska. Each caller waits in a goroutine counted in
 // app.Wait before returning, so shutdown never passes Wait with a run to start.
-func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, generation uint64) ([]byte, error) {
+func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey string, ref subtitleTrackRef, copyTrack bool, generation uint64) ([]byte, error) {
 	// Shutdown may already be waiting on app.Wait if its HTTP grace period ran
 	// out, so a run must not be counted once shutdown has begun.
 	if !app.HLS.addWorkUnlessShuttingDown() {
@@ -161,11 +173,19 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 		defer app.Wait.Done()
 
 		flightKey := fmt.Sprintf("%s:g%d", cacheKey, generation)
+		if copyTrack {
+			// A request made after the transcode directory moved would otherwise
+			// wait here on a copy made for the old one, and leave none in the new.
+			// Nor does one the track cache admits wait on the direct read of one
+			// it refused, which leaves no copy and has the shorter budget.
+			transcodeRoot := app.hlsTranscodeRoot()
+			trackGeneration, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
+		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
 			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
-				extractCtx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
-				defer cancel()
-				return app.convertSubtitleToWebVTT(extractCtx, ref)
+				return app.convertSubtitleToWebVTT(ref, copyTrack)
 			})
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
@@ -185,10 +205,25 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 	return out, nil
 }
 
-// Uses the track's cached copy (a few KB) when there is one, else the media file
-// (all of it for Matroska). Never starts or waits for a copy.
-func (app *Application) convertSubtitleToWebVTT(ctx context.Context, ref subtitleTrackRef) ([]byte, error) {
+// Converts the track's copy (a few KB), making it first when copyTrack allows:
+// reading the media file (all of it for Matroska) then also serves every later
+// request and stream. Reads the media file directly when there is no copy to
+// convert. The copy has its own budget; subtitleExtractTimeout starts after it.
+func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
+	makeCopy := cachePath == "" && copyTrack
+	if makeCopy {
+		app.copySubtitleTrack(ref)
+		cachePath = app.cachedSubtitleTrack(ref)
+	}
+	// A copy stopped by shutdown is no reason to start reading the file again.
+	shuttingDown := app.HLS.shuttingDown()
+	if shuttingDown {
+		return nil, errHLSShuttingDown
+	}
+
+	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+	defer cancel()
 	if cachePath != "" {
 		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
 		if err == nil {

@@ -59,6 +59,7 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 		StreamIndex:     sub.StreamIndex,
 		SourcePath:      track.Source.FilePath,
 		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
+		ResolvedAt:      track.ResolvedAt,
 	}
 
 	if app.HLS.shuttingDown() {

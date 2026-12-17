@@ -30,6 +30,12 @@ func testTrackRef(movieID int64, sourcePath string) subtitleTrackRef {
 	}
 }
 
+// resolvedNow is ref as a request reading the file's rows now would hold it.
+func resolvedNow(app *Application, ref subtitleTrackRef) subtitleTrackRef {
+	ref.ResolvedAt = app.subtitleTrackCacheSnapshot()
+	return ref
+}
+
 // expectedCachePath is where the copy of ref made from its source as it is
 // now belongs.
 func expectedCachePath(t *testing.T, app *Application, ref subtitleTrackRef) string {
@@ -85,6 +91,33 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	if path != want {
 		t.Fatalf("cache path = %q, want %q", path, want)
 	}
+
+	ref.ConvertToSubRip = true
+	converted := subtitleTrackCachePath("/transcode", ref, info)
+	wantConverted := strings.TrimSuffix(want, ".mkv") + "-srt.mkv"
+	if converted != wantConverted {
+		t.Fatalf("cache path of a track converted to SubRip = %q, want %q", converted, wantConverted)
+	}
+}
+
+// A request that read the file's rows before a rescan can copy the replaced
+// file with the plan of the old one; a request holding the current plan must
+// not be served that copy.
+func TestCachedSubtitleTrack_DoesNotServeACopyMadeWithAnotherPlan(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "ass")
+	current := testTrackRef(movieID, sourcePath)
+	earlier := current
+	earlier.ConvertToSubRip = true
+	stalePath := expectedCachePath(t, app, earlier)
+	writeCachedTrack(t, stalePath, time.Now())
+
+	served := app.cachedSubtitleTrack(current)
+
+	if served != "" {
+		t.Fatalf("served %q, a copy made with another plan", served)
+	}
+	requireNoFile(t, stalePath)
 }
 
 func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
@@ -514,7 +547,7 @@ func TestCachedSubtitleTrack_IsNotServedWhileItsInvalidationRuns(t *testing.T) {
 
 	app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
 	<-removing
-	found := app.cachedSubtitleTrack(ref)
+	found := app.cachedSubtitleTrack(resolvedNow(app, ref))
 	close(release)
 	app.Wait.Wait()
 
@@ -522,8 +555,229 @@ func TestCachedSubtitleTrack_IsNotServedWhileItsInvalidationRuns(t *testing.T) {
 		t.Fatalf("served %s while its invalidation was still removing it", found)
 	}
 	writeCachedTrack(t, expectedCachePath(t, app, ref), time.Now())
-	if app.cachedSubtitleTrack(ref) == "" {
+	if app.cachedSubtitleTrack(resolvedNow(app, ref)) == "" {
 		t.Fatal("a copy made after the invalidation finished is not served")
+	}
+}
+
+// A request that read the file's rows before its rescan can hold the path,
+// stream or plan of the file the scanner replaced. Under the generation it
+// would find after the invalidation, its copy of the old path would be
+// published and served for the new file.
+func TestSubtitleTrackCache_ARefResolvedBeforeTheFilesInvalidationIsRefused(t *testing.T) {
+	setup := func(t *testing.T) (*Application, *fakeFFmpeg, subtitleTrackRef) {
+		app := setupTestApp(t)
+		fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+		app.FFmpeg = fake
+		movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+		return app, fake, testTrackRef(movieID, sourcePath)
+	}
+	invalidate := func(app *Application, ref subtitleTrackRef) {
+		app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+		app.Wait.Wait()
+	}
+
+	t.Run("it finds no copy", func(t *testing.T) {
+		app, _, earlier := setup(t)
+		invalidate(app, earlier)
+		cachePath := expectedCachePath(t, app, earlier)
+		writeCachedTrack(t, cachePath, time.Now())
+
+		found := app.cachedSubtitleTrack(earlier)
+		if found != "" {
+			t.Fatalf("served %s to a request from before the invalidation", found)
+		}
+		if app.cachedSubtitleTrack(resolvedNow(app, earlier)) != cachePath {
+			t.Fatal("the copy is not served to a request made after the invalidation")
+		}
+	})
+
+	// The rescanned file's track may have another plan: the earlier request's
+	// name for the copy is then not the current one's.
+	t.Run("it removes no copy made with the plan the file has now", func(t *testing.T) {
+		app, _, earlier := setup(t)
+		invalidate(app, earlier)
+		current := resolvedNow(app, earlier)
+		current.ConvertToSubRip = true
+		cachePath := expectedCachePath(t, app, current)
+		writeCachedTrack(t, cachePath, time.Now())
+
+		_ = app.cachedSubtitleTrack(earlier)
+
+		if app.cachedSubtitleTrack(current) != cachePath {
+			t.Fatal("a request from before the invalidation removed the copy made after it")
+		}
+	})
+
+	for name, makeCopy := range map[string]func(*Application, subtitleTrackRef){
+		"a request makes none":              (*Application).copySubtitleTrack,
+		"a stream past its gate makes none": (*Application).cacheSubtitleTrack,
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, fake, earlier := setup(t)
+			invalidate(app, earlier)
+
+			makeCopy(app, earlier)
+
+			if len(fake.ExtractTrackCalls()) != 0 {
+				t.Fatalf("copies = %+v, want none from a path read before the invalidation", fake.ExtractTrackCalls())
+			}
+			requireNoFile(t, expectedCachePath(t, app, earlier))
+			makeCopy(app, resolvedNow(app, earlier))
+			if len(fake.ExtractTrackCalls()) != 1 {
+				t.Fatal("a request made after the invalidation was refused its copy")
+			}
+		})
+	}
+
+	// Both slots may be held for hours by copies of large files.
+	t.Run("a stream past its gate waits for no slot", func(t *testing.T) {
+		app, _, earlier := setup(t)
+		invalidate(app, earlier)
+		app.SubtitleTrackExtractSlot <- struct{}{}
+		app.SubtitleTrackSmallExtractSlot <- struct{}{}
+		t.Cleanup(app.HLS.beginShutdown)
+		returned := make(chan struct{})
+		app.Wait.Go(func() {
+			app.cacheSubtitleTrack(earlier)
+			close(returned)
+		})
+
+		select {
+		case <-returned:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a refused copy waited for an extraction slot")
+		}
+	})
+
+	// No directory to remove, but the request still read the replaced file's rows.
+	t.Run("also when no transcode directory was set as the file was invalidated", func(t *testing.T) {
+		app, fake, earlier := setup(t)
+		withCache := *app.CurrentSettings()
+		configured := app.Config.TranscodeDir
+		without := withCache
+		without.TranscodeDir = ""
+		app.SetSettings(&without)
+		app.Config.TranscodeDir = ""
+		invalidate(app, earlier)
+		app.SetSettings(&withCache)
+		app.Config.TranscodeDir = configured
+
+		app.copySubtitleTrack(earlier)
+
+		if len(fake.ExtractTrackCalls()) != 0 {
+			t.Fatalf("copies = %+v, want none from a path read before the invalidation", fake.ExtractTrackCalls())
+		}
+	})
+}
+
+// Moving the transcode directory away and back before the old cache is gone
+// finds its copies again by name. A file rescanned meanwhile had only its
+// directory in the other cache removed, so they are not served, and none is
+// made for the removal to delete.
+func TestSubtitleTrackCache_AdmitsNothingWhileTheCacheItReturnedToIsRemoved(t *testing.T) {
+	// Set before the app, so the hook is restored after its removals are waited for.
+	var oldRoot string
+	removing := make(chan struct{})
+	release := make(chan struct{})
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(path string) error {
+		if path == subtitleTrackCacheRoot(oldRoot) {
+			close(removing)
+			<-release
+		}
+		return os.RemoveAll(path)
+	}
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	oldRoot = app.hlsTranscodeRoot()
+	t.Cleanup(sync.OnceFunc(func() { close(release) }))
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	cachePath := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, cachePath, time.Now())
+	away := *app.CurrentSettings()
+	back := away
+	away.TranscodeDir = filepath.Join(t.TempDir(), "moved")
+
+	app.SetSettings(&away)
+	app.removeSubtitleTrackCacheRoot(oldRoot)
+	select {
+	case <-removing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the old cache's removal never started")
+	}
+	app.SetSettings(&back)
+	app.removeSubtitleTrackCacheRoot(away.TranscodeDir)
+	found := app.cachedSubtitleTrack(resolvedNow(app, ref))
+	app.copySubtitleTrack(resolvedNow(app, ref))
+
+	if found != "" {
+		t.Fatalf("served %s from a cache still being removed", found)
+	}
+	if len(fake.ExtractTrackCalls()) != 0 {
+		t.Fatal("a copy was made in a cache still being removed")
+	}
+	release <- struct{}{}
+	app.Wait.Wait()
+	requireNoFile(t, cachePath)
+	app.copySubtitleTrack(resolvedNow(app, ref))
+	if app.cachedSubtitleTrack(resolvedNow(app, ref)) != cachePath {
+		t.Fatal("no copy is made or served once the old cache is removed")
+	}
+}
+
+// A copy begun while the removal runs would be published into the directory
+// being removed: the request would read the media file for it, be refused the
+// copy, and read the file again.
+func TestSubtitleWebVTT_MakesNoCopyWhileTheFilesInvalidationRuns(t *testing.T) {
+	removing := make(chan struct{})
+	release := make(chan struct{})
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(dir string) error {
+		close(removing)
+		<-release
+		return os.RemoveAll(dir)
+	}
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	t.Cleanup(sync.OnceFunc(func() { close(release) }))
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+
+	app.invalidateCommittedMovie(movieID)
+	select {
+	case <-removing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the removal of the file's copies never started")
+	}
+	during := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+
+	must.Status(t, during, http.StatusOK)
+	if len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 1 {
+		t.Fatalf("copies %d, media file conversions %d, want one read of the media file and no copy",
+			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	release <- struct{}{}
+	app.Wait.Wait()
+	requireNoFile(t, filepath.Dir(cachePath))
+
+	app.SubtitleVTTCache.invalidateAll()
+	after := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	if after.Code != http.StatusOK || !strings.Contains(after.Body.String(), cachedTrackVTT) {
+		t.Fatalf("response once the removal finished = %d %q", after.Code, after.Body.String())
+	}
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 1 {
+		t.Fatalf("copies %d, media file conversions %d, want the copy made once the removal finished",
+			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
 	}
 }
 
@@ -732,6 +986,9 @@ func TestSubtitleStream_CopiesATrackIntoTheCacheOnceItsStreamStaysOpen(t *testin
 	app.FFmpeg = fake
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "hdmv_pgs_subtitle")
 	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+	// A rescan before the stream must not cost it the copy.
+	app.invalidateCommittedMovie(movieID)
+	app.Wait.Wait()
 
 	served := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -888,18 +1145,795 @@ func TestSubtitleWebVTT_FallsBackToTheMediaFileWhenTheCachedCopyFails(t *testing
 	}
 }
 
-func TestSubtitleWebVTT_NeverCopiesATrackIntoTheCache(t *testing.T) {
-	overrideSubtitleStreamTiming(t, time.Hour, time.Second, 0)
+const cachedTrackVTT = "from the cached track"
+
+// awaitSubtitleResponse fails the test rather than hang when a request that
+// should have been answered by now never is.
+func awaitSubtitleResponse(t *testing.T, served <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
+	select {
+	case recorder := <-served:
+		return recorder
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request was never answered")
+		return nil
+	}
+}
+
+// A web-only viewer has no subtitle stream to leave a copy behind, so the
+// request makes it: one read of the media file, kept for every later request.
+func TestSubtitleWebVTT_FirstRequestCopiesTheTrackAndConvertsTheCopy(t *testing.T) {
+	for _, codec := range []string{"subrip", "ass"} {
+		t.Run(codec, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+			app.FFmpeg = fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", codec)
+			cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+			// A rescan before the request must not cost it the copy.
+			app.invalidateCommittedMovie(movieID)
+			app.Wait.Wait()
+
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+
+			if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
+				t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+			}
+			copies := fake.ExtractTrackCalls()
+			if len(copies) != 1 || copies[0].ConvertToSubRip || fake.SubtitleCallCount() != 0 {
+				t.Fatalf("copies %+v, media file conversions %d", copies, fake.SubtitleCallCount())
+			}
+			content, err := os.ReadFile(cachePath)
+			if err != nil || string(content) != "copied track" {
+				t.Fatalf("published copy = %q, %v", content, err)
+			}
+			requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+
+			// The copy outlives the WebVTT entry: an expiry, a restart or another
+			// file's rescan must not cost a second read of the media file.
+			app.SubtitleVTTCache.invalidateAll()
+			again := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+
+			must.Status(t, again, http.StatusOK)
+			converted := fake.CachedSubtitleCalls()
+			if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 || len(converted) != 2 || converted[1] != cachePath {
+				t.Fatalf("copies %d, media file conversions %d, copy conversions %v",
+					len(fake.ExtractTrackCalls()), fake.SubtitleCallCount(), converted)
+			}
+		})
+	}
+}
+
+// A request makes no copy of a track converted to SubRip, but a stream may
+// have left one. The lookup must name it by the same plan as the stream: under
+// another name it would miss the copy and remove it as stale.
+func TestSubtitleWebVTT_ConvertsTheSubRipCopyAStreamLeft(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
 	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mp4", "mov_text")
+	ref := testTrackRef(movieID, sourcePath)
+	ref.ConvertToSubRip = true
+	cachePath := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, cachePath, time.Now())
+
+	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	converted := fake.CachedSubtitleCalls()
+	if recorder.Code != http.StatusOK || len(converted) != 1 || converted[0] != cachePath {
+		t.Fatalf("status %d, copy conversions %v, want the stream's copy converted", recorder.Code, converted)
+	}
+	if len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want neither", len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	_, err := os.Stat(cachePath)
+	must.NoErr(t, err, "the stream's copy is gone")
+}
+
+// The copy has its own budget; a file that takes longer to read than the
+// WebVTT budget is exactly the one that needs the copy.
+func TestSubtitleWebVTT_CopyMayOutlastTheExtractionBudget(t *testing.T) {
+	previous := subtitleExtractTimeout
+	subtitleExtractTimeout = 250 * time.Millisecond
+	t.Cleanup(func() { subtitleExtractTimeout = previous })
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		select {
+		case <-time.After(2 * subtitleExtractTimeout):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
 	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 	app.Wait.Wait()
 
-	if recorder.Code != http.StatusOK || len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 1 {
-		t.Fatalf("status %d, copies %d, media file conversions %d", recorder.Code, len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("response = %d %q, media file conversions %d", recorder.Code, recorder.Body.String(), fake.SubtitleCallCount())
+	}
+}
+
+// A browser gives up on a track that takes minutes; the request it sends next
+// must find the same read still going, not start the file again.
+func TestSubtitleWebVTT_ARetryJoinsTheCopyItsFirstRequestStarted(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 2)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	router := authenticatedRouter(t, app, viewer.ID)
+	path := fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", movieID)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	firstServed := make(chan struct{})
+	go func() {
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx))
+		close(firstServed)
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
+	cancel()
+	select {
+	case <-firstServed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the canceled request kept waiting on the copy")
+	}
+
+	retry := httptest.NewRecorder()
+	retryServed := make(chan struct{})
+	go func() {
+		router.ServeHTTP(retry, httptest.NewRequest(http.MethodGet, path, nil))
+		close(retryServed)
+	}()
+	select {
+	case <-started:
+		t.Fatal("the retry read the media file again")
+	case <-retryServed:
+		t.Fatalf("the retry was answered before the copy finished: %d %q", retry.Code, retry.Body.String())
+	case <-time.After(100 * time.Millisecond):
+	}
+	open()
+	select {
+	case <-retryServed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the retry was never answered")
+	}
+	app.Wait.Wait()
+
+	if retry.Code != http.StatusOK || !strings.Contains(retry.Body.String(), cachedTrackVTT) {
+		t.Fatalf("retry = %d %q", retry.Code, retry.Body.String())
+	}
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want one shared copy", len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+}
+
+// Someone is waiting for these cues, so the copy takes no slot; a copy of the
+// same track queued for a stream then finds it made.
+func TestSubtitleWebVTT_CopiesWithoutWaitingForACopySlot(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	app.SubtitleTrackExtractSlot <- struct{}{}
+	app.SubtitleTrackSmallExtractSlot <- struct{}{}
+	freeSlots := sync.OnceFunc(func() {
+		<-app.SubtitleTrackExtractSlot
+		<-app.SubtitleTrackSmallExtractSlot
+	})
+	t.Cleanup(freeSlots)
+	startCopy(app, ref)
+
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	var recorder *httptest.ResponseRecorder
+	select {
+	case recorder = <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request waited for a copy slot")
+	}
+
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
+		t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+	}
+	freeSlots()
+	app.Wait.Wait()
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want the one copy the request made",
+			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+}
+
+func TestSubtitleWebVTT_JoinsACopyAlreadyBeingMadeForAStream(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 2)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	cachePath := expectedCachePath(t, app, ref)
+	startCopy(app, ref)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream's copy never started")
+	}
+
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	select {
+	case <-started:
+		t.Fatal("the request read the media file beside the copy being made")
+	case recorder := <-served:
+		t.Fatalf("the request was answered before the copy finished: %d %q", recorder.Code, recorder.Body.String())
+	case <-time.After(100 * time.Millisecond):
+	}
+	open()
+	recorder := awaitSubtitleResponse(t, served)
+	app.Wait.Wait()
+
+	converted := fake.CachedSubtitleCalls()
+	if recorder.Code != http.StatusOK || len(converted) != 1 || converted[0] != cachePath {
+		t.Fatalf("status %d, copy conversions %v, want the published copy converted", recorder.Code, converted)
+	}
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d", len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+}
+
+// A scan commits many files while people watch. Another file's invalidation
+// starts a new WebVTT generation, but it must neither repeat the read of this
+// file nor cost the copy its place in the cache.
+func TestSubtitleWebVTT_AnotherFilesInvalidationNeitherRepeatsNorRefusesTheCopy(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 2)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+	serve := func() <-chan *httptest.ResponseRecorder {
+		served := make(chan *httptest.ResponseRecorder, 1)
+		go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+		return served
+	}
+
+	before := serve()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
+	app.invalidateCommittedMovie(movieID + 100)
+	after := serve()
+	select {
+	case <-started:
+		t.Fatal("the request made after another file's invalidation read the media file again")
+	case recorder := <-after:
+		t.Fatalf("the request was answered before the copy finished: %d %q", recorder.Code, recorder.Body.String())
+	case <-time.After(100 * time.Millisecond):
+	}
+	open()
+	for _, served := range []<-chan *httptest.ResponseRecorder{before, after} {
+		recorder := awaitSubtitleResponse(t, served)
+		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
+			t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+		}
+	}
+	app.Wait.Wait()
+
+	if len(fake.ExtractTrackCalls()) != 1 || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("copies %d, media file conversions %d, want one read of the media file",
+			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	content, err := os.ReadFile(cachePath)
+	if err != nil || string(content) != "copied track" {
+		t.Fatalf("published copy = %q, %v", content, err)
+	}
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+// A copy begun before the file's own invalidation may have read the file the
+// scanner has since replaced, and one begun before the cache moved writes
+// where no caller looks: both are refused, so joining either would only wait
+// for a copy that cannot be used.
+func TestCopySubtitleTrack_DoesNotJoinACopyThatWillBeRefused(t *testing.T) {
+	tests := []struct {
+		name   string
+		refuse func(t *testing.T, app *Application, ref subtitleTrackRef)
+	}{
+		{
+			name: "the file was invalidated",
+			refuse: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+				app.Wait.Wait()
+			},
+		},
+		{
+			name: "the transcode directory moved",
+			refuse: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				moved := *app.CurrentSettings()
+				moved.TranscodeDir = filepath.Join(t.TempDir(), "moved")
+				app.SetSettings(&moved)
+			},
+		},
+	}
+	entries := []struct {
+		name     string
+		makeCopy func(*Application, subtitleTrackRef)
+	}{
+		{name: "a request's copy", makeCopy: (*Application).copySubtitleTrack},
+		// The second takes the slot the first, a small source, left free.
+		{name: "a scheduled copy", makeCopy: (*Application).cacheSubtitleTrack},
+	}
+	for _, tt := range tests {
+		for _, entry := range entries {
+			t.Run(tt.name+"/"+entry.name, func(t *testing.T) {
+				// The removal would race the second copy for its directory.
+				previous := removeSubtitleTrackCacheDir
+				removeSubtitleTrackCacheDir = func(string) error { return nil }
+				t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+				app := setupTestApp(t)
+				release, open := releaseCopiesAtCleanup(t)
+				started := make(chan struct{}, 2)
+				fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+					started <- struct{}{}
+					<-release
+					return copyingTracks(ctx, params)
+				}}
+				app.FFmpeg = fake
+				movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+				ref := testTrackRef(movieID, sourcePath)
+				waitStart := func(label string) {
+					t.Helper()
+					select {
+					case <-started:
+					case <-time.After(5 * time.Second):
+						t.Fatalf("%s never started", label)
+					}
+				}
+
+				var copies sync.WaitGroup
+				copies.Go(func() { entry.makeCopy(app, ref) })
+				waitStart("the first copy")
+				tt.refuse(t, app, ref)
+				afterwards := resolvedNow(app, ref)
+				copies.Go(func() { entry.makeCopy(app, afterwards) })
+				waitStart("a copy of its own for the caller that came afterwards")
+				open()
+				copies.Wait()
+
+				if len(fake.ExtractTrackCalls()) != 2 {
+					t.Fatalf("copies = %d, want two", len(fake.ExtractTrackCalls()))
+				}
+				cachePath := expectedCachePath(t, app, afterwards)
+				content, err := os.ReadFile(cachePath)
+				if err != nil || string(content) != "copied track" {
+					t.Fatalf("the newer copy was not published: %q, %v", content, err)
+				}
+				requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+			})
+		}
+	}
+}
+
+// A request that resolved the file before a rescan can still hold the path it
+// had then, which another file may since have taken; a request for the path
+// the file has now must not wait on that read.
+func TestCopySubtitleTrack_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
+	tests := []struct {
+		name   string
+		differ func(t *testing.T, ref *subtitleTrackRef)
+	}{
+		{
+			name: "another path",
+			differ: func(t *testing.T, ref *subtitleTrackRef) {
+				ref.SourcePath = filepath.Join(t.TempDir(), "moved source.mkv")
+				err := os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
+				must.NoErr(t, err, "write the moved source")
+			},
+		},
+		{
+			name:   "another plan",
+			differ: func(t *testing.T, ref *subtitleTrackRef) { ref.ConvertToSubRip = true },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			release, open := releaseCopiesAtCleanup(t)
+			started := make(chan ffmpeg.SubtitleExtractParams, 2)
+			app.FFmpeg = &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+				started <- params
+				<-release
+				return copyingTracks(ctx, params)
+			}}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			earlier := testTrackRef(movieID, sourcePath)
+			current := earlier
+			tt.differ(t, &current)
+			waitStart := func(want subtitleTrackRef) {
+				t.Helper()
+				select {
+				case params := <-started:
+					if params.SourcePath != want.SourcePath || params.ConvertToSubRip != want.ConvertToSubRip {
+						t.Fatalf("copy read %+v, want the read of %+v", params, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("no copy of its own started for %+v", want)
+				}
+			}
+
+			app.Wait.Go(func() { app.copySubtitleTrack(earlier) })
+			waitStart(earlier)
+			app.Wait.Go(func() { app.copySubtitleTrack(current) })
+			waitStart(current)
+			open()
+		})
+	}
+}
+
+// Requests for the same cues share one extraction, and the first one's copy
+// goes to the directory the cache had then: a request made after the move
+// that joined it would wait for a copy that is refused and then for a read of
+// the media file, and the new directory would be left without a copy.
+func TestSubtitleWebVTT_ARequestAfterTheTranscodeDirectoryMovedMakesItsOwnCopy(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan ffmpeg.SubtitleExtractParams, 2)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- params
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	serve := func() <-chan *httptest.ResponseRecorder {
+		served := make(chan *httptest.ResponseRecorder, 1)
+		go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+		return served
+	}
+	waitStart := func(label string, root string) {
+		t.Helper()
+		select {
+		case params := <-started:
+			if !strings.HasPrefix(params.OutputPath, subtitleTrackCacheRoot(root)) {
+				t.Fatalf("%s writes %s, want it under %s", label, params.OutputPath, root)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never started", label)
+		}
+	}
+
+	oldRoot := app.hlsTranscodeRoot()
+	before := serve()
+	waitStart("the first request's copy", oldRoot)
+	moved := *app.CurrentSettings()
+	moved.TranscodeDir = filepath.Join(t.TempDir(), "moved")
+	app.SetSettings(&moved)
+	app.removeSubtitleTrackCacheRoot(oldRoot)
+	after := serve()
+	waitStart("a copy of its own for the request made after the move", moved.TranscodeDir)
+	open()
+	must.Status(t, awaitSubtitleResponse(t, before), http.StatusOK)
+	recorder := awaitSubtitleResponse(t, after)
+	app.Wait.Wait()
+
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), cachedTrackVTT) {
+		t.Fatalf("response after the move = %d %q", recorder.Code, recorder.Body.String())
+	}
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+	content, err := os.ReadFile(cachePath)
+	if err != nil || string(content) != "copied track" {
+		t.Fatalf("copy in the new directory = %q, %v", content, err)
+	}
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+	requireNoFile(t, subtitleTrackCacheRoot(oldRoot))
+}
+
+// The direct read leaves no copy and has the shorter budget. A request made
+// once the removal is over can copy the track, so it must not wait on the read
+// of one refused during it.
+func TestSubtitleWebVTT_ARequestTheCacheAdmitsDoesNotJoinARefusedOnesDirectRead(t *testing.T) {
+	// Set before the app, so the hook is restored after its removals are waited for.
+	removing := make(chan struct{})
+	removed := make(chan struct{})
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(dir string) error {
+		close(removing)
+		<-removed
+		return os.RemoveAll(dir)
+	}
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	t.Cleanup(sync.OnceFunc(func() { close(removed) }))
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &blockingSubtitleFFmpeg{
+		fakeFFmpeg: &fakeFFmpeg{extractTrackFunc: copyingTracks},
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	t.Cleanup(sync.OnceFunc(func() { close(fake.release) }))
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	serve := func() <-chan *httptest.ResponseRecorder {
+		served := make(chan *httptest.ResponseRecorder, 1)
+		go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+		return served
+	}
+	await := func(label string, reached <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-reached:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never started", label)
+		}
+	}
+
+	app.invalidateCommittedMovie(movieID)
+	await("the removal of the file's copies", removing)
+	refused := serve()
+	await("the refused request's read of the media file", fake.started)
+	removed <- struct{}{}
+	// The removal runs in app.Wait, which the blocked read holds as well.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, admitted := app.admitSubtitleTrackRef(resolvedNow(app, ref), app.hlsTranscodeRoot())
+		if admitted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the invalidation never finished removing the file's copies")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	admitted := awaitSubtitleResponse(t, serve())
+
+	if admitted.Code != http.StatusOK || !strings.Contains(admitted.Body.String(), cachedTrackVTT) {
+		t.Fatalf("response of the admitted request = %d %q, want the cues of its own copy", admitted.Code, admitted.Body.String())
+	}
+	cachePath := expectedCachePath(t, app, ref)
+	content, err := os.ReadFile(cachePath)
+	if err != nil || string(content) != "copied track" {
+		t.Fatalf("copy of the admitted request = %q, %v", content, err)
+	}
+	if len(fake.ExtractTrackCalls()) != 1 {
+		t.Fatalf("copies = %d, want the one the admitted request made", len(fake.ExtractTrackCalls()))
+	}
+	fake.release <- struct{}{}
+	must.Status(t, awaitSubtitleResponse(t, refused), http.StatusOK)
+}
+
+// The request's copy is refused once the file is rescanned, and it then
+// looks for one again. Its plan is the replaced file's: looking under that
+// name would remove, as stale, the copy a stream made with the plan the file
+// has now.
+func TestSubtitleWebVTT_ARequestFromBeforeARescanKeepsTheCopyMadeAfterIt(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 1)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
+	app.invalidateCommittedMovie(movieID)
+	current := resolvedNow(app, testTrackRef(movieID, sourcePath))
+	current.ConvertToSubRip = true
+	// The removal runs in app.Wait, which the blocked copy holds as well.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, removed := app.admitSubtitleTrackRef(current, app.hlsTranscodeRoot())
+		if removed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the invalidation never finished removing the file's copies")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cachePath := expectedCachePath(t, app, current)
+	writeCachedTrack(t, cachePath, time.Now())
+	open()
+	recorder := awaitSubtitleResponse(t, served)
+	app.Wait.Wait()
+
+	must.Status(t, recorder, http.StatusOK)
+	if fake.SubtitleCallCount() != 1 {
+		t.Fatalf("media file conversions = %d, want the request answered from the media file", fake.SubtitleCallCount())
+	}
+	if app.cachedSubtitleTrack(current) != cachePath {
+		t.Fatal("the request from before the rescan removed the copy made after it")
+	}
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+// Shutdown stops the copy; the request must not answer it by starting a read
+// of the whole media file.
+func TestSubtitleWebVTT_ShutdownDuringItsCopyStartsNoOtherRead(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	started := make(chan struct{}, 1)
+	fake := &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		_ = os.WriteFile(params.OutputPath, []byte("half a track"), 0o644)
+		started <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+
+	served := make(chan *httptest.ResponseRecorder, 1)
+	go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy never started")
+	}
+	app.HLS.beginShutdown()
+	var recorder *httptest.ResponseRecorder
+	select {
+	case recorder = <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not end the request")
+	}
+	app.Wait.Wait()
+
+	must.Status(t, recorder, http.StatusInternalServerError)
+	if fake.SubtitleCallCount() != 0 || len(fake.CachedSubtitleCalls()) != 0 {
+		t.Fatalf("media file conversions %d, copy conversions %d, want neither after shutdown began",
+			fake.SubtitleCallCount(), len(fake.CachedSubtitleCalls()))
+	}
+	requireNoFile(t, cachePath)
+	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) {
+	tests := []struct {
+		name            string
+		codec           string
+		fake            *fakeFFmpeg
+		prepare         func(t *testing.T, app *Application)
+		wantCopies      int
+		wantConversions int
+		wantPublished   bool
+	}{
+		{
+			name:  "no transcode directory",
+			codec: "subrip",
+			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
+			prepare: func(t *testing.T, app *Application) {
+				settings := *app.CurrentSettings()
+				settings.TranscodeDir = ""
+				app.SetSettings(&settings)
+				app.Config.TranscodeDir = ""
+			},
+		},
+		{
+			name:  "codec with no Matroska plan",
+			codec: "dvb_teletext",
+			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
+		},
+		{
+			// For mov_text the SubRip in between drops text the direct read keeps.
+			name:  "codec the copy converts to SubRip",
+			codec: "mov_text",
+			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
+		},
+		{
+			name:  "copy failed",
+			codec: "subrip",
+			fake: &fakeFFmpeg{extractTrackFunc: func(context.Context, ffmpeg.SubtitleExtractParams) error {
+				return errors.New("read error")
+			}},
+			wantCopies: 1,
+		},
+		{
+			name:  "copy reached the size cap",
+			codec: "subrip",
+			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
+			prepare: func(t *testing.T, app *Application) {
+				previous := subtitleTrackCacheMaxBytes
+				subtitleTrackCacheMaxBytes = int64(len("copied track"))
+				t.Cleanup(func() { subtitleTrackCacheMaxBytes = previous })
+			},
+			wantCopies: 1,
+		},
+		{
+			// Kept all the same: a stream may still be able to use it.
+			name:            "the copy would not convert",
+			codec:           "subrip",
+			fake:            &fakeFFmpeg{extractTrackFunc: copyingTracks, cachedSubtitleErr: errors.New("Invalid data found when processing input")},
+			wantCopies:      1,
+			wantConversions: 1,
+			wantPublished:   true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			app.FFmpeg = tt.fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", tt.codec)
+			cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+			if tt.prepare != nil {
+				tt.prepare(t, app)
+			}
+
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+
+			if recorder.Code != http.StatusOK || recorder.Body.String() != "WEBVTT\n" || tt.fake.SubtitleCallCount() != 1 {
+				t.Fatalf("response = %d %q, media file conversions %d",
+					recorder.Code, recorder.Body.String(), tt.fake.SubtitleCallCount())
+			}
+			copies, conversions := len(tt.fake.ExtractTrackCalls()), len(tt.fake.CachedSubtitleCalls())
+			if copies != tt.wantCopies || conversions != tt.wantConversions {
+				t.Fatalf("copies %d, copy conversions %d, want %d and %d", copies, conversions, tt.wantCopies, tt.wantConversions)
+			}
+			_, err := os.Stat(cachePath)
+			published := err == nil
+			if published != tt.wantPublished {
+				t.Fatalf("copy published = %v (stat error %v), want %v", published, err, tt.wantPublished)
+			}
+			requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+		})
 	}
 }

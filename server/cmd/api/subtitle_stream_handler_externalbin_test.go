@@ -135,33 +135,49 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		})
 	}
 
+	// The first request makes the track's copy and converts it; the next,
+	// with the WebVTT cache emptied, converts the copy it finds. Both must
+	// match what the media file itself converts to.
 	webVTTTracks := []struct {
 		name       string
 		movieID    int64
 		trackIndex string
-		sourcePath string
+		ref        subtitleTrackRef
 	}{
-		{name: "WebVTT from the cache", movieID: matroskaID, trackIndex: "1", sourcePath: fixtures.Matroska},
-		// Its container starts at 2 s, which only the media file's
-		// conversion subtracts unless the server shifts the copy's.
-		{name: "WebVTT from the cache of a source with a nonzero start", movieID: shiftedID, trackIndex: "0", sourcePath: fixtures.ShiftedMatroska},
+		{
+			name: "WebVTT through the copy", movieID: matroskaID, trackIndex: "1",
+			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: fixtures.Matroska},
+		},
+		{
+			// Its container starts at 2 s, which only the media file's
+			// conversion subtracts unless the server shifts the copy's.
+			name: "WebVTT through the copy of a source with a nonzero start", movieID: shiftedID, trackIndex: "0",
+			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: fixtures.ShiftedMatroska},
+		},
 	}
 	for _, track := range webVTTTracks {
 		t.Run(track.name, func(t *testing.T) {
-			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=3.5", track.movieID, track.trackIndex)
-			fromMediaFile := get(t, vttPath)
-			app.SubtitleVTTCache.entries.Flush()
-			ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: track.movieID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: track.sourcePath}
-			app.cacheSubtitleTrack(ref)
-			if app.cachedSubtitleTrack(ref) == "" {
-				t.Fatal("the track was not cached")
+			const startSec = 3.5
+			unshifted, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
+			must.NoErr(t, extractErr, "convert the media file")
+			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
+			if !bytes.Contains(fromMediaFile, []byte("-->")) {
+				t.Fatalf("no cues to compare:\n%s", fromMediaFile)
 			}
+			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
+			fromNewCopy := get(t, vttPath)
+			if !bytes.Equal(fromNewCopy, fromMediaFile) {
+				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
+			}
+			published := app.cachedSubtitleTrack(track.ref)
+			if published == "" {
+				t.Fatal("the request left no copy of the track")
+			}
+
+			app.SubtitleVTTCache.entries.Flush()
 			fromCache := get(t, vttPath)
 			if !bytes.Equal(fromCache, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\ncache:\n%s", fromMediaFile, fromCache)
-			}
-			if !bytes.Contains(fromCache, []byte("-->")) {
-				t.Fatalf("no cues to compare:\n%s", fromCache)
 			}
 		})
 	}
