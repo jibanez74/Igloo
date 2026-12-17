@@ -49,32 +49,6 @@ copied because the copy converts them to SubRip, which loses text for `mov_text`
 2026-12-16 with Igloo's FFmpeg: WebVTT in MKV converts through SubRip byte for byte, so that codec
 could be copied. Reopen if a library holds large MKVs with WebVTT tracks.
 
-### A subtitle track copy can outlive its invalidation and be served again
-
-Two cases, both read from the code by the council review of #375 on 2026-12-17 (dev 477df0de) and
-not reproduced. Both predate #375. A track copy's file name holds the stream index, the source's
-size and mtime, and the plan (`server/cmd/api/subtitle_track_cache.go`), not the invalidation it
-was made under. A copy that survives its file's invalidation is deleted as stale by the next lookup
-unless the replaced source kept the same size, mtime, stream index and plan. Then the copy is
-served, with the old file's subtitles. No library case is known.
-
-- **The removal fails.** `removeCountedSubtitleTrackCachePath` logs "could not remove cached
-  subtitle tracks" and ends the refusal whether or not the removal worked, so a copy it left behind
-  is found again. The same holds for a moved transcode directory's old cache when that directory is
-  set again later. Reproduce in a test by making the `removeSubtitleTrackCacheDir` hook return an
-  error, or live with a cache directory that can be read but not written.
-- **The transcode directory moves away and back before the first move's removal is registered.**
-  `UpdateGeneralSettings` (`settings_handler.go`) publishes the new settings inside
-  `withSettingsWrite` and calls `removeSubtitleTrackCacheRoot` after it. A second save can set the
-  first directory again in between. A file rescanned while the other directory was current had its
-  copies removed only there, so the first directory's copy of it is served until the first save's
-  removal is registered.
-
-Options: put something the scanner changes with the file's rows into the copy's name, which covers
-both and survives a restart. For the settings case alone, register the removal before
-`withSettingsWrite` releases its lock. Keeping the refusal after a failed removal is not enough by
-itself, because a restart forgets it.
-
 ### Two seeks inside one settle window can lose the newer target
 
 Read from the code on 2026-12-16 and not reproduced. In HLS mode, `VideoPlayer.tsx` holds a far

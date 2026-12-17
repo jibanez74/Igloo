@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffmpeg"
+	"igloo/cmd/internal/scanner"
 )
 
 // Keeps a single-track Matroska copy of each streamed subtitle track (a seek
-// reloads the stream from its start). Named by stream index, source size and
-// mtime, so a changed source simply misses, and by the codec plan, so a copy a
-// request made with the plan of the file's rows before a rescan is not served.
+// reloads the stream from its start). Named by stream index and by the source's
+// size, mtime, ctime and inode, so a changed source simply misses, and by the
+// codec plan, so a copy a request made with the plan of the file's rows before
+// a rescan is not served.
 const (
 	subtitleTrackCacheDirName       = "igloo-subtitle-cache"
 	subtitleTrackCacheRetention     = 30 * 24 * time.Hour
@@ -69,12 +71,18 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 	return filepath.Join(subtitleTrackCacheRoot(transcodeRoot), string(kind), fmt.Sprint(fileID))
 }
 
+// The name holds what the scanner compares to tell a replaced file, less the
+// device, which changes across reboots. A source replaced keeping its size and
+// mtime therefore misses the old copy even when the invalidation's removal
+// failed, or never ran in this cache directory, or a restart forgot it.
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
 	plan := ""
 	if ref.ConvertToSubRip {
 		plan = subtitleTrackSubRipSuffix
 	}
-	name := fmt.Sprintf("%d-%d-%d%s%s", ref.StreamIndex, info.Size(), info.ModTime().UnixNano(), plan, subtitleTrackCacheExt)
+	source := scanner.FingerprintOf(info)
+	name := fmt.Sprintf("%d-%d-%d-%d-%s%s%s",
+		ref.StreamIndex, source.Size, source.MtimeNS, source.CtimeNS, source.Inode, plan, subtitleTrackCacheExt)
 	return filepath.Join(subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID), name)
 }
 
@@ -286,17 +294,17 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		return
 	}
 
-	// A source rewritten meanwhile, or a moved transcode directory, leaves an
-	// unreachable copy.
+	// A source rewritten or replaced meanwhile, or a moved transcode directory,
+	// leaves an unreachable copy.
 	after, err := os.Stat(ref.SourcePath)
-	sourceUnchanged := err == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime())
+	sourceUnchanged := err == nil && subtitleTrackCachePath(transcodeRoot, ref, after) == cachePath
 	rootUnchanged := app.hlsTranscodeRoot() == transcodeRoot
 	if !sourceUnchanged || !rootUnchanged {
 		return
 	}
-	// Only the scanner tells apart a source replaced with the same size and mtime,
-	// and its invalidation may have removed this directory. Holding the lock across
-	// the rename makes an invalidation either stop it or remove what it published.
+	// The scanner's invalidation may have removed this directory, or be removing
+	// it. Holding the lock across the rename makes an invalidation either stop it
+	// or remove what it published.
 	file := subtitleTrackFile{Kind: ref.Kind, FileID: ref.FileID}
 	app.SubtitleTrackCacheMu.Lock()
 	invalidated := max(app.SubtitleTrackCacheMovedAt, app.SubtitleTrackCacheInvalidatedAt[file]) != generation
@@ -360,8 +368,8 @@ func (app *Application) admitSubtitleTrackRefLocked(ref subtitleTrackRef, transc
 // Also stops copies in progress from being published (they may have read the old
 // file), and requests that read the file's rows before it from finding or making
 // one. Deletion runs off the caller's goroutine because the scanner calls this
-// holding its lock; until it is done copies are neither served nor made, since a
-// source replaced with the same size and mtime would find its old copy.
+// holding its lock; until it is done copies are neither served nor made, so
+// nothing is served from, or published into, a directory being removed.
 func (app *Application) invalidateSubtitleTrackCache(kind mediaKind, fileID int64) {
 	transcodeRoot := app.hlsTranscodeRoot()
 	hasCache := strings.TrimSpace(transcodeRoot) != ""

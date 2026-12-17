@@ -18,6 +18,7 @@ import (
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/scanner"
 )
 
 // testTrackRef names the subtitle insertSubtitleStreamMovie inserted.
@@ -60,6 +61,59 @@ func copyingTracks(ctx context.Context, params ffmpeg.SubtitleExtractParams) err
 	return os.WriteFile(params.OutputPath, []byte("copied track"), 0o644)
 }
 
+// replaceSourceKeepingSizeAndTime swaps in another file of the same size and
+// modification time, as a copy made with preserved times does.
+func replaceSourceKeepingSizeAndTime(t *testing.T, sourcePath string) {
+	t.Helper()
+	before, err := os.Stat(sourcePath)
+	must.NoErr(t, err, "stat source")
+	replacement := sourcePath + ".replacement"
+	err = os.WriteFile(replacement, []byte(strings.Repeat("x", int(before.Size()))), 0o644)
+	must.NoErr(t, err, "write replacement")
+	err = os.Chtimes(replacement, before.ModTime(), before.ModTime())
+	must.NoErr(t, err, "set replacement time")
+	err = os.Rename(replacement, sourcePath)
+	must.NoErr(t, err, "replace source")
+	requireSameSizeAndTime(t, sourcePath, before)
+}
+
+// rewriteSourceKeepingSizeAndTime changes the file's bytes in place and puts
+// its modification time back, as a tagger that preserves times does.
+func rewriteSourceKeepingSizeAndTime(t *testing.T, sourcePath string) {
+	t.Helper()
+	before, err := os.Stat(sourcePath)
+	must.NoErr(t, err, "stat source")
+	err = os.WriteFile(sourcePath, []byte(strings.Repeat("x", int(before.Size()))), 0o644)
+	must.NoErr(t, err, "rewrite source")
+	// The status-change time comes from a coarse clock, which may not have
+	// ticked since the file was written.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err = os.Chtimes(sourcePath, before.ModTime(), before.ModTime())
+		must.NoErr(t, err, "restore source time")
+		after, err := os.Stat(sourcePath)
+		must.NoErr(t, err, "stat rewritten source")
+		if scanner.FingerprintOf(after).CtimeNS != scanner.FingerprintOf(before).CtimeNS {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the rewritten source kept its status-change time")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	requireSameSizeAndTime(t, sourcePath, before)
+}
+
+func requireSameSizeAndTime(t *testing.T, sourcePath string, before os.FileInfo) {
+	t.Helper()
+	after, err := os.Stat(sourcePath)
+	must.NoErr(t, err, "stat changed source")
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("changed source has size %d and time %v, want %d and %v",
+			after.Size(), after.ModTime(), before.Size(), before.ModTime())
+	}
+}
+
 func requireNoFile(t *testing.T, path string) {
 	t.Helper()
 	_, err := os.Stat(path)
@@ -86,7 +140,9 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 
 	path := subtitleTrackCachePath("/transcode", ref, info)
 
-	name := fmt.Sprintf("%d-%d-%d.mkv", testSubtitleStreamIndex, info.Size(), info.ModTime().UnixNano())
+	source := scanner.FingerprintOf(info)
+	name := fmt.Sprintf("%d-%d-%d-%d-%s.mkv",
+		testSubtitleStreamIndex, info.Size(), info.ModTime().UnixNano(), source.CtimeNS, source.Inode)
 	want := filepath.Join("/transcode", "igloo-subtitle-cache", "movie", fmt.Sprint(movieID), name)
 	if path != want {
 		t.Fatalf("cache path = %q, want %q", path, want)
@@ -150,6 +206,37 @@ func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
 	requireNoFile(t, staleCopy)
 	_, err = os.Stat(otherStream)
 	must.NoErr(t, err, "another stream's copy was deleted")
+}
+
+// The scanner tells such a source apart by its status-change time and inode,
+// so the copy's name holds them: the old copy is missed without help from an
+// invalidation, which a restart forgets.
+func TestCachedSubtitleTrack_MissesTheCopyOfASourceChangedKeepingItsSizeAndTime(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(t *testing.T, sourcePath string)
+	}{
+		{name: "replaced by another file", change: replaceSourceKeepingSizeAndTime},
+		{name: "rewritten in place", change: rewriteSourceKeepingSizeAndTime},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			ref := testTrackRef(movieID, sourcePath)
+			oldCopy := expectedCachePath(t, app, ref)
+			writeCachedTrack(t, oldCopy, time.Now())
+
+			tt.change(t, sourcePath)
+			served := app.cachedSubtitleTrack(ref)
+
+			if served != "" {
+				t.Fatalf("served %s, the copy of the file that was there before", served)
+			}
+			requireNoFile(t, oldCopy)
+		})
+	}
 }
 
 func TestCachedSubtitleTrack_IgnoresAnEmptyCopyAndAMissingSource(t *testing.T) {
@@ -408,10 +495,21 @@ func TestCacheSubtitleTrack_DiscardsACopyThatWouldNotBeFound(t *testing.T) {
 			},
 		},
 		{
-			// A source replaced keeping its size and modification time looks
-			// unchanged to the copy; only the scanner's invalidation tells.
-			// The invalidation's removal finishes, and the copy's file is
-			// still written afterwards, as it is when the two interleave.
+			name: "source replaced keeping its size and time while it was read",
+			during: func(t *testing.T, app *Application, ref subtitleTrackRef, params ffmpeg.SubtitleExtractParams) {
+				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
+			},
+		},
+		{
+			name: "source rewritten keeping its size and time while it was read",
+			during: func(t *testing.T, app *Application, ref subtitleTrackRef, params ffmpeg.SubtitleExtractParams) {
+				rewriteSourceKeepingSizeAndTime(t, ref.SourcePath)
+			},
+		},
+		{
+			// An invalidation refuses the copies begun before it. Its removal
+			// finishes, and the copy's file is still written afterwards, as
+			// it is when the two interleave.
 			name: "track invalidated while it was read",
 			during: func(t *testing.T, app *Application, ref subtitleTrackRef, params ffmpeg.SubtitleExtractParams) {
 				app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
@@ -527,9 +625,8 @@ func TestInvalidateCommitted_RemovesTheFilesCachedTracks(t *testing.T) {
 	requireNoFile(t, showFileDir)
 }
 
-// A source replaced keeping its size and modification time still finds its
-// old copy by name, until the invalidation's removal, which runs in the
-// background, is done.
+// The invalidation's removal runs in the background; until it is done nothing
+// is served from the directory it removes.
 func TestCachedSubtitleTrack_IsNotServedWhileItsInvalidationRuns(t *testing.T) {
 	removing := make(chan struct{})
 	release := make(chan struct{})
@@ -558,6 +655,65 @@ func TestCachedSubtitleTrack_IsNotServedWhileItsInvalidationRuns(t *testing.T) {
 	if app.cachedSubtitleTrack(resolvedNow(app, ref)) == "" {
 		t.Fatal("a copy made after the invalidation finished is not served")
 	}
+}
+
+// A removal that fails leaves the old copy where a lookup finds it by name.
+func TestInvalidateSubtitleTrackCache_AFailedRemovalLeavesNoCopyOfTheReplacedSourceToServe(t *testing.T) {
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(string) error { return errors.New("read-only cache directory") }
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	oldCopy := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, oldCopy, time.Now())
+
+	replaceSourceKeepingSizeAndTime(t, sourcePath)
+	app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+	app.Wait.Wait()
+	_, err := os.Stat(oldCopy)
+	must.NoErr(t, err, "the failed removal left no copy behind to test with")
+	served := app.cachedSubtitleTrack(resolvedNow(app, ref))
+
+	if served != "" {
+		t.Fatalf("served %s, the copy the failed removal left behind", served)
+	}
+	app.copySubtitleTrack(resolvedNow(app, ref))
+	newCopy := expectedCachePath(t, app, ref)
+	if app.cachedSubtitleTrack(resolvedNow(app, ref)) != newCopy {
+		t.Fatal("no copy of the replacing file is made or served after the failed removal")
+	}
+	requireNoFile(t, oldCopy)
+}
+
+// A file rescanned while another transcode directory was current had its
+// copies removed only there. Set again before the first move's removal is
+// registered, the first directory still holds the copy of the replaced file.
+func TestCachedSubtitleTrack_MissesAReplacedSourcesCopyInATranscodeDirectorySetAgain(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	oldCopy := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, oldCopy, time.Now())
+	away := *app.CurrentSettings()
+	back := away
+	away.TranscodeDir = filepath.Join(t.TempDir(), "moved")
+
+	app.SetSettings(&away)
+	replaceSourceKeepingSizeAndTime(t, sourcePath)
+	app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+	app.Wait.Wait()
+	app.SetSettings(&back)
+	_, err := os.Stat(oldCopy)
+	must.NoErr(t, err, "the rescan removed the copy from a directory that was not current")
+	served := app.cachedSubtitleTrack(resolvedNow(app, ref))
+
+	if served != "" {
+		t.Fatalf("served %s, the copy of the file that was there before", served)
+	}
+	requireNoFile(t, oldCopy)
 }
 
 // A request that read the file's rows before its rescan can hold the path,
