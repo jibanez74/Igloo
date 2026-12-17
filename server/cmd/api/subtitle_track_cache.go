@@ -17,7 +17,7 @@ import (
 
 // Keeps a single-track Matroska copy of each streamed subtitle track (a seek
 // reloads the stream from its start). Named by stream index and by the source's
-// size, mtime, ctime and inode, so a changed source simply misses, and
+// size, mtime, ctime, device and inode, so a changed source simply misses, and
 // by the codec plan, so a copy a request made with the plan of the file's rows
 // before a rescan is not served. A track no Matroska copy converts to the same
 // WebVTT has that WebVTT kept instead, beside the copy a stream makes.
@@ -75,10 +75,10 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 	return filepath.Join(subtitleTrackCacheRoot(transcodeRoot), string(kind), fmt.Sprint(fileID))
 }
 
-// The name holds what the scanner compares to tell a replaced file, less the
-// device, which can change across reboots. A source replaced keeping its size
-// and mtime therefore misses the old copy even when the invalidation's removal
-// failed, or never ran in this cache directory, or a restart forgot it.
+// The name holds what the scanner compares to tell a replaced file. A source
+// replaced keeping its size and mtime therefore misses the old copy even when
+// the invalidation's removal failed, or never ran in this cache directory, or a
+// restart forgot it.
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
 	form := subtitleTrackCacheExt
 	if ref.ConvertToSubRip {
@@ -88,8 +88,8 @@ func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.
 		form = subtitleTrackWebVTTExt
 	}
 	source := scanner.FingerprintOf(info)
-	name := fmt.Sprintf("%d-%d-%d-%d-%s%s",
-		ref.StreamIndex, source.Size, source.MtimeNS, source.CtimeNS, source.Inode, form)
+	name := fmt.Sprintf("%d-%d-%d-%d-%s-%s%s",
+		ref.StreamIndex, source.Size, source.MtimeNS, source.CtimeNS, source.Device, source.Inode, form)
 	return filepath.Join(subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID), name)
 }
 

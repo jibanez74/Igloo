@@ -141,8 +141,8 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	path := subtitleTrackCachePath("/transcode", ref, info)
 
 	source := scanner.FingerprintOf(info)
-	name := fmt.Sprintf("%d-%d-%d-%d-%s.mkv",
-		testSubtitleStreamIndex, info.Size(), info.ModTime().UnixNano(), source.CtimeNS, source.Inode)
+	name := fmt.Sprintf("%d-%d-%d-%d-%s-%s.mkv",
+		testSubtitleStreamIndex, info.Size(), info.ModTime().UnixNano(), source.CtimeNS, source.Device, source.Inode)
 	want := filepath.Join("/transcode", "igloo-subtitle-cache", "movie", fmt.Sprint(movieID), name)
 	if path != want {
 		t.Fatalf("cache path = %q, want %q", path, want)
