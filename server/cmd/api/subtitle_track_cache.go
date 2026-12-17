@@ -48,6 +48,13 @@ type subtitleTrackRef struct {
 	StreamIndex     int64
 	SourcePath      string
 	ConvertToSubRip bool
+	// The track cache's sequence, read before the file's rows were.
+	ResolvedAt uint64
+}
+
+type subtitleTrackFile struct {
+	Kind   mediaKind
+	FileID int64
 }
 
 func (ref subtitleTrackRef) String() string {
@@ -81,10 +88,17 @@ func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
 		return ""
 	}
 	cachePath := subtitleTrackCachePath(transcodeRoot, ref, info)
-	if app.subtitleTrackCacheDirRemoving(filepath.Dir(cachePath)) {
+	// One critical section, so no invalidation and newer copy can come between
+	// the admission and the removal of what this ref's name makes stale.
+	app.SubtitleTrackCacheMu.Lock()
+	_, admitted := app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
+	if admitted {
+		removeStaleSubtitleTrackCopies(filepath.Dir(cachePath), ref.StreamIndex, filepath.Base(cachePath))
+	}
+	app.SubtitleTrackCacheMu.Unlock()
+	if !admitted {
 		return ""
 	}
-	removeStaleSubtitleTrackCopies(filepath.Dir(cachePath), ref.StreamIndex, filepath.Base(cachePath))
 
 	cached, err := os.Stat(cachePath)
 	if err != nil {
@@ -135,7 +149,13 @@ func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, re
 }
 
 func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
-	_, _, _ = app.SubtitleTrackCacheGroup.Do(ref.String(), func() (any, error) {
+	transcodeRoot := app.hlsTranscodeRoot()
+	generation, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+	if !admitted {
+		return
+	}
+	key := subtitleTrackCopyKey(ref, transcodeRoot, generation)
+	_, _, _ = app.SubtitleTrackCacheGroup.Do(key, func() (any, error) {
 		release, ok := app.acquireSubtitleTrackExtractSlot(ref)
 		if !ok {
 			return nil, nil
@@ -148,22 +168,30 @@ func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 }
 
 // A WebVTT request copies here without the gate or a slot, since a viewer is
-// waiting for its cues; a scheduled copy of the same track joins that read. The
-// key holds the path and plan a request resolved, so one that read the file's
-// rows before a rescan shares nothing, and the directory's generation, so no
-// caller waits on a copy an invalidation or a moved cache already refused.
+// waiting for its cues; a scheduled copy of the same track joins that read.
 func (app *Application) copySubtitleTrack(ref subtitleTrackRef) {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
 		return
 	}
-	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
-	generation := app.subtitleTrackCacheGeneration(dir)
-	key := fmt.Sprintf("%s:%d:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, generation, ref.SourcePath)
+	generation, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+	if !admitted {
+		return
+	}
+	key := subtitleTrackCopyKey(ref, transcodeRoot, generation)
 	_, _, _ = app.SubtitleTrackCopyGroup.Do(key, func() (any, error) {
 		app.extractSubtitleTrackToCache(ref, transcodeRoot, generation)
 		return nil, nil
 	})
+}
+
+// Callers share work on a copy only under the same key. It holds the path and
+// plan a request resolved, so one that read the file's rows before a rescan
+// shares nothing, and the directory and its generation, so no caller waits on a
+// copy an invalidation or a moved cache already refused.
+func subtitleTrackCopyKey(ref subtitleTrackRef, transcodeRoot string, generation uint64) string {
+	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
+	return fmt.Sprintf("%s:%d:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, generation, ref.SourcePath)
 }
 
 // Large sources take only the main slot; smaller ones take whichever frees first.
@@ -204,7 +232,6 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	if cached != "" {
 		return
 	}
-	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
 	before, err := os.Stat(ref.SourcePath)
 	if err != nil {
 		return
@@ -270,8 +297,9 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	// Only the scanner tells apart a source replaced with the same size and mtime,
 	// and its invalidation may have removed this directory. Holding the lock across
 	// the rename makes an invalidation either stop it or remove what it published.
+	file := subtitleTrackFile{Kind: ref.Kind, FileID: ref.FileID}
 	app.SubtitleTrackCacheMu.Lock()
-	invalidated := app.SubtitleTrackCacheGeneration+app.SubtitleTrackCacheInvalidations[dir] != generation
+	invalidated := max(app.SubtitleTrackCacheMovedAt, app.SubtitleTrackCacheInvalidatedAt[file]) != generation
 	if !invalidated {
 		err = os.Rename(tempPath, cachePath)
 	}
@@ -296,75 +324,99 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	)
 }
 
-// Changes when the file's copies are invalidated or the whole cache is. Another
-// file's invalidation leaves it alone: a scan commits many, and each would
-// otherwise cost every copy in progress its read of a whole media file.
-func (app *Application) subtitleTrackCacheGeneration(dir string) uint64 {
+// Read before a file's rows are, so an invalidation committed meanwhile marks
+// the ref built from them.
+func (app *Application) subtitleTrackCacheSnapshot() uint64 {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()
-	return app.SubtitleTrackCacheGeneration + app.SubtitleTrackCacheInvalidations[dir]
+	return app.SubtitleTrackCacheSequence
 }
 
-// Stops every copy being made from being published; call it before scheduling
-// the removal it announces.
-func (app *Application) advanceSubtitleTrackCacheGeneration() {
+// Returns the generation of the file's copies, which changes when they are
+// invalidated or the whole cache is, and whether ref may find or make one.
+// Another file's invalidation changes neither: a scan commits many, and each
+// would otherwise cost every copy in progress its read of a whole media file.
+// A ref whose rows were read before the file's invalidation may not: it can
+// name the path, stream or plan of the file the scanner replaced. Nor may any
+// ref while a removal of the file's directory or of the cache it is in runs:
+// that would serve what is being removed, or delete a new copy.
+func (app *Application) admitSubtitleTrackRef(ref subtitleTrackRef, transcodeRoot string) (uint64, bool) {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()
-	app.SubtitleTrackCacheGeneration++
+	return app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
 }
 
-func (app *Application) subtitleTrackCacheDirRemoving(dir string) bool {
-	app.SubtitleTrackCacheMu.Lock()
-	defer app.SubtitleTrackCacheMu.Unlock()
-	return app.SubtitleTrackCacheRemoving[dir] > 0
+func (app *Application) admitSubtitleTrackRefLocked(ref subtitleTrackRef, transcodeRoot string) (uint64, bool) {
+	file := subtitleTrackFile{Kind: ref.Kind, FileID: ref.FileID}
+	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
+	root := subtitleTrackCacheRoot(transcodeRoot)
+	invalidatedAt := app.SubtitleTrackCacheInvalidatedAt[file]
+	generation := max(app.SubtitleTrackCacheMovedAt, invalidatedAt)
+	resolvedBefore := ref.ResolvedAt < invalidatedAt
+	removing := app.SubtitleTrackCacheRemoving[dir] > 0 || app.SubtitleTrackCacheRemoving[root] > 0
+	return generation, !resolvedBefore && !removing
 }
 
 // Also stops copies in progress from being published (they may have read the old
-// file). Deletion runs off the caller's goroutine because the scanner calls this
-// holding its lock; until it is done copies are not served, since a source
-// replaced with the same size and mtime would find its old copy.
+// file), and requests that read the file's rows before it from finding or making
+// one. Deletion runs off the caller's goroutine because the scanner calls this
+// holding its lock; until it is done copies are neither served nor made, since a
+// source replaced with the same size and mtime would find its old copy.
 func (app *Application) invalidateSubtitleTrackCache(kind mediaKind, fileID int64) {
 	transcodeRoot := app.hlsTranscodeRoot()
-	if strings.TrimSpace(transcodeRoot) == "" {
-		return
-	}
+	hasCache := strings.TrimSpace(transcodeRoot) != ""
 	dir := subtitleTrackCacheDir(transcodeRoot, kind, fileID)
 	app.SubtitleTrackCacheMu.Lock()
-	if app.SubtitleTrackCacheInvalidations == nil {
-		app.SubtitleTrackCacheInvalidations = make(map[string]uint64)
+	app.SubtitleTrackCacheSequence++
+	if app.SubtitleTrackCacheInvalidatedAt == nil {
+		app.SubtitleTrackCacheInvalidatedAt = make(map[subtitleTrackFile]uint64)
 	}
-	app.SubtitleTrackCacheInvalidations[dir]++
-	if app.SubtitleTrackCacheRemoving == nil {
-		app.SubtitleTrackCacheRemoving = make(map[string]int)
+	app.SubtitleTrackCacheInvalidatedAt[subtitleTrackFile{Kind: kind, FileID: fileID}] = app.SubtitleTrackCacheSequence
+	if !hasCache {
+		app.SubtitleTrackCacheMu.Unlock()
+		return
 	}
-	app.SubtitleTrackCacheRemoving[dir]++
+	app.countSubtitleTrackCacheRemovalLocked(dir)
 	app.SubtitleTrackCacheMu.Unlock()
 
-	app.Wait.Go(func() {
-		err := removeSubtitleTrackCacheDir(dir)
-		if err != nil {
-			app.Logger.Warn("could not remove cached subtitle tracks", "path", dir, "error", err)
-		}
-		app.SubtitleTrackCacheMu.Lock()
-		app.SubtitleTrackCacheRemoving[dir]--
-		if app.SubtitleTrackCacheRemoving[dir] == 0 {
-			delete(app.SubtitleTrackCacheRemoving, dir)
-		}
-		app.SubtitleTrackCacheMu.Unlock()
-	})
+	app.removeCountedSubtitleTrackCachePath(dir)
 }
 
+// Also stops every copy being made from being published. Until the removal is
+// done the old cache admits nothing, should the directory be set again.
 func (app *Application) removeSubtitleTrackCacheRoot(transcodeRoot string) {
 	if strings.TrimSpace(transcodeRoot) == "" {
 		return
 	}
-	app.advanceSubtitleTrackCacheGeneration()
 	root := subtitleTrackCacheRoot(transcodeRoot)
+	app.SubtitleTrackCacheMu.Lock()
+	app.SubtitleTrackCacheSequence++
+	app.SubtitleTrackCacheMovedAt = app.SubtitleTrackCacheSequence
+	app.countSubtitleTrackCacheRemovalLocked(root)
+	app.SubtitleTrackCacheMu.Unlock()
+
+	app.removeCountedSubtitleTrackCachePath(root)
+}
+
+func (app *Application) countSubtitleTrackCacheRemovalLocked(path string) {
+	if app.SubtitleTrackCacheRemoving == nil {
+		app.SubtitleTrackCacheRemoving = make(map[string]int)
+	}
+	app.SubtitleTrackCacheRemoving[path]++
+}
+
+func (app *Application) removeCountedSubtitleTrackCachePath(path string) {
 	app.Wait.Go(func() {
-		err := os.RemoveAll(root)
+		err := removeSubtitleTrackCacheDir(path)
 		if err != nil {
-			app.Logger.Warn("could not remove the old subtitle track cache", "path", root, "error", err)
+			app.Logger.Warn("could not remove cached subtitle tracks", "path", path, "error", err)
 		}
+		app.SubtitleTrackCacheMu.Lock()
+		app.SubtitleTrackCacheRemoving[path]--
+		if app.SubtitleTrackCacheRemoving[path] == 0 {
+			delete(app.SubtitleTrackCacheRemoving, path)
+		}
+		app.SubtitleTrackCacheMu.Unlock()
 	})
 }
 

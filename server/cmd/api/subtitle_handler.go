@@ -48,6 +48,8 @@ type subtitleTrackRequest struct {
 	Source   playbackSource
 	Subtitle database.Subtitle
 	StartSec float64
+	// The track cache's sequence, read before Source and Subtitle were.
+	ResolvedAt uint64
 }
 
 // trackIndex is the subtitle row order, not the raw ffprobe stream index.
@@ -72,6 +74,8 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		return subtitleTrackRequest{}, false
 	}
 
+	// Capture before reading source/track rows: a rescan can commit meanwhile.
+	resolvedAt := app.subtitleTrackCacheSnapshot()
 	source, err := app.loadPlaybackSource(r.Context(), media)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -93,10 +97,11 @@ func (app *Application) resolveSubtitleTrackRequest(w http.ResponseWriter, r *ht
 		return subtitleTrackRequest{}, false
 	}
 	return subtitleTrackRequest{
-		Media:    media,
-		Source:   source,
-		Subtitle: subtitles[trackIndex],
-		StartSec: startSec,
+		Media:      media,
+		Source:     source,
+		Subtitle:   subtitles[trackIndex],
+		StartSec:   startSec,
+		ResolvedAt: resolvedAt,
 	}, true
 }
 
@@ -133,6 +138,7 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 		StreamIndex:     sub.StreamIndex,
 		SourcePath:      track.Source.FilePath,
 		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
+		ResolvedAt:      track.ResolvedAt,
 	}
 	copyTrack := plan == helpers.SubtitleMatroskaCopy
 	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
@@ -167,6 +173,13 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 		defer app.Wait.Done()
 
 		flightKey := fmt.Sprintf("%s:g%d", cacheKey, generation)
+		if copyTrack {
+			// A request made after the transcode directory moved would otherwise
+			// wait here on a copy made for the old one, and leave none in the new.
+			transcodeRoot := app.hlsTranscodeRoot()
+			trackGeneration, _ := app.admitSubtitleTrackRef(ref, transcodeRoot)
+			flightKey += ":" + subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
 			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
 				return app.convertSubtitleToWebVTT(ref, copyTrack)

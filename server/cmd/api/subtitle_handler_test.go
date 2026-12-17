@@ -587,6 +587,50 @@ func TestSubtitleWebVTT_InvalidationDuringSourceResolution(t *testing.T) {
 	}
 }
 
+// The request holds the path it read before the rescan, which another file
+// may since have taken. Reaching the track cache only after the invalidation,
+// it would find the new generation and publish its copy of that path, for
+// every later request to convert as the rescanned file's.
+func TestSubtitleWebVTT_ARequestResolvedBeforeARescanMakesNoTrackCopy(t *testing.T) {
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
+	db := &pausedSubtitleSourceDB{DBTX: app.DB, started: make(chan struct{}), release: make(chan struct{})}
+	app.Queries = database.New(db)
+	router := chi.NewRouter()
+	router.Get("/api/movies/{id}/subtitles/{trackIndex}/web.vtt", app.SubtitleWebVTT)
+	done := make(chan struct{})
+	response := httptest.NewRecorder()
+	go func() {
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", movieID), nil))
+		close(done)
+	}()
+	select {
+	case <-db.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("source query did not start")
+	}
+	app.invalidateCommittedMovie(movieID)
+	app.Wait.Wait()
+	close(db.release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not finish")
+	}
+	app.Wait.Wait()
+
+	must.Status(t, response, http.StatusOK)
+	if len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 1 {
+		t.Fatalf("copies %d, media file conversions %d, want the request answered from the media file alone",
+			len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
+	}
+	requireNoFile(t, cachePath)
+}
+
 func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 	for _, cause := range []string{"timeout", "shutdown"} {
 		t.Run(cause, func(t *testing.T) {
