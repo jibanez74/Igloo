@@ -176,9 +176,12 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 		if copyTrack {
 			// A request made after the transcode directory moved would otherwise
 			// wait here on a copy made for the old one, and leave none in the new.
+			// Nor does one the track cache admits wait on the direct read of one
+			// it refused, which leaves no copy and has the shorter budget.
 			transcodeRoot := app.hlsTranscodeRoot()
-			trackGeneration, _ := app.admitSubtitleTrackRef(ref, transcodeRoot)
-			flightKey += ":" + subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+			trackGeneration, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
 		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
 			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {

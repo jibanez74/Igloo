@@ -1671,6 +1671,81 @@ func TestSubtitleWebVTT_ARequestAfterTheTranscodeDirectoryMovedMakesItsOwnCopy(t
 	requireNoFile(t, subtitleTrackCacheRoot(oldRoot))
 }
 
+// The direct read leaves no copy and has the shorter budget. A request made
+// once the removal is over can copy the track, so it must not wait on the read
+// of one refused during it.
+func TestSubtitleWebVTT_ARequestTheCacheAdmitsDoesNotJoinARefusedOnesDirectRead(t *testing.T) {
+	// Set before the app, so the hook is restored after its removals are waited for.
+	removing := make(chan struct{})
+	removed := make(chan struct{})
+	previous := removeSubtitleTrackCacheDir
+	removeSubtitleTrackCacheDir = func(dir string) error {
+		close(removing)
+		<-removed
+		return os.RemoveAll(dir)
+	}
+	t.Cleanup(func() { removeSubtitleTrackCacheDir = previous })
+	app := setupTestApp(t)
+	t.Cleanup(sync.OnceFunc(func() { close(removed) }))
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &blockingSubtitleFFmpeg{
+		fakeFFmpeg: &fakeFFmpeg{extractTrackFunc: copyingTracks},
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	t.Cleanup(sync.OnceFunc(func() { close(fake.release) }))
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	serve := func() <-chan *httptest.ResponseRecorder {
+		served := make(chan *httptest.ResponseRecorder, 1)
+		go func() { served <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+		return served
+	}
+	await := func(label string, reached <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-reached:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never started", label)
+		}
+	}
+
+	app.invalidateCommittedMovie(movieID)
+	await("the removal of the file's copies", removing)
+	refused := serve()
+	await("the refused request's read of the media file", fake.started)
+	removed <- struct{}{}
+	// The removal runs in app.Wait, which the blocked read holds as well.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, admitted := app.admitSubtitleTrackRef(resolvedNow(app, ref), app.hlsTranscodeRoot())
+		if admitted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the invalidation never finished removing the file's copies")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	admitted := awaitSubtitleResponse(t, serve())
+
+	if admitted.Code != http.StatusOK || !strings.Contains(admitted.Body.String(), cachedTrackVTT) {
+		t.Fatalf("response of the admitted request = %d %q, want the cues of its own copy", admitted.Code, admitted.Body.String())
+	}
+	cachePath := expectedCachePath(t, app, ref)
+	content, err := os.ReadFile(cachePath)
+	if err != nil || string(content) != "copied track" {
+		t.Fatalf("copy of the admitted request = %q, %v", content, err)
+	}
+	if len(fake.ExtractTrackCalls()) != 1 {
+		t.Fatalf("copies = %d, want the one the admitted request made", len(fake.ExtractTrackCalls()))
+	}
+	fake.release <- struct{}{}
+	must.Status(t, awaitSubtitleResponse(t, refused), http.StatusOK)
+}
+
 // The request's copy is refused once the file is rescanned, and it then
 // looks for one again. Its plan is the replaced file's: looking under that
 // name would remove, as stale, the copy a stream made with the plan the file
