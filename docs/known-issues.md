@@ -79,10 +79,11 @@ itself, because a restart forgets it.
 
 Read from the code on 2026-12-16 and not reproduced. In HLS mode, `VideoPlayer.tsx` holds a far
 seek-bar seek for `HLS_SEEK_SETTLE_MS` (250 ms) before it reports the rebase. `elementSeeking` (the
-element's `seeking` event) replaces the current seek run, except for an hls.js nudge (within
-`HLS_SEEK_NUDGE_TOLERANCE_SEC` of the resting position) while a held run waits. If an in-page drag
-sets `currentTime` and its `seeking` event arrives after a far click has started a held run, the
-held run is replaced. `reportSeekRun` then sees a target inside the session and reports nothing, so the far
+element's `seeking` event) replaces the current seek run, except while a held run waits: then a
+seek within `HLS_SEEK_NUDGE_TOLERANCE_SEC` (1 s) of the resting position is ignored as an hls.js
+nudge. That is a distance check, so a PiP or native seek the viewer makes that close to rest is
+ignored too, and the older far seek wins. If an in-page drag sets `currentTime` farther away and its
+`seeking` event arrives after a far click has started a held run, the held run is replaced. `reportSeekRun` then sees a target inside the session and reports nothing, so the far
 seek is lost. A PiP or native-scrubber seek in the same window behaves the same way, and the order
 the events arrive in decides which target wins. The intended rule is that the viewer's latest input
 wins. Ignore the page's own `currentTime` writes and `applyStartTime`, as nudges already are. Do not
