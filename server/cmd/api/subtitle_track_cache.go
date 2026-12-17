@@ -17,15 +17,17 @@ import (
 
 // Keeps a single-track Matroska copy of each streamed subtitle track (a seek
 // reloads the stream from its start). Named by stream index and by the source's
-// size, mtime, ctime and inode, so a changed source simply misses, and by the
-// codec plan, so a copy a request made with the plan of the file's rows before
-// a rescan is not served.
+// size, mtime, ctime and inode, so a changed source simply misses, and
+// by the codec plan, so a copy a request made with the plan of the file's rows
+// before a rescan is not served. A track no Matroska copy converts to the same
+// WebVTT has that WebVTT kept instead, beside the copy a stream makes.
 const (
 	subtitleTrackCacheDirName       = "igloo-subtitle-cache"
 	subtitleTrackCacheRetention     = 30 * 24 * time.Hour
 	subtitleTrackCacheSweepInterval = 24 * time.Hour
 	subtitleTrackExtractTimeout     = 3 * time.Hour
 	subtitleTrackCacheExt           = ".mkv"
+	subtitleTrackWebVTTExt          = ".vtt"
 	subtitleTrackSubRipSuffix       = "-srt"
 	subtitleTrackTempExt            = ".tmp"
 )
@@ -50,6 +52,8 @@ type subtitleTrackRef struct {
 	StreamIndex     int64
 	SourcePath      string
 	ConvertToSubRip bool
+	// The copy is the track's WebVTT, not Matroska; never with ConvertToSubRip.
+	AsWebVTT bool
 	// The track cache's sequence, read before the file's rows were.
 	ResolvedAt uint64
 }
@@ -72,17 +76,20 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 }
 
 // The name holds what the scanner compares to tell a replaced file, less the
-// device, which changes across reboots. A source replaced keeping its size and
-// mtime therefore misses the old copy even when the invalidation's removal
+// device, which can change across reboots. A source replaced keeping its size
+// and mtime therefore misses the old copy even when the invalidation's removal
 // failed, or never ran in this cache directory, or a restart forgot it.
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
-	plan := ""
+	form := subtitleTrackCacheExt
 	if ref.ConvertToSubRip {
-		plan = subtitleTrackSubRipSuffix
+		form = subtitleTrackSubRipSuffix + subtitleTrackCacheExt
+	}
+	if ref.AsWebVTT {
+		form = subtitleTrackWebVTTExt
 	}
 	source := scanner.FingerprintOf(info)
-	name := fmt.Sprintf("%d-%d-%d-%d-%s%s%s",
-		ref.StreamIndex, source.Size, source.MtimeNS, source.CtimeNS, source.Inode, plan, subtitleTrackCacheExt)
+	name := fmt.Sprintf("%d-%d-%d-%d-%s%s",
+		ref.StreamIndex, source.Size, source.MtimeNS, source.CtimeNS, source.Inode, form)
 	return filepath.Join(subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID), name)
 }
 
@@ -123,15 +130,18 @@ func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
 	return cachePath
 }
 
+// Matroska copies and kept WebVTT are pruned apart: a track can have one of
+// each, the first for its streams and the second for WebVTT requests.
 func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	prefix := fmt.Sprintf("%d-", streamIndex)
+	ext := filepath.Ext(keep)
 	for _, entry := range entries {
 		name := entry.Name()
-		isCopyOfStream := strings.HasPrefix(name, prefix) && strings.HasSuffix(name, subtitleTrackCacheExt)
+		isCopyOfStream := strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ext)
 		if isCopyOfStream && name != keep {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
@@ -199,7 +209,7 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) {
 // copy an invalidation or a moved cache already refused.
 func subtitleTrackCopyKey(ref subtitleTrackRef, transcodeRoot string, generation uint64) string {
 	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
-	return fmt.Sprintf("%s:%d:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, generation, ref.SourcePath)
+	return fmt.Sprintf("%s:%d:%t:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, ref.AsWebVTT, generation, ref.SourcePath)
 }
 
 // Large sources take only the main slot; smaller ones take whichever frees first.
@@ -270,13 +280,21 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleTrackExtractTimeout)
 	defer cancel()
 	startedAt := time.Now()
-	err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
-		SourcePath:      ref.SourcePath,
-		StreamIndex:     ref.StreamIndex,
-		ConvertToSubRip: ref.ConvertToSubRip,
-		OutputPath:      tempPath,
-		MaxBytes:        subtitleTrackCacheMaxBytes,
-	})
+	if ref.AsWebVTT {
+		var vtt []byte
+		vtt, err = app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+		if err == nil {
+			err = os.WriteFile(tempPath, vtt, 0o600)
+		}
+	} else {
+		err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
+			SourcePath:      ref.SourcePath,
+			StreamIndex:     ref.StreamIndex,
+			ConvertToSubRip: ref.ConvertToSubRip,
+			OutputPath:      tempPath,
+			MaxBytes:        subtitleTrackCacheMaxBytes,
+		})
+	}
 	if err != nil {
 		shuttingDown := app.HLS.shuttingDown()
 		if !shuttingDown {
@@ -467,7 +485,7 @@ func (app *Application) sweepSubtitleTrackCache(now time.Time) {
 			return nil
 		}
 		age := now.Sub(info.ModTime())
-		isCopy := strings.HasSuffix(path, subtitleTrackCacheExt)
+		isCopy := strings.HasSuffix(path, subtitleTrackCacheExt) || strings.HasSuffix(path, subtitleTrackWebVTTExt)
 		isTemp := strings.HasSuffix(path, subtitleTrackTempExt)
 		expired := (isCopy && age > subtitleTrackCacheRetention) || (isTemp && age > subtitleTrackExtractTimeout)
 		if expired {

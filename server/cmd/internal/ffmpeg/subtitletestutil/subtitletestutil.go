@@ -53,6 +53,27 @@ func WriteSubRip(path string, cues []Cue) error {
 	return os.WriteFile(path, []byte(out.String()), 0o644)
 }
 
+// The cues hold markup, and text escaped as WebVTT requires, which a
+// conversion through SubRip takes for tags: it breaks the line at the first
+// and drops the second.
+var webVTTCueTexts = []string{
+	"<i>One</i>",
+	"First &lt;br&gt; second",
+	"I &lt;3 you &gt; everybody",
+	"Three",
+}
+
+func WriteWebVTT(path string, cues []Cue) error {
+	var out strings.Builder
+	out.WriteString("WEBVTT\n\n")
+	for i, cue := range cues {
+		start := strings.Replace(subRipTime(cue.Start), ",", ".", 1)
+		end := strings.Replace(subRipTime(cue.End), ",", ".", 1)
+		fmt.Fprintf(&out, "%s --> %s\n%s\n\n", start, end, webVTTCueTexts[i%len(webVTTCueTexts)])
+	}
+	return os.WriteFile(path, []byte(out.String()), 0o644)
+}
+
 func subRipTime(seconds float64) string {
 	millis := int64(seconds*1000 + 0.5)
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", millis/3_600_000, millis/60_000%60, millis/1000%60, millis%1000)
@@ -141,6 +162,7 @@ const (
 	MatroskaPGSStream    = 1
 	MatroskaSubRipStream = 2
 	MatroskaDVDStream    = 3
+	MatroskaWebVTTStream = 4
 	MP4MovTextStream     = 1
 )
 
@@ -148,6 +170,7 @@ const (
 func BuildFixtures(ffmpegPath string, dir string) (Fixtures, error) {
 	supPath := filepath.Join(dir, "cues.sup")
 	srtPath := filepath.Join(dir, "cues.srt")
+	vttPath := filepath.Join(dir, "cues.vtt")
 	fixtures := Fixtures{
 		Matroska:        filepath.Join(dir, "fixture movie.mkv"),
 		MP4:             filepath.Join(dir, "fixture movie.mp4"),
@@ -162,14 +185,19 @@ func BuildFixtures(ffmpegPath string, dir string) (Fixtures, error) {
 	if err != nil {
 		return Fixtures{}, err
 	}
+	err = WriteWebVTT(vttPath, FixtureCues)
+	if err != nil {
+		return Fixtures{}, err
+	}
 
 	video := []string{"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=12"}
 	h264 := []string{"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48"}
 	commands := [][]string{
-		slices.Concat(video, []string{"-i", supPath, "-i", srtPath,
-			"-map", "0:v", "-map", "1:s", "-map", "2:s", "-map", "1:s"}, h264, []string{
-			"-c:s:0", "copy", "-c:s:1", "copy", "-c:s:2", "dvdsub",
+		slices.Concat(video, []string{"-i", supPath, "-i", srtPath, "-i", vttPath,
+			"-map", "0:v", "-map", "1:s", "-map", "2:s", "-map", "1:s", "-map", "3:s"}, h264, []string{
+			"-c:s:0", "copy", "-c:s:1", "copy", "-c:s:2", "dvdsub", "-c:s:3", "copy",
 			"-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=spa", "-metadata:s:s:2", "language=fre",
+			"-metadata:s:s:3", "language=ita",
 			"-copyts", fixtures.Matroska}),
 		slices.Concat(video, []string{"-i", srtPath, "-map", "0:v", "-map", "1:s"}, h264, []string{
 			"-c:s", "mov_text", "-metadata:s:s:0", "language=ger", "-copyts", fixtures.MP4}),

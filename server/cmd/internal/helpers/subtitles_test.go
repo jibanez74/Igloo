@@ -61,6 +61,66 @@ func TestSubtitleCachePrefixDoesNotMatchOtherFileIDs(t *testing.T) {
 	}
 }
 
+func TestIsUndecodableSubtitleCodec(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		codec string
+		want  bool
+	}{
+		{codec: "hdmv_text_subtitle", want: true},
+		{codec: " DVB_Teletext ", want: true},
+		{codec: "arib_caption", want: true},
+		{codec: "webvtt", want: false},
+		{codec: "hdmv_pgs_subtitle", want: false},
+		{codec: "", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.codec, func(t *testing.T) {
+			t.Parallel()
+
+			got := IsUndecodableSubtitleCodec(tt.codec)
+			if got != tt.want {
+				t.Fatalf("IsUndecodableSubtitleCodec(%q) = %v, want %v", tt.codec, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSubtitleWebVTTKeepsOutput(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		codec     string
+		container string
+		want      bool
+	}{
+		{name: "WebVTT in Matroska", codec: "webvtt", container: "mkv", want: true},
+		{name: "WebVTT in WebM", codec: " WebVTT ", container: " WEBM ", want: true},
+		{name: "plain text in Matroska", codec: "text", container: "mkv", want: true},
+		{name: "WebVTT outside Matroska", codec: "webvtt", container: "mp4", want: false},
+		{name: "mov_text is read through the index", codec: "mov_text", container: "mp4", want: false},
+		{name: "SubRip has a Matroska copy", codec: "subrip", container: "mkv", want: false},
+		{name: "ASS has a Matroska copy", codec: "ass", container: "mkv", want: false},
+		{name: "image-based", codec: "hdmv_pgs_subtitle", container: "mkv", want: false},
+		{name: "undecodable codec", codec: "hdmv_text_subtitle", container: "mkv", want: false},
+		{name: "empty codec", codec: "", container: "mkv", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := SubtitleWebVTTKeepsOutput(tt.codec, tt.container)
+			if got != tt.want {
+				t.Fatalf("SubtitleWebVTTKeepsOutput(%q, %q) = %v, want %v", tt.codec, tt.container, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSubtitleMatroskaPlanFor(t *testing.T) {
 	t.Parallel()
 
@@ -85,6 +145,8 @@ func TestSubtitleMatroskaPlanFor(t *testing.T) {
 		{name: "plain text is converted", codec: "text", container: "mkv", want: SubtitleMatroskaSubRip},
 		{name: "XSUB is unsupported", codec: "xsub", container: "avi", want: SubtitleMatroskaUnsupported},
 		{name: "teletext is unsupported", codec: "dvb_teletext", container: "mkv", want: SubtitleMatroskaUnsupported},
+		{name: "ARIB captions are unsupported", codec: "arib_caption", container: "mkv", want: SubtitleMatroskaUnsupported},
+		{name: "HDMV text is unsupported", codec: " HDMV_TEXT_SUBTITLE ", container: "mkv", want: SubtitleMatroskaUnsupported},
 		{name: "empty codec is unsupported", codec: "", container: "mkv", want: SubtitleMatroskaUnsupported},
 	}
 

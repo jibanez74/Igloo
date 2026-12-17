@@ -37,17 +37,16 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### WebVTT for a converted text track in Matroska can read the whole file on every miss
+### The web client offers subtitle tracks the server cannot decode
 
-`GET …/subtitles/{index}/web.vtt` makes a track copy only for `subrip`, `ass` and `ssa`
-(`server/cmd/api/subtitle_handler.go`). Any other text codec converts a copy only if a subtitle
-stream of that track already left one. Without it the request uses the direct read, which for
-Matroska and MPEG-TS reads the whole file on every WebVTT cache miss (1 h idle) under the 30 min
-`subtitleExtractTimeout` and leaves no copy. That covers WebVTT stored in MKV or WebM (what
-`yt-dlp --embed-subs` writes) and `hdmv_text_subtitle`. They are not
-copied because the copy converts them to SubRip, which loses text for `mov_text`. Measured on
-2026-12-16 with Igloo's FFmpeg: WebVTT in MKV converts through SubRip byte for byte, so that codec
-could be copied. Reopen if a library holds large MKVs with WebVTT tracks.
+Read from the code by the council review of the subtitle fixes on 2026-12-17 and not seen in a
+library. `web/src/lib/constants.ts` lists only the image-based codecs (`BITMAP_SUBTITLE_CODECS`),
+which Playback Settings disables and the subtitle language preference skips
+(`web/src/lib/playback.ts`). `hdmv_text_subtitle`, `dvb_teletext` and `arib_caption` are offered
+as text tracks and can be picked by language, but Igloo's FFmpeg has no decoder for them and
+`web.vtt` answers `415`, so the player shows no cues and no message. Fix: list them in the web
+client beside the image-based codecs, disabled under a label of their own, and skip them when
+picking a track by language.
 
 ### Two seeks inside one settle window can lose the newer target
 

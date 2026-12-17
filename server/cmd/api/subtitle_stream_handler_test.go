@@ -235,6 +235,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 	app.FFmpeg = fake
 	vobSubInMP4, _ := insertSubtitleStreamMovie(t, app, "mp4", "dvd_subtitle")
 	xsub, _ := insertSubtitleStreamMovie(t, app, "avi", "xsub")
+	hdmvText, _ := insertSubtitleStreamMovie(t, app, "mkv", "hdmv_text_subtitle")
 	subrip, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 
 	tests := []struct {
@@ -244,6 +245,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 	}{
 		{name: "VobSub outside Matroska", path: movieSubtitleStreamPath(vobSubInMP4, "0", ""), want: http.StatusUnsupportedMediaType},
 		{name: "XSUB", path: movieSubtitleStreamPath(xsub, "0", ""), want: http.StatusUnsupportedMediaType},
+		{name: "HDMV text, which FFmpeg cannot decode", path: movieSubtitleStreamPath(hdmvText, "0", ""), want: http.StatusUnsupportedMediaType},
 		{name: "malformed track", path: movieSubtitleStreamPath(subrip, "x", ""), want: http.StatusBadRequest},
 		{name: "track out of range", path: movieSubtitleStreamPath(subrip, "1", ""), want: http.StatusBadRequest},
 		{name: "negative start", path: movieSubtitleStreamPath(subrip, "0", "?start=-3"), want: http.StatusBadRequest},

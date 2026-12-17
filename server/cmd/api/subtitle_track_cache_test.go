@@ -154,6 +154,44 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	if converted != wantConverted {
 		t.Fatalf("cache path of a track converted to SubRip = %q, want %q", converted, wantConverted)
 	}
+
+	ref.ConvertToSubRip = false
+	ref.AsWebVTT = true
+	kept := subtitleTrackCachePath("/transcode", ref, info)
+	wantKept := strings.TrimSuffix(want, ".mkv") + ".vtt"
+	if kept != wantKept {
+		t.Fatalf("cache path of a track kept as WebVTT = %q, want %q", kept, wantKept)
+	}
+}
+
+// A track can have a Matroska copy for its streams and its WebVTT kept for
+// WebVTT requests. Looking one up must not remove the other as stale, or a TV
+// and a browser on the same track would each cost the other a read of the file.
+func TestCachedSubtitleTrack_KeepsTheTracksOtherForm(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	streamed := testTrackRef(movieID, sourcePath)
+	streamed.ConvertToSubRip = true
+	kept := testTrackRef(movieID, sourcePath)
+	kept.AsWebVTT = true
+	streamedPath := expectedCachePath(t, app, streamed)
+	keptPath := expectedCachePath(t, app, kept)
+	staleKept := filepath.Join(filepath.Dir(keptPath), fmt.Sprintf("%d-1-1.vtt", testSubtitleStreamIndex))
+	for _, path := range []string{streamedPath, keptPath, staleKept} {
+		writeCachedTrack(t, path, time.Now())
+	}
+
+	if app.cachedSubtitleTrack(streamed) != streamedPath {
+		t.Fatal("the Matroska copy is not served")
+	}
+	_, err := os.Stat(staleKept)
+	must.NoErr(t, err, "the Matroska copy's lookup removed kept WebVTT")
+	if app.cachedSubtitleTrack(kept) != keptPath {
+		t.Fatal("the kept WebVTT is not served")
+	}
+	requireNoFile(t, staleKept)
+	_, err = os.Stat(streamedPath)
+	must.NoErr(t, err, "the kept WebVTT's lookup removed the Matroska copy")
 }
 
 // A request that read the file's rows before a rescan can copy the replaced
@@ -943,10 +981,12 @@ func TestSweepSubtitleTrackCache_RemovesWhatIsNoLongerUsed(t *testing.T) {
 	now := time.Now()
 	unused := filepath.Join(subtitleTrackCacheDir(root, mediaKindMovie, 1), "2-1-1.mkv")
 	used := filepath.Join(subtitleTrackCacheDir(root, mediaKindMovie, 2), "2-1-1.mkv")
+	unusedWebVTT := filepath.Join(subtitleTrackCacheDir(root, mediaKindMovie, 2), "2-1-1.vtt")
 	abandonedTemp := filepath.Join(subtitleTrackCacheDir(root, mediaKindEpisode, 3), "2-123.tmp")
 	runningTemp := filepath.Join(subtitleTrackCacheDir(root, mediaKindEpisode, 4), "2-456.tmp")
 	writeCachedTrack(t, unused, now.Add(-31*24*time.Hour))
 	writeCachedTrack(t, used, now.Add(-29*24*time.Hour))
+	writeCachedTrack(t, unusedWebVTT, now.Add(-31*24*time.Hour))
 	writeCachedTrack(t, abandonedTemp, now.Add(-4*time.Hour))
 	writeCachedTrack(t, runningTemp, now.Add(-time.Minute))
 	outside := filepath.Join(root, "igloo-hls-session", "old.m4s")
@@ -956,6 +996,7 @@ func TestSweepSubtitleTrackCache_RemovesWhatIsNoLongerUsed(t *testing.T) {
 
 	requireNoFile(t, unused)
 	requireNoFile(t, filepath.Dir(unused))
+	requireNoFile(t, unusedWebVTT)
 	requireNoFile(t, abandonedTemp)
 	for _, kept := range []string{used, runningTemp, outside} {
 		_, err := os.Stat(kept)
@@ -1364,8 +1405,67 @@ func TestSubtitleWebVTT_FirstRequestCopiesTheTrackAndConvertsTheCopy(t *testing.
 	}
 }
 
-// A request makes no copy of a track converted to SubRip, but a stream may
-// have left one. The lookup must name it by the same plan as the stream: under
+// No Matroska copy converts a WebVTT or plain-text track to the cues the
+// media file gives, and in Matroska that read is of the whole file. The first
+// request keeps what it read; later ones, with the WebVTT cache emptied by an
+// expiry or a restart, answer from that and run no FFmpeg at all. A SubRip
+// copy a stream left is not converted in its place, and stays for the streams.
+func TestSubtitleWebVTT_KeepsTheWebVTTOfATrackItsCopyWouldChange(t *testing.T) {
+	tests := []struct {
+		codec     string
+		container string
+	}{
+		{codec: "webvtt", container: "mkv"},
+		{codec: "webvtt", container: "webm"},
+		{codec: "text", container: "mkv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.codec+" in "+tt.container, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+			app.FFmpeg = fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, tt.container, tt.codec)
+			kept := testTrackRef(movieID, sourcePath)
+			kept.AsWebVTT = true
+			keptPath := expectedCachePath(t, app, kept)
+			streamed := testTrackRef(movieID, sourcePath)
+			streamed.ConvertToSubRip = true
+			streamedPath := expectedCachePath(t, app, streamed)
+			writeCachedTrack(t, streamedPath, time.Now())
+
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+
+			if recorder.Code != http.StatusOK || recorder.Body.String() != "WEBVTT\n" {
+				t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+			}
+			content, err := os.ReadFile(keptPath)
+			if err != nil || string(content) != "WEBVTT\n" {
+				t.Fatalf("kept WebVTT = %q, %v", content, err)
+			}
+			requireNoTemporaryFiles(t, filepath.Dir(keptPath))
+
+			app.SubtitleVTTCache.invalidateAll()
+			again := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "?start=1")
+			app.Wait.Wait()
+
+			if again.Code != http.StatusOK || again.Body.String() != "WEBVTT\n" {
+				t.Fatalf("second response = %d %q", again.Code, again.Body.String())
+			}
+			if fake.SubtitleCallCount() != 1 || len(fake.ExtractTrackCalls()) != 0 || len(fake.CachedSubtitleCalls()) != 0 {
+				t.Fatalf("media file conversions %d, Matroska copies %d, copy conversions %d, want one read of the media file and nothing else",
+					fake.SubtitleCallCount(), len(fake.ExtractTrackCalls()), len(fake.CachedSubtitleCalls()))
+			}
+			_, err = os.Stat(streamedPath)
+			must.NoErr(t, err, "the stream's SubRip copy was removed")
+		})
+	}
+}
+
+// A request makes no copy of a mov_text track, but a stream may have left
+// one. The lookup must name it by the same plan as the stream: under
 // another name it would miss the copy and remove it as stale.
 func TestSubtitleWebVTT_ConvertsTheSubRipCopyAStreamLeft(t *testing.T) {
 	app := setupTestApp(t)
@@ -2004,6 +2104,7 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 	tests := []struct {
 		name            string
 		codec           string
+		container       string
 		fake            *fakeFFmpeg
 		prepare         func(t *testing.T, app *Application)
 		wantCopies      int
@@ -2022,15 +2123,23 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 			},
 		},
 		{
-			name:  "codec with no Matroska plan",
-			codec: "dvb_teletext",
+			name:  "track with no stored codec, so no Matroska plan",
+			codec: "",
 			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
 		},
 		{
 			// For mov_text the SubRip in between drops text the direct read keeps.
-			name:  "codec the copy converts to SubRip",
-			codec: "mov_text",
-			fake:  &fakeFFmpeg{extractTrackFunc: copyingTracks},
+			name:      "codec the copy converts to SubRip",
+			codec:     "mov_text",
+			container: "mp4",
+			fake:      &fakeFFmpeg{extractTrackFunc: copyingTracks},
+		},
+		{
+			// Read through the container's index, so nothing is kept.
+			name:      "WebVTT outside Matroska",
+			codec:     "webvtt",
+			container: "mp4",
+			fake:      &fakeFFmpeg{extractTrackFunc: copyingTracks},
 		},
 		{
 			name:  "copy failed",
@@ -2067,7 +2176,11 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 			app.FFmpeg = tt.fake
 			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
-			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", tt.codec)
+			container := tt.container
+			if container == "" {
+				container = "mkv"
+			}
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, container, tt.codec)
 			cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
 			if tt.prepare != nil {
 				tt.prepare(t, app)

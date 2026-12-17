@@ -381,9 +381,14 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	}
 }
 
-func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
+// Image-based tracks, and text codecs Igloo's FFmpeg has no decoder for.
+func TestSubtitleWebVTT_UnsupportedCodecContract(t *testing.T) {
+	codecs := []string{
+		"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", " XSUB ",
+		"hdmv_text_subtitle", "dvb_teletext", "arib_caption",
+	}
 	for _, kind := range []mediaKind{mediaKindMovie, mediaKindEpisode} {
-		for _, codec := range []string{"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", " XSUB "} {
+		for _, codec := range codecs {
 			t.Run(string(kind)+"/"+codec, func(t *testing.T) {
 				app := setupTestApp(t)
 				viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
@@ -405,7 +410,7 @@ func TestSubtitleWebVTT_BitmapContract(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				serveOpenAPIExchange(t, authenticatedRouter(t, app, viewer.ID), operation, req, http.StatusUnsupportedMediaType)
 				if fake.SubtitleCallCount() != 0 {
-					t.Fatal("bitmap reached extraction")
+					t.Fatal("an unsupported codec reached extraction")
 				}
 			})
 		}

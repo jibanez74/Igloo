@@ -65,6 +65,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		{name: "DVD copied", path: fixtures.Matroska, stream: subtitletestutil.MatroskaDVDStream},
 		// The MP4 track pads its gaps with empty samples, which SubRip drops.
 		{name: "mov_text converted", path: fixtures.MP4, stream: subtitletestutil.MP4MovTextStream, convert: true, wantSource: cueStarts},
+		{name: "WebVTT converted", path: fixtures.Matroska, stream: subtitletestutil.MatroskaWebVTTStream, convert: true},
 		{name: "source with a nonzero start", path: fixtures.ShiftedMatroska, stream: subtitletestutil.MatroskaSubRipStream},
 	}
 
