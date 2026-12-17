@@ -237,12 +237,12 @@ type blockingSubtitleFFmpeg struct {
 	canceled atomic.Bool
 }
 
-func (f *blockingSubtitleFFmpeg) ExtractSubtitleAsWebVTT(ctx context.Context, path string, streamIndex int64) ([]byte, error) {
+func (f *blockingSubtitleFFmpeg) ExtractSubtitleAsWebVTT(ctx context.Context, path string, streamIndex int64) ([]byte, string, error) {
 	close(f.started)
 	<-f.release
 	if ctx.Err() != nil {
 		f.canceled.Store(true)
-		return nil, ctx.Err()
+		return nil, "", ctx.Err()
 	}
 	return f.fakeFFmpeg.ExtractSubtitleAsWebVTT(ctx, path, streamIndex)
 }
@@ -426,17 +426,17 @@ type generationSubtitleFFmpeg struct {
 	release [2]chan struct{}
 }
 
-func (f *generationSubtitleFFmpeg) ExtractSubtitleAsWebVTT(ctx context.Context, _ string, _ int64) ([]byte, error) {
+func (f *generationSubtitleFFmpeg) ExtractSubtitleAsWebVTT(ctx context.Context, _ string, _ int64) ([]byte, string, error) {
 	call := int(f.calls.Add(1)) - 1
 	f.started <- call
 	if call < len(f.release) {
 		select {
 		case <-f.release[call]:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, "", ctx.Err()
 		}
 	}
-	return []byte(fmt.Sprintf("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\ngeneration %d\n", call)), nil
+	return []byte(fmt.Sprintf("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\ngeneration %d\n", call)), "", nil
 }
 
 func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {

@@ -804,7 +804,7 @@ func TestSubtitleTrackCache_ARefResolvedBeforeTheFilesInvalidationIsRefused(t *t
 	})
 
 	for name, makeCopy := range map[string]func(*Application, subtitleTrackRef){
-		"a request makes none":              (*Application).copySubtitleTrack,
+		"a request makes none":              func(app *Application, ref subtitleTrackRef) { _, _ = app.copySubtitleTrack(ref) },
 		"a stream past its gate makes none": (*Application).cacheSubtitleTrack,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1464,6 +1464,116 @@ func TestSubtitleWebVTT_KeepsTheWebVTTOfATrackItsCopyWouldChange(t *testing.T) {
 	}
 }
 
+// webVTTReadFFmpeg runs during while the media file is converted to WebVTT,
+// reports diagnostics with the result, and fails the conversion with err when
+// set.
+type webVTTReadFFmpeg struct {
+	*fakeFFmpeg
+	during      func()
+	diagnostics string
+	err         error
+}
+
+func (f *webVTTReadFFmpeg) ExtractSubtitleAsWebVTT(ctx context.Context, path string, streamIndex int64) ([]byte, string, error) {
+	out, _, err := f.fakeFFmpeg.ExtractSubtitleAsWebVTT(ctx, path, streamIndex)
+	if f.during != nil {
+		f.during()
+	}
+	if f.err != nil {
+		return nil, "", f.err
+	}
+	return out, f.diagnostics, err
+}
+
+// The read made to keep a track's WebVTT is of the whole media file. What it
+// converted answers the request even when it cannot be kept; reading the file
+// a second time for the same bytes could double a wait of minutes.
+func TestSubtitleWebVTT_AnswersWithTheWebVTTItCouldNotKeep(t *testing.T) {
+	tests := []struct {
+		name        string
+		prepare     func(t *testing.T, keptPath string)
+		during      func(t *testing.T, sourcePath string)
+		diagnostics string
+	}{
+		// FFmpeg exits 0 with the cues it reached, which may not be all of them.
+		{name: "read cut short", diagnostics: "File ended prematurely"},
+		{
+			name: "larger than the cache allows",
+			prepare: func(t *testing.T, keptPath string) {
+				previous := subtitleTrackCacheMaxBytes
+				subtitleTrackCacheMaxBytes = int64(len("WEBVTT\n"))
+				t.Cleanup(func() { subtitleTrackCacheMaxBytes = previous })
+			},
+		},
+		{
+			name: "its name in the cache cannot be written",
+			prepare: func(t *testing.T, keptPath string) {
+				writeCachedTrack(t, filepath.Join(keptPath, "in the way"), time.Now())
+			},
+		},
+		{
+			name: "source replaced while it was read",
+			during: func(t *testing.T, sourcePath string) {
+				replaceSourceKeepingSizeAndTime(t, sourcePath)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+			fake := &webVTTReadFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, diagnostics: tt.diagnostics}
+			if tt.during != nil {
+				fake.during = func() { tt.during(t, sourcePath) }
+			}
+			app.FFmpeg = fake
+			kept := testTrackRef(movieID, sourcePath)
+			kept.AsWebVTT = true
+			keptPath := expectedCachePath(t, app, kept)
+			if tt.prepare != nil {
+				tt.prepare(t, keptPath)
+			}
+
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+
+			if recorder.Code != http.StatusOK || recorder.Body.String() != "WEBVTT\n" {
+				t.Fatalf("response = %d %q", recorder.Code, recorder.Body.String())
+			}
+			if fake.SubtitleCallCount() != 1 {
+				t.Fatalf("media file conversions = %d, want the one read answer the request", fake.SubtitleCallCount())
+			}
+			if app.cachedSubtitleTrack(resolvedNow(app, kept)) != "" {
+				t.Fatal("WebVTT that could not be kept is served from the cache")
+			}
+			requireNoTemporaryFiles(t, filepath.Dir(keptPath))
+		})
+	}
+}
+
+// The direct read would run the same conversion on the same file.
+func TestSubtitleWebVTT_AFailedConversionToKeepIsNotRunAgain(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	fake := &webVTTReadFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, err: errors.New("Invalid data found when processing input")}
+	app.FFmpeg = fake
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	kept := testTrackRef(movieID, sourcePath)
+	kept.AsWebVTT = true
+	keptPath := expectedCachePath(t, app, kept)
+
+	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	must.Status(t, recorder, http.StatusInternalServerError)
+	if fake.SubtitleCallCount() != 1 {
+		t.Fatalf("media file conversions = %d, want 1", fake.SubtitleCallCount())
+	}
+	requireNoFile(t, keptPath)
+	requireNoTemporaryFiles(t, filepath.Dir(keptPath))
+}
+
 // A request makes no copy of a mov_text track, but a stream may have left
 // one. The lookup must name it by the same plan as the stream: under
 // another name it would miss the copy and remove it as stale.
@@ -1756,7 +1866,7 @@ func TestCopySubtitleTrack_DoesNotJoinACopyThatWillBeRefused(t *testing.T) {
 		name     string
 		makeCopy func(*Application, subtitleTrackRef)
 	}{
-		{name: "a request's copy", makeCopy: (*Application).copySubtitleTrack},
+		{name: "a request's copy", makeCopy: func(app *Application, ref subtitleTrackRef) { _, _ = app.copySubtitleTrack(ref) }},
 		// The second takes the slot the first, a small source, left free.
 		{name: "a scheduled copy", makeCopy: (*Application).cacheSubtitleTrack},
 	}

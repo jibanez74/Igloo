@@ -37,6 +37,30 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
+### A subtitle track copy made from a read cut short is kept
+
+Found by the council review of the subtitle fixes on 2026-12-17 and not seen in a library. FFmpeg
+exits 0 when its input ends early: Igloo's build logs `File ended prematurely` and writes the
+packets it reached. `extractSubtitleTrackToCache` (`server/cmd/api/subtitle_track_cache.go`)
+publishes a Matroska copy on that exit code alone, so such a copy lacks the cues past the break,
+and streams and WebVTT requests use it for as long as the source keeps its size, times and inode.
+For a file that really is truncated the copy holds all there is. The case that matters is a read
+that fails part-way on a network share and would succeed later, which is not measured: no test
+here makes a read fail mid-file. Kept WebVTT is not affected, since the request does not keep
+output from a run that logged an error. Fix: do the same for Matroska copies, and weigh that a
+file which logs an error on every read would then be copied again for each stream.
+
+### WebVTT cues with a literal `<` lose text in the browser
+
+Measured with Igloo's FFmpeg and Chromium on 2026-12-17, during the council review of the
+subtitle fixes; not seen in a library. FFmpeg's WebVTT encoder writes cue text as it decoded it
+and does not escape `<` or `&`. A SubRip cue reading `1 < 2 & 3 > 2` comes out of `web.vtt`
+unchanged, and a `<track>` then takes `< 2 & 3 >` for a tag and shows `1  2`. A WebVTT track in
+Matroska whose cue reads `I &lt;3 you &gt; everybody` comes out as `I <3 you > everybody` and
+shows as `I  everybody`. Markup FFmpeg writes on purpose (`<i>`, `<b>`, `<u>`) cannot be told
+from literal text once it is in the output, so the fix belongs where the cue is encoded: escape
+text in the WebVTT encoder of the `igloo-ffmpeg` build.
+
 ### The web client offers subtitle tracks the server cannot decode
 
 Read from the code by the council review of the subtitle fixes on 2026-12-17 and not seen in a

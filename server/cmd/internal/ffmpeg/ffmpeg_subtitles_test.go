@@ -25,8 +25,11 @@ printf '%s\n' 'WEBVTT' '' '00:00.000 --> 00:01.000' 'hello\hworld'
 	f := &ffmpeg{bin: script}
 	sourcePath := filepath.Join(t.TempDir(), "movie source.mkv")
 
-	output, err := f.ExtractSubtitleAsWebVTT(context.Background(), sourcePath, 7)
+	output, diagnostics, err := f.ExtractSubtitleAsWebVTT(context.Background(), sourcePath, 7)
 	must.NoErr(t, err, "ExtractSubtitleAsWebVTT")
+	if diagnostics != "" {
+		t.Fatalf("diagnostics = %q for a run that logged nothing", diagnostics)
+	}
 	if !strings.HasPrefix(string(output), "WEBVTT") {
 		t.Fatalf("output = %q, want WebVTT", output)
 	}
@@ -41,6 +44,23 @@ printf '%s\n' 'WEBVTT' '' '00:00.000 --> 00:01.000' 'hello\hworld'
 	requireArgumentValue(t, args, "-f", "webvtt")
 	if args[len(args)-1] != "pipe:1" {
 		t.Fatalf("last argument = %q, want pipe:1", args[len(args)-1])
+	}
+}
+
+// FFmpeg exits 0 on a file that ends early, with the cues read so far.
+func TestExtractSubtitleAsWebVTTReportsWhatARunThatEndedWellLogged(t *testing.T) {
+	body := "printf '%s\\n' 'WEBVTT' '' '00:00.000 --> 00:01.000' 'first'\nprintf '%s\\n' 'File ended prematurely' >&2\n"
+	script := fakebin.Write(t, "fake ffmpeg", body)
+	f := &ffmpeg{bin: script}
+
+	output, diagnostics, err := f.ExtractSubtitleAsWebVTT(context.Background(), "/movie.mkv", 2)
+
+	must.NoErr(t, err, "ExtractSubtitleAsWebVTT")
+	if !strings.Contains(string(output), "first") {
+		t.Fatalf("output = %q, want the cues read", output)
+	}
+	if diagnostics != "File ended prematurely" {
+		t.Fatalf("diagnostics = %q", diagnostics)
 	}
 }
 
@@ -59,7 +79,7 @@ func TestExtractSubtitleAsWebVTTReportsNonzeroExit(t *testing.T) {
 			script := fakebin.Write(t, "fake ffmpeg", tt.body)
 			f := &ffmpeg{bin: script}
 
-			_, err := f.ExtractSubtitleAsWebVTT(context.Background(), "/movie.mkv", 2)
+			_, _, err := f.ExtractSubtitleAsWebVTT(context.Background(), "/movie.mkv", 2)
 			if err == nil {
 				t.Fatal("expected subtitle extraction error")
 			}
@@ -80,7 +100,7 @@ func TestExtractSubtitleAsWebVTTBoundsDiagnosticTailOnUTF8Boundary(t *testing.T)
 	script := fakebin.Write(t, "fake ffmpeg", body)
 	f := &ffmpeg{bin: script}
 
-	_, err := f.ExtractSubtitleAsWebVTT(context.Background(), "/movie.mkv", 1)
+	_, _, err := f.ExtractSubtitleAsWebVTT(context.Background(), "/movie.mkv", 1)
 	if err == nil {
 		t.Fatal("expected subtitle extraction error")
 	}
@@ -112,7 +132,7 @@ func TestExtractSubtitleAsWebVTTCancellationTerminatesProcess(t *testing.T) {
 	results := make(chan subtitleResult, 1)
 
 	go func() {
-		output, err := f.ExtractSubtitleAsWebVTT(ctx, "/movie with spaces.mkv", 3)
+		output, _, err := f.ExtractSubtitleAsWebVTT(ctx, "/movie with spaces.mkv", 3)
 		results <- subtitleResult{output: output, err: err}
 	}()
 

@@ -222,7 +222,12 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
-		app.copySubtitleTrack(ref)
+		converted, err := app.copySubtitleTrack(ref)
+		// WebVTT converted to be kept is the answer even if it could not be kept,
+		// and reading the media file again would only repeat its failure.
+		if converted != nil || err != nil {
+			return converted, err
+		}
 		cachePath = app.cachedSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
@@ -250,7 +255,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
 			"track", ref.String(), "error", err)
 	}
-	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	return out, err
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

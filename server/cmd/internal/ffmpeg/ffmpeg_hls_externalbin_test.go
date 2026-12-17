@@ -124,7 +124,7 @@ func TestExternalFFmpegCPUHLSRemuxAndSubtitles(t *testing.T) {
 		must.NoErr(t, err, "write subtitle source")
 		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 		defer cancel()
-		output, extractErr := f.ExtractSubtitleAsWebVTT(ctx, subtitlePath, 0)
+		output, _, extractErr := f.ExtractSubtitleAsWebVTT(ctx, subtitlePath, 0)
 		must.NoErr(t, extractErr, "ExtractSubtitleAsWebVTT")
 		if !strings.HasPrefix(string(output), "WEBVTT") || !strings.Contains(string(output), "Igloo subtitle") {
 			t.Fatalf("real subtitle output = %q", output)

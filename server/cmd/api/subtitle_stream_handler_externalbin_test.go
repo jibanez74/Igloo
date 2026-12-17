@@ -173,7 +173,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	for _, track := range webVTTTracks {
 		t.Run(track.name, func(t *testing.T) {
 			const startSec = 3.5
-			unshifted, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
+			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
 			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
 			if !bytes.Contains(fromMediaFile, []byte("-->")) || !bytes.Contains(fromMediaFile, []byte(track.wantCue)) {

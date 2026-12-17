@@ -81,12 +81,14 @@ func (s *subtitleStderr) String() string {
 }
 
 // streamIndex is the absolute ffprobe index, not an ordinal; the caller must
-// reject bitmap codecs.
+// reject bitmap codecs. diagnostics is what FFmpeg logged in a run that ended
+// well: it exits 0 on a file that ends early or cannot be read on, so WebVTT
+// that comes with diagnostics may be missing cues.
 func (f *ffmpeg) ExtractSubtitleAsWebVTT(
 	ctx context.Context,
 	sourcePath string,
 	streamIndex int64,
-) ([]byte, error) {
+) (vtt []byte, diagnostics string, err error) {
 	args := []string{
 		"-v", "error",
 		"-i", sourcePath,
@@ -113,10 +115,11 @@ func (f *ffmpeg) ExtractCachedSubtitleAsWebVTT(ctx context.Context, cachePath st
 		args = append(args, "-output_ts_offset", strconv.FormatFloat(-sourceStartSec, 'f', 6, 64))
 	}
 	args = append(args, "-c:s", "webvtt", "-f", "webvtt", "pipe:1")
-	return f.runSubtitleWebVTT(ctx, args)
+	vtt, _, err := f.runSubtitleWebVTT(ctx, args)
+	return vtt, err
 }
 
-func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) ([]byte, error) {
+func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []byte, diagnostics string, err error) {
 	// Not f.run: the whole stderr is kept, so commandError trims it before taking
 	// its tail.
 	cmd := exec.CommandContext(ctx, f.bin, args...)
@@ -124,14 +127,14 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) ([]byte, 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if err != nil {
-		return nil, commandError("ffmpeg subtitle extraction failed", ctx, err, stderr.String())
+		return nil, "", commandError("ffmpeg subtitle extraction failed", ctx, err, stderr.String())
 	}
 
 	out := stdout.Bytes()
 	out = bytes.ReplaceAll(out, []byte(`\h`), []byte(" "))
-	return out, nil
+	return out, stderrTail(stderr.String()), nil
 }
 
 func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStreamParams) (SubtitleStream, error) {
@@ -230,6 +233,14 @@ func commandError(action string, ctx context.Context, err error, stderr string) 
 	if contextErr != nil {
 		commandErr = contextErr
 	}
+	tail := stderrTail(stderr)
+	if tail != "" {
+		return fmt.Errorf("%s: %w: %s", action, commandErr, tail)
+	}
+	return fmt.Errorf("%s: %w", action, commandErr)
+}
+
+func stderrTail(stderr string) string {
 	tail := strings.TrimSpace(stderr)
 	if len(tail) > stderrTailBytes {
 		tail = tail[len(tail)-stderrTailBytes:]
@@ -237,8 +248,5 @@ func commandError(action string, ctx context.Context, err error, stderr string) 
 	for len(tail) > 0 && tail[0]&0xC0 == 0x80 {
 		tail = tail[1:]
 	}
-	if tail != "" {
-		return fmt.Errorf("%s: %w: %s", action, commandErr, tail)
-	}
-	return fmt.Errorf("%s: %w", action, commandErr)
+	return tail
 }
