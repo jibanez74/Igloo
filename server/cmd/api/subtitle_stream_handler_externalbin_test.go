@@ -139,7 +139,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 
 	// The first request makes the track's copy and converts it; the next,
 	// with the WebVTT cache emptied, converts the copy it finds. Both must
-	// match what the media file itself converts to.
+	// match what the media file itself converts to, with its text escaped as
+	// the route sends it.
 	webVTTTracks := []struct {
 		name       string
 		movieID    int64
@@ -175,10 +176,10 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			const startSec = 3.5
 			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
-			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
-			if !bytes.Contains(fromMediaFile, []byte("-->")) || !bytes.Contains(fromMediaFile, []byte(track.wantCue)) {
-				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, fromMediaFile)
+			if !bytes.Contains(unshifted, []byte("-->")) || !bytes.Contains(unshifted, []byte(track.wantCue)) {
+				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, unshifted)
 			}
+			fromMediaFile := helpers.ShiftWebVTT(helpers.EscapeWebVTTText(unshifted), startSec)
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {

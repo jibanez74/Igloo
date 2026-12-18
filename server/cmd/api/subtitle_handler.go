@@ -309,5 +309,5 @@ func parseSubtitleStartSec(r *http.Request) (float64, error) {
 func writeSubtitleWebVTT(w http.ResponseWriter, vtt []byte, startSec float64) {
 	w.Header().Set("Content-Type", subtitleWebVTTContentType)
 	w.Header().Set("Cache-Control", "no-cache")
-	_ = helpers.WriteBody(w, http.StatusOK, helpers.ShiftWebVTT(vtt, startSec))
+	_ = helpers.WriteBody(w, http.StatusOK, helpers.ShiftWebVTT(helpers.EscapeWebVTTText(vtt), startSec))
 }

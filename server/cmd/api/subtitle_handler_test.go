@@ -82,6 +82,45 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 	}
 }
 
+// FFmpeg writes a "<" that was text in the source as it is, and a browser reads
+// it as the start of a tag: "1 < 2 > 0" would show as "1  0".
+func TestSubtitleWebVTT_EscapesTextABrowserWouldReadAsATag(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	app.FFmpeg = &fakeFFmpeg{}
+
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
+
+	converted := "WEBVTT\n\n00:10:05.000 --> 00:10:07.000\n<i>1 < 2</i> > 0\n"
+	cacheKey := helpers.SubtitleCacheKey("movie", movieID, 2)
+	app.SubtitleVTTCache.entries.Set(cacheKey, []byte(converted), subtitleCacheTTL)
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{name: "as converted", query: "", want: "WEBVTT\n\n00:10:05.000 --> 00:10:07.000\n<i>1 &lt; 2</i> > 0\n"},
+		{name: "shifted onto a session", query: "?start=600", want: "WEBVTT\n\n00:00:05.000 --> 00:00:07.000\n<i>1 &lt; 2</i> > 0\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", tt.query)
+
+			must.Status(t, recorder, http.StatusOK)
+			if recorder.Body.String() != tt.want {
+				t.Fatalf("body = %q, want %q", recorder.Body.String(), tt.want)
+			}
+		})
+	}
+
+	kept, _ := app.SubtitleVTTCache.get(cacheKey)
+	if string(kept) != converted {
+		t.Fatalf("cache holds %q, want the conversion as FFmpeg wrote it", kept)
+	}
+}
+
 // A film's cues are sent compressed to a client that accepts gzip, shifted or
 // not, and unchanged to one that does not.
 func TestSubtitleWebVTT_CompressesCuesForClientsThatAcceptGzip(t *testing.T) {

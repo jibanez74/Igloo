@@ -51,16 +51,15 @@ request does not keep output from a run that logged an error. Fix: do the same f
 copies, and weigh that a file which logs an error on every read would then be copied again for
 each stream.
 
-### WebVTT cues with a literal `<` lose text in the browser
+### FFmpeg's SubRip decoder drops cue text between `<` and `>`
 
-Measured with Igloo's FFmpeg and Chromium on 2026-12-17, during the council review of the
-subtitle fixes; not seen in a library. FFmpeg's WebVTT encoder writes cue text as it decoded it
-and does not escape `<` or `&`. A SubRip cue reading `1 < 2 & 3 > 2` comes out of `web.vtt`
-unchanged, and a `<track>` then takes `< 2 & 3 >` for a tag and shows `1  2`. A WebVTT track in
-Matroska whose cue reads `I &lt;3 you &gt; everybody` comes out as `I <3 you > everybody` and
-shows as `I  everybody`. Markup FFmpeg writes on purpose (`<i>`, `<b>`, `<u>`) cannot be told
-from literal text once it is in the output, so the fix belongs where the cue is encoded: escape
-text in the WebVTT encoder of the `igloo-ffmpeg` build.
+Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. A SubRip cue reading
+`I <3 you > all` comes out of `web.vtt` as `I  all`, and `x <y> z` as `x  z`: FFmpeg's SubRip
+decoder takes any `<...>` span for an HTML tag and drops the ones it does not know, before the
+server sees the text. A `<` with no `>` after it on the line survives and is escaped by the
+server, as is every `<` from an ASS or WebVTT track. The subtitle stream is not affected, since
+it carries the SubRip packets as they are. Fix: keep unknown tags as text in the SubRip decoder
+of the `igloo-ffmpeg` build.
 
 ### The web client offers subtitle tracks the server cannot decode
 
