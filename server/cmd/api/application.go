@@ -142,7 +142,8 @@ type Application struct {
 	// entry is never dropped, since work begun before it would then count as
 	// current. Removing holds directories an invalidation is still removing;
 	// their copies are neither served nor made. CutShort holds, by the name
-	// of a copy not kept because FFmpeg complained reading it, its size.
+	// of a Matroska copy not kept because FFmpeg complained reading the
+	// file, its size, until the copy is kept or the file invalidated.
 	SubtitleTrackCacheMu            sync.Mutex
 	SubtitleTrackCacheSequence      uint64
 	SubtitleTrackCacheMovedAt       uint64

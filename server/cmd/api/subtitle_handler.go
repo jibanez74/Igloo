@@ -223,14 +223,16 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
+	var unkept []byte
 	if makeCopy {
-		converted, err := app.copySubtitleTrack(ref)
+		read, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
 		// and reading the media file again would only repeat its failure.
-		answered := converted != nil || err != nil
+		answered := read.WebVTT != nil || err != nil
 		if answered {
-			return converted, err
+			return read.WebVTT, err
 		}
+		unkept = read.Unkept
 		cachePath = app.cachedSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
@@ -258,8 +260,38 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
 			"track", ref.String(), "error", err)
 	}
+	convertUnkept := cachePath == "" && unkept != nil
+	if convertUnkept {
+		out, err := app.convertUnkeptSubtitleTrack(ctx, ref, unkept)
+		if err == nil {
+			return out, nil
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		app.Logger.Warn("subtitle track copy that was not kept could not be converted; reading the media file",
+			"track", ref.String(), "error", err)
+	}
 	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 	return out, err
+}
+
+// unkept is a copy the track cache made and refused, converted as a kept one
+// would be. FFmpeg reads a file, so it is written out for the conversion.
+func (app *Application) convertUnkeptSubtitleTrack(ctx context.Context, ref subtitleTrackRef, unkept []byte) ([]byte, error) {
+	temp, err := os.CreateTemp("", "igloo-subtitle-*.mkv")
+	if err != nil {
+		return nil, err
+	}
+	tempPath := temp.Name()
+	defer func() { _ = os.Remove(tempPath) }()
+	_, err = temp.Write(unkept)
+	closeErr := temp.Close()
+	err = errors.Join(err, closeErr)
+	if err != nil {
+		return nil, err
+	}
+	return app.convertCachedSubtitleToWebVTT(ctx, ref, tempPath)
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

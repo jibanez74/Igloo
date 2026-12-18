@@ -179,7 +179,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			const startSec = 3.5
 			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
-			if !bytes.Contains(unshifted, []byte("-->")) || !bytes.Contains(unshifted, []byte(track.wantCue)) {
+			hasCue := bytes.Contains(unshifted, []byte("-->")) && bytes.Contains(unshifted, []byte(track.wantCue))
+			if !hasCue {
 				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, unshifted)
 			}
 			fromMediaFile := helpers.ShiftWebVTT(helpers.EscapeWebVTTText(unshifted), startSec)
@@ -188,7 +189,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
 			}
-			if !bytes.Contains(fromNewCopy, []byte(track.wantSent)) {
+			sentEscaped := bytes.Contains(fromNewCopy, []byte(track.wantSent))
+			if !sentEscaped {
 				t.Fatalf("no cue sent as %q:\n%s", track.wantSent, fromNewCopy)
 			}
 			published := app.cachedSubtitleTrack(track.ref)
@@ -203,6 +205,40 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	// FFmpeg exits 0 on a file that ends early and logs that it did. The copy
+	// of such a read is not kept, yet answers the request that made it; the
+	// next read gives as many bytes, and its copy is kept.
+	t.Run("a file that ends early is copied once its read repeats", func(t *testing.T) {
+		whole, readErr := os.ReadFile(fixtures.Matroska)
+		must.NoErr(t, readErr, "read the fixture")
+		truncated := filepath.Join(t.TempDir(), "truncated.mkv")
+		must.NoErr(t, os.WriteFile(truncated, whole[:len(whole)*2/3], 0o600), "write the truncated file")
+		truncatedID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, truncated, "mkv")
+		insertTestSubtitle(t, app, truncatedID, subtitletestutil.MatroskaSubRipStream, "subrip", "spa")
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: truncatedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: truncated}
+		vttPath := fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", truncatedID)
+
+		fromUnkeptCopy := get(t, vttPath)
+
+		hasCue := bytes.Contains(fromUnkeptCopy, []byte("-->"))
+		if !hasCue {
+			t.Fatalf("no cues from the file that ends early:\n%s", fromUnkeptCopy)
+		}
+		if app.cachedSubtitleTrack(resolvedNow(app, ref)) != "" {
+			t.Fatal("the first read of a file that ends early left a copy")
+		}
+
+		app.SubtitleVTTCache.entries.Flush()
+		fromKeptCopy := get(t, vttPath)
+
+		if !bytes.Equal(fromKeptCopy, fromUnkeptCopy) {
+			t.Fatalf("WebVTT differs:\nfirst read:\n%s\nsecond read:\n%s", fromUnkeptCopy, fromKeptCopy)
+		}
+		if app.cachedSubtitleTrack(resolvedNow(app, ref)) == "" {
+			t.Fatal("the second read, which gave as much, left no copy")
+		}
+	})
 }
 
 func requireTimesNear(t *testing.T, label string, got []float64, want []float64) {

@@ -109,16 +109,12 @@ func TestSubtitleWebVTT_EscapesTextABrowserWouldReadAsATag(t *testing.T) {
 			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", tt.query)
 
 			must.Status(t, recorder, http.StatusOK)
-			if recorder.Body.String() != tt.want {
-				t.Fatalf("body = %q, want %q", recorder.Body.String(), tt.want)
-			}
+			must.Eq(t, "body", recorder.Body.String(), tt.want)
 		})
 	}
 
 	kept, _ := app.SubtitleVTTCache.get(cacheKey)
-	if string(kept) != converted {
-		t.Fatalf("cache holds %q, want the conversion as FFmpeg wrote it", kept)
-	}
+	must.Eq(t, "cached conversion, as FFmpeg wrote it", string(kept), converted)
 }
 
 // A film's cues are sent compressed to a client that accepts gzip, shifted or

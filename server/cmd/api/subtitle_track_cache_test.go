@@ -1631,13 +1631,11 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 	const cutShort = "File ended prematurely"
 	tests := []struct {
 		name string
-		// replaceBefore is the read before which the source is swapped for
-		// another file of the same size and times, and removeBefore the one
-		// before which the kept copy is deleted.
-		replaceBefore int
-		removeBefore  int
-		reads         []loggedRead
-		wantKept      []bool
+		// before runs ahead of the read numbered beforeRead, counted from 0.
+		beforeRead int
+		before     func(t *testing.T, app *Application, ref subtitleTrackRef)
+		reads      []loggedRead
+		wantKept   []bool
 	}{
 		{
 			name:     "a whole read",
@@ -1660,17 +1658,43 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			wantKept: []bool{false, false, false, true},
 		},
 		{
-			name:          "another file under the same path starts again",
-			replaceBefore: 1,
-			reads:         []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:      []bool{false, false, true},
+			name:       "another file under the same path starts again",
+			beforeRead: 1,
+			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
+			},
+			reads:    []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, false, true},
 		},
 		{
 			// The whole read between them is what the first is compared with no more.
-			name:         "cut short again after a whole copy was lost",
-			removeBefore: 2,
-			reads:        []loggedRead{{"half", cutShort}, {output: "every cue"}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:     []bool{false, true, false, true},
+			name:       "cut short again after a whole copy was lost",
+			beforeRead: 2,
+			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				must.NoErr(t, os.Remove(expectedCachePath(t, app, ref)), "remove the kept copy")
+			},
+			reads:    []loggedRead{{"half", cutShort}, {output: "every cue"}, {"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, true, false, true},
+		},
+		{
+			name:       "a file the scanner invalidated starts again",
+			beforeRead: 1,
+			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+				app.Wait.Wait()
+			},
+			reads:    []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, false, true},
+		},
+		{
+			name:       "a cache that was removed starts again",
+			beforeRead: 1,
+			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
+				app.removeSubtitleTrackCacheRoot(app.hlsTranscodeRoot())
+				app.Wait.Wait()
+			},
+			reads:    []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, false, true},
 		},
 	}
 	forms := []struct {
@@ -1692,34 +1716,30 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 				ref.AsWebVTT = form.asWebVTT
 
 				for read, wantKept := range tt.wantKept {
-					replaced := tt.replaceBefore != 0 && read == tt.replaceBefore
-					if replaced {
-						replaceSourceKeepingSizeAndTime(t, sourcePath)
-					}
-					removed := tt.removeBefore != 0 && read == tt.removeBefore
-					if removed {
-						must.NoErr(t, os.Remove(expectedCachePath(t, app, ref)), "remove the kept copy")
+					runsBefore := tt.before != nil && read == tt.beforeRead
+					if runsBefore {
+						tt.before(t, app, ref)
 					}
 					logged := tt.reads[read].diagnostics != ""
 					if form.asWebVTT {
 						wantKept = !logged
 					}
 
-					vtt, err := app.copySubtitleTrack(resolvedNow(app, ref))
+					got, err := app.copySubtitleTrack(resolvedNow(app, ref))
 
 					must.NoErr(t, err, "copySubtitleTrack")
 					// A request waiting on the read is answered from it, kept or
-					// not; a Matroska copy that is kept is converted by the caller.
-					wantVTT := ""
+					// not: with its WebVTT, or with the Matroska copy that was not
+					// kept. A copy that is kept is there for the request to convert.
+					wantVTT, wantUnkept := "", ""
 					switch {
 					case form.asWebVTT:
 						wantVTT = tt.reads[read].output
 					case !wantKept:
-						wantVTT = "WEBVTT\n\nNOTE from the cached track\n"
+						wantUnkept = tt.reads[read].output
 					}
-					if string(vtt) != wantVTT {
-						t.Fatalf("read %d answered %q, want %q", read+1, vtt, wantVTT)
-					}
+					must.Eq(t, fmt.Sprintf("WebVTT of read %d", read+1), string(got.WebVTT), wantVTT)
+					must.Eq(t, fmt.Sprintf("unkept copy of read %d", read+1), string(got.Unkept), wantUnkept)
 					kept := app.cachedSubtitleTrack(resolvedNow(app, ref)) != ""
 					if kept != wantKept {
 						t.Fatalf("after read %d kept = %v, want %v", read+1, kept, wantKept)
@@ -1733,7 +1753,8 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 
 // The copy a WebVTT request makes is of the whole media file. When FFmpeg
 // logged an error reading it the copy is not kept, and the request converts it
-// all the same instead of reading the file a second time.
+// all the same instead of reading the file a second time. A scheduled copy of
+// the same read, which no viewer waits on, converts nothing.
 func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
@@ -1758,6 +1779,20 @@ func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 		t.Fatal("a copy from a read FFmpeg complained about was kept")
 	}
 	requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
+	converted := fake.CachedSubtitleCalls()[0]
+	_, statErr := os.Stat(converted)
+	if !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("the file written for the conversion was left at %s (stat error %v)", converted, statErr)
+	}
+
+	// The media file has changed size since, so this read is compared with none.
+	must.NoErr(t, os.WriteFile(sourcePath, []byte("another version of the media file"), 0o644), "rewrite the source")
+	app.cacheSubtitleTrack(resolvedNow(app, ref))
+
+	copies, conversions = len(fake.ExtractTrackCalls()), len(fake.CachedSubtitleCalls())
+	if copies != 2 || conversions != 1 {
+		t.Fatalf("after a scheduled copy: copies %d, copy conversions %d, want 2 and 1", copies, conversions)
+	}
 }
 
 // replacedSourceFFmpeg holds the first conversion until a second one starts,
@@ -1814,13 +1849,14 @@ func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T
 	app.FFmpeg = fake
 	beforeReplacement := make(chan []byte, 1)
 	go func() {
-		vtt, _ := app.copySubtitleTrack(ref)
-		beforeReplacement <- vtt
+		read, _ := app.copySubtitleTrack(ref)
+		beforeReplacement <- read.WebVTT
 	}()
 	fake.waitForFirst(t)
 	replaceSourceKeepingSizeAndTime(t, sourcePath)
 
-	got, err := app.copySubtitleTrack(ref)
+	read, err := app.copySubtitleTrack(ref)
+	got := read.WebVTT
 
 	must.NoErr(t, err)
 	first := <-beforeReplacement
@@ -1998,7 +2034,8 @@ func TestCopySubtitleTrack_ReadsTheFileItsPathLedToWhenTheCopyBegan(t *testing.T
 		after:      func() { pointAt(asked) },
 	}
 
-	vtt, err := app.copySubtitleTrack(ref)
+	read, err := app.copySubtitleTrack(ref)
+	vtt := read.WebVTT
 
 	must.NoErr(t, err)
 	if !strings.HasSuffix(string(vtt), "media bytes") {
