@@ -10,7 +10,10 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/ffmpeg/subtitletestutil"
@@ -253,6 +256,64 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 			t.Fatalf("copies of the truncated file are %d and %d bytes, of the whole file %d: want the same twice, and less",
 				firstSize, secondSize, wholeSize)
 		}
+	})
+
+	// A decoder complains on every read of a file whose video is damaged
+	// while FFmpeg probes it, and the subtitle packets come through whole:
+	// such a read is no cut-short one, or its copy would never be kept.
+	t.Run("a damaged video stream converts and copies without diagnostics", func(t *testing.T) {
+		// ffprobe writes the fields in its own order, so they are read by name.
+		probe, probeErr := exec.Command(ffprobePath, "-v", "error", "-select_streams", "v:0",
+			"-show_entries", "packet=pos,size", "-of", "default=noprint_wrappers=1", "-read_intervals", "%+#1", fixtures.Matroska).Output()
+		must.NoErr(t, probeErr, "find the first video packet")
+		packet := map[string]int{}
+		for _, field := range strings.Fields(string(probe)) {
+			name, value, _ := strings.Cut(field, "=")
+			number, parseErr := strconv.Atoi(value)
+			must.NoErr(t, parseErr, "packet "+name)
+			packet[name] = number
+		}
+		pos, size := packet["pos"], packet["size"]
+		if size == 0 {
+			t.Fatalf("ffprobe gave no first video packet: %q", probe)
+		}
+		media, readErr := os.ReadFile(fixtures.Matroska)
+		must.NoErr(t, readErr, "read the fixture")
+		damagedAt := pos + size/2
+		copy(media[damagedAt:damagedAt+24], bytes.Repeat([]byte{0xff}, 24))
+		damaged := filepath.Join(t.TempDir(), "damaged video.mkv")
+		must.NoErr(t, os.WriteFile(damaged, media, 0o600), "write the damaged file")
+		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+		defer cancel()
+		var stderr bytes.Buffer
+		check := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", damaged,
+			"-map", fmt.Sprintf("0:%d", subtitletestutil.MatroskaWebVTTStream), "-c:s", "webvtt", "-f", "webvtt", "pipe:1")
+		check.Stderr = &stderr
+		must.NoErr(t, check.Run(), "read the damaged file")
+		if !strings.Contains(stderr.String(), "[h264 @") {
+			t.Fatalf("the decoder said nothing of the damage, so this proves nothing: %q", stderr.String())
+		}
+
+		fromWhole, _, wholeErr := f.ExtractSubtitleAsWebVTT(ctx, fixtures.Matroska, subtitletestutil.MatroskaWebVTTStream)
+		must.NoErr(t, wholeErr, "convert the whole file")
+		fromDamaged, diagnostics, err := f.ExtractSubtitleAsWebVTT(ctx, damaged, subtitletestutil.MatroskaWebVTTStream)
+		must.NoErr(t, err, "convert the damaged file")
+		must.Eq(t, "WebVTT of the damaged file", string(fromDamaged), string(fromWhole))
+		must.Eq(t, "diagnostics converting it", diagnostics, "")
+		copySize := func(sourcePath string) (int64, string) {
+			copyPath := filepath.Join(t.TempDir(), "track.tmp")
+			copyDiagnostics, copyErr := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+				SourcePath: sourcePath, StreamIndex: subtitletestutil.MatroskaWebVTTStream, OutputPath: copyPath,
+			})
+			must.NoErr(t, copyErr, "copy the track of "+sourcePath)
+			info, statErr := os.Stat(copyPath)
+			must.NoErr(t, statErr)
+			return info.Size(), copyDiagnostics
+		}
+		wholeSize, _ := copySize(fixtures.Matroska)
+		damagedSize, diagnostics := copySize(damaged)
+		must.Eq(t, "diagnostics copying it", diagnostics, "")
+		must.Eq(t, "bytes of its copy", damagedSize, wholeSize)
 	})
 
 	t.Run("a copy that reaches its size cap is reported by its size", func(t *testing.T) {

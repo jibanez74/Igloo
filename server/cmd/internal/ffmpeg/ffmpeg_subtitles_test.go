@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -422,5 +423,83 @@ printf '%s\n' 'WEBVTT' '' '00:01.000 --> 00:02.000' 'a\hb'
 				t.Fatalf("args = %q, want %q", args, want)
 			}
 		})
+	}
+}
+
+// Lines as the pinned FFmpeg logs them at -v error: from a truncated file, a
+// read error, zeroed bytes, and an MKV whose video was damaged near its start,
+// whose decoder complains while FFmpeg probes it and whose subtitles come
+// through whole.
+func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
+	const (
+		ended     = "[in#0/matroska,webm @ 0x5909ed5d6d40] File ended prematurely\n"
+		readError = "[in#0/matroska,webm @ 0x5f9c20b9ad40] Read error\n" +
+			"[in#0/matroska,webm @ 0x5f9c20b9a9c0] Error during demuxing: Input/output error\n"
+		zeroed  = "[in#0/matroska,webm @ 0x6486242afd40] 0x00 at pos 59102265 (0x385d439) invalid as first byte of an EBML number\n"
+		decoder = "[h264 @ 0x57054b64cbc0] left block unavailable for requested intra mode\n" +
+			"[h264 @ 0x57054b64cbc0] error while decoding MB 0 12\n"
+		repeated = "    Last message repeated 3 times\n"
+	)
+	tests := []struct {
+		name   string
+		stderr string
+		want   string
+	}{
+		{name: "a whole read", stderr: "", want: ""},
+		{name: "a file that ends early", stderr: ended, want: strings.TrimSpace(ended)},
+		{name: "a read error", stderr: readError, want: strings.TrimSpace(readError)},
+		{name: "bytes the demuxer cannot read", stderr: zeroed, want: strings.TrimSpace(zeroed)},
+		{name: "a damaged video stream", stderr: decoder + repeated + decoder, want: ""},
+		{name: "a damaged video stream, then a file that ends early", stderr: decoder + ended + decoder, want: strings.TrimSpace(ended)},
+		{name: "a repeat of a line about the file", stderr: ended + repeated, want: strings.TrimSpace(ended + repeated)},
+		{
+			name:   "a write that failed",
+			stderr: "[out#0/matroska @ 0x55d0c2a1b2c0] Error writing trailer: No space left on device\n",
+			want:   "[out#0/matroska @ 0x55d0c2a1b2c0] Error writing trailer: No space left on device",
+		},
+		{
+			// The same on every read: reading the file again brings no cue back.
+			name: "a cue the subtitle decoder cannot read",
+			stderr: "[webvtt @ 0x5b1c7e0d9a40] Invalid UTF-8 in decoded subtitles text; maybe missing -sub_charenc option\n" +
+				"[sist#0:4/webvtt @ 0x5b1c7e0d6c80] Error decoding subtitles: Invalid data found when processing input\n",
+			want: "",
+		},
+		{
+			// A decoder's message with no line end, and the demuxer's after it.
+			name:   "a read that ended early, written after a decoder's message",
+			stderr: decoder + "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)\n",
+			want:   "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)",
+		},
+		{
+			name:   "a sample the MP4 reader could not reach, written after a decoder's message",
+			stderr: "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_size[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5d3c1e0e8c00] stream 1, offset 0x2f1a3: partial file\n",
+			want:   "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_size[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5d3c1e0e8c00] stream 1, offset 0x2f1a3: partial file",
+		},
+		{
+			name:   "a line longer than the tail, with no line end",
+			stderr: strings.Repeat("x", stderrTailBytes+10) + "\n" + decoder,
+			want:   strings.Repeat("x", stderrTailBytes),
+		},
+		{name: "a line with no context", stderr: "Error while filtering: Out of memory\n", want: "Error while filtering: Out of memory"},
+		{name: "a last line with no line end", stderr: decoder + strings.TrimSpace(ended), want: strings.TrimSpace(ended)},
+		{
+			name:   "far more of a decoder's output than the tail holds",
+			stderr: ended + strings.Repeat(decoder, 2*stderrTailBytes/len(decoder)),
+			want:   strings.TrimSpace(ended),
+		},
+	}
+	for _, tt := range tests {
+		// FFmpeg's writes do not end at line ends, and one may hold many lines.
+		for _, chunkSize := range []int{7, len(tt.stderr) + 1} {
+			t.Run(fmt.Sprintf("%s/writes of %d bytes", tt.name, chunkSize), func(t *testing.T) {
+				var failures readFailures
+				for chunk := range slices.Chunk([]byte(tt.stderr), chunkSize) {
+					_, err := failures.Write(chunk)
+					must.NoErr(t, err, "write")
+				}
+
+				must.Eq(t, "read failures", failures.String(), tt.want)
+			})
+		}
 	}
 }

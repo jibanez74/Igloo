@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,10 +81,93 @@ func (s *subtitleStderr) String() string {
 	return string(s.buf)
 }
 
+// What FFmpeg logged about reading its input or writing its output, which
+// means the run may have stopped short: such a line comes from the file's own
+// context ("[in#0/matroska,webm @ ...] File ended prematurely", "Read error",
+// an element it could not read). A decoder's complaints are dropped: a
+// damaged video stream gives them on every read while FFmpeg probes it
+// ("[h264 @ ...]") and leaves the subtitle packets whole, and a cue the
+// subtitle decoder cannot read is lost the same way on every read, so
+// reading the file again would not bring it back. A line with no context is
+// kept, and an indented one ("Last message repeated") goes with the one
+// before it. Lines are told apart as they come, so no amount of a decoder's
+// output pushes one about the file out of the bounded tail. The in#/out#
+// contexts are FFmpeg 7's; the pinned build has them.
+type readFailures struct {
+	kept    []byte
+	pending []byte
+	keeping bool
+}
+
+func (r *readFailures) Write(p []byte) (int, error) {
+	r.pending = append(r.pending, p...)
+	start := 0
+	for {
+		end := bytes.IndexByte(r.pending[start:], '\n')
+		unended := end < 0 && len(r.pending)-start > stderrTailBytes
+		if unended {
+			end = len(r.pending) - start - 1
+		}
+		if end < 0 {
+			break
+		}
+		r.take(r.pending[start : start+end+1])
+		start += end + 1
+	}
+	// The unended rest moves to the front, so the buffer is reused.
+	r.pending = append(r.pending[:0], r.pending[start:]...)
+	return len(p), nil
+}
+
+// What the demuxer and FFmpeg's reader say when a read stops short. FFmpeg
+// writes a message logged without its line end and the next one on the same
+// line, the second with no context of its own, so one of these can follow a
+// decoder's text: "[hevc @ ...] Invalid value for log2_min_tb_sizeFile ended
+// prematurely at pos. 13332".
+var readFailurePhrases = [][]byte{
+	[]byte("File ended prematurely"),
+	[]byte("Read error"),
+	[]byte("Error during demuxing"),
+	[]byte("invalid as first byte of an EBML number"),
+	[]byte("partial file"),
+}
+
+func (r *readFailures) take(line []byte) {
+	blank := len(bytes.TrimSpace(line)) == 0
+	if blank {
+		return
+	}
+	indented := line[0] == ' ' || line[0] == '\t'
+	if !indented {
+		fromFile := bytes.HasPrefix(line, []byte("[in#")) || bytes.HasPrefix(line, []byte("[out#"))
+		attributed := line[0] == '['
+		saysReadFailed := slices.ContainsFunc(readFailurePhrases, func(phrase []byte) bool {
+			return bytes.Contains(line, phrase)
+		})
+		r.keeping = fromFile || !attributed || saysReadFailed
+	}
+	if !r.keeping {
+		return
+	}
+	r.kept = append(r.kept, line...)
+	overflow := len(r.kept) - 2*stderrTailBytes
+	if overflow > 0 {
+		r.kept = append(r.kept[:0], r.kept[len(r.kept)-stderrTailBytes:]...)
+	}
+}
+
+// Once the run has ended: its last line may have no line end.
+func (r *readFailures) String() string {
+	r.take(r.pending)
+	r.pending = nil
+	return stderrTail(string(r.kept))
+}
+
 // streamIndex is the absolute ffprobe index, not an ordinal; the caller must
-// reject bitmap codecs. diagnostics is what FFmpeg logged in a run that ended
-// well: it exits 0 on a file that ends early or cannot be read on, so WebVTT
-// that comes with diagnostics may be missing cues.
+// reject bitmap codecs. diagnostics is what FFmpeg logged about reading the
+// file in a run that ended well (readFailures): it exits 0 on a file that ends
+// early or cannot be read on, so WebVTT that comes with diagnostics may be
+// missing cues.
 func (f *ffmpeg) ExtractSubtitleAsWebVTT(
 	ctx context.Context,
 	sourcePath string,
@@ -125,8 +209,9 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []by
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	var stdout, stderr bytes.Buffer
+	var failures readFailures
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Stderr = io.MultiWriter(&stderr, &failures)
 	err = cmd.Run()
 	if err != nil {
 		return nil, "", commandError("ffmpeg subtitle extraction failed", ctx, err, stderr.String())
@@ -134,7 +219,7 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []by
 
 	out := stdout.Bytes()
 	out = bytes.ReplaceAll(out, []byte(`\h`), []byte(" "))
-	return out, stderrTail(stderr.String()), nil
+	return out, failures.String(), nil
 }
 
 func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStreamParams) (SubtitleStream, error) {
@@ -178,22 +263,31 @@ func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExt
 
 // run runs ffmpeg to the end; a failure carries action and the stderr tail.
 func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout io.Writer) error {
-	_, err := f.runLogged(ctx, action, args, stdout)
-	return err
+	return f.runLoggingTo(ctx, action, args, stdout, io.Discard)
 }
 
-// runLogged is run that also returns what a run that ended well logged.
+// runLogged is run that also returns what a run that ended well logged about
+// reading its input or writing its output (readFailures).
 func (f *ffmpeg) runLogged(ctx context.Context, action string, args []string, stdout io.Writer) (string, error) {
+	var failures readFailures
+	err := f.runLoggingTo(ctx, action, args, stdout, &failures)
+	if err != nil {
+		return "", err
+	}
+	return failures.String(), nil
+}
+
+func (f *ffmpeg) runLoggingTo(ctx context.Context, action string, args []string, stdout io.Writer, log io.Writer) error {
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	cmd.Stdout = stdout
 	var stderr subtitleStderr
-	cmd.Stderr = &stderr
+	cmd.Stderr = io.MultiWriter(&stderr, log)
 	err := cmd.Run()
 	if err != nil {
-		return "", commandError(action, ctx, err, stderr.String())
+		return commandError(action, ctx, err, stderr.String())
 	}
-	return stderrTail(stderr.String()), nil
+	return nil
 }
 
 // Only global metadata is dropped: the track keeps the language and title a
