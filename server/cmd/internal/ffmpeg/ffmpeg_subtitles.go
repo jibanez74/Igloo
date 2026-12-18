@@ -100,18 +100,21 @@ type readFailures struct {
 
 func (r *readFailures) Write(p []byte) (int, error) {
 	r.pending = append(r.pending, p...)
+	start := 0
 	for {
-		end := bytes.IndexByte(r.pending, '\n')
-		unended := end < 0 && len(r.pending) > stderrTailBytes
+		end := bytes.IndexByte(r.pending[start:], '\n')
+		unended := end < 0 && len(r.pending)-start > stderrTailBytes
 		if unended {
-			end = len(r.pending) - 1
+			end = len(r.pending) - start - 1
 		}
 		if end < 0 {
 			break
 		}
-		r.take(r.pending[:end+1])
-		r.pending = r.pending[end+1:]
+		r.take(r.pending[start : start+end+1])
+		start += end + 1
 	}
+	// The unended rest moves to the front, so the buffer is reused.
+	r.pending = append(r.pending[:0], r.pending[start:]...)
 	return len(p), nil
 }
 
@@ -243,24 +246,31 @@ func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExt
 
 // run runs ffmpeg to the end; a failure carries action and the stderr tail.
 func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout io.Writer) error {
-	_, err := f.runLogged(ctx, action, args, stdout)
-	return err
+	return f.runLoggingTo(ctx, action, args, stdout, io.Discard)
 }
 
 // runLogged is run that also returns what a run that ended well logged about
 // reading its input or writing its output (readFailures).
 func (f *ffmpeg) runLogged(ctx context.Context, action string, args []string, stdout io.Writer) (string, error) {
+	var failures readFailures
+	err := f.runLoggingTo(ctx, action, args, stdout, &failures)
+	if err != nil {
+		return "", err
+	}
+	return failures.String(), nil
+}
+
+func (f *ffmpeg) runLoggingTo(ctx context.Context, action string, args []string, stdout io.Writer, log io.Writer) error {
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	cmd.Stdout = stdout
 	var stderr subtitleStderr
-	var failures readFailures
-	cmd.Stderr = io.MultiWriter(&stderr, &failures)
+	cmd.Stderr = io.MultiWriter(&stderr, log)
 	err := cmd.Run()
 	if err != nil {
-		return "", commandError(action, ctx, err, stderr.String())
+		return commandError(action, ctx, err, stderr.String())
 	}
-	return failures.String(), nil
+	return nil
 }
 
 // Only global metadata is dropped: the track keeps the language and title a
