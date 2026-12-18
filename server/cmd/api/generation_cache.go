@@ -21,6 +21,9 @@ type generationCache[T any] struct {
 	// mu pairs the counter with a write; go-cache's own lock does not.
 	mu  sync.Mutex
 	gen uint64
+	// Keys whose entry hits do not renew, under mu: a fill said its value
+	// should not outlive the TTL from its publish.
+	fixedLife map[string]struct{}
 }
 
 func newGenerationCache[T any](ttl time.Duration, sweep time.Duration) *generationCache[T] {
@@ -60,7 +63,8 @@ func (c *generationCache[T]) getAt(gen uint64, key string) (T, bool) {
 		return zero, false
 	}
 	resolved, ok := c.get(key)
-	renew := ok && c.renewOnHit
+	_, fixed := c.fixedLife[key]
+	renew := ok && c.renewOnHit && !fixed
 	if renew {
 		_ = c.entries.Replace(key, resolved, cache.DefaultExpiration)
 	}
@@ -74,6 +78,7 @@ func (c *generationCache[T]) invalidate(key string) {
 
 	c.gen++
 	c.entries.Delete(key)
+	delete(c.fixedLife, key)
 }
 
 func (c *generationCache[T]) invalidatePrefix(prefix string) {
@@ -87,6 +92,11 @@ func (c *generationCache[T]) invalidatePrefix(prefix string) {
 			c.entries.Delete(key)
 		}
 	}
+	for key := range c.fixedLife {
+		if strings.HasPrefix(key, prefix) {
+			delete(c.fixedLife, key)
+		}
+	}
 }
 
 func (c *generationCache[T]) invalidateAll() {
@@ -95,6 +105,7 @@ func (c *generationCache[T]) invalidateAll() {
 
 	c.gen++
 	c.entries.Flush()
+	clear(c.fixedLife)
 }
 
 // For fixed-TTL caches: a hit skips the generation mutex and never renews. An
@@ -105,10 +116,15 @@ func (c *generationCache[T]) resolve(key string, fill func() (T, error)) (T, err
 	if hit {
 		return cached, nil
 	}
-	return c.fillAt(c.snapshot(), key, fill)
+	return c.fillAt(c.snapshot(), key, func() (T, bool, error) {
+		resolved, err := fill()
+		return resolved, true, err
+	})
 }
 
-func (c *generationCache[T]) resolveAt(gen uint64, key string, fill func() (T, error)) (T, error) {
+// fill also says whether hits may renew what it returns; one that may not
+// expires the TTL after its publish however often it is read.
+func (c *generationCache[T]) resolveAt(gen uint64, key string, fill func() (T, bool, error)) (T, error) {
 	cached, hit := c.getAt(gen, key)
 	if hit {
 		return cached, nil
@@ -118,8 +134,8 @@ func (c *generationCache[T]) resolveAt(gen uint64, key string, fill func() (T, e
 
 // A rejected fill is still returned to this caller, only kept out of the cache.
 // The generation check and the publish share invalidate's critical section.
-func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, error)) (T, error) {
-	resolved, err := fill()
+func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool, error)) (T, error) {
+	resolved, renewable, err := fill()
 	if err != nil {
 		var zero T
 		return zero, err
@@ -127,8 +143,17 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, erro
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.gen == gen {
-		c.entries.SetDefault(key, resolved)
+	if c.gen != gen {
+		return resolved, nil
 	}
+	c.entries.SetDefault(key, resolved)
+	if renewable {
+		delete(c.fixedLife, key)
+		return resolved, nil
+	}
+	if c.fixedLife == nil {
+		c.fixedLife = make(map[string]struct{})
+	}
+	c.fixedLife[key] = struct{}{}
 	return resolved, nil
 }

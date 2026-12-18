@@ -196,8 +196,12 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
 		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
-			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
-				return app.convertSubtitleToWebVTT(ref, copyTrack)
+			// WebVTT that may be missing cues is answered with, but it expires
+			// the TTL after it was made, however often it is asked for: what cut
+			// its read short may pass.
+			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, bool, error) {
+				vtt, cutShort, err := app.convertSubtitleToWebVTT(ref, copyTrack)
+				return vtt, !cutShort, err
 			})
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
@@ -221,17 +225,19 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 // reading the media file (all of it for Matroska) then also serves every later
 // request and stream. A copy kept as WebVTT is the answer itself. Reads the
 // media file directly when there is no copy to convert. The copy has its own
-// budget; subtitleExtractTimeout starts after it.
-func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
+// budget; subtitleExtractTimeout starts after it. The bool marks WebVTT that
+// may be missing cues: from a read FFmpeg logged an error in, or a copy set
+// aside from one.
+func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, bool, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
 		converted, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
 		// and reading the media file again would only repeat its failure.
-		answered := converted != nil || err != nil
+		answered := converted.cues != nil || err != nil
 		if answered {
-			return converted, err
+			return converted.cues, converted.cutShort, err
 		}
 		// A read FFmpeg logged an error in keeps no copy. Whenever this one
 		// kept none, the longest copy set aside from such a read is converted
@@ -241,7 +247,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	shuttingDown := app.HLS.shuttingDown()
 	if shuttingDown {
-		return nil, errHLSShuttingDown
+		return nil, false, errHLSShuttingDown
 	}
 
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
@@ -254,16 +260,16 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		} else {
 			out, err = app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
 		}
+		wasSetAside := strings.HasSuffix(cachePath, subtitleTrackCutShortExt)
 		if err == nil {
-			return out, nil
+			return out, wasSetAside, nil
 		}
 		if ctx.Err() != nil {
-			return nil, err
+			return nil, false, err
 		}
 		// A copy set aside is removed when one is kept in its place, which a
 		// read that ended meanwhile may have done: that one is converted then.
 		keptSince := ""
-		wasSetAside := strings.HasSuffix(cachePath, subtitleTrackCutShortExt)
 		if wasSetAside {
 			keptSince = app.cachedSubtitleTrack(ref)
 		}
@@ -273,8 +279,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		}
 		cachePath = keptSince
 	}
-	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
-	return out, err
+	out, diagnostics, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	return out, diagnostics != "", err
 }
 
 type subtitleFileReader struct {

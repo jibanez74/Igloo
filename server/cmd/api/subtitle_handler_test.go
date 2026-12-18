@@ -418,6 +418,77 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	}
 }
 
+// WebVTT that may be missing cues answers the requests of the next hour, but a
+// hit does not keep it longer: what cut its read short may pass, and a request
+// after that reads the track again.
+func TestSubtitleWebVTT_AHitDoesNotRenewWebVTTThatMayBeMissingCues(t *testing.T) {
+	const cutShort = "File ended prematurely"
+	tests := []struct {
+		name      string
+		container string
+		codec     string
+		read      loggedRead
+		wantRenew bool
+	}{
+		{
+			name:      "a whole read kept as WebVTT",
+			container: "mkv", codec: "webvtt",
+			read:      loggedRead{output: "WEBVTT\n\nNOTE every cue\n"},
+			wantRenew: true,
+		},
+		{
+			name:      "a read kept as WebVTT that FFmpeg logged an error in",
+			container: "mkv", codec: "webvtt",
+			read: loggedRead{"WEBVTT\n\nNOTE half\n", cutShort},
+		},
+		{
+			name:      "the conversion of a copy set aside",
+			container: "mkv", codec: "subrip",
+			read: loggedRead{"half", cutShort},
+		},
+		{
+			name:      "a direct read FFmpeg logged an error in",
+			container: "mp4", codec: "mov_text",
+			read: loggedRead{"WEBVTT\n\nNOTE half\n", cutShort},
+		},
+		{
+			name:      "a whole direct read",
+			container: "mp4", codec: "mov_text",
+			read:      loggedRead{output: "WEBVTT\n\nNOTE every cue\n"},
+			wantRenew: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			movieID, _ := insertSubtitleStreamMovie(t, app, tt.container, tt.codec)
+			fake := &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{tt.read}}
+			app.FFmpeg = fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
+
+			first := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+			must.Status(t, first, http.StatusOK)
+			cached, _, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+			must.Eq(t, "answer cached", found, true)
+			// As if the hour were nearly over when the next request comes.
+			app.SubtitleVTTCache.entries.Set(key, cached, time.Minute)
+
+			second := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+
+			must.Status(t, second, http.StatusOK)
+			must.Eq(t, "second answer", second.Body.String(), first.Body.String())
+			must.Eq(t, "reads of the media file", int(fake.calls.Load()), 1)
+			_, expiration, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+			must.Eq(t, "still cached", found, true)
+			renewed := time.Until(expiration) > subtitleCacheTTL-time.Minute
+			must.Eq(t, "renewed by the hit", renewed, tt.wantRenew)
+		})
+	}
+}
+
 // Image-based tracks, and text codecs Igloo's FFmpeg has no decoder for.
 func TestSubtitleWebVTT_UnsupportedCodecContract(t *testing.T) {
 	codecs := []string{

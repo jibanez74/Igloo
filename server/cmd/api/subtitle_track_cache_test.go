@@ -1826,7 +1826,8 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 					if form.asWebVTT {
 						wantVTT, wantSetAside = tt.reads[read].output, ""
 					}
-					must.Eq(t, fmt.Sprintf("WebVTT of read %d", read+1), string(got), wantVTT)
+					must.Eq(t, fmt.Sprintf("WebVTT of read %d", read+1), string(got.cues), wantVTT)
+					must.Eq(t, fmt.Sprintf("WebVTT of read %d marked cut short", read+1), got.cutShort, form.asWebVTT && logged)
 					kept := app.cachedSubtitleTrack(resolvedNow(app, ref)) != ""
 					must.Eq(t, fmt.Sprintf("kept after read %d", read+1), kept, wantKept)
 					setAside, cutShortCopies := cutShortCopy(t, app, ref)
@@ -2155,14 +2156,15 @@ func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T
 	beforeReplacement := make(chan []byte, 1)
 	go func() {
 		vtt, _ := app.copySubtitleTrack(ref)
-		beforeReplacement <- vtt
+		beforeReplacement <- vtt.cues
 	}()
 	fake.waitForFirst(t)
 	replaceSourceKeepingSizeAndTime(t, sourcePath)
 
-	got, err := app.copySubtitleTrack(ref)
+	copied, err := app.copySubtitleTrack(ref)
 
 	must.NoErr(t, err)
+	got := copied.cues
 	first := <-beforeReplacement
 	if fake.noSecond.Load() {
 		t.Fatal("no read of the replacement started while the read of the file before it ran")
@@ -2338,9 +2340,10 @@ func TestCopySubtitleTrack_ReadsTheFileItsPathLedToWhenTheCopyBegan(t *testing.T
 		after:      func() { pointAt(asked) },
 	}
 
-	vtt, err := app.copySubtitleTrack(ref)
+	copied, err := app.copySubtitleTrack(ref)
 
 	must.NoErr(t, err)
+	vtt := copied.cues
 	if !strings.HasSuffix(string(vtt), "media bytes") {
 		t.Fatalf("converted %q, want the cues of the file the path led to", vtt)
 	}
@@ -3022,7 +3025,7 @@ func TestConvertSubtitleToWebVTT_ShutdownDuringTheReadToKeepIsTheShutdown(t *tes
 	app.FFmpeg = fake
 	failed := make(chan error, 1)
 	go func() {
-		_, err := app.convertSubtitleToWebVTT(ref, true)
+		_, _, err := app.convertSubtitleToWebVTT(ref, true)
 		failed <- err
 	}()
 	select {
