@@ -49,8 +49,9 @@ type subtitleTrackRead struct {
 	// WebVTT is the conversion of a ref kept as WebVTT, kept or not.
 	WebVTT []byte
 	// Unkept is a Matroska copy not kept because FFmpeg logged an error
-	// reading the file.
-	Unkept []byte
+	// reading the file, and UnkeptPath where it would have been kept.
+	Unkept     []byte
+	UnkeptPath string
 }
 
 // subtitleTrackCopy is one track in one Matroska form, whatever version of its
@@ -419,7 +420,8 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	if cutShort {
 		app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
 			"track", ref.String(), "diagnostics", diagnostics)
-		read.Unkept = unkeptSubtitleTrack(ref, transcodeRoot, cachePath, tempPath, copied.Size())
+		read.Unkept = unkeptSubtitleTrack(ref, tempPath, copied.Size())
+		read.UnkeptPath = cachePath
 		return read, nil
 	}
 	if invalidated {
@@ -472,17 +474,10 @@ func subtitleTrackCopyOf(ref subtitleTrackRef) subtitleTrackCopy {
 
 // The copy a read FFmpeg complained about made and did not keep, for a WebVTT
 // request to convert. Not one converted to SubRip, which no WebVTT request
-// uses, nor one too large to hand over, which is no text track's. Nor one of a
-// file the request's path no longer leads to: the request converts it against
-// that path's start time, and would answer with another file's cues.
-func unkeptSubtitleTrack(ref subtitleTrackRef, transcodeRoot string, cachePath string, tempPath string, size int64) []byte {
+// uses, nor one too large to hand over, which is no text track's.
+func unkeptSubtitleTrack(ref subtitleTrackRef, tempPath string, size int64) []byte {
 	handsOver := !ref.ConvertToSubRip && size <= subtitleTrackUnkeptMaxBytes
 	if !handsOver {
-		return nil
-	}
-	current, err := os.Stat(ref.SourcePath)
-	stillTheSource := err == nil && subtitleTrackCachePath(transcodeRoot, ref, current) == cachePath
-	if !stillTheSource {
 		return nil
 	}
 	unkept, err := os.ReadFile(tempPath)
@@ -490,6 +485,23 @@ func unkeptSubtitleTrack(ref subtitleTrackRef, transcodeRoot string, cachePath s
 		return nil
 	}
 	return unkept
+}
+
+// The copy read did not keep, when a lookup for ref made now would have found
+// it had it been kept: the source and the transcode directory are still those
+// it was made for. A link pointed at another file since leaves nil, as the
+// lookup would have missed, and the request reads the file its path leads to
+// instead of converting one file's cues against another's start time.
+func (app *Application) unkeptSubtitleTrackFor(ref subtitleTrackRef, read subtitleTrackRead) []byte {
+	if read.Unkept == nil {
+		return nil
+	}
+	current, err := os.Stat(ref.SourcePath)
+	stillTheSource := err == nil && subtitleTrackCachePath(app.hlsTranscodeRoot(), ref, current) == read.UnkeptPath
+	if !stillTheSource {
+		return nil
+	}
+	return read.Unkept
 }
 
 // Read before a file's rows are, so an invalidation committed meanwhile marks

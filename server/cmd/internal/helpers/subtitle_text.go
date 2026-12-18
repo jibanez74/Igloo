@@ -1,19 +1,23 @@
 package helpers
 
-import "bytes"
+import (
+	"bytes"
+	"regexp"
+)
 
-// The only tags FFmpeg's WebVTT encoder writes itself.
-var webvttEncoderTags = [][]byte{
-	[]byte("<i>"), []byte("</i>"),
-	[]byte("<b>"), []byte("</b>"),
-	[]byte("<u>"), []byte("</u>"),
-}
+// What a browser reads as WebVTT markup: a start or end tag of one of its
+// names, with classes or an annotation, or a timestamp, closed on its line.
+// FFmpeg's encoder writes <i>, <b> and <u> itself, and its SubRip decoder
+// passes on a tag with a class and a timestamp as the text they were.
+var webvttTag = regexp.MustCompile(
+	`^<(?:/?(?:c|i|b|u|v|lang|ruby|rt)(?:[ \t.][^<>]*)?|(?:\d+:)?\d{2}:\d{2}\.\d{3})>`,
+)
 
 // FFmpeg's WebVTT encoder writes cue text as it decoded it, so a "<" that was
 // text in the source reaches the browser as the start of a tag, and the text up
 // to the next ">" is not shown. Escapes every "<" in cue text that does not
-// begin one of the encoder's own tags. "&" is left alone: a source may carry
-// character references, which the browser already reads as the source meant.
+// begin WebVTT markup. "&" is left alone: a source may carry character
+// references, which the browser already reads as the source meant.
 func EscapeWebVTTText(raw []byte) []byte {
 	needsEscape := hasWebVTTTextToEscape(raw)
 	if !needsEscape {
@@ -40,6 +44,7 @@ func EscapeWebVTTText(raw []byte) []byte {
 }
 
 // Nearly every track has none, and is then served without a copy being made.
+// A tag is matched within its line, as escapeWebVTTLine matches it.
 func hasWebVTTTextToEscape(raw []byte) bool {
 	for {
 		at := bytes.IndexByte(raw, '<')
@@ -47,11 +52,11 @@ func hasWebVTTTextToEscape(raw []byte) bool {
 			return false
 		}
 		raw = raw[at:]
-		tag := webvttEncoderTagAt(raw)
-		if tag == nil {
+		tagLen := webvttTagLen(raw)
+		if tagLen == 0 {
 			return true
 		}
-		raw = raw[len(tag):]
+		raw = raw[tagLen:]
 	}
 }
 
@@ -68,24 +73,24 @@ func escapeWebVTTLine(line []byte) []byte {
 			line = line[1:]
 			continue
 		}
-		tag := webvttEncoderTagAt(line)
-		if tag == nil {
+		tagLen := webvttTagLen(line)
+		if tagLen == 0 {
 			escaped = append(escaped, "&lt;"...)
 			line = line[1:]
 			continue
 		}
-		escaped = append(escaped, tag...)
-		line = line[len(tag):]
+		escaped = append(escaped, line[:tagLen]...)
+		line = line[tagLen:]
 	}
 	return escaped
 }
 
-func webvttEncoderTagAt(text []byte) []byte {
-	for _, tag := range webvttEncoderTags {
-		startsWithTag := bytes.HasPrefix(text, tag)
-		if startsWithTag {
-			return tag
-		}
+// The length of the WebVTT markup text begins with, or 0. An annotation does
+// not run past its line: a ">" on a later one closes no tag here.
+func webvttTagLen(text []byte) int {
+	lineEnd := bytes.IndexByte(text, '\n')
+	if lineEnd >= 0 {
+		text = text[:lineEnd]
 	}
-	return nil
+	return len(webvttTag.Find(text))
 }

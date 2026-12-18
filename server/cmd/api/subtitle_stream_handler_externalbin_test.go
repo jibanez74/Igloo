@@ -184,6 +184,10 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, unshifted)
 			}
 			fromMediaFile := helpers.ShiftWebVTT(helpers.EscapeWebVTTText(unshifted), startSec)
+			hasShiftedCue := bytes.Contains(fromMediaFile, []byte("-->"))
+			if !hasShiftedCue {
+				t.Fatalf("no cues left to compare after the shift:\n%s", fromMediaFile)
+			}
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
@@ -205,6 +209,26 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	// What the escape rests on: FFmpeg's SubRip decoder passes WebVTT markup
+	// with a class, and a timestamp, on as text, which a browser reads as the
+	// markup it is, beside text with a "<" that is no markup at all.
+	t.Run("markup a SubRip file carries is sent as markup", func(t *testing.T) {
+		srt := "1\n00:00:01,000 --> 00:00:02,000\n<c.yellow>a</c> <c>b</c>\n" +
+			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n1 < 2 & 3 > 2\n\n"
+		srtPath := filepath.Join(t.TempDir(), "markup.srt")
+		must.NoErr(t, os.WriteFile(srtPath, []byte(srt), 0o600), "write the SubRip file")
+
+		converted, _, convertErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), srtPath, 0)
+
+		must.NoErr(t, convertErr, "convert the SubRip file")
+		sent := helpers.EscapeWebVTTText(converted)
+		wantCue := "<c.yellow>a b\n<00:00:01.280> hello<00:00:01.600> world\n1 &lt; 2 & 3 > 2\n"
+		sentAsMarkup := bytes.Contains(sent, []byte(wantCue))
+		if !sentAsMarkup {
+			t.Fatalf("sent:\n%s\nwant a cue reading:\n%s\nFFmpeg wrote:\n%s", sent, wantCue, converted)
+		}
+	})
 
 	// FFmpeg exits 0 on a file that ends early and logs that it did. The copy
 	// of such a read is not kept, yet answers the request that made it; the

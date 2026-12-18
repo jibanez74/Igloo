@@ -37,16 +37,22 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### FFmpeg's SubRip decoder drops cue text between `<` and `>`
+### Some text in angle brackets is still lost from WebVTT cues
 
-Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. A SubRip cue reading
-`I <3 you > all` comes out of `web.vtt` as `I  all`, and `x <y> z` as `x  z`: FFmpeg's SubRip
-decoder takes any `<...>` span for an HTML tag and drops the ones it does not know, before the
-server sees the text. A `<` with no `>` after it on the line survives and is escaped by the
-server, as is every `<` from an ASS or WebVTT track that does not spell `<i>`, `<b>`, `<u>` or
-one of their closing tags. The subtitle stream is not affected, since it carries the SubRip
-packets as they are. Fix: keep unknown tags as text in the SubRip decoder of the `igloo-ffmpeg`
-build.
+Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. Two cases are left after the
+server began escaping a literal `<` in `web.vtt`:
+
+- FFmpeg's SubRip decoder takes a `<` followed directly by a plain word, up to the next `>`, for
+  an HTML tag, and drops the ones it does not know before the server sees the text: a SubRip cue
+  reading `I <3 you > all` comes out as `I  all`, and `x <y> z` as `x  z`. `1 < 2 & 3 > 2`
+  survives, as does a `<` with no `>` after it on the line. Fix: keep unknown tags as text in
+  the SubRip decoder of the `igloo-ffmpeg` build.
+- Text that spells WebVTT markup cannot be told from markup once FFmpeg has written it: a cue
+  reading `Name the <i> tag` (`&lt;i&gt;` in a WebVTT source) is sent as it is, and the browser
+  takes `<i>` for a tag. The same goes for the other tags the server leaves alone
+  (`docs/ffmpeg.md`). Fix: escape text in the WebVTT encoder of the `igloo-ffmpeg` build.
+
+The subtitle stream is not affected, since it carries the packets as they are.
 
 ### Two seeks inside one settle window can lose the newer target
 

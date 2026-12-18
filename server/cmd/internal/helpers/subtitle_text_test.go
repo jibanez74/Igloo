@@ -25,14 +25,31 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n1 &lt; 2 & 3 > 2\n",
 		},
 		{
-			name: "a tag the encoder does not write",
-			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst <br> second\n",
-			want: "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst &lt;br> second\n",
+			name: "a tag that is not WebVTT's",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst <br> second x<y>z <cite>q</cite> <bold>\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst &lt;br> second x&lt;y>z &lt;cite>q&lt;/cite> &lt;bold>\n",
 		},
 		{
 			name: "the encoder's own tags are kept",
 			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>One</i> <b>two</b> <u>three</u>\n",
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>One</i> <b>two</b> <u>three</u>\n",
+		},
+		{
+			// FFmpeg's SubRip decoder passes these on as the text they were,
+			// and the browser has always read them as markup.
+			name: "WebVTT markup a SubRip file carried is kept",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow.bg_blue>a b <b.loud>e <i.foo>g\n<00:00:03.280> hello<01:00:03.600> world <03.280>\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow.bg_blue>a b <b.loud>e <i.foo>g\n<00:00:03.280> hello<01:00:03.600> world &lt;03.280>\n",
+		},
+		{
+			name: "voice, language and ruby tags are kept",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Bob>hi</v> <lang en>x</lang> <ruby>k<rt>r</rt></ruby> <c>y</c>\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Bob>hi</v> <lang en>x</lang> <ruby>k<rt>r</rt></ruby> <c>y</c>\n",
+		},
+		{
+			name: "a tag left open on its line is text",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\na <b c and <v Bob\nd > e <c.x <i>f</i>\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\na &lt;b c and &lt;v Bob\nd > e &lt;c.x <i>f</i>\n",
 		},
 		{
 			name: "markup beside literal text",
