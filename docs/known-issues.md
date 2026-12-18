@@ -43,8 +43,8 @@ Found by the council review of the subtitle fixes on 2026-12-17 and not seen in 
 exits 0 when its input ends early: Igloo's build logs `File ended prematurely` and writes the
 packets it reached. `extractSubtitleTrackToCache` (`server/cmd/api/subtitle_track_cache.go`)
 publishes a Matroska copy on that exit code alone, so such a copy lacks the cues past the break,
-and streams and WebVTT requests use it for as long as the source keeps its size, times and inode.
-For a file that really is truncated the copy holds all there is. The case that matters is a read
+and streams and WebVTT requests use it for as long as the source keeps its size, times, device
+and inode. For a file that really is truncated the copy holds all there is. The case that matters is a read
 that fails part-way on a network share and would succeed later, which is not measured: no test
 here makes a read fail mid-file. Kept WebVTT is not affected, since the request does not keep
 output from a run that logged an error. Fix: do the same for Matroska copies, and weigh that a

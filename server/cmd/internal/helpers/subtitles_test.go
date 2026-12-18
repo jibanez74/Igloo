@@ -100,6 +100,7 @@ func TestSubtitleWebVTTKeepsOutput(t *testing.T) {
 		{name: "WebVTT in Matroska", codec: "webvtt", container: "mkv", want: true},
 		{name: "WebVTT in WebM", codec: " WebVTT ", container: " WEBM ", want: true},
 		{name: "plain text in Matroska", codec: "text", container: "mkv", want: true},
+		{name: "any other codec converted to SubRip, in Matroska", codec: "mov_text", container: "mkv", want: true},
 		{name: "WebVTT outside Matroska", codec: "webvtt", container: "mp4", want: false},
 		{name: "mov_text is read through the index", codec: "mov_text", container: "mp4", want: false},
 		{name: "SubRip has a Matroska copy", codec: "subrip", container: "mkv", want: false},

@@ -210,10 +210,16 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 // Callers share work on a copy only under the same key. It holds the path and
 // plan a request resolved, so one that read the file's rows before a rescan
 // shares nothing, and the directory and its generation, so no caller waits on a
-// copy an invalidation or a moved cache already refused.
+// copy an invalidation or a moved cache already refused. It holds the source's
+// identity too: a request for a file replaced while a copy of it is made must
+// not be answered with the cues of the file before it.
 func subtitleTrackCopyKey(ref subtitleTrackRef, transcodeRoot string, generation uint64) string {
-	dir := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
-	return fmt.Sprintf("%s:%d:%t:%t:g%d:%s", dir, ref.StreamIndex, ref.ConvertToSubRip, ref.AsWebVTT, generation, ref.SourcePath)
+	copyOf := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
+	info, err := os.Stat(ref.SourcePath)
+	if err == nil {
+		copyOf = subtitleTrackCachePath(transcodeRoot, ref, info)
+	}
+	return fmt.Sprintf("%s:%d:%t:%t:g%d:%s", copyOf, ref.StreamIndex, ref.ConvertToSubRip, ref.AsWebVTT, generation, ref.SourcePath)
 }
 
 // Large sources take only the main slot; smaller ones take whichever frees first.

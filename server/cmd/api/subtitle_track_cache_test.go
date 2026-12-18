@@ -1544,11 +1544,79 @@ func TestSubtitleWebVTT_AnswersWithTheWebVTTItCouldNotKeep(t *testing.T) {
 			if fake.SubtitleCallCount() != 1 {
 				t.Fatalf("media file conversions = %d, want the one read answer the request", fake.SubtitleCallCount())
 			}
+			// Checked before the lookup, which prunes a file kept under another name.
+			keptFiles, globErr := filepath.Glob(filepath.Join(filepath.Dir(keptPath), "*"+subtitleTrackWebVTTExt))
+			must.NoErr(t, globErr)
+			for _, path := range keptFiles {
+				info, statErr := os.Stat(path)
+				if statErr == nil && info.Mode().IsRegular() {
+					t.Fatalf("WebVTT that could not be kept was written to %s", path)
+				}
+			}
 			if app.cachedSubtitleTrack(resolvedNow(app, kept)) != "" {
 				t.Fatal("WebVTT that could not be kept is served from the cache")
 			}
 			requireNoTemporaryFiles(t, filepath.Dir(keptPath))
 		})
+	}
+}
+
+// replacedSourceFFmpeg replaces the source during the first conversion, which
+// then waits for a second one to start before it returns the first file's cues.
+type replacedSourceFFmpeg struct {
+	*fakeFFmpeg
+	calls         atomic.Int32
+	duringFirst   func()
+	secondStarted chan struct{}
+}
+
+func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
+	first := f.calls.Add(1) == 1
+	if !first {
+		close(f.secondStarted)
+		return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplacement\n"), "", nil
+	}
+	f.duringFirst()
+	select {
+	case <-f.secondStarted:
+	case <-time.After(2 * time.Second):
+	}
+	return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplaced\n"), "", nil
+}
+
+// A request made after an unrelated file's invalidation has a WebVTT generation
+// of its own and caches what it is handed, so it must not be handed the cues a
+// read still running took from the file before a replacement.
+func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
+	ref.AsWebVTT = true
+	fake := &replacedSourceFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, secondStarted: make(chan struct{})}
+	app.FFmpeg = fake
+	afterReplacement := make(chan []byte, 1)
+	fake.duringFirst = func() {
+		replaceSourceKeepingSizeAndTime(t, sourcePath)
+		go func() {
+			vtt, _ := app.copySubtitleTrack(ref)
+			afterReplacement <- vtt
+		}()
+	}
+
+	beforeReplacement, err := app.copySubtitleTrack(ref)
+
+	must.NoErr(t, err)
+	if !strings.Contains(string(beforeReplacement), "replaced\n") {
+		t.Fatalf("the read that began before the replacement returned %q", beforeReplacement)
+	}
+	got := <-afterReplacement
+	if !strings.Contains(string(got), "replacement\n") {
+		t.Fatalf("request after the replacement was answered with %q, want the replacement's cues", got)
+	}
+	kept, readErr := os.ReadFile(expectedCachePath(t, app, ref))
+	must.NoErr(t, readErr, "read the kept WebVTT")
+	if string(kept) != string(got) {
+		t.Fatalf("kept WebVTT = %q, want the replacement's", kept)
 	}
 }
 
@@ -2208,6 +2276,39 @@ func TestSubtitleWebVTT_ShutdownDuringItsCopyStartsNoOtherRead(t *testing.T) {
 	}
 	requireNoFile(t, cachePath)
 	requireNoTemporaryFiles(t, filepath.Dir(cachePath))
+}
+
+// A read to keep that shutdown stopped ends as the shutdown, not as a
+// conversion that failed.
+func TestConvertSubtitleToWebVTT_ShutdownDuringTheReadToKeepIsTheShutdown(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
+	ref.AsWebVTT = true
+	fake := &blockingSubtitleFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, started: make(chan struct{}), release: make(chan struct{})}
+	app.FFmpeg = fake
+	failed := make(chan error, 1)
+	go func() {
+		_, err := app.convertSubtitleToWebVTT(ref, true)
+		failed <- err
+	}()
+	select {
+	case <-fake.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read never started")
+	}
+
+	app.HLS.beginShutdown()
+	close(fake.release)
+
+	err := <-failed
+	if !errors.Is(err, errHLSShuttingDown) {
+		t.Fatalf("error = %v, want errHLSShuttingDown", err)
+	}
+	if !fake.canceled.Load() || fake.SubtitleCallCount() != 0 {
+		t.Fatalf("read canceled = %v, other reads = %d, want the one read canceled and none after it",
+			fake.canceled.Load(), fake.SubtitleCallCount())
+	}
 }
 
 func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) {

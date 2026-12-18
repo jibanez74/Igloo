@@ -62,11 +62,11 @@ func SubtitleMatroskaPlanFor(codec string, container string) SubtitleMatroskaPla
 }
 
 // Whether a WebVTT request keeps the track's converted WebVTT on disk. True for
-// a text track in Matroska whose copy would be converted to SubRip (webvtt,
-// text): reading it means reading the whole file, and the SubRip in between
-// changes cues the media file's own conversion keeps, so no Matroska copy can
-// stand in. Elsewhere such a track (mov_text in MP4) is read through the
-// container's index, which is quick.
+// every text track in Matroska whose copy would be converted to SubRip, which
+// in practice are webvtt and text: reading it means reading the whole file, and
+// the SubRip in between changes cues the media file's own conversion keeps, so
+// no Matroska copy can stand in. Elsewhere such a track (mov_text in MP4) is
+// read through the container's index, which is quick.
 func SubtitleWebVTTKeepsOutput(codec string, container string) bool {
 	storedContainer := normalizeCodec(container)
 	inMatroska := storedContainer == "mkv" || storedContainer == "webm"
