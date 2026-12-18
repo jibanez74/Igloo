@@ -3,6 +3,7 @@ import {
   ISO_639_2_TO_1,
   STREAM_MODES,
   SUBTITLE_OFF_VALUE,
+  UNDECODABLE_SUBTITLE_CODECS,
 } from "@/lib/constants";
 import { browserCapabilities, type BrowserCapabilities } from "@/lib/browser-capabilities";
 import { buildDirectPlayTypeString } from "@/lib/direct-play-probe";
@@ -299,7 +300,7 @@ export function getDefaultPlaybackSettings(
     if (normalized && subtitleStreams && subtitleStreams.length > 0) {
       const matchIndex = subtitleStreams.findIndex(
         (s) =>
-          !isBitmapSubtitleCodec(s.codec) &&
+          !isUnplayableSubtitleCodec(s.codec) &&
           normalizeLang(unwrapStringOrUndefined(s.language)) === normalized,
       );
       if (matchIndex >= 0) subtitleTrack = matchIndex;
@@ -342,7 +343,7 @@ export function resolvePlaybackSettings(
     settings.subtitleTrack !== undefined && Number.isInteger(settings.subtitleTrack) &&
     settings.subtitleTrack >= 0 &&
     settings.subtitleTrack < subtitleStreamCount &&
-    !isBitmapSubtitleCodec(subtitleStreams?.[settings.subtitleTrack]?.codec ?? "")
+    !isUnplayableSubtitleCodec(subtitleStreams?.[settings.subtitleTrack]?.codec ?? "")
   ) {
     resolvedSubtitleTrack = settings.subtitleTrack;
   }
@@ -451,6 +452,15 @@ export function describePlaybackExperience(
 
 export function isBitmapSubtitleCodec(codec: string): boolean {
   return (BITMAP_SUBTITLE_CODECS as readonly string[]).includes(codec.toLowerCase());
+}
+
+export function isUndecodableSubtitleCodec(codec: string): boolean {
+  return (UNDECODABLE_SUBTITLE_CODECS as readonly string[]).includes(codec.toLowerCase());
+}
+
+/** The WebVTT route answers 415 for these, so the player would show no cues. */
+export function isUnplayableSubtitleCodec(codec: string): boolean {
+  return isBitmapSubtitleCodec(codec) || isUndecodableSubtitleCodec(codec);
 }
 
 export function formatSubtitleLabel(subtitle: PlaybackSubtitleType, index: number): string {

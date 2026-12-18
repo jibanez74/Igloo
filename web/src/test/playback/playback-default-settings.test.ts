@@ -247,6 +247,24 @@ describe("getDefaultPlaybackSettings", () => {
     const result = getDefaultPlaybackSettings(ALL_MODES, prefs, [], subtitles);
     expect(result.subtitleTrack).toBe(1);
   });
+
+  // The server has no decoder for HDMV text, so its WebVTT route answers 415.
+  it("never auto-selects a subtitle the server cannot decode", () => {
+    const prefs = makePrefs({ preferredSubtitleLanguage: "en" });
+    const subtitles = [
+      { ...subtitleStream(0, "eng"), codec: "hdmv_text_subtitle" },
+      subtitleStream(1, "eng"),
+    ];
+    const result = getDefaultPlaybackSettings(ALL_MODES, prefs, [], subtitles);
+    expect(result.subtitleTrack).toBe(1);
+  });
+
+  it("selects no subtitle when the only match cannot be decoded", () => {
+    const prefs = makePrefs({ preferredSubtitleLanguage: "en" });
+    const subtitles = [{ ...subtitleStream(0, "eng"), codec: "dvb_teletext" }];
+    const result = getDefaultPlaybackSettings(ALL_MODES, prefs, [], subtitles);
+    expect(result.subtitleTrack).toBeNull();
+  });
 });
 
 describe("resolvePlaybackSettings", () => {
@@ -330,6 +348,20 @@ describe("resolvePlaybackSettings", () => {
   it("rejects a subtitle selection that points at a bitmap track", () => {
     const subtitles = [
       { ...subtitleStream(0, "eng"), codec: "hdmv_pgs_subtitle" },
+      subtitleStream(1, "spa"),
+    ];
+    const result = resolvePlaybackSettings(
+      { mode: "direct", audioTrack: 0, subtitleTrack: 0 },
+      ALL_MODES,
+      [],
+      subtitles,
+    );
+    expect(result.subtitleTrack).toBeNull();
+  });
+
+  it("rejects a subtitle selection that points at a track the server cannot decode", () => {
+    const subtitles = [
+      { ...subtitleStream(0, "eng"), codec: "arib_caption" },
       subtitleStream(1, "spa"),
     ];
     const result = resolvePlaybackSettings(

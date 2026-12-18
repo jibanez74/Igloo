@@ -23,6 +23,7 @@ import {
   getAvailableModes,
   getPrimaryVideoStream,
   isBitmapSubtitleCodec,
+  isUndecodableSubtitleCodec,
   resolveAudioTrackForMode,
   resolveModeForAudioTrack,
   resolvePlaybackSettings,
@@ -207,12 +208,15 @@ function PlaybackSettingsDialogForm({
               { value: SUBTITLE_OFF_VALUE, label: SUBTITLES_NONE_LABEL },
               ...subtitleStreams.map((stream, index) => {
                 const bitmap = isBitmapSubtitleCodec(stream.codec);
-                const label = formatSubtitleLabel(stream, index);
+                const undecodable = isUndecodableSubtitleCodec(stream.codec);
+                let label = formatSubtitleLabel(stream, index);
+                if (bitmap) label += " (image-based)";
+                if (undecodable) label += " (not supported)";
                 return {
                   key: stream.id,
                   value: String(index),
-                  label: bitmap ? `${label} (image-based)` : label,
-                  disabled: bitmap,
+                  label,
+                  disabled: bitmap || undecodable,
                 };
               }),
             ]}

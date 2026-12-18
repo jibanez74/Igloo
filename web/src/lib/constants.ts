@@ -351,6 +351,14 @@ export const BITMAP_SUBTITLE_CODECS = [
   "xsub",
 ] as const;
 
+// Matches server/cmd/internal/helpers/subtitles.go: Igloo's FFmpeg has no
+// decoder for these, so both subtitle routes answer 415.
+export const UNDECODABLE_SUBTITLE_CODECS = [
+  "hdmv_text_subtitle",
+  "dvb_teletext",
+  "arib_caption",
+] as const;
+
 /** ffprobe emits 639-2 codes; the language picker uses 639-1. */
 export const ISO_639_2_TO_1: Record<string, string> = {
   ara: "ar",

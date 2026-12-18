@@ -47,17 +47,6 @@ server, as is every `<` from an ASS or WebVTT track. The subtitle stream is not 
 it carries the SubRip packets as they are. Fix: keep unknown tags as text in the SubRip decoder
 of the `igloo-ffmpeg` build.
 
-### The web client offers subtitle tracks the server cannot decode
-
-Read from the code by the council review of the subtitle fixes on 2026-12-17 and not seen in a
-library. `web/src/lib/constants.ts` lists only the image-based codecs (`BITMAP_SUBTITLE_CODECS`),
-which Playback Settings disables and the subtitle language preference skips
-(`web/src/lib/playback.ts`). `hdmv_text_subtitle`, `dvb_teletext` and `arib_caption` are offered
-as text tracks and can be picked by language, but Igloo's FFmpeg has no decoder for them and
-`web.vtt` answers `415`, so the player shows no cues and no message. Fix: list them in the web
-client beside the image-based codecs, disabled under a label of their own, and skip them when
-picking a track by language.
-
 ### Two seeks inside one settle window can lose the newer target
 
 Read from the code on 2026-12-16 and not reproduced. In HLS mode, `VideoPlayer.tsx` holds a far

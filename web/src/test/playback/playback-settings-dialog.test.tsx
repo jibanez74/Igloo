@@ -172,6 +172,38 @@ describe("PlaybackSettingsDialog", () => {
     expect(textOption).not.toBeDisabled();
   });
 
+  it("disables subtitle options the server cannot decode", () => {
+    prefersCoarse.value = true;
+    const queryClient = createTestQueryClient();
+    const details = technicalDetails();
+    details.data!.subtitles.push({
+      ...sdhSubtitle(),
+      id: 2,
+      stream_index: 4,
+      codec: "hdmv_text_subtitle",
+      title: nullableString("Text"),
+    });
+    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
+
+    renderWithQueryClient(
+      <PlaybackSettingsDialog
+        movieId={22}
+        open
+        onOpenChange={vi.fn()}
+        settings={{ mode: "direct", audioTrack: 0, subtitleTrack: null }}
+        onSave={vi.fn()}
+      />,
+      { queryClient },
+    );
+
+    const undecodableOption = screen.getByRole("option", { name: /Text.*\(not supported\)$/ });
+    expect(undecodableOption).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /image-based/ })).not.toBeInTheDocument();
+
+    const textOption = screen.getByRole("option", { name: /SDH/ });
+    expect(textOption).not.toBeDisabled();
+  });
+
   it("offers no modes and disables saving while technical details load", () => {
     prefersCoarse.value = true;
     const queryClient = createTestQueryClient();

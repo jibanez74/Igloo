@@ -126,8 +126,8 @@ function subtitle(id: number, streamIndex: number, codec: string, title: string)
 }
 
 // 1080p H.264 High and AAC LC in MP4: Chromium plays it as-is, so direct play
-// is the default. The Spanish track and the image-based subtitle exercise the
-// playback settings dialog.
+// is the default. The Spanish track, the image-based subtitle and the one the
+// server cannot decode exercise the playback settings dialog.
 const technicalDetailsPayload = {
   movie: {
     file_name: "signal-fire.mp4",
@@ -174,6 +174,7 @@ const technicalDetailsPayload = {
   subtitles: [
     subtitle(60, 3, "subrip", "English"),
     subtitle(61, 4, "hdmv_pgs_subtitle", "English Signs"),
+    subtitle(62, 5, "hdmv_text_subtitle", "English Text"),
   ],
   chapters: [
     {
@@ -431,6 +432,22 @@ test("playback settings dialog saves a selection that drives the play links", as
     ...remuxSpanish,
     start: String(chapterStartSeconds),
   });
+});
+
+// The WebVTT route answers 415 for both, so the player would show no cues.
+test("playback settings dialog disables the subtitle tracks the player cannot show", async ({
+  page,
+}) => {
+  await mockMovieDetailsApi(page);
+
+  await page.goto(moviePath);
+  const dialog = await openPlaybackSettings(page);
+  await dialog.getByLabel("Subtitles").click();
+
+  const list = page.getByRole("listbox");
+  await expect(list.getByRole("option", { name: /English Signs \(image-based\)$/ })).toBeDisabled();
+  await expect(list.getByRole("option", { name: /English Text \(not supported\)$/ })).toBeDisabled();
+  await expect(list.getByRole("option", { name: "English", exact: true })).toBeEnabled();
 });
 
 test("plays an extra video in the YouTube player and returns to the details page", async ({
