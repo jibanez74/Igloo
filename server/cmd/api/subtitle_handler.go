@@ -227,7 +227,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		converted, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
 		// and reading the media file again would only repeat its failure.
-		if converted != nil || err != nil {
+		answered := converted != nil || err != nil
+		if answered {
 			return converted, err
 		}
 		cachePath = app.cachedSubtitleTrack(ref)
