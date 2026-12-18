@@ -123,6 +123,8 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort
 	// One critical section, so no invalidation and newer copy can come between
 	// the admission and the removal of what this ref's name makes stale, and
 	// none is kept, and the one set aside removed, between the two looked for.
+	// The copy found is marked used in it too, as a lookup for another version
+	// of the source prunes a copy set aside by that time.
 	found := ""
 	app.SubtitleTrackCacheMu.Lock()
 	_, admitted := app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
@@ -133,16 +135,14 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort
 			found = subtitleTrackCopyAt(cutShortPath)
 		}
 	}
+	if found != "" {
+		now := time.Now()
+		err = os.Chtimes(found, now, now)
+		if err != nil {
+			app.Logger.Warn("could not mark cached subtitle track used", "track", ref.String(), "error", err)
+		}
+	}
 	app.SubtitleTrackCacheMu.Unlock()
-	if found == "" {
-		return ""
-	}
-
-	now := time.Now()
-	err = os.Chtimes(found, now, now)
-	if err != nil {
-		app.Logger.Warn("could not mark cached subtitle track used", "track", ref.String(), "error", err)
-	}
 	return found
 }
 
