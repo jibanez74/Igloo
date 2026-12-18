@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -463,6 +464,17 @@ func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
 				"[sist#0:4/webvtt @ 0x5b1c7e0d6c80] Error decoding subtitles: Invalid data found when processing input\n",
 			want: "",
 		},
+		{
+			// A decoder's message with no line end, and the demuxer's after it.
+			name:   "a read that ended early, written after a decoder's message",
+			stderr: decoder + "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)\n",
+			want:   "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)",
+		},
+		{
+			name:   "a line longer than the tail, with no line end",
+			stderr: strings.Repeat("x", stderrTailBytes+10) + "\n" + decoder,
+			want:   strings.Repeat("x", stderrTailBytes),
+		},
 		{name: "a line with no context", stderr: "Error while filtering: Out of memory\n", want: "Error while filtering: Out of memory"},
 		{name: "a last line with no line end", stderr: decoder + strings.TrimSpace(ended), want: strings.TrimSpace(ended)},
 		{
@@ -472,15 +484,17 @@ func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var failures readFailures
-			// FFmpeg's writes do not end at line ends.
-			for chunk := range slices.Chunk([]byte(tt.stderr), 7) {
-				_, err := failures.Write(chunk)
-				must.NoErr(t, err, "write")
-			}
+		// FFmpeg's writes do not end at line ends, and one may hold many lines.
+		for _, chunkSize := range []int{7, len(tt.stderr) + 1} {
+			t.Run(fmt.Sprintf("%s/writes of %d bytes", tt.name, chunkSize), func(t *testing.T) {
+				var failures readFailures
+				for chunk := range slices.Chunk([]byte(tt.stderr), chunkSize) {
+					_, err := failures.Write(chunk)
+					must.NoErr(t, err, "write")
+				}
 
-			must.Eq(t, "read failures", failures.String(), tt.want)
-		})
+				must.Eq(t, "read failures", failures.String(), tt.want)
+			})
+		}
 	}
 }

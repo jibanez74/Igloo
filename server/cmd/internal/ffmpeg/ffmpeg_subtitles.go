@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,6 +119,18 @@ func (r *readFailures) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// What the demuxer and FFmpeg's reader say when a read stops short. FFmpeg
+// writes a message logged without its line end and the next one on the same
+// line, the second with no context of its own, so one of these can follow a
+// decoder's text: "[hevc @ ...] Invalid value for log2_min_tb_sizeFile ended
+// prematurely at pos. 13332".
+var readFailurePhrases = [][]byte{
+	[]byte("File ended prematurely"),
+	[]byte("Read error"),
+	[]byte("Error during demuxing"),
+	[]byte("invalid as first byte of an EBML number"),
+}
+
 func (r *readFailures) take(line []byte) {
 	blank := len(bytes.TrimSpace(line)) == 0
 	if blank {
@@ -127,7 +140,10 @@ func (r *readFailures) take(line []byte) {
 	if !indented {
 		fromFile := bytes.HasPrefix(line, []byte("[in#")) || bytes.HasPrefix(line, []byte("[out#"))
 		attributed := line[0] == '['
-		r.keeping = fromFile || !attributed
+		saysReadFailed := slices.ContainsFunc(readFailurePhrases, func(phrase []byte) bool {
+			return bytes.Contains(line, phrase)
+		})
+		r.keeping = fromFile || !attributed || saysReadFailed
 	}
 	if !r.keeping {
 		return
