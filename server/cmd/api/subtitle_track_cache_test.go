@@ -1561,14 +1561,22 @@ func TestSubtitleWebVTT_AnswersWithTheWebVTTItCouldNotKeep(t *testing.T) {
 	}
 }
 
-// replacedSourceFFmpeg replaces the source during the first conversion, which
-// then waits for a second one to start before it returns the first file's cues.
+// replacedSourceFFmpeg holds the first conversion until a second one starts,
+// and gives the two different cues.
 type replacedSourceFFmpeg struct {
 	*fakeFFmpeg
 	calls         atomic.Int32
-	duringFirst   func()
+	firstStarted  chan struct{}
 	secondStarted chan struct{}
 	noSecond      atomic.Bool
+}
+
+func newReplacedSourceFFmpeg() *replacedSourceFFmpeg {
+	return &replacedSourceFFmpeg{
+		fakeFFmpeg:    &fakeFFmpeg{},
+		firstStarted:  make(chan struct{}),
+		secondStarted: make(chan struct{}),
+	}
 }
 
 func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
@@ -1577,13 +1585,22 @@ func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, 
 		close(f.secondStarted)
 		return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplacement\n"), "", nil
 	}
-	f.duringFirst()
+	close(f.firstStarted)
 	select {
 	case <-f.secondStarted:
 	case <-time.After(5 * time.Second):
 		f.noSecond.Store(true)
 	}
 	return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplaced\n"), "", nil
+}
+
+func (f *replacedSourceFFmpeg) waitForFirst(t *testing.T) {
+	t.Helper()
+	select {
+	case <-f.firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first read never started")
+	}
 }
 
 // A request made after an unrelated file's invalidation has a WebVTT generation
@@ -1594,27 +1611,26 @@ func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
 	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
 	ref.AsWebVTT = true
-	fake := &replacedSourceFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, secondStarted: make(chan struct{})}
+	fake := newReplacedSourceFFmpeg()
 	app.FFmpeg = fake
-	afterReplacement := make(chan []byte, 1)
-	fake.duringFirst = func() {
-		replaceSourceKeepingSizeAndTime(t, sourcePath)
-		go func() {
-			vtt, _ := app.copySubtitleTrack(ref)
-			afterReplacement <- vtt
-		}()
-	}
+	beforeReplacement := make(chan []byte, 1)
+	go func() {
+		vtt, _ := app.copySubtitleTrack(ref)
+		beforeReplacement <- vtt
+	}()
+	fake.waitForFirst(t)
+	replaceSourceKeepingSizeAndTime(t, sourcePath)
 
-	beforeReplacement, err := app.copySubtitleTrack(ref)
+	got, err := app.copySubtitleTrack(ref)
 
 	must.NoErr(t, err)
+	first := <-beforeReplacement
 	if fake.noSecond.Load() {
 		t.Fatal("no read of the replacement started while the read of the file before it ran")
 	}
-	if !strings.Contains(string(beforeReplacement), "replaced\n") {
-		t.Fatalf("the read that began before the replacement returned %q", beforeReplacement)
+	if !strings.Contains(string(first), "replaced\n") {
+		t.Fatalf("the read that began before the replacement returned %q", first)
 	}
-	got := <-afterReplacement
 	if !strings.Contains(string(got), "replacement\n") {
 		t.Fatalf("request after the replacement was answered with %q, want the replacement's cues", got)
 	}
@@ -1622,6 +1638,85 @@ func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T
 	must.NoErr(t, readErr, "read the kept WebVTT")
 	if string(kept) != string(got) {
 		t.Fatalf("kept WebVTT = %q, want the replacement's", kept)
+	}
+}
+
+// The same for two requests in one WebVTT generation, which share an extraction
+// only for the same version of the source.
+func TestSubtitleWebVTT_ARequestAfterAReplacementDoesNotWaitOnTheReadBeforeIt(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	fake := newReplacedSourceFFmpeg()
+	app.FFmpeg = fake
+	beforeReplacement := make(chan *httptest.ResponseRecorder, 1)
+	go func() { beforeReplacement <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
+	fake.waitForFirst(t)
+	replaceSourceKeepingSizeAndTime(t, sourcePath)
+
+	got := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+
+	first := <-beforeReplacement
+	app.Wait.Wait()
+	if fake.noSecond.Load() {
+		t.Fatal("no read of the replacement started while the read of the file before it ran")
+	}
+	if !strings.Contains(first.Body.String(), "replaced\n") {
+		t.Fatalf("the request from before the replacement was answered with %q", first.Body.String())
+	}
+	if !strings.Contains(got.Body.String(), "replacement\n") {
+		t.Fatalf("request after the replacement was answered with %q, want the replacement's cues", got.Body.String())
+	}
+}
+
+// linkedSourceFFmpeg converts to the bytes of the file at the path it is given,
+// read between before and after.
+type linkedSourceFFmpeg struct {
+	*fakeFFmpeg
+	before func()
+	after  func()
+}
+
+func (f *linkedSourceFFmpeg) ExtractSubtitleAsWebVTT(_ context.Context, path string, _ int64) ([]byte, string, error) {
+	f.before()
+	read, err := os.ReadFile(path)
+	f.after()
+	return append([]byte("WEBVTT\n\n00:01.000 --> 00:02.000\n"), read...), "", err
+}
+
+// FFmpeg opens the path it is given. A link pointed at another file while it
+// reads, and back before the copy is checked, must not leave that file's cues
+// under the name of the file the request asked for.
+func TestCopySubtitleTrack_ReadsTheFileItsPathLedToWhenTheCopyBegan(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	asked := sourcePath + ".asked"
+	other := sourcePath + ".other"
+	must.NoErr(t, os.Rename(sourcePath, asked), "move the source behind a link")
+	must.NoErr(t, os.WriteFile(other, []byte("other bytes"), 0o644), "write the other file")
+	pointAt := func(target string) {
+		_ = os.Remove(sourcePath)
+		must.NoErr(t, os.Symlink(target, sourcePath), "point the link")
+	}
+	pointAt(asked)
+	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
+	ref.AsWebVTT = true
+	app.FFmpeg = &linkedSourceFFmpeg{
+		fakeFFmpeg: &fakeFFmpeg{},
+		before:     func() { pointAt(other) },
+		after:      func() { pointAt(asked) },
+	}
+
+	vtt, err := app.copySubtitleTrack(ref)
+
+	must.NoErr(t, err)
+	if !strings.HasSuffix(string(vtt), "media bytes") {
+		t.Fatalf("converted %q, want the cues of the file the path led to", vtt)
+	}
+	kept, readErr := os.ReadFile(expectedCachePath(t, app, ref))
+	must.NoErr(t, readErr, "read the kept WebVTT")
+	if string(kept) != string(vtt) {
+		t.Fatalf("kept WebVTT = %q, want %q", kept, vtt)
 	}
 }
 

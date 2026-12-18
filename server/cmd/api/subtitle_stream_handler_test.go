@@ -160,8 +160,12 @@ func overrideSubtitleStreamTiming(t *testing.T, keepalive time.Duration, slotWai
 // so the track cache can fingerprint it, with one subtitle of codec.
 func insertSubtitleStreamMovie(t *testing.T, app *Application, container string, codec string) (int64, string) {
 	t.Helper()
-	sourcePath := filepath.Join(t.TempDir(), "movie source."+container)
-	err := os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
+	// A copy is made of the file the path leads to; macOS temporary directories
+	// sit behind a link, and tests compare the path FFmpeg was given.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must.NoErr(t, err, "resolve the temporary directory")
+	sourcePath := filepath.Join(dir, "movie source."+container)
+	err = os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
 	must.NoErr(t, err, "write source")
 	movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 1080, sourcePath, container)
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, codec, "eng")
