@@ -409,9 +409,9 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	// longest before it is taken for one of a file damaged as it lies, whose
 	// copy holds all there is.
 	logged := !invalidated && diagnostics != ""
-	repeats := false
+	repeats, gaveLess := false, false
 	if logged {
-		repeats = app.subtitleTrackReadRepeatsLocked(ref, cachePath, copied.Size())
+		repeats, gaveLess = app.subtitleTrackReadRepeatsLocked(ref, cachePath, copied.Size())
 	}
 	cutShort := logged && !repeats
 	publishes := !invalidated && !cutShort
@@ -422,7 +422,9 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	if renamed {
 		delete(app.SubtitleTrackCacheCutShort, subtitleTrackCopyOf(ref))
 	}
-	wanted := cutShort && app.SubtitleTrackUnkeptWanted[subtitleTrackCopyOf(ref)] > 0
+	// A read that gave less than one before is known to have lost cues: a
+	// request waiting on it reads the media file instead.
+	wanted := cutShort && !gaveLess && app.SubtitleTrackUnkeptWanted[subtitleTrackCopyOf(ref)] > 0
 	app.SubtitleTrackCacheMu.Unlock()
 	if cutShort {
 		app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
@@ -466,23 +468,23 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 
 // Reports whether a read of this track that FFmpeg complained about gave as
 // many bytes as the longest such read of the same source, which the copy's name
-// tells, and remembers the longest. A read that gave less than one before was
-// cut short by something that passes, and is not what a later one is compared
-// with. One record a track: it goes when the copy is published, the file is
-// invalidated or the cache is removed.
-func (app *Application) subtitleTrackReadRepeatsLocked(ref subtitleTrackRef, cachePath string, size int64) bool {
+// tells, or gave less, and remembers the longest. A read that gave less than
+// one before was cut short by something that passes, and is not what a later
+// one is compared with. One record a track: it goes when the copy is
+// published, the file is invalidated or the cache is removed.
+func (app *Application) subtitleTrackReadRepeatsLocked(ref subtitleTrackRef, cachePath string, size int64) (repeats, gaveLess bool) {
 	if app.SubtitleTrackCacheCutShort == nil {
 		app.SubtitleTrackCacheCutShort = make(map[subtitleTrackCopy]subtitleTrackCutShort)
 	}
 	copyOf := subtitleTrackCopyOf(ref)
 	read := subtitleTrackCutShort{CachePath: cachePath, Size: size}
 	longest := app.SubtitleTrackCacheCutShort[copyOf]
-	gaveLess := longest.CachePath == cachePath && size < longest.Size
+	gaveLess = longest.CachePath == cachePath && size < longest.Size
 	if gaveLess {
-		return false
+		return false, true
 	}
 	app.SubtitleTrackCacheCutShort[copyOf] = read
-	return longest == read
+	return longest == read, false
 }
 
 func subtitleTrackCopyOf(ref subtitleTrackRef) subtitleTrackCopy {

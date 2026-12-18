@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -224,6 +225,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	var unkept []byte
+	var unkeptDir string
 	if makeCopy {
 		app.wantUnkeptSubtitleTrack(ref, 1)
 		read, err := app.copySubtitleTrack(ref)
@@ -236,6 +238,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		}
 		cachePath = app.cachedSubtitleTrack(ref)
 		unkept = app.unkeptSubtitleTrackFor(ref, read)
+		unkeptDir = filepath.Dir(read.UnkeptPath)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	shuttingDown := app.HLS.shuttingDown()
@@ -264,7 +267,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	}
 	convertUnkept := cachePath == "" && unkept != nil
 	if convertUnkept {
-		out, err := app.convertUnkeptSubtitleTrack(ctx, ref, unkept)
+		out, err := app.convertUnkeptSubtitleTrack(ctx, ref, unkept, unkeptDir)
 		if err == nil {
 			return out, nil
 		}
@@ -281,10 +284,11 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 
 // unkept is a copy the track cache made and refused, converted as a kept one
 // would be. FFmpeg reads a file, so it is written out for the conversion, in
-// the track cache, whose sweep removes one a crash left.
-func (app *Application) convertUnkeptSubtitleTrack(ctx context.Context, ref subtitleTrackRef, unkept []byte) ([]byte, error) {
-	cacheRoot := subtitleTrackCacheRoot(app.hlsTranscodeRoot())
-	temp, err := os.CreateTemp(cacheRoot, fmt.Sprintf("%d-*%s", ref.StreamIndex, subtitleTrackTempExt))
+// dir, where it would have been kept: what removes a kept copy while it is
+// converted, the file's invalidation or the cache's removal, removes this one
+// too, and the cache's sweep removes one a crash left.
+func (app *Application) convertUnkeptSubtitleTrack(ctx context.Context, ref subtitleTrackRef, unkept []byte, dir string) ([]byte, error) {
+	temp, err := os.CreateTemp(dir, fmt.Sprintf("%d-*%s", ref.StreamIndex, subtitleTrackTempExt))
 	if err != nil {
 		return nil, err
 	}

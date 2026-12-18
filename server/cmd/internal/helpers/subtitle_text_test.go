@@ -70,6 +70,12 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<0000000000000000000000000000000000001:02:03.004>a <7:00:00.000>b <v\fBob>c\n",
 		},
 		{
+			// Chromium reads the timestamp and passes over the rest of the tag.
+			name: "a timestamp with more after it in its tag",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<00:02.000 karaoke>a <1:00:02.000\nb>c <:02:03.004>d\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<00:02.000 karaoke>a <1:00:02.000\nb>c &lt;:02:03.004>d\n",
+		},
+		{
 			name: "text with no line end after it",
 			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\na < b <i>c</i>",
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\na &lt; b <i>c</i>",
