@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -224,21 +223,21 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
-	var unkept []byte
-	var unkeptDir string
 	if makeCopy {
-		app.wantUnkeptSubtitleTrack(ref, 1)
-		read, err := app.copySubtitleTrack(ref)
-		app.wantUnkeptSubtitleTrack(ref, -1)
+		converted, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
 		// and reading the media file again would only repeat its failure.
-		answered := read.WebVTT != nil || err != nil
+		answered := converted != nil || err != nil
 		if answered {
-			return read.WebVTT, err
+			return converted, err
 		}
 		cachePath = app.cachedSubtitleTrack(ref)
-		unkept = app.unkeptSubtitleTrackFor(ref, read)
-		unkeptDir = filepath.Dir(read.UnkeptPath)
+		if cachePath == "" {
+			// The read left no copy to keep when FFmpeg logged an error in it.
+			// The longest such copy is converted in its place, instead of the
+			// media file being read a second time.
+			cachePath = app.cutShortSubtitleTrack(ref)
+		}
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	shuttingDown := app.HLS.shuttingDown()
@@ -265,42 +264,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
 			"track", ref.String(), "error", err)
 	}
-	convertUnkept := cachePath == "" && unkept != nil
-	if convertUnkept {
-		out, err := app.convertUnkeptSubtitleTrack(ctx, ref, unkept, unkeptDir)
-		if err == nil {
-			return out, nil
-		}
-		stopped := ctx.Err() != nil
-		if stopped {
-			return nil, err
-		}
-		app.Logger.Warn("subtitle track copy that was not kept could not be converted; reading the media file",
-			"track", ref.String(), "error", err)
-	}
 	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 	return out, err
-}
-
-// unkept is a copy the track cache made and refused, converted as a kept one
-// would be. FFmpeg reads a file, so it is written out for the conversion, in
-// dir, where it would have been kept: what removes a kept copy while it is
-// converted, the file's invalidation or the cache's removal, removes this one
-// too, and the cache's sweep removes one a crash left.
-func (app *Application) convertUnkeptSubtitleTrack(ctx context.Context, ref subtitleTrackRef, unkept []byte, dir string) ([]byte, error) {
-	temp, err := os.CreateTemp(dir, fmt.Sprintf("%d-*%s", ref.StreamIndex, subtitleTrackTempExt))
-	if err != nil {
-		return nil, err
-	}
-	tempPath := temp.Name()
-	defer func() { _ = os.Remove(tempPath) }()
-	_, err = temp.Write(unkept)
-	closeErr := temp.Close()
-	err = errors.Join(err, closeErr)
-	if err != nil {
-		return nil, err
-	}
-	return app.convertCachedSubtitleToWebVTT(ctx, ref, tempPath)
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

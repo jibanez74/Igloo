@@ -141,18 +141,12 @@ type Application struct {
 	// before InvalidatedAt neither finds nor makes one. An InvalidatedAt
 	// entry is never dropped, since work begun before it would then count as
 	// current. Removing holds directories an invalidation is still removing;
-	// their copies are neither served nor made. CutShort holds, for a track
-	// whose Matroska copy was not kept because FFmpeg complained reading the
-	// file, the name and size of the longest such copy, until the copy is
-	// kept, the file invalidated or the cache removed. UnkeptWanted counts the
-	// WebVTT requests waiting to convert a track's copy.
+	// their copies are neither served nor made.
 	SubtitleTrackCacheMu            sync.Mutex
 	SubtitleTrackCacheSequence      uint64
 	SubtitleTrackCacheMovedAt       uint64
 	SubtitleTrackCacheInvalidatedAt map[subtitleTrackFile]uint64
 	SubtitleTrackCacheRemoving      map[string]int
-	SubtitleTrackCacheCutShort      map[subtitleTrackCopy]subtitleTrackCutShort
-	SubtitleTrackUnkeptWanted       map[subtitleTrackCopy]int
 
 	plannerStatsMu      sync.Mutex
 	plannerStatsRunning bool
