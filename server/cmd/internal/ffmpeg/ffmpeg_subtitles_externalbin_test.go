@@ -244,9 +244,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		firstSize, firstDiagnostics := copySize(truncated)
 		secondSize, _ := copySize(truncated)
 
-		if wholeDiagnostics != "" {
-			t.Fatalf("diagnostics for a whole file: %q", wholeDiagnostics)
-		}
+		must.Eq(t, "diagnostics for a whole file", wholeDiagnostics, "")
 		if firstDiagnostics == "" {
 			t.Fatal("no diagnostics for a file that ends early")
 		}

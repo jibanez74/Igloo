@@ -231,13 +231,10 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		if answered {
 			return converted, err
 		}
-		cachePath = app.cachedSubtitleTrack(ref)
-		if cachePath == "" {
-			// The read left no copy to keep when FFmpeg logged an error in it.
-			// The longest such copy is converted in its place, instead of the
-			// media file being read a second time.
-			cachePath = app.cutShortSubtitleTrack(ref)
-		}
+		// A read FFmpeg logged an error in keeps no copy. Whenever this one
+		// kept none, the longest copy set aside from such a read is converted
+		// in its place, instead of the media file being read a second time.
+		cachePath = app.convertibleSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	shuttingDown := app.HLS.shuttingDown()
@@ -247,7 +244,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
 	defer cancel()
-	if cachePath != "" {
+	for cachePath != "" {
 		var out []byte
 		var err error
 		if ref.AsWebVTT {
@@ -261,8 +258,18 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		if ctx.Err() != nil {
 			return nil, err
 		}
-		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
-			"track", ref.String(), "error", err)
+		// A copy set aside is removed when one is kept in its place, which a
+		// read that ended meanwhile may have done: that one is converted then.
+		keptSince := ""
+		wasSetAside := strings.HasSuffix(cachePath, subtitleTrackCutShortExt)
+		if wasSetAside {
+			keptSince = app.cachedSubtitleTrack(ref)
+		}
+		if keptSince == "" {
+			app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
+				"track", ref.String(), "error", err)
+		}
+		cachePath = keptSince
 	}
 	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 	return out, err

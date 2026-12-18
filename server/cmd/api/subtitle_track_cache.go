@@ -95,19 +95,20 @@ func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.
 }
 
 func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
-	return app.subtitleTrackCopyOnDisk(ref, "")
+	return app.subtitleTrackCopyOnDisk(ref, false)
 }
 
-// The longest Matroska copy of ref's track that was not kept because FFmpeg
-// logged an error reading the file. It lies beside where the kept one would,
-// under the same name, so it is found, missed and removed as that one is. A
-// WebVTT request converts it when the read it waited on kept none; no stream is
-// served from it, so the next one reads the file again.
-func (app *Application) cutShortSubtitleTrack(ref subtitleTrackRef) string {
-	return app.subtitleTrackCopyOnDisk(ref, subtitleTrackCutShortExt)
+// The kept copy of ref's track or, when there is none, the longest Matroska
+// copy that was not kept because FFmpeg logged an error reading the file. That
+// one lies beside where the kept one would, under its name with
+// subtitleTrackCutShortExt added, so it is found, missed and removed as the
+// kept one is. A WebVTT request converts it when the read it waited on kept
+// none; no stream is served from it, so the next one reads the file again.
+func (app *Application) convertibleSubtitleTrack(ref subtitleTrackRef) string {
+	return app.subtitleTrackCopyOnDisk(ref, true)
 }
 
-func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, ext string) string {
+func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort bool) string {
 	transcodeRoot := app.hlsTranscodeRoot()
 	if strings.TrimSpace(transcodeRoot) == "" {
 		return ""
@@ -117,36 +118,47 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, ext string
 		return ""
 	}
 	keptPath := subtitleTrackCachePath(transcodeRoot, ref, info)
+	cutShortPath := keptPath + subtitleTrackCutShortExt
 	// One critical section, so no invalidation and newer copy can come between
-	// the admission and the removal of what this ref's name makes stale.
+	// the admission and the removal of what this ref's name makes stale, and
+	// none is kept, and the one set aside removed, between the two looked for.
+	found := ""
 	app.SubtitleTrackCacheMu.Lock()
 	_, admitted := app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
 	if admitted {
 		dir := filepath.Dir(keptPath)
 		removeStaleSubtitleTrackCopies(dir, ref.StreamIndex, filepath.Base(keptPath))
 		if !ref.AsWebVTT {
-			removeStaleSubtitleTrackCopies(dir, ref.StreamIndex, filepath.Base(keptPath)+subtitleTrackCutShortExt)
+			removeStaleSubtitleTrackCopies(dir, ref.StreamIndex, filepath.Base(cutShortPath))
+		}
+		found = subtitleTrackCopyAt(keptPath)
+		if found == "" && orCutShort {
+			found = subtitleTrackCopyAt(cutShortPath)
 		}
 	}
 	app.SubtitleTrackCacheMu.Unlock()
-	if !admitted {
+	if found == "" {
 		return ""
 	}
 
-	cachePath := keptPath + ext
-	cached, err := os.Stat(cachePath)
-	if err != nil {
-		return ""
-	}
-	if cached.Size() == 0 || !cached.Mode().IsRegular() {
-		return ""
-	}
 	now := time.Now()
-	err = os.Chtimes(cachePath, now, now)
+	err = os.Chtimes(found, now, now)
 	if err != nil {
 		app.Logger.Warn("could not mark cached subtitle track used", "track", ref.String(), "error", err)
 	}
-	return cachePath
+	return found
+}
+
+// path when a copy is there, and "" otherwise.
+func subtitleTrackCopyAt(path string) string {
+	copied, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	if copied.Size() == 0 || !copied.Mode().IsRegular() {
+		return ""
+	}
+	return path
 }
 
 // Matroska copies, those cut short and kept WebVTT are pruned apart: a track can

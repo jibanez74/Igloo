@@ -1635,9 +1635,10 @@ func (f *loggedReadsFFmpeg) ExtractSubtitleMatroska(_ context.Context, params ff
 // would find it, and how many such copies the track has on disk.
 func cutShortCopy(t *testing.T, app *Application, ref subtitleTrackRef) (string, int) {
 	t.Helper()
-	found := app.cutShortSubtitleTrack(resolvedNow(app, ref))
+	found := app.convertibleSubtitleTrack(resolvedNow(app, ref))
 	held := ""
-	if found != "" {
+	isSetAside := strings.HasSuffix(found, subtitleTrackCutShortExt)
+	if isSetAside {
 		content, err := os.ReadFile(found)
 		must.NoErr(t, err, "read the copy set aside")
 		held = string(content)
@@ -1950,17 +1951,16 @@ func TestCutShortSubtitleTrack_IsFoundOnlyAsAKeptCopyWouldBe(t *testing.T) {
 			ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
 			_, err := app.copySubtitleTrack(ref)
 			must.NoErr(t, err, "copySubtitleTrack")
-			setAside := app.cutShortSubtitleTrack(ref)
-			if setAside == "" {
-				t.Fatal("the read FFmpeg complained about set no copy aside")
-			}
+			setAside := app.convertibleSubtitleTrack(ref)
+			wantSetAside := expectedCachePath(t, app, ref) + subtitleTrackCutShortExt
+			must.Eq(t, "copy set aside by the read FFmpeg complained about", setAside, wantSetAside)
 			forStreams := app.cachedSubtitleTrack(ref)
 			must.Eq(t, "copy a stream is served from", forStreams, "")
 			if tt.afterRead != nil {
 				tt.afterRead(t, app, ref, other)
 			}
 
-			found := app.cutShortSubtitleTrack(ref) != ""
+			found := app.convertibleSubtitleTrack(ref) != ""
 
 			must.Eq(t, "found", found, tt.wantFound)
 		})
@@ -1989,7 +1989,7 @@ func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 	must.Eq(t, "conversions of the media file", fake.SubtitleCallCount(), 0)
 	kept := app.cachedSubtitleTrack(resolvedNow(app, ref))
 	must.Eq(t, "copy kept from a read FFmpeg complained about", kept, "")
-	setAside := app.cutShortSubtitleTrack(resolvedNow(app, ref))
+	setAside := expectedCachePath(t, app, ref) + subtitleTrackCutShortExt
 	must.Eq(t, "copies converted", fmt.Sprint(fake.CachedSubtitleCalls()), fmt.Sprint([]string{setAside}))
 	requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
 
@@ -2025,9 +2025,49 @@ func TestSubtitleWebVTT_ConvertsTheLongestCopyWhenItsOwnReadGaveLess(t *testing.
 	setAside, cutShortCopies := cutShortCopy(t, app, ref)
 	must.Eq(t, "copy set aside", setAside, "three quarters")
 	must.Eq(t, "copies set aside", cutShortCopies, 1)
-	longest := app.cutShortSubtitleTrack(resolvedNow(app, ref))
+	longest := expectedCachePath(t, app, ref) + subtitleTrackCutShortExt
 	must.Eq(t, "copies converted", fmt.Sprint(base.CachedSubtitleCalls()), fmt.Sprint([]string{longest}))
 	requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
+}
+
+// keptMeanwhileFFmpeg keeps the copy set aside, as a read that ended at that
+// moment and gave as many bytes would, when it is asked to convert it.
+type keptMeanwhileFFmpeg struct {
+	*fakeFFmpeg
+}
+
+func (f keptMeanwhileFFmpeg) ExtractCachedSubtitleAsWebVTT(ctx context.Context, cachePath string, sourceStartSec float64) ([]byte, error) {
+	setAside := strings.HasSuffix(cachePath, subtitleTrackCutShortExt)
+	if !setAside {
+		return f.fakeFFmpeg.ExtractCachedSubtitleAsWebVTT(ctx, cachePath, sourceStartSec)
+	}
+	err := os.Rename(cachePath, strings.TrimSuffix(cachePath, subtitleTrackCutShortExt))
+	if err != nil {
+		return nil, err
+	}
+	return nil, os.ErrNotExist
+}
+
+// A copy is kept, and the one set aside removed, under the request that had
+// just chosen the one set aside. The request converts the kept copy then: the
+// media file, read again, could give fewer cues than either.
+func TestSubtitleWebVTT_ConvertsTheCopyKeptWhileItTurnedToTheOneSetAside(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks, extractTrackDiagnostics: "File ended prematurely"}
+	app.FFmpeg = keptMeanwhileFFmpeg{fake}
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	ref := testTrackRef(movieID, sourcePath)
+
+	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	must.Status(t, recorder, http.StatusOK)
+	must.Eq(t, "body, the kept copy's conversion", recorder.Body.String(), "WEBVTT\n\nNOTE from the cached track\n")
+	kept := expectedCachePath(t, app, ref)
+	must.Eq(t, "copies converted", fmt.Sprint(fake.CachedSubtitleCalls()), fmt.Sprint([]string{kept}))
+	must.Eq(t, "conversions of the media file", fake.SubtitleCallCount(), 0)
 }
 
 // replacedSourceFFmpeg holds the first conversion until a second one starts,
