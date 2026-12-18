@@ -83,14 +83,17 @@ func (s *subtitleStderr) String() string {
 // What FFmpeg logged about reading its input or writing its output, which
 // means the run may have stopped short: such a line comes from the file's own
 // context ("[in#0/matroska,webm @ ...] File ended prematurely", "Read error",
-// an element it could not read). A decoder's complaints ("[h264 @ ...]"),
-// which a damaged video stream gives on every read while FFmpeg probes it,
-// leave the subtitle packets whole and are dropped. A line with no context is
+// an element it could not read). A decoder's complaints are dropped: a
+// damaged video stream gives them on every read while FFmpeg probes it
+// ("[h264 @ ...]") and leaves the subtitle packets whole, and a cue the
+// subtitle decoder cannot read is lost the same way on every read, so
+// reading the file again would not bring it back. A line with no context is
 // kept, and an indented one ("Last message repeated") goes with the one
 // before it. Lines are told apart as they come, so no amount of a decoder's
-// output pushes one about the file out of the bounded tail.
+// output pushes one about the file out of the bounded tail. The in#/out#
+// contexts are FFmpeg 7's; the pinned build has them.
 type readFailures struct {
-	kept    subtitleStderr
+	kept    []byte
 	pending []byte
 	keeping bool
 }
@@ -123,8 +126,13 @@ func (r *readFailures) take(line []byte) {
 		attributed := line[0] == '['
 		r.keeping = fromFile || !attributed
 	}
-	if r.keeping {
-		_, _ = r.kept.Write(line)
+	if !r.keeping {
+		return
+	}
+	r.kept = append(r.kept, line...)
+	overflow := len(r.kept) - 2*stderrTailBytes
+	if overflow > 0 {
+		r.kept = append(r.kept[:0], r.kept[len(r.kept)-stderrTailBytes:]...)
 	}
 }
 
@@ -132,7 +140,7 @@ func (r *readFailures) take(line []byte) {
 func (r *readFailures) String() string {
 	r.take(r.pending)
 	r.pending = nil
-	return stderrTail(r.kept.String())
+	return stderrTail(string(r.kept))
 }
 
 // streamIndex is the absolute ffprobe index, not an ordinal; the caller must

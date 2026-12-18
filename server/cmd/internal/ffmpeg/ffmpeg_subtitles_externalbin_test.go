@@ -262,15 +262,21 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 	// while FFmpeg probes it, and the subtitle packets come through whole:
 	// such a read is no cut-short one, or its copy would never be kept.
 	t.Run("a damaged video stream converts and copies without diagnostics", func(t *testing.T) {
+		// ffprobe writes the fields in its own order, so they are read by name.
 		probe, probeErr := exec.Command(ffprobePath, "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "packet=pos,size", "-of", "csv=p=0", "-read_intervals", "%+#1", fixtures.Matroska).Output()
+			"-show_entries", "packet=pos,size", "-of", "default=noprint_wrappers=1", "-read_intervals", "%+#1", fixtures.Matroska).Output()
 		must.NoErr(t, probeErr, "find the first video packet")
-		fields := strings.Split(strings.TrimSpace(string(probe)), ",")
-		must.Eq(t, "first video packet's position and size", len(fields), 2)
-		pos, posErr := strconv.Atoi(fields[0])
-		must.NoErr(t, posErr, "packet position")
-		size, sizeErr := strconv.Atoi(fields[1])
-		must.NoErr(t, sizeErr, "packet size")
+		packet := map[string]int{}
+		for _, field := range strings.Fields(string(probe)) {
+			name, value, _ := strings.Cut(field, "=")
+			number, parseErr := strconv.Atoi(value)
+			must.NoErr(t, parseErr, "packet "+name)
+			packet[name] = number
+		}
+		pos, size := packet["pos"], packet["size"]
+		if size == 0 {
+			t.Fatalf("ffprobe gave no first video packet: %q", probe)
+		}
 		media, readErr := os.ReadFile(fixtures.Matroska)
 		must.NoErr(t, readErr, "read the fixture")
 		damagedAt := pos + size/2

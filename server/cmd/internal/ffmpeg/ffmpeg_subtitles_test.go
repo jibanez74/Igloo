@@ -451,6 +451,18 @@ func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
 		{name: "a damaged video stream", stderr: decoder + repeated + decoder, want: ""},
 		{name: "a damaged video stream, then a file that ends early", stderr: decoder + ended + decoder, want: strings.TrimSpace(ended)},
 		{name: "a repeat of a line about the file", stderr: ended + repeated, want: strings.TrimSpace(ended + repeated)},
+		{
+			name:   "a write that failed",
+			stderr: "[out#0/matroska @ 0x55d0c2a1b2c0] Error writing trailer: No space left on device\n",
+			want:   "[out#0/matroska @ 0x55d0c2a1b2c0] Error writing trailer: No space left on device",
+		},
+		{
+			// The same on every read: reading the file again brings no cue back.
+			name: "a cue the subtitle decoder cannot read",
+			stderr: "[webvtt @ 0x5b1c7e0d9a40] Invalid UTF-8 in decoded subtitles text; maybe missing -sub_charenc option\n" +
+				"[sist#0:4/webvtt @ 0x5b1c7e0d6c80] Error decoding subtitles: Invalid data found when processing input\n",
+			want: "",
+		},
 		{name: "a line with no context", stderr: "Error while filtering: Out of memory\n", want: "Error while filtering: Out of memory"},
 		{name: "a last line with no line end", stderr: decoder + strings.TrimSpace(ended), want: strings.TrimSpace(ended)},
 		{
