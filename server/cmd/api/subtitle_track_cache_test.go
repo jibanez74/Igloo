@@ -2069,6 +2069,36 @@ func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 	must.Eq(t, "conversions of the copy after a scheduled copy", len(fake.CachedSubtitleCalls()), 1)
 }
 
+// The copy's file time says when it was set aside, not when FFmpeg last wrote
+// it: a lookup that began before then must not take it for one set aside long
+// before the source it found.
+func TestCopySubtitleTrack_MarksACopySetAsideWithWhenItWas(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	longAgo := time.Now().Add(-time.Hour)
+	fake := &fakeFFmpeg{
+		extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+			err := copyingTracks(ctx, params)
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(params.OutputPath, longAgo, longAgo)
+		},
+		extractTrackDiagnostics: "File ended prematurely",
+	}
+	app.FFmpeg = fake
+	ref := testTrackRef(movieID, sourcePath)
+
+	_, err := app.copySubtitleTrack(resolvedNow(app, ref))
+	must.NoErr(t, err, "copy")
+
+	setAside, err := os.Stat(expectedCachePath(t, app, ref) + subtitleTrackCutShortExt)
+	must.NoErr(t, err, "copy set aside")
+	if time.Since(setAside.ModTime()) > time.Minute {
+		t.Fatalf("copy set aside at %v, want about now", setAside.ModTime())
+	}
+}
+
 // A read that gave less than one before it has lost cues the file can give.
 // Its copy is dropped, and the request that waited on it converts the longer
 // one set aside before, as it would have the copy kept from that read.
