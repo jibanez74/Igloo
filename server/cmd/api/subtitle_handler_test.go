@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"database/sql"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -522,18 +524,23 @@ func TestSubtitleWebVTT_AFailedRereadOfWebVTTThatMayBeMissingCuesServesItAgain(t
 			fake := &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{tt.read}, failure: failed}
 			app.FFmpeg = fake
 			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			var logs bytes.Buffer
+			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 			key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
 
 			first := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 			app.Wait.Wait()
 			must.Status(t, first, http.StatusOK)
-			expireFixedLife(t, app.SubtitleVTTCache, key)
+			ageFixedLife(t, app.SubtitleVTTCache, key, subtitleCacheTTL+time.Minute)
 
 			reread := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 			app.Wait.Wait()
 			must.Status(t, reread, http.StatusOK)
 			must.Eq(t, "answer of the failed read", reread.Body.String(), first.Body.String())
 			must.Eq(t, "reads of the media file", int(fake.calls.Load()), 2)
+			// By the read that failed, not by each request it answered.
+			warnings := strings.Count(logs.String(), "serving the WebVTT that may be missing cues again")
+			must.Eq(t, "warnings", warnings, 1)
 
 			next := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 			must.Status(t, next, http.StatusOK)

@@ -155,10 +155,9 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	}
 	copyTrack := plan == helpers.SubtitleMatroskaCopy || keepsWebVTT
 	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
+	// Logged once by the extraction that failed.
 	servedAgain := err != nil && out != nil
 	if servedAgain {
-		app.Logger.Warn("subtitle extraction failed: serving the WebVTT that may be missing cues again until the next refresh",
-			"media", track.Media.String(), "stream_index", sub.StreamIndex, "codec", sub.Codec, "error", err)
 		err = nil
 	}
 	if err != nil {
@@ -207,10 +206,16 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 			// WebVTT that may be missing cues is answered with, but it expires
 			// the TTL after it was made, however often it is asked for: what cut
 			// its read short may pass.
-			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, bool, error) {
+			vtt, err := app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, bool, error) {
 				vtt, cutShort, err := app.convertSubtitleToWebVTT(ref, copyTrack)
 				return vtt, !cutShort, err
 			})
+			servedAgain := err != nil && vtt != nil
+			if servedAgain {
+				app.Logger.Warn("subtitle extraction failed: serving the WebVTT that may be missing cues again until the next refresh",
+					"track", ref.String(), "error", err)
+			}
+			return vtt, err
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
 	}()
