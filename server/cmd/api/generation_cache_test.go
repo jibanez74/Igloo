@@ -261,6 +261,8 @@ func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T
 		meanwhile func(t *testing.T, c *generationCache[string])
 		want      string
 		wantHit   string
+		// Answered without the fill's error.
+		wantNoErr bool
 	}{
 		{name: "nothing else happened", meanwhile: func(*testing.T, *generationCache[string]) {}, want: "partial", wantHit: "partial"},
 		{
@@ -285,7 +287,14 @@ func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T
 			meanwhile: func(_ *testing.T, c *generationCache[string]) {
 				_, _ = c.fillAt(c.snapshot(), "key", func() (string, bool, error) { return "whole", true, nil })
 			},
-			wantHit: "whole",
+			want: "whole", wantHit: "whole", wantNoErr: true,
+		},
+		{
+			name: "another fill failed and served it again",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) {
+				_, _ = c.fillAt(c.snapshot(), "key", failing)
+			},
+			want: "partial", wantHit: "partial", wantNoErr: true,
 		},
 		{
 			name: "another fill published, which expired since",
@@ -309,7 +318,7 @@ func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T
 				return failing()
 			})
 
-			must.Eq(t, "error", errors.Is(err, failed), true)
+			must.Eq(t, "error", errors.Is(err, failed), !tt.wantNoErr)
 			must.Eq(t, "answered with", resolved, tt.want)
 			hit, _ := c.getAt(c.snapshot(), "key")
 			must.Eq(t, "served after", hit, tt.wantHit)
@@ -322,6 +331,48 @@ func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T
 		must.Eq(t, "error", errors.Is(err, failed), true)
 		must.Eq(t, "answered with", resolved, "")
 	})
+}
+
+// A refresh that an invalidation keeps out leaves the entry pinned while a
+// refresh started after that invalidation still runs, so that one's failure
+// can answer with it.
+func TestGenerationCacheRefreshKeptOutLeavesTheEntryPinnedForAnother(t *testing.T) {
+	failed := errors.New("ffmpeg timed out")
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	_, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) { return "partial", false, nil })
+	must.NoErr(t, err, "resolveAt")
+	ageFixedLife(t, c, "key", time.Hour+time.Minute)
+
+	// fill runs in its own goroutine, and fails once released.
+	refresh := func(gen uint64) (release chan struct{}, done chan error) {
+		started := make(chan struct{})
+		release, done = make(chan struct{}), make(chan error, 1)
+		go func() {
+			_, err := c.fillAt(gen, "key", func() (string, bool, error) {
+				close(started)
+				<-release
+				return "", false, failed
+			})
+			done <- err
+		}()
+		<-started
+		return release, done
+	}
+
+	releaseOld, oldDone := refresh(c.snapshot())
+	c.invalidate("other")
+	releaseNew, newDone := refresh(c.snapshot())
+
+	close(releaseOld)
+	<-oldDone
+	_, expiration, found := c.entries.GetWithExpiration("key")
+	must.Eq(t, "kept", found, true)
+	must.Eq(t, "still pinned", expiration.IsZero(), true)
+
+	close(releaseNew)
+	must.Eq(t, "error", errors.Is(<-newDone, failed), true)
+	hit, _ := c.getAt(c.snapshot(), "key")
+	must.Eq(t, "served after", hit, "partial")
 }
 
 // A refresh that an invalidation keeps out gives the entry it was to replace

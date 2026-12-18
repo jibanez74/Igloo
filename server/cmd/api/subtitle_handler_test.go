@@ -550,6 +550,57 @@ func TestSubtitleWebVTT_AFailedRereadOfWebVTTThatMayBeMissingCuesServesItAgain(t
 	}
 }
 
+// The warning comes from the failed read, so it is logged even when every
+// request it would have answered is gone.
+func TestSubtitleWebVTT_AFailedRereadNoOneWaitsOnStillWarnsAndServesItAgain(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	movieID, _ := insertSubtitleStreamMovie(t, app, "mp4", "mov_text")
+	started, release := make(chan struct{}), make(chan struct{})
+	fake := &loggedReadsFFmpeg{
+		fakeFFmpeg: &fakeFFmpeg{},
+		reads:      []loggedRead{{output: "WEBVTT\n\nNOTE half\n", diagnostics: "File ended prematurely"}},
+		failure:    errors.New("ffmpeg subtitle extraction failed: signal: killed"),
+		during: func(read int) {
+			if read == 1 {
+				close(started)
+				<-release
+			}
+		},
+	}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	var logs bytes.Buffer
+	app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
+
+	first := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+	must.Status(t, first, http.StatusOK)
+	ageFixedLife(t, app.SubtitleVTTCache, key, subtitleCacheTTL+time.Minute)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", movieID), nil)
+	router := authenticatedRouter(t, app, viewer.ID)
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	<-started
+	cancel()
+	<-served
+	close(release)
+	app.Wait.Wait()
+
+	warnings := strings.Count(logs.String(), "serving the WebVTT that may be missing cues again")
+	must.Eq(t, "warnings", warnings, 1)
+	next := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	must.Status(t, next, http.StatusOK)
+	must.Eq(t, "answer within the next hour", next.Body.String(), first.Body.String())
+	must.Eq(t, "reads of the media file", int(fake.calls.Load()), 2)
+}
+
 // Image-based tracks, and text codecs Igloo's FFmpeg has no decoder for.
 func TestSubtitleWebVTT_UnsupportedCodecContract(t *testing.T) {
 	codecs := []string{

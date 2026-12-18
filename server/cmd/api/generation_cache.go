@@ -31,6 +31,8 @@ type generationCache[T any] struct {
 type fixedLifeEntry[T any] struct {
 	value      T
 	freshUntil time.Time
+	// Refreshes that pinned it and are still running; guarded by mu.
+	refreshing int
 }
 
 func newGenerationCache[T any](ttl time.Duration, sweep time.Duration) *generationCache[T] {
@@ -154,7 +156,9 @@ func (c *generationCache[T]) resolveAt(gen uint64, key string, fill func() (T, b
 // which the next request tries again: what it was made from is no worse than
 // before, and failing every request would only repeat the fill. The entry is
 // pinned while the fill runs, which can outlast its retention, so one gone by
-// then was replaced or invalidated, and is not brought back.
+// then was replaced or invalidated, and is not brought back. Where another
+// fill replaced it, the failed one answers with that fill's value while it
+// is served.
 func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool, error)) (T, error) {
 	c.mu.Lock()
 	var expired *fixedLifeEntry[T]
@@ -162,6 +166,7 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool
 		_, entry, fresh := c.lookup(key)
 		if !fresh && entry != nil {
 			expired = entry
+			expired.refreshing++
 			c.entries.Set(key, entry, cache.NoExpiration)
 		}
 	}
@@ -173,12 +178,23 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool
 	defer c.mu.Unlock()
 	cached, _ := c.entries.Get(key)
 	pinned := expired != nil && cached == any(expired)
-	if c.gen != gen && pinned {
+	if expired != nil {
+		expired.refreshing--
+	}
+	lastRefresh := pinned && expired.refreshing == 0
+	if c.gen != gen && lastRefresh {
 		c.unpin(key, expired)
 	}
 	if err != nil {
 		var zero T
-		if !pinned || c.gen != gen {
+		if c.gen != gen || expired == nil {
+			return zero, err
+		}
+		if !pinned {
+			current, _, fresh := c.lookup(key)
+			if fresh {
+				return current, nil
+			}
 			return zero, err
 		}
 		c.publishFixedLife(key, expired.value)

@@ -459,7 +459,10 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		// Renaming keeps the time of FFmpeg's last write, which may be long
 		// before now; a lookup prunes by when a copy was set aside.
 		now := time.Now()
-		_ = os.Chtimes(tempPath, now, now)
+		datingErr := os.Chtimes(tempPath, now, now)
+		if datingErr != nil {
+			app.Logger.Warn("could not date the subtitle track copy set aside", "track", ref.String(), "error", datingErr)
+		}
 		err = os.Rename(tempPath, cutShortPath)
 	}
 	kept := publishes && err == nil
