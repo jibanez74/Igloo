@@ -256,7 +256,7 @@ func TestSubtitleTrackLookup_PrunesOnlyCopiesSetAsideBeforeIt(t *testing.T) {
 		setAside  time.Time
 		wantFound bool
 	}{
-		{name: "set aside while the lookup ran", setAside: time.Now(), wantFound: true},
+		{name: "set aside after the lookup's stat", setAside: time.Now().Add(time.Hour), wantFound: true},
 		{name: "set aside within the margin before it", setAside: time.Now().Add(-subtitleTrackSetAsideMargin / 2), wantFound: true},
 		{name: "set aside before it", setAside: time.Now().Add(-2 * subtitleTrackSetAsideMargin), wantFound: false},
 	}

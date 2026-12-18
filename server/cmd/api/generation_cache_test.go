@@ -265,6 +265,11 @@ func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T
 			meanwhile: func(c *generationCache[string]) { c.invalidate("other") },
 		},
 		{
+			name:      "the entry dropped while no one asked for it",
+			meanwhile: func(c *generationCache[string]) { c.entries.Delete("key") },
+			want:      "partial", wantHit: "partial",
+		},
+		{
 			name: "another fill published",
 			meanwhile: func(c *generationCache[string]) {
 				_, _ = c.fillAt(c.snapshot(), "key", func() (string, bool, error) { return "whole", true, nil })

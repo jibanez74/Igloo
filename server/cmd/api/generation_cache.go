@@ -161,7 +161,10 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool
 	c.mu.Lock()
 	var expired *fixedLifeEntry[T]
 	if c.gen == gen {
-		_, expired, _ = c.lookup(key)
+		_, entry, fresh := c.lookup(key)
+		if !fresh {
+			expired = entry
+		}
 	}
 	c.mu.Unlock()
 
@@ -173,9 +176,10 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		// Unless an invalidation or another fill has replaced it meanwhile.
-		cached, _ := c.entries.Get(key)
-		unchanged := c.gen == gen && cached == any(expired)
+		// Unless an invalidation or another fill has replaced it meanwhile. A
+		// fill can outlast the idle TTL, so the entry may have been dropped.
+		cached, found := c.entries.Get(key)
+		unchanged := c.gen == gen && (!found || cached == any(expired))
 		if !unchanged {
 			return zero, err
 		}
