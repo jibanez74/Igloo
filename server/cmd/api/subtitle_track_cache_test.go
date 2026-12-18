@@ -1701,44 +1701,96 @@ func TestSubtitleWebVTT_ARequestAfterAReplacementDoesNotWaitOnTheReadBeforeIt(t 
 	}
 }
 
-// A library root may be relative. FFmpeg reads a relative name such as
-// file:other.mkv as a protocol and a path, so it is given an absolute one; and
-// a server started in a directory reached by a link must still get the file
-// its "../" leads to, not the one beside the link.
-func TestCopySubtitleTrack_GivesFFmpegAnAbsolutePathToTheSameFile(t *testing.T) {
+// A library root may be relative, and then so is the path FFmpeg is given. It
+// must lead where the stored path leads from the directory the process is in:
+// $PWD may name that directory by a link, beside which "../" finds another file.
+// And FFmpeg must not read a name such as file:title.mkv as a protocol and a path.
+func TestCopySubtitleTrack_GivesFFmpegARelativeSourceItReadsAsThatFile(t *testing.T) {
+	tests := []struct {
+		name   string
+		stored string
+	}{
+		{name: "above a working directory reached by a link", stored: "../movies/title.mkv"},
+		{name: "a name that reads as a protocol", stored: "file:title.mkv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+			app.FFmpeg = fake
+			movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			must.NoErr(t, err, "resolve the temporary directory")
+			for _, dir := range []string{"real/server", "real/movies", "linked/movies"} {
+				must.NoErr(t, os.MkdirAll(filepath.Join(base, dir), 0o755), "make "+dir)
+			}
+			workDir := filepath.Join(base, "linked/server")
+			must.NoErr(t, os.Symlink(filepath.Join(base, "real/server"), workDir), "link the working directory")
+			asked := filepath.Join(base, "real/server", tt.stored)
+			must.NoErr(t, os.WriteFile(asked, []byte("media bytes"), 0o644), "write the source")
+			beside := filepath.Join(base, "linked/movies/title.mkv")
+			must.NoErr(t, os.WriteFile(beside, []byte("other bytes"), 0o644), "write the file beside the link")
+			changeWorkingDirectory(t, workDir)
+			// os.Getwd answers with $PWD when it names the working directory.
+			t.Setenv("PWD", workDir)
+			ref := resolvedNow(app, testTrackRef(movieID, tt.stored))
+
+			_, err = app.copySubtitleTrack(ref)
+
+			must.NoErr(t, err)
+			calls := fake.ExtractTrackCalls()
+			if len(calls) != 1 {
+				t.Fatalf("extract calls = %+v, want one", calls)
+			}
+			given := calls[0].SourcePath
+			readsAsAPath := filepath.IsAbs(given) || strings.HasPrefix(given, "."+string(filepath.Separator))
+			if !readsAsAPath {
+				t.Fatalf("FFmpeg was given %q, which it may read as a protocol", given)
+			}
+			givenInfo, err := os.Stat(given)
+			must.NoErr(t, err, "stat the path FFmpeg was given")
+			want, err := os.Stat(asked)
+			must.NoErr(t, err, "stat the source")
+			if !os.SameFile(givenInfo, want) {
+				t.Fatalf("FFmpeg was given %s, which is not %s", given, asked)
+			}
+		})
+	}
+}
+
+// A copy that resolved its source before the stored path was pointed at another
+// file still looks up, and prunes, by the stored path, as every other caller
+// does. By the file it resolved, it would remove the copy since made of the
+// file the path leads to now.
+func TestExtractSubtitleTrackToCache_LooksUpByTheStoredPath(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
 	app.FFmpeg = fake
-	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	must.NoErr(t, err, "resolve the temporary directory")
-	for _, dir := range []string{"real/server", "real/movies", "linked/movies"} {
-		must.NoErr(t, os.MkdirAll(filepath.Join(base, dir), 0o755), "make "+dir)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	earlier := sourcePath + ".earlier"
+	must.NoErr(t, os.Rename(sourcePath, earlier), "move the source behind a link")
+	resolvedEarlier, err := os.Stat(earlier)
+	must.NoErr(t, err, "stat the earlier target")
+	current := sourcePath + ".current"
+	must.NoErr(t, os.WriteFile(current, []byte("media bytes"), 0o644), "write the current target")
+	must.NoErr(t, os.Symlink(current, sourcePath), "point the link at the current target")
+	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
+	currentCopy := expectedCachePath(t, app, ref)
+	writeCachedTrack(t, currentCopy, time.Now())
+	transcodeRoot := app.hlsTranscodeRoot()
+	generation, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+	if !admitted {
+		t.Fatal("the track cache refused the ref")
 	}
-	asked := filepath.Join(base, "real/movies/title.mkv")
-	must.NoErr(t, os.WriteFile(asked, []byte("media bytes"), 0o644), "write the source")
-	must.NoErr(t, os.WriteFile(filepath.Join(base, "linked/movies/title.mkv"), []byte("other bytes"), 0o644), "write the file beside the link")
-	workDir := filepath.Join(base, "linked/server")
-	must.NoErr(t, os.Symlink(filepath.Join(base, "real/server"), workDir), "link the working directory")
-	changeWorkingDirectory(t, workDir)
-	// os.Getwd answers with $PWD when it names the working directory.
-	t.Setenv("PWD", workDir)
-	ref := resolvedNow(app, testTrackRef(movieID, "../movies/title.mkv"))
 
-	_, err = app.copySubtitleTrack(ref)
+	_, err = app.extractSubtitleTrackToCache(ref, transcodeRoot, generation, earlier, resolvedEarlier)
 
 	must.NoErr(t, err)
-	calls := fake.ExtractTrackCalls()
-	if len(calls) != 1 || !filepath.IsAbs(calls[0].SourcePath) {
-		t.Fatalf("extract calls = %+v, want one with an absolute source path", calls)
+	if len(fake.ExtractTrackCalls()) != 0 {
+		t.Fatalf("extract calls = %+v, want none: the path's file has a copy", fake.ExtractTrackCalls())
 	}
-	given, err := os.Stat(calls[0].SourcePath)
-	must.NoErr(t, err, "stat the path FFmpeg was given")
-	want, err := os.Stat(asked)
-	must.NoErr(t, err, "stat the source")
-	if !os.SameFile(given, want) {
-		t.Fatalf("FFmpeg was given %s, which is not %s", calls[0].SourcePath, asked)
-	}
+	_, statErr := os.Stat(currentCopy)
+	must.NoErr(t, statErr, "the copy of the file the path leads to now")
 }
 
 // linkedSourceFFmpeg converts to the bytes of the file at the path it is given,

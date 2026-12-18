@@ -120,7 +120,8 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 		helpers.ErrorJSON(w, errors.New("image-based subtitles cannot be converted to WebVTT"), http.StatusUnsupportedMediaType)
 		return
 	}
-	if helpers.IsUndecodableSubtitleCodec(sub.Codec) {
+	undecodable := helpers.IsUndecodableSubtitleCodec(sub.Codec)
+	if undecodable {
 		helpers.ErrorJSON(w, fmt.Errorf("%s subtitles cannot be converted to WebVTT", sub.Codec), http.StatusUnsupportedMediaType)
 		return
 	}

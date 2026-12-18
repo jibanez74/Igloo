@@ -205,30 +205,24 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 	// the shared work and the copy and is the one FFmpeg is given, so a link
 	// pointed at another file during the read cannot put that file's cues under
 	// this one's name. A source that cannot be found starts no copy.
-	sourcePath := ref.SourcePath
-	if !filepath.IsAbs(sourcePath) {
-		// FFmpeg reads a relative name such as file:x.mkv as a protocol and a
-		// path. Joined as written, as the HLS source path is: a ".." cleaned out
-		// names another file when the working directory was reached by a link.
-		workDir, err := os.Getwd()
-		if err != nil {
-			return nil, nil
-		}
-		sourcePath = workDir + string(filepath.Separator) + sourcePath
-	}
-	sourcePath, err := filepath.EvalSymlinks(sourcePath)
+	sourcePath, err := filepath.EvalSymlinks(ref.SourcePath)
 	if err != nil {
 		return nil, nil
+	}
+	isRelative := !filepath.IsAbs(sourcePath)
+	if isRelative {
+		// Still relative to the directory the process is in, which $PWD may not
+		// name. The prefix keeps FFmpeg from reading a name such as file:x.mkv
+		// as a protocol and a path.
+		sourcePath = "." + string(filepath.Separator) + sourcePath
 	}
 	source, err := os.Stat(sourcePath)
 	if err != nil {
 		return nil, nil
 	}
 	key := subtitleTrackCopyKey(ref, transcodeRoot, generation, source)
-	linked := ref
-	linked.SourcePath = sourcePath
 	converted, err, _ := app.SubtitleTrackCopyGroup.Do(key, func() (any, error) {
-		return app.extractSubtitleTrackToCache(linked, transcodeRoot, generation, source)
+		return app.extractSubtitleTrackToCache(ref, transcodeRoot, generation, sourcePath, source)
 	})
 	vtt, _ := converted.([]byte)
 	return vtt, err
@@ -282,11 +276,12 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 }
 
 // generation is the one the caller keyed the copy on, read before anything here.
-// ref's path is the source with its links resolved, and before is that file as
-// the caller found it, which names the copy. Returns
-// the WebVTT it converted for a ref kept as WebVTT, even when that was not
-// published, or the error that conversion ended with.
-func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transcodeRoot string, generation uint64, before fs.FileInfo) ([]byte, error) {
+// sourcePath is ref's path with its links resolved, which FFmpeg reads, and
+// before is that file as the caller found it, which names the copy; lookups and
+// pruning go by ref's own path, as every other caller's do. Returns the WebVTT
+// it converted for a ref kept as WebVTT, even when that was not published, or
+// the error that conversion ended with.
+func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transcodeRoot string, generation uint64, sourcePath string, before fs.FileInfo) ([]byte, error) {
 	cached := app.cachedSubtitleTrack(ref)
 	if cached != "" {
 		return nil, nil
@@ -320,7 +315,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	var vtt []byte
 	if ref.AsWebVTT {
 		var diagnostics string
-		vtt, diagnostics, err = app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+		vtt, diagnostics, err = app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, sourcePath, ref.StreamIndex)
 		if err != nil {
 			shuttingDown := app.HLS.shuttingDown()
 			if shuttingDown {
@@ -344,7 +339,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		err = os.WriteFile(tempPath, vtt, 0o600)
 	} else {
 		err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
-			SourcePath:      ref.SourcePath,
+			SourcePath:      sourcePath,
 			StreamIndex:     ref.StreamIndex,
 			ConvertToSubRip: ref.ConvertToSubRip,
 			OutputPath:      tempPath,
@@ -370,7 +365,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 
 	// A source rewritten or replaced meanwhile, or a moved transcode directory,
 	// leaves an unreachable copy.
-	after, err := os.Stat(ref.SourcePath)
+	after, err := os.Stat(sourcePath)
 	sourceUnchanged := err == nil && subtitleTrackCachePath(transcodeRoot, ref, after) == cachePath
 	rootUnchanged := app.hlsTranscodeRoot() == transcodeRoot
 	if !sourceUnchanged || !rootUnchanged {
