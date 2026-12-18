@@ -101,8 +101,8 @@ func (app *Application) cachedSubtitleTrack(ref subtitleTrackRef) string {
 // The kept copy of ref's track or, when there is none, the longest Matroska
 // copy that was not kept because FFmpeg logged an error reading the file. That
 // one lies beside where the kept one would, under its name with
-// subtitleTrackCutShortExt added, so it is found, missed and removed as the
-// kept one is. A WebVTT request converts it when the read it waited on kept
+// subtitleTrackCutShortExt added, so it is found and missed as the kept one
+// is. A WebVTT request converts it when the read it waited on kept
 // none; no stream is served from it, so the next one reads the file again.
 func (app *Application) convertibleSubtitleTrack(ref subtitleTrackRef) string {
 	return app.subtitleTrackCopyOnDisk(ref, true)
@@ -126,11 +126,11 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort
 	app.SubtitleTrackCacheMu.Lock()
 	_, admitted := app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
 	if admitted {
-		dir := filepath.Dir(keptPath)
-		removeStaleSubtitleTrackCopies(dir, ref.StreamIndex, filepath.Base(keptPath))
-		if !ref.AsWebVTT {
-			removeStaleSubtitleTrackCopies(dir, ref.StreamIndex, filepath.Base(cutShortPath))
-		}
+		// keptPath is named from a stat taken before the lock, so the source
+		// may have been replaced since and a copy set aside for the new one.
+		// Copies set aside are left to invalidation and the sweep: pruning one
+		// would drop the length a later read of the file is measured against.
+		removeStaleSubtitleTrackCopies(filepath.Dir(keptPath), ref.StreamIndex, filepath.Base(keptPath))
 		found = subtitleTrackCopyAt(keptPath)
 		if found == "" && orCutShort {
 			found = subtitleTrackCopyAt(cutShortPath)
@@ -161,8 +161,9 @@ func subtitleTrackCopyAt(path string) string {
 	return path
 }
 
-// Matroska copies, those cut short and kept WebVTT are pruned apart: a track can
-// have one of each, the first for its streams and the others for WebVTT requests.
+// Matroska copies and kept WebVTT are pruned apart: a track can have one of
+// each, the first for its streams and the other for WebVTT requests. A copy set
+// aside ends in subtitleTrackCutShortExt, so neither prune matches it.
 func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

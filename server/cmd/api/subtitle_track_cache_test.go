@@ -246,6 +246,27 @@ func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
 	must.NoErr(t, err, "another stream's copy was deleted")
 }
 
+// A lookup names copies from a stat taken before the cache lock, so a copy set
+// aside under another name may be the one of a source replaced meanwhile. It is
+// left for invalidation and the sweep to remove.
+func TestSubtitleTrackLookup_LeavesCopiesSetAsideUnderAnotherName(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	cachePath := expectedCachePath(t, app, ref)
+	otherVersion := filepath.Join(filepath.Dir(cachePath),
+		fmt.Sprintf("%d-1-1-1-1-1.mkv%s", testSubtitleStreamIndex, subtitleTrackCutShortExt))
+	writeCachedTrack(t, otherVersion, time.Now())
+
+	kept := app.cachedSubtitleTrack(ref)
+	convertible := app.convertibleSubtitleTrack(ref)
+
+	must.Eq(t, "kept copy", kept, "")
+	must.Eq(t, "convertible copy", convertible, "")
+	_, err := os.Stat(otherVersion)
+	must.NoErr(t, err, "the copy set aside under another name was removed")
+}
+
 // The scanner tells such a source apart by its status-change time and inode,
 // so the copy's name holds them: the old copy is missed without help from an
 // invalidation, which a restart forgets.
@@ -1667,6 +1688,9 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 		// wantSetAside is the copy set aside for WebVTT requests after each
 		// read: the longest one not kept, or none.
 		wantSetAside []string
+		// The Matroska copy set aside for the file before stays on disk from
+		// beforeRead on, for invalidation or the sweep to remove.
+		leavesEarlierCopy bool
 	}{
 		{
 			name:         "a whole read",
@@ -1712,9 +1736,10 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
 				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
 			},
-			reads:        []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:     []bool{false, false, true},
-			wantSetAside: []string{"half", "half", ""},
+			reads:             []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:          []bool{false, false, true},
+			wantSetAside:      []string{"half", "half", ""},
+			leavesEarlierCopy: true,
 		},
 		{
 			// The longest read of the file that was there before says nothing
@@ -1724,9 +1749,10 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
 				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
 			},
-			reads:        []loggedRead{{"three quarters", cutShort}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:     []bool{false, false, true},
-			wantSetAside: []string{"three quarters", "half", ""},
+			reads:             []loggedRead{{"three quarters", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:          []bool{false, false, true},
+			wantSetAside:      []string{"three quarters", "half", ""},
+			leavesEarlierCopy: true,
 		},
 		{
 			// The whole read between them is what the first is compared with no more.
@@ -1805,7 +1831,11 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 					must.Eq(t, fmt.Sprintf("kept after read %d", read+1), kept, wantKept)
 					setAside, cutShortCopies := cutShortCopy(t, app, ref)
 					must.Eq(t, fmt.Sprintf("set aside after read %d", read+1), setAside, wantSetAside)
-					must.Eq(t, fmt.Sprintf("copies set aside after read %d", read+1), cutShortCopies, min(len(wantSetAside), 1))
+					wantCopies := min(len(wantSetAside), 1)
+					if tt.leavesEarlierCopy && read >= tt.beforeRead && !form.asWebVTT {
+						wantCopies++
+					}
+					must.Eq(t, fmt.Sprintf("copies set aside after read %d", read+1), cutShortCopies, wantCopies)
 					requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
 				}
 			})
