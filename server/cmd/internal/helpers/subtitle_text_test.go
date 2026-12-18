@@ -1,8 +1,9 @@
 package helpers
 
 import (
-	"bytes"
 	"testing"
+
+	"igloo/cmd/internal/must"
 )
 
 func TestEscapeWebVTTText(t *testing.T) {
@@ -72,13 +73,9 @@ func TestEscapeWebVTTText(t *testing.T) {
 			t.Parallel()
 
 			got := EscapeWebVTTText([]byte(tt.raw))
-			if string(got) != tt.want {
-				t.Fatalf("EscapeWebVTTText(%q) =\n%q\nwant\n%q", tt.raw, got, tt.want)
-			}
+			must.Eq(t, "escaped", string(got), tt.want)
 			again := EscapeWebVTTText(got)
-			if !bytes.Equal(again, got) {
-				t.Fatalf("escaping twice changed %q to %q", got, again)
-			}
+			must.Eq(t, "escaped twice", string(again), tt.want)
 		})
 	}
 }

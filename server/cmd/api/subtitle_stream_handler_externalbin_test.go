@@ -225,9 +225,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		if !hasCue {
 			t.Fatalf("no cues from the file that ends early:\n%s", fromUnkeptCopy)
 		}
-		if app.cachedSubtitleTrack(resolvedNow(app, ref)) != "" {
-			t.Fatal("the first read of a file that ends early left a copy")
-		}
+		keptAfterFirst := app.cachedSubtitleTrack(resolvedNow(app, ref))
+		must.Eq(t, "copy left by the first read of a file that ends early", keptAfterFirst, "")
 
 		app.SubtitleVTTCache.entries.Flush()
 		fromKeptCopy := get(t, vttPath)
@@ -235,7 +234,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		if !bytes.Equal(fromKeptCopy, fromUnkeptCopy) {
 			t.Fatalf("WebVTT differs:\nfirst read:\n%s\nsecond read:\n%s", fromUnkeptCopy, fromKeptCopy)
 		}
-		if app.cachedSubtitleTrack(resolvedNow(app, ref)) == "" {
+		keptAfterSecond := app.cachedSubtitleTrack(resolvedNow(app, ref))
+		if keptAfterSecond == "" {
 			t.Fatal("the second read, which gave as much, left no copy")
 		}
 	})

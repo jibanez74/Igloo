@@ -250,7 +250,8 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		if firstDiagnostics == "" {
 			t.Fatal("no diagnostics for a file that ends early")
 		}
-		if firstSize >= wholeSize || firstSize != secondSize {
+		sameAndLess := firstSize == secondSize && firstSize < wholeSize
+		if !sameAndLess {
 			t.Fatalf("copies of the truncated file are %d and %d bytes, of the whole file %d: want the same twice, and less",
 				firstSize, secondSize, wholeSize)
 		}

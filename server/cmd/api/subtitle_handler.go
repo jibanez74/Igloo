@@ -277,9 +277,11 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 }
 
 // unkept is a copy the track cache made and refused, converted as a kept one
-// would be. FFmpeg reads a file, so it is written out for the conversion.
+// would be. FFmpeg reads a file, so it is written out for the conversion, in
+// the track cache, whose sweep removes one a crash left.
 func (app *Application) convertUnkeptSubtitleTrack(ctx context.Context, ref subtitleTrackRef, unkept []byte) ([]byte, error) {
-	temp, err := os.CreateTemp("", "igloo-subtitle-*.mkv")
+	cacheRoot := subtitleTrackCacheRoot(app.hlsTranscodeRoot())
+	temp, err := os.CreateTemp(cacheRoot, fmt.Sprintf("%d-*%s", ref.StreamIndex, subtitleTrackTempExt))
 	if err != nil {
 		return nil, err
 	}

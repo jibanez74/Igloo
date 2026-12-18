@@ -375,9 +375,7 @@ func TestExtractSubtitleMatroskaReportsWhatARunThatEndedWellLogged(t *testing.T)
 			diagnostics, err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{SourcePath: "/movie.mkv", OutputPath: "/tmp/out.tmp"})
 
 			must.NoErr(t, err, "ExtractSubtitleMatroska")
-			if diagnostics != tt.want {
-				t.Fatalf("diagnostics = %q, want %q", diagnostics, tt.want)
-			}
+			must.Eq(t, "diagnostics", diagnostics, tt.want)
 		})
 	}
 }
