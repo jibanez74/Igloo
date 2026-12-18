@@ -37,20 +37,6 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### A subtitle track copy made from a read cut short is kept
-
-Found by the council review of the subtitle fixes on 2026-12-17 and not seen in a library. FFmpeg
-exits 0 when its input ends early: Igloo's build logs `File ended prematurely` and writes the
-packets it reached. `extractSubtitleTrackToCache` (`server/cmd/api/subtitle_track_cache.go`)
-publishes a Matroska copy on that exit code alone, so such a copy lacks the cues past the break,
-and streams and WebVTT requests use it for as long as the source keeps its size, times, device
-and inode. For a file that really is truncated the copy holds all there is. The case that
-matters is a read that fails part-way on a network share and would succeed later, which is not
-measured: no test here makes a read fail mid-file. Kept WebVTT is not affected, since the
-request does not keep output from a run that logged an error. Fix: do the same for Matroska
-copies, and weigh that a file which logs an error on every read would then be copied again for
-each stream.
-
 ### FFmpeg's SubRip decoder drops cue text between `<` and `>`
 
 Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. A SubRip cue reading

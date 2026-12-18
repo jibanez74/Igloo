@@ -1593,6 +1593,120 @@ func TestSubtitleWebVTT_AnswersWithTheWebVTTItCouldNotKeep(t *testing.T) {
 	}
 }
 
+// loggedRead is one read of a media file: what it gave, and what FFmpeg logged
+// in a run that ended well.
+type loggedRead struct {
+	output      string
+	diagnostics string
+}
+
+// loggedReadsFFmpeg answers each read of a media file, for a Matroska copy or
+// for WebVTT, with the next of reads.
+type loggedReadsFFmpeg struct {
+	*fakeFFmpeg
+	reads []loggedRead
+	calls atomic.Int32
+}
+
+func (f *loggedReadsFFmpeg) next() loggedRead {
+	return f.reads[f.calls.Add(1)-1]
+}
+
+func (f *loggedReadsFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
+	read := f.next()
+	return []byte(read.output), read.diagnostics, nil
+}
+
+func (f *loggedReadsFFmpeg) ExtractSubtitleMatroska(_ context.Context, params ffmpeg.SubtitleExtractParams) (string, error) {
+	read := f.next()
+	return read.diagnostics, os.WriteFile(params.OutputPath, []byte(read.output), 0o644)
+}
+
+// FFmpeg exits 0 on a read cut short and says so only in its log. Such a read
+// may have failed part-way on a share and succeed later, so its copy is not
+// kept; a file that is itself damaged gives as many bytes the next time, and
+// is not read again for every request.
+func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
+	const cutShort = "File ended prematurely"
+	tests := []struct {
+		name string
+		// replaceBefore is the read before which the source is swapped for
+		// another file of the same size and times.
+		replaceBefore int
+		reads         []loggedRead
+		wantKept      []bool
+	}{
+		{
+			name:     "a whole read",
+			reads:    []loggedRead{{output: "every cue"}},
+			wantKept: []bool{true},
+		},
+		{
+			name:     "cut short at the same place twice",
+			reads:    []loggedRead{{"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, true},
+		},
+		{
+			name:     "cut short once, then whole",
+			reads:    []loggedRead{{"half", cutShort}, {output: "every cue"}},
+			wantKept: []bool{false, true},
+		},
+		{
+			name:     "cut short at another place each time",
+			reads:    []loggedRead{{"half", cutShort}, {"a third", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept: []bool{false, false, false, true},
+		},
+		{
+			name:          "another file under the same path starts again",
+			replaceBefore: 1,
+			reads:         []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:      []bool{false, false, true},
+		},
+	}
+	forms := []struct {
+		name     string
+		codec    string
+		asWebVTT bool
+	}{
+		{name: "Matroska copy", codec: "subrip"},
+		{name: "kept WebVTT", codec: "webvtt", asWebVTT: true},
+	}
+	for _, form := range forms {
+		for _, tt := range tests {
+			t.Run(form.name+"/"+tt.name, func(t *testing.T) {
+				app := setupTestApp(t)
+				movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", form.codec)
+				app.FFmpeg = &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: tt.reads}
+				ref := testTrackRef(movieID, sourcePath)
+				ref.AsWebVTT = form.asWebVTT
+
+				for read, wantKept := range tt.wantKept {
+					replaced := tt.replaceBefore != 0 && read == tt.replaceBefore
+					if replaced {
+						replaceSourceKeepingSizeAndTime(t, sourcePath)
+					}
+
+					vtt, err := app.copySubtitleTrack(resolvedNow(app, ref))
+
+					must.NoErr(t, err, "copySubtitleTrack")
+					wantVTT := ""
+					if form.asWebVTT {
+						wantVTT = tt.reads[read].output
+					}
+					if string(vtt) != wantVTT {
+						t.Fatalf("read %d answered %q, want %q", read+1, vtt, wantVTT)
+					}
+					kept := app.cachedSubtitleTrack(resolvedNow(app, ref)) != ""
+					if kept != wantKept {
+						t.Fatalf("after read %d kept = %v, want %v", read+1, kept, wantKept)
+					}
+					requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
+				}
+			})
+		}
+	}
+}
+
 // replacedSourceFFmpeg holds the first conversion until a second one starts,
 // and gives the two different cues.
 type replacedSourceFFmpeg struct {

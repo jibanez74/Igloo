@@ -83,7 +83,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 			cachePath := filepath.Join(t.TempDir(), "track.tmp")
 			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 			defer cancel()
-			err = f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+			_, err = f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
 				SourcePath:      track.path,
 				StreamIndex:     track.stream,
 				ConvertToSubRip: track.convert,
@@ -170,7 +170,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 			must.NoErr(t, startErr)
 			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 			cachePath := filepath.Join(t.TempDir(), "track.tmp")
-			extractErr := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+			_, extractErr := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
 				SourcePath: track.path, StreamIndex: track.stream, ConvertToSubRip: track.convert, OutputPath: cachePath,
 			})
 			if extractErr != nil {
@@ -219,12 +219,49 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		}
 	})
 
+	// What keeps a cut-short copy out of the track cache until it repeats: the
+	// same diagnostics, and as many bytes from every read of a file that is
+	// itself cut short.
+	t.Run("a file that ends early copies with diagnostics and the same size each time", func(t *testing.T) {
+		whole, readErr := os.ReadFile(fixtures.Matroska)
+		must.NoErr(t, readErr, "read the fixture")
+		truncated := filepath.Join(t.TempDir(), "truncated.mkv")
+		must.NoErr(t, os.WriteFile(truncated, whole[:len(whole)*2/3], 0o600), "write the truncated file")
+		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+		defer cancel()
+		copySize := func(sourcePath string) (int64, string) {
+			outputPath := filepath.Join(t.TempDir(), "track.tmp")
+			diagnostics, err := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+				SourcePath: sourcePath, StreamIndex: subtitletestutil.MatroskaWebVTTStream, OutputPath: outputPath,
+			})
+			must.NoErr(t, err, "ExtractSubtitleMatroska")
+			info, err := os.Stat(outputPath)
+			must.NoErr(t, err)
+			return info.Size(), diagnostics
+		}
+
+		wholeSize, wholeDiagnostics := copySize(fixtures.Matroska)
+		firstSize, firstDiagnostics := copySize(truncated)
+		secondSize, _ := copySize(truncated)
+
+		if wholeDiagnostics != "" {
+			t.Fatalf("diagnostics for a whole file: %q", wholeDiagnostics)
+		}
+		if firstDiagnostics == "" {
+			t.Fatal("no diagnostics for a file that ends early")
+		}
+		if firstSize >= wholeSize || firstSize != secondSize {
+			t.Fatalf("copies of the truncated file are %d and %d bytes, of the whole file %d: want the same twice, and less",
+				firstSize, secondSize, wholeSize)
+		}
+	})
+
 	t.Run("a copy that reaches its size cap is reported by its size", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
 		defer cancel()
 		cachePath := filepath.Join(t.TempDir(), "track.tmp")
 		const maxBytes = 512
-		err := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+		_, err := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
 			SourcePath: fixtures.Matroska, StreamIndex: subtitletestutil.MatroskaPGSStream, OutputPath: cachePath, MaxBytes: maxBytes,
 		})
 		must.NoErr(t, err, "ExtractSubtitleMatroska")

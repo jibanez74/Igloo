@@ -155,7 +155,9 @@ func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStre
 	return &subtitleStream{Reader: stdout, ctx: ctx, cmd: cmd, stderr: stderr}, nil
 }
 
-func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExtractParams) error {
+// diagnostics is as ExtractSubtitleAsWebVTT's: a copy that comes with it may be
+// missing packets.
+func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExtractParams) (diagnostics string, err error) {
 	args := []string{
 		"-v", "error",
 		"-nostdin",
@@ -171,11 +173,17 @@ func (f *ffmpeg) ExtractSubtitleMatroska(ctx context.Context, params SubtitleExt
 		args = append(args, "-fs", strconv.FormatInt(params.MaxBytes, 10))
 	}
 	args = append(args, "-f", "matroska", params.OutputPath)
-	return f.run(ctx, "ffmpeg subtitle track extraction failed", args, nil)
+	return f.runLogged(ctx, "ffmpeg subtitle track extraction failed", args, nil)
 }
 
 // run runs ffmpeg to the end; a failure carries action and the stderr tail.
 func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout io.Writer) error {
+	_, err := f.runLogged(ctx, action, args, stdout)
+	return err
+}
+
+// runLogged is run that also returns what a run that ended well logged.
+func (f *ffmpeg) runLogged(ctx context.Context, action string, args []string, stdout io.Writer) (string, error) {
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	cmd.Stdout = stdout
@@ -183,9 +191,9 @@ func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout i
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if err != nil {
-		return commandError(action, ctx, err, stderr.String())
+		return "", commandError(action, ctx, err, stderr.String())
 	}
-	return nil
+	return stderrTail(stderr.String()), nil
 }
 
 // Only global metadata is dropped: the track keeps the language and title a

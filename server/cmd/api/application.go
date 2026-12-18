@@ -141,12 +141,14 @@ type Application struct {
 	// before InvalidatedAt neither finds nor makes one. An InvalidatedAt
 	// entry is never dropped, since work begun before it would then count as
 	// current. Removing holds directories an invalidation is still removing;
-	// their copies are neither served nor made.
+	// their copies are neither served nor made. CutShort holds, by the name
+	// of a copy not kept because FFmpeg complained reading it, its size.
 	SubtitleTrackCacheMu            sync.Mutex
 	SubtitleTrackCacheSequence      uint64
 	SubtitleTrackCacheMovedAt       uint64
 	SubtitleTrackCacheInvalidatedAt map[subtitleTrackFile]uint64
 	SubtitleTrackCacheRemoving      map[string]int
+	SubtitleTrackCacheCutShort      map[string]int64
 
 	plannerStatsMu      sync.Mutex
 	plannerStatsRunning bool

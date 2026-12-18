@@ -334,7 +334,7 @@ func TestExtractSubtitleMatroskaWritesASingleTrackWithSourceTimestamps(t *testin
 			f := &ffmpeg{bin: script}
 			outputPath := filepath.Join(t.TempDir(), "track.tmp")
 
-			err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{
+			_, err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{
 				SourcePath:      "/media/movie.mkv",
 				StreamIndex:     7,
 				ConvertToSubRip: tt.convert,
@@ -358,11 +358,35 @@ func TestExtractSubtitleMatroskaWritesASingleTrackWithSourceTimestamps(t *testin
 	}
 }
 
+// FFmpeg exits 0 on a file that ends early, with the packets read so far.
+func TestExtractSubtitleMatroskaReportsWhatARunThatEndedWellLogged(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "nothing", body: "exit 0\n", want: ""},
+		{name: "an error", body: "printf '%s\\n' 'File ended prematurely' >&2\n", want: "File ended prematurely"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &ffmpeg{bin: fakebin.Write(t, "fake ffmpeg", tt.body)}
+
+			diagnostics, err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{SourcePath: "/movie.mkv", OutputPath: "/tmp/out.tmp"})
+
+			must.NoErr(t, err, "ExtractSubtitleMatroska")
+			if diagnostics != tt.want {
+				t.Fatalf("diagnostics = %q, want %q", diagnostics, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractSubtitleMatroskaReportsFailure(t *testing.T) {
 	script := fakebin.Write(t, "fake ffmpeg", "printf '%s\\n' read-failed >&2\nexit 1\n")
 	f := &ffmpeg{bin: script}
 
-	err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{SourcePath: "/movie.mkv", OutputPath: "/tmp/out.tmp"})
+	_, err := f.ExtractSubtitleMatroska(context.Background(), SubtitleExtractParams{SourcePath: "/movie.mkv", OutputPath: "/tmp/out.tmp"})
 	if err == nil || !strings.Contains(err.Error(), "read-failed") {
 		t.Fatalf("error = %v, want the FFmpeg diagnostic", err)
 	}

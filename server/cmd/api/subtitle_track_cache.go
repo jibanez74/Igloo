@@ -313,8 +313,8 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	defer cancel()
 	startedAt := time.Now()
 	var vtt []byte
+	var diagnostics string
 	if ref.AsWebVTT {
-		var diagnostics string
 		vtt, diagnostics, err = app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, sourcePath, ref.StreamIndex)
 		if err != nil {
 			shuttingDown := app.HLS.shuttingDown()
@@ -322,13 +322,6 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 				return nil, nil
 			}
 			return nil, err
-		}
-		// A read FFmpeg complained about may have lost cues, and a kept file
-		// would outlive whatever cut it short.
-		if diagnostics != "" {
-			app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
-				"track", ref.String(), "diagnostics", diagnostics)
-			return vtt, nil
 		}
 		tooLarge := int64(len(vtt)) >= subtitleTrackCacheMaxBytes
 		if tooLarge {
@@ -338,7 +331,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		}
 		err = os.WriteFile(tempPath, vtt, 0o600)
 	} else {
-		err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
+		diagnostics, err = app.FFmpeg.ExtractSubtitleMatroska(ctx, ffmpeg.SubtitleExtractParams{
 			SourcePath:      sourcePath,
 			StreamIndex:     ref.StreamIndex,
 			ConvertToSubRip: ref.ConvertToSubRip,
@@ -361,6 +354,17 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		app.Logger.Warn("not caching subtitle track: it is larger than the cache allows",
 			"track", ref.String(), "max_bytes", subtitleTrackCacheMaxBytes)
 		return vtt, nil
+	}
+	// A read FFmpeg complained about may have lost cues, and a kept copy would
+	// outlive whatever cut the read short. A second such read that gives as many
+	// bytes is of a file damaged as it lies, and its copy holds all there is.
+	if diagnostics != "" {
+		damagedAtRest := app.subtitleTrackReadRepeats(cachePath, copied.Size())
+		if !damagedAtRest {
+			app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
+				"track", ref.String(), "diagnostics", diagnostics)
+			return vtt, nil
+		}
 	}
 
 	// A source rewritten or replaced meanwhile, or a moved transcode directory,
@@ -400,6 +404,25 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return vtt, nil
+}
+
+// Reports whether the last read of this copy that FFmpeg complained about gave
+// as many bytes, and remembers size for the next. The name carries the source's
+// identity, so a rewritten source starts again.
+func (app *Application) subtitleTrackReadRepeats(cachePath string, size int64) bool {
+	app.SubtitleTrackCacheMu.Lock()
+	defer app.SubtitleTrackCacheMu.Unlock()
+	previous, seen := app.SubtitleTrackCacheCutShort[cachePath]
+	repeats := seen && previous == size
+	if repeats {
+		delete(app.SubtitleTrackCacheCutShort, cachePath)
+		return true
+	}
+	if app.SubtitleTrackCacheCutShort == nil {
+		app.SubtitleTrackCacheCutShort = make(map[string]int64)
+	}
+	app.SubtitleTrackCacheCutShort[cachePath] = size
+	return false
 }
 
 // Read before a file's rows are, so an invalidation committed meanwhile marks
