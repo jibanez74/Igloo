@@ -205,11 +205,18 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 	// the shared work and the copy and is the one FFmpeg is given, so a link
 	// pointed at another file during the read cannot put that file's cues under
 	// this one's name. A source that cannot be found starts no copy.
-	sourcePath, err := filepath.EvalSymlinks(ref.SourcePath)
-	if err == nil {
-		// FFmpeg reads a relative name such as file:x.mkv as a protocol and a path.
-		sourcePath, err = filepath.Abs(sourcePath)
+	sourcePath := ref.SourcePath
+	if !filepath.IsAbs(sourcePath) {
+		// FFmpeg reads a relative name such as file:x.mkv as a protocol and a
+		// path. Joined as written, as the HLS source path is: a ".." cleaned out
+		// names another file when the working directory was reached by a link.
+		workDir, err := os.Getwd()
+		if err != nil {
+			return nil, nil
+		}
+		sourcePath = workDir + string(filepath.Separator) + sourcePath
 	}
+	sourcePath, err := filepath.EvalSymlinks(sourcePath)
 	if err != nil {
 		return nil, nil
 	}

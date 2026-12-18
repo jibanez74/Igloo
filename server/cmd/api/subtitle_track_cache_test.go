@@ -1701,22 +1701,43 @@ func TestSubtitleWebVTT_ARequestAfterAReplacementDoesNotWaitOnTheReadBeforeIt(t 
 	}
 }
 
-// A library root may be relative, and so may a link's target. FFmpeg reads a
-// relative name such as file:other.mkv as a protocol and a path.
-func TestCopySubtitleTrack_GivesFFmpegAnAbsolutePath(t *testing.T) {
+// A library root may be relative. FFmpeg reads a relative name such as
+// file:other.mkv as a protocol and a path, so it is given an absolute one; and
+// a server started in a directory reached by a link must still get the file
+// its "../" leads to, not the one beside the link.
+func TestCopySubtitleTrack_GivesFFmpegAnAbsolutePathToTheSameFile(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
 	app.FFmpeg = fake
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	changeWorkingDirectory(t, filepath.Dir(sourcePath))
-	ref := resolvedNow(app, testTrackRef(movieID, filepath.Base(sourcePath)))
+	movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	must.NoErr(t, err, "resolve the temporary directory")
+	for _, dir := range []string{"real/server", "real/movies", "linked/movies"} {
+		must.NoErr(t, os.MkdirAll(filepath.Join(base, dir), 0o755), "make "+dir)
+	}
+	asked := filepath.Join(base, "real/movies/title.mkv")
+	must.NoErr(t, os.WriteFile(asked, []byte("media bytes"), 0o644), "write the source")
+	must.NoErr(t, os.WriteFile(filepath.Join(base, "linked/movies/title.mkv"), []byte("other bytes"), 0o644), "write the file beside the link")
+	workDir := filepath.Join(base, "linked/server")
+	must.NoErr(t, os.Symlink(filepath.Join(base, "real/server"), workDir), "link the working directory")
+	changeWorkingDirectory(t, workDir)
+	// os.Getwd answers with $PWD when it names the working directory.
+	t.Setenv("PWD", workDir)
+	ref := resolvedNow(app, testTrackRef(movieID, "../movies/title.mkv"))
 
-	_, err := app.copySubtitleTrack(ref)
+	_, err = app.copySubtitleTrack(ref)
 
 	must.NoErr(t, err)
 	calls := fake.ExtractTrackCalls()
-	if len(calls) != 1 || calls[0].SourcePath != sourcePath {
-		t.Fatalf("extract calls = %+v, want one of %s", calls, sourcePath)
+	if len(calls) != 1 || !filepath.IsAbs(calls[0].SourcePath) {
+		t.Fatalf("extract calls = %+v, want one with an absolute source path", calls)
+	}
+	given, err := os.Stat(calls[0].SourcePath)
+	must.NoErr(t, err, "stat the path FFmpeg was given")
+	want, err := os.Stat(asked)
+	must.NoErr(t, err, "stat the source")
+	if !os.SameFile(given, want) {
+		t.Fatalf("FFmpeg was given %s, which is not %s", calls[0].SourcePath, asked)
 	}
 }
 
