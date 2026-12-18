@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -312,8 +313,14 @@ func readCachedWebVTT(ctx context.Context, path string) ([]byte, error) {
 			return
 		}
 		defer file.Close()
-		data, err := io.ReadAll(subtitleFileReader{ctx: ctx, file: file})
-		done <- result{data: data, err: err}
+		// Sized from the file, so a large one is not held twice while read.
+		var data bytes.Buffer
+		info, statErr := os.Stat(path)
+		if statErr == nil {
+			data.Grow(int(info.Size()) + bytes.MinRead)
+		}
+		_, err = data.ReadFrom(subtitleFileReader{ctx: ctx, file: file})
+		done <- result{data: data.Bytes(), err: err}
 	}()
 	select {
 	case res := <-done:
