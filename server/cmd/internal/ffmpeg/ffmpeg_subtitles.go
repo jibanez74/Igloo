@@ -80,10 +80,66 @@ func (s *subtitleStderr) String() string {
 	return string(s.buf)
 }
 
+// What FFmpeg logged about reading its input or writing its output, which
+// means the run may have stopped short: such a line comes from the file's own
+// context ("[in#0/matroska,webm @ ...] File ended prematurely", "Read error",
+// an element it could not read). A decoder's complaints ("[h264 @ ...]"),
+// which a damaged video stream gives on every read while FFmpeg probes it,
+// leave the subtitle packets whole and are dropped. A line with no context is
+// kept, and an indented one ("Last message repeated") goes with the one
+// before it. Lines are told apart as they come, so no amount of a decoder's
+// output pushes one about the file out of the bounded tail.
+type readFailures struct {
+	kept    subtitleStderr
+	pending []byte
+	keeping bool
+}
+
+func (r *readFailures) Write(p []byte) (int, error) {
+	r.pending = append(r.pending, p...)
+	for {
+		end := bytes.IndexByte(r.pending, '\n')
+		unended := end < 0 && len(r.pending) > stderrTailBytes
+		if unended {
+			end = len(r.pending) - 1
+		}
+		if end < 0 {
+			break
+		}
+		r.take(r.pending[:end+1])
+		r.pending = r.pending[end+1:]
+	}
+	return len(p), nil
+}
+
+func (r *readFailures) take(line []byte) {
+	blank := len(bytes.TrimSpace(line)) == 0
+	if blank {
+		return
+	}
+	indented := line[0] == ' ' || line[0] == '\t'
+	if !indented {
+		fromFile := bytes.HasPrefix(line, []byte("[in#")) || bytes.HasPrefix(line, []byte("[out#"))
+		attributed := line[0] == '['
+		r.keeping = fromFile || !attributed
+	}
+	if r.keeping {
+		_, _ = r.kept.Write(line)
+	}
+}
+
+// Once the run has ended: its last line may have no line end.
+func (r *readFailures) String() string {
+	r.take(r.pending)
+	r.pending = nil
+	return stderrTail(r.kept.String())
+}
+
 // streamIndex is the absolute ffprobe index, not an ordinal; the caller must
-// reject bitmap codecs. diagnostics is what FFmpeg logged in a run that ended
-// well: it exits 0 on a file that ends early or cannot be read on, so WebVTT
-// that comes with diagnostics may be missing cues.
+// reject bitmap codecs. diagnostics is what FFmpeg logged about reading the
+// file in a run that ended well (readFailures): it exits 0 on a file that ends
+// early or cannot be read on, so WebVTT that comes with diagnostics may be
+// missing cues.
 func (f *ffmpeg) ExtractSubtitleAsWebVTT(
 	ctx context.Context,
 	sourcePath string,
@@ -125,8 +181,9 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []by
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	var stdout, stderr bytes.Buffer
+	var failures readFailures
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Stderr = io.MultiWriter(&stderr, &failures)
 	err = cmd.Run()
 	if err != nil {
 		return nil, "", commandError("ffmpeg subtitle extraction failed", ctx, err, stderr.String())
@@ -134,7 +191,7 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []by
 
 	out := stdout.Bytes()
 	out = bytes.ReplaceAll(out, []byte(`\h`), []byte(" "))
-	return out, stderrTail(stderr.String()), nil
+	return out, failures.String(), nil
 }
 
 func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStreamParams) (SubtitleStream, error) {
@@ -182,18 +239,20 @@ func (f *ffmpeg) run(ctx context.Context, action string, args []string, stdout i
 	return err
 }
 
-// runLogged is run that also returns what a run that ended well logged.
+// runLogged is run that also returns what a run that ended well logged about
+// reading its input or writing its output (readFailures).
 func (f *ffmpeg) runLogged(ctx context.Context, action string, args []string, stdout io.Writer) (string, error) {
 	cmd := exec.CommandContext(ctx, f.bin, args...)
 	cmd.SysProcAttr = childProcessAttributes()
 	cmd.Stdout = stdout
 	var stderr subtitleStderr
-	cmd.Stderr = &stderr
+	var failures readFailures
+	cmd.Stderr = io.MultiWriter(&stderr, &failures)
 	err := cmd.Run()
 	if err != nil {
 		return "", commandError(action, ctx, err, stderr.String())
 	}
-	return stderrTail(stderr.String()), nil
+	return failures.String(), nil
 }
 
 // Only global metadata is dropped: the track keeps the language and title a

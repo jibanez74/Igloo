@@ -424,3 +424,51 @@ printf '%s\n' 'WEBVTT' '' '00:01.000 --> 00:02.000' 'a\hb'
 		})
 	}
 }
+
+// Lines as the pinned FFmpeg logs them at -v error: from a truncated file, a
+// read error, zeroed bytes, and an MKV whose video was damaged near its start,
+// whose decoder complains while FFmpeg probes it and whose subtitles come
+// through whole.
+func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
+	const (
+		ended     = "[in#0/matroska,webm @ 0x5909ed5d6d40] File ended prematurely\n"
+		readError = "[in#0/matroska,webm @ 0x5f9c20b9ad40] Read error\n" +
+			"[in#0/matroska,webm @ 0x5f9c20b9a9c0] Error during demuxing: Input/output error\n"
+		zeroed  = "[in#0/matroska,webm @ 0x6486242afd40] 0x00 at pos 59102265 (0x385d439) invalid as first byte of an EBML number\n"
+		decoder = "[h264 @ 0x57054b64cbc0] left block unavailable for requested intra mode\n" +
+			"[h264 @ 0x57054b64cbc0] error while decoding MB 0 12\n"
+		repeated = "    Last message repeated 3 times\n"
+	)
+	tests := []struct {
+		name   string
+		stderr string
+		want   string
+	}{
+		{name: "a whole read", stderr: "", want: ""},
+		{name: "a file that ends early", stderr: ended, want: strings.TrimSpace(ended)},
+		{name: "a read error", stderr: readError, want: strings.TrimSpace(readError)},
+		{name: "bytes the demuxer cannot read", stderr: zeroed, want: strings.TrimSpace(zeroed)},
+		{name: "a damaged video stream", stderr: decoder + repeated + decoder, want: ""},
+		{name: "a damaged video stream, then a file that ends early", stderr: decoder + ended + decoder, want: strings.TrimSpace(ended)},
+		{name: "a repeat of a line about the file", stderr: ended + repeated, want: strings.TrimSpace(ended + repeated)},
+		{name: "a line with no context", stderr: "Error while filtering: Out of memory\n", want: "Error while filtering: Out of memory"},
+		{name: "a last line with no line end", stderr: decoder + strings.TrimSpace(ended), want: strings.TrimSpace(ended)},
+		{
+			name:   "far more of a decoder's output than the tail holds",
+			stderr: ended + strings.Repeat(decoder, 2*stderrTailBytes/len(decoder)),
+			want:   strings.TrimSpace(ended),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var failures readFailures
+			// FFmpeg's writes do not end at line ends.
+			for chunk := range slices.Chunk([]byte(tt.stderr), 7) {
+				_, err := failures.Write(chunk)
+				must.NoErr(t, err, "write")
+			}
+
+			must.Eq(t, "read failures", failures.String(), tt.want)
+		})
+	}
+}
