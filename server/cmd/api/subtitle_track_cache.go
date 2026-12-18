@@ -38,10 +38,6 @@ var subtitleTrackCacheMaxBytes int64 = 512 << 20
 
 var removeSubtitleTrackCacheDir = os.RemoveAll
 
-// A text track's copy is far smaller; a bitmap track's is of no use to a WebVTT
-// request.
-const subtitleTrackUnkeptMaxBytes = 16 << 20
-
 // subtitleTrackRead is what one read of the media file for a track's copy
 // leaves a WebVTT request that waited on it, when no copy is there to convert.
 // Reading the file again for the same packets could double a wait of minutes.
@@ -49,9 +45,12 @@ type subtitleTrackRead struct {
 	// WebVTT is the conversion of a ref kept as WebVTT, kept or not.
 	WebVTT []byte
 	// Unkept is a Matroska copy not kept because FFmpeg logged an error
-	// reading the file, and UnkeptPath where it would have been kept.
-	Unkept     []byte
-	UnkeptPath string
+	// reading the file, read for a WebVTT request that was waiting for it.
+	// UnkeptPath is where it would have been kept, and UnkeptGeneration the
+	// generation of the file's copies it was made in.
+	Unkept           []byte
+	UnkeptPath       string
+	UnkeptGeneration uint64
 }
 
 // subtitleTrackCopy is one track in one Matroska form, whatever version of its
@@ -406,22 +405,38 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	invalidated := max(app.SubtitleTrackCacheMovedAt, app.SubtitleTrackCacheInvalidatedAt[file]) != generation
 	// A read FFmpeg complained about may have lost packets, and a kept copy
 	// would outlive whatever cut the read short. Without a copy every stream
-	// reads the file again, so a second such read that gives as many bytes is
-	// taken for one of a file damaged as it lies, whose copy holds all there is.
-	cutShort := !invalidated && diagnostics != "" && !app.subtitleTrackReadRepeatsLocked(ref, cachePath, copied.Size())
-	if !invalidated && !cutShort {
+	// reads the file again, so such a read that gives as many bytes as the
+	// longest before it is taken for one of a file damaged as it lies, whose
+	// copy holds all there is.
+	logged := !invalidated && diagnostics != ""
+	repeats := false
+	if logged {
+		repeats = app.subtitleTrackReadRepeatsLocked(ref, cachePath, copied.Size())
+	}
+	cutShort := logged && !repeats
+	publishes := !invalidated && !cutShort
+	if publishes {
 		err = os.Rename(tempPath, cachePath)
 	}
-	renamed := !invalidated && !cutShort && err == nil
+	renamed := publishes && err == nil
 	if renamed {
 		delete(app.SubtitleTrackCacheCutShort, subtitleTrackCopyOf(ref))
 	}
+	wanted := cutShort && app.SubtitleTrackUnkeptWanted[subtitleTrackCopyOf(ref)] > 0
 	app.SubtitleTrackCacheMu.Unlock()
 	if cutShort {
 		app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
 			"track", ref.String(), "diagnostics", diagnostics)
-		read.Unkept = unkeptSubtitleTrack(ref, tempPath, copied.Size())
-		read.UnkeptPath = cachePath
+	}
+	if wanted {
+		unkept, readErr := os.ReadFile(tempPath)
+		if readErr == nil {
+			read.Unkept = unkept
+			read.UnkeptPath = cachePath
+			read.UnkeptGeneration = generation
+		}
+	}
+	if cutShort {
 		return read, nil
 	}
 	if invalidated {
@@ -438,7 +453,7 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 		size = published.Size()
 	}
 	if diagnostics != "" {
-		app.Logger.Warn("subtitle track cached from a read FFmpeg reported errors in: the read before gave as much",
+		app.Logger.Warn("subtitle track cached from a read FFmpeg reported errors in: none before gave more, and one gave as much",
 			"track", ref.String(), "diagnostics", diagnostics)
 	}
 	app.Logger.Info("subtitle track cached",
@@ -449,19 +464,25 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	return read, nil
 }
 
-// Reports whether the last read of this track that FFmpeg complained about was
-// of the same source, which the copy's name tells, and gave as many bytes; and
-// remembers this one for the next. One record a track: it goes when the copy
-// is published, the file is invalidated or the cache is removed.
+// Reports whether a read of this track that FFmpeg complained about gave as
+// many bytes as the longest such read of the same source, which the copy's name
+// tells, and remembers the longest. A read that gave less than one before was
+// cut short by something that passes, and is not what a later one is compared
+// with. One record a track: it goes when the copy is published, the file is
+// invalidated or the cache is removed.
 func (app *Application) subtitleTrackReadRepeatsLocked(ref subtitleTrackRef, cachePath string, size int64) bool {
 	if app.SubtitleTrackCacheCutShort == nil {
 		app.SubtitleTrackCacheCutShort = make(map[subtitleTrackCopy]subtitleTrackCutShort)
 	}
 	copyOf := subtitleTrackCopyOf(ref)
 	read := subtitleTrackCutShort{CachePath: cachePath, Size: size}
-	previous := app.SubtitleTrackCacheCutShort[copyOf]
+	longest := app.SubtitleTrackCacheCutShort[copyOf]
+	gaveLess := longest.CachePath == cachePath && size < longest.Size
+	if gaveLess {
+		return false
+	}
 	app.SubtitleTrackCacheCutShort[copyOf] = read
-	return previous == read
+	return longest == read
 }
 
 func subtitleTrackCopyOf(ref subtitleTrackRef) subtitleTrackCopy {
@@ -472,34 +493,41 @@ func subtitleTrackCopyOf(ref subtitleTrackRef) subtitleTrackCopy {
 	}
 }
 
-// The copy a read FFmpeg complained about made and did not keep, for a WebVTT
-// request to convert. Not one converted to SubRip, which no WebVTT request
-// uses, nor one too large to hand over, which is no text track's.
-func unkeptSubtitleTrack(ref subtitleTrackRef, tempPath string, size int64) []byte {
-	handsOver := !ref.ConvertToSubRip && size <= subtitleTrackUnkeptMaxBytes
-	if !handsOver {
-		return nil
+// Counts, by delta, the WebVTT requests waiting on a copy of ref to convert
+// it. A copy the read does not keep is read into memory only while one of them
+// is there to take it: not for a stream, whose track may be a bitmap one of
+// hundreds of MiB. A request that begins to wait once the read has ended is
+// handed nothing, and reads the media file.
+func (app *Application) wantUnkeptSubtitleTrack(ref subtitleTrackRef, delta int) {
+	copyOf := subtitleTrackCopyOf(ref)
+	app.SubtitleTrackCacheMu.Lock()
+	defer app.SubtitleTrackCacheMu.Unlock()
+	if app.SubtitleTrackUnkeptWanted == nil {
+		app.SubtitleTrackUnkeptWanted = make(map[subtitleTrackCopy]int)
 	}
-	unkept, err := os.ReadFile(tempPath)
-	if err != nil {
-		return nil
+	waiting := app.SubtitleTrackUnkeptWanted[copyOf] + delta
+	if waiting <= 0 {
+		delete(app.SubtitleTrackUnkeptWanted, copyOf)
+		return
 	}
-	return unkept
+	app.SubtitleTrackUnkeptWanted[copyOf] = waiting
 }
 
 // The copy read did not keep, when a lookup for ref made now would have found
-// it had it been kept: ref is admitted as a lookup's is, and the source and the
-// transcode directory are still those the copy was made for. A link pointed at
-// another file since, or an invalidation, leaves nil, as the lookup would have
-// missed, and the request reads the file its path leads to instead of
-// converting one file's cues against another's start time.
+// it had it been kept: ref is admitted as a lookup's is, in the generation the
+// copy was made in, and the source and the transcode directory are still those
+// it was made for. A link pointed at another file since, an invalidation or a
+// transcode directory moved, even there and back, leaves nil, as the lookup
+// would have missed, and the request reads the file its path leads to instead
+// of converting one file's cues against another's start time.
 func (app *Application) unkeptSubtitleTrackFor(ref subtitleTrackRef, read subtitleTrackRead) []byte {
 	if read.Unkept == nil {
 		return nil
 	}
 	transcodeRoot := app.hlsTranscodeRoot()
-	_, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
-	if !admitted {
+	generation, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+	sameCopies := admitted && generation == read.UnkeptGeneration
+	if !sameCopies {
 		return nil
 	}
 	current, err := os.Stat(ref.SourcePath)

@@ -6,17 +6,20 @@ import (
 )
 
 // How WebVTT markup begins, as a browser reads it: a start or end tag of one
-// of its names, up to the character that ends the name, or a timestamp tag.
-// FFmpeg's encoder writes <i>, <b> and <u> itself, and its SubRip decoder
-// passes on a tag with a class and a timestamp as the text they were.
+// of its names, up to the character that ends the name, or a timestamp tag,
+// here from the ":" after its first number, which is hours when another ":"
+// follows the minutes. FFmpeg's encoder writes <i>, <b> and <u> itself, and its
+// SubRip decoder passes on a tag with a class and a timestamp as the text they
+// were.
 var (
-	webvttTagHead   = regexp.MustCompile(`^</?(?:c|i|b|u|v|lang|ruby|rt)[ \t\r\n.>]`)
-	webvttTimestamp = regexp.MustCompile(`^<(?:\d+:)?[0-5]\d:[0-5]\d\.\d{3}>`)
+	webvttTagHead         = regexp.MustCompile(`^</?(?:c|i|b|u|v|lang|ruby|rt)[ \t\f\r\n.>]`)
+	webvttTimestampTail   = regexp.MustCompile(`^:[0-5]\d\.\d{3}>`)
+	webvttTimestampInHour = regexp.MustCompile(`^:[0-5]\d:[0-5]\d\.\d{3}>`)
 )
 
-// Longer than a tag's head or a timestamp tag. A pattern is matched against
-// this much of the text and no more, so its cost does not grow with the cue.
-const webvttTagWindow = 32
+// Longer than what a pattern above can match. Each is matched against this
+// much of the text and no more, so its cost does not grow with the cue.
+const webvttTagWindow = 16
 
 // FFmpeg's WebVTT encoder writes cue text as it decoded it, so a "<" that was
 // text in the source reaches the browser as the start of a tag, and the text up
@@ -112,15 +115,42 @@ func webvttTextBracket(text []byte, from, lastClose int) int {
 // next ">", over the ends of lines and any "<" on the way, as a browser reads
 // them.
 func webvttTagLen(text []byte) int {
-	head := text[:min(len(text), webvttTagWindow)]
-	timestampLen := len(webvttTimestamp.Find(head))
-	if timestampLen > 0 {
-		return timestampLen
+	isTimestamp := len(text) > 1 && isASCIIDigit(text[1])
+	if isTimestamp {
+		return webvttTimestampLen(text)
 	}
-	headLen := len(webvttTagHead.Find(head))
+	headLen := len(webvttTagHead.Find(webvttTagWindowOf(text)))
 	if headLen == 0 {
 		return 0
 	}
 	// The head's last character is the ">" or begins what runs up to it.
 	return headLen + bytes.IndexByte(text[headLen-1:], '>')
+}
+
+// The length of the timestamp tag text begins with, or 0: minutes and seconds
+// under 60, after hours of any number of digits or none.
+func webvttTimestampLen(text []byte) int {
+	firstEnd := 1
+	for firstEnd < len(text) && isASCIIDigit(text[firstEnd]) {
+		firstEnd++
+	}
+	tail := webvttTagWindowOf(text[firstEnd:])
+	inHourLen := len(webvttTimestampInHour.Find(tail))
+	if inHourLen > 0 {
+		return firstEnd + inHourLen
+	}
+	tailLen := len(webvttTimestampTail.Find(tail))
+	isMinutes := firstEnd == 3 && text[1] <= '5'
+	if tailLen == 0 || !isMinutes {
+		return 0
+	}
+	return firstEnd + tailLen
+}
+
+func webvttTagWindowOf(text []byte) []byte {
+	return text[:min(len(text), webvttTagWindow)]
+}
+
+func isASCIIDigit(c byte) bool {
+	return c >= '0' && c <= '9'
 }

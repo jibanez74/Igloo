@@ -61,8 +61,13 @@ func TestEscapeWebVTTText(t *testing.T) {
 		},
 		{
 			name: "a timestamp no clock shows is text",
-			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<00:99.999> a <00:59.999> b <61:00.000> c\n",
-			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n&lt;00:99.999> a <00:59.999> b &lt;61:00.000> c\n",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<00:99.999> a <00:59.999> b <61:00.000> c <0:01.000> d <000:01.000> e <1:60:00.000> f\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n&lt;00:99.999> a <00:59.999> b &lt;61:00.000> c &lt;0:01.000> d &lt;000:01.000> e &lt;1:60:00.000> f\n",
+		},
+		{
+			name: "hours of any length, and a form feed after a tag's name",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<0000000000000000000000000000000000001:02:03.004>a <7:00:00.000>b <v\fBob>c\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<0000000000000000000000000000000000001:02:03.004>a <7:00:00.000>b <v\fBob>c\n",
 		},
 		{
 			name: "text with no line end after it",
