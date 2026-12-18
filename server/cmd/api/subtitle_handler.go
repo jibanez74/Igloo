@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 var (
 	subtitleStartProbeTimeout = 10 * time.Second
 	subtitleExtractTimeout    = 30 * time.Minute
+	openCachedWebVTT          = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 )
 
 const (
@@ -248,7 +250,7 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		var out []byte
 		var err error
 		if ref.AsWebVTT {
-			out, err = os.ReadFile(cachePath)
+			out, err = readCachedWebVTT(ctx, cachePath)
 		} else {
 			out, err = app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
 		}
@@ -273,6 +275,51 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	}
 	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
 	return out, err
+}
+
+type subtitleFileReader struct {
+	ctx  context.Context
+	file io.Reader
+}
+
+func (r subtitleFileReader) Read(p []byte) (int, error) {
+	err := r.ctx.Err()
+	if err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
+}
+
+// A stalled filesystem call can outlive shutdown. Only this goroutine owns
+// the file, and its buffered send needs no caller left waiting for it.
+func readCachedWebVTT(ctx context.Context, path string) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	open := openCachedWebVTT
+	go func() {
+		file, err := open(path)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer file.Close()
+		data, err := io.ReadAll(subtitleFileReader{ctx: ctx, file: file})
+		done <- result{data: data, err: err}
+	}()
+	select {
+	case res := <-done:
+		// Both cases may be ready. A canceled read must never fill the cache.
+		err := ctx.Err()
+		if err != nil {
+			return nil, err
+		}
+		return res.data, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.

@@ -451,11 +451,11 @@ export function describePlaybackExperience(
 }
 
 export function isBitmapSubtitleCodec(codec: string): boolean {
-  return (BITMAP_SUBTITLE_CODECS as readonly string[]).includes(codec.toLowerCase());
+  return (BITMAP_SUBTITLE_CODECS as readonly string[]).includes(codec.trim().toLowerCase());
 }
 
 export function isUndecodableSubtitleCodec(codec: string): boolean {
-  return (UNDECODABLE_SUBTITLE_CODECS as readonly string[]).includes(codec.toLowerCase());
+  return (UNDECODABLE_SUBTITLE_CODECS as readonly string[]).includes(codec.trim().toLowerCase());
 }
 
 /** The WebVTT route answers 415 for these, so the player would show no cues. */

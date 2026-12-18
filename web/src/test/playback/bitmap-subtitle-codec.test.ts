@@ -14,8 +14,9 @@ describe("isBitmapSubtitleCodec", () => {
     },
   );
 
-  it("ignores the codec name's case", () => {
+  it("ignores case and surrounding whitespace", () => {
     expect(isBitmapSubtitleCodec("XSUB")).toBe(true);
+    expect(isBitmapSubtitleCodec(" HDMV_PGS_SUBTITLE ")).toBe(true);
     expect(isBitmapSubtitleCodec("HDMV_PGS_SUBTITLE")).toBe(true);
   });
 
@@ -29,7 +30,7 @@ describe("isBitmapSubtitleCodec", () => {
 
 describe("isUndecodableSubtitleCodec", () => {
   // Igloo's FFmpeg has no decoder for these; both subtitle routes answer 415.
-  it.each(["hdmv_text_subtitle", "dvb_teletext", "arib_caption", "DVB_TELETEXT"])(
+  it.each(["hdmv_text_subtitle", "dvb_teletext", "arib_caption", "DVB_TELETEXT", " DVB_Teletext "])(
     "treats %s as a codec the server cannot decode",
     (codec) => {
       expect(isUndecodableSubtitleCodec(codec)).toBe(true);
@@ -53,7 +54,7 @@ describe("isUnplayableSubtitleCodec", () => {
     },
   );
 
-  it.each(["subrip", "ass", "mov_text", "webvtt", "text", ""])(
+  it.each(["subrip", "ass", "mov_text", "webvtt", "text", " SubRip ", ""])(
     "can show %j",
     (codec) => {
       expect(isUnplayableSubtitleCodec(codec)).toBe(false);

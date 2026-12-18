@@ -49,7 +49,14 @@ describe("buildSubtitleTrackInfo", () => {
 
   // The WebVTT route answers 415 for these. A watch room made before its
   // track was known to be one still names it.
-  it.each(["hdmv_pgs_subtitle", "hdmv_text_subtitle", "dvb_teletext", "arib_caption"])(
+  it.each([
+    "hdmv_pgs_subtitle",
+    "hdmv_text_subtitle",
+    "dvb_teletext",
+    "arib_caption",
+    " HDMV_PGS_SUBTITLE ",
+    " DVB_Teletext ",
+  ])(
     "builds no track for a %s stream",
     (codec) => {
       const info = buildSubtitleTrackInfo({

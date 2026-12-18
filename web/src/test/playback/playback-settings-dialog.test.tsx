@@ -139,7 +139,10 @@ describe("PlaybackSettingsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("disables image-based subtitle options", () => {
+  it.each([
+    "hdmv_pgs_subtitle",
+    " HDMV_PGS_SUBTITLE ",
+  ])("disables image-based %j subtitle options", (codec) => {
     prefersCoarse.value = true;
     const queryClient = createTestQueryClient();
     const details = technicalDetails();
@@ -147,7 +150,7 @@ describe("PlaybackSettingsDialog", () => {
       ...sdhSubtitle(),
       id: 2,
       stream_index: 4,
-      codec: "hdmv_pgs_subtitle",
+      codec,
       title: nullableString("Signs"),
     });
     queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
@@ -172,7 +175,10 @@ describe("PlaybackSettingsDialog", () => {
     expect(textOption).not.toBeDisabled();
   });
 
-  it("disables subtitle options the server cannot decode", () => {
+  it.each([
+    "hdmv_text_subtitle",
+    " DVB_Teletext ",
+  ])("disables %j subtitle options the server cannot decode", (codec) => {
     prefersCoarse.value = true;
     const queryClient = createTestQueryClient();
     const details = technicalDetails();
@@ -180,7 +186,7 @@ describe("PlaybackSettingsDialog", () => {
       ...sdhSubtitle(),
       id: 2,
       stream_index: 4,
-      codec: "hdmv_text_subtitle",
+      codec,
       title: nullableString("Text"),
     });
     queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
