@@ -227,25 +227,31 @@ describe("getDefaultPlaybackSettings", () => {
     expect(result.audioTrack).toBe(0);
   });
 
-  it("never auto-selects a bitmap subtitle for the preferred language", () => {
+  it.each([
+    "hdmv_pgs_subtitle",
+    "xsub",
+    "hdmv_text_subtitle",
+    " HDMV_PGS_SUBTITLE ",
+    " DVB_Teletext ",
+  ])("skips %j for a playable subtitle in the preferred language", (codec) => {
     const prefs = makePrefs({ preferredSubtitleLanguage: "en" });
     const subtitles = [
-      { ...subtitleStream(0, "eng"), codec: "hdmv_pgs_subtitle" },
-      subtitleStream(1, "eng"),
+      { ...subtitleStream(0, "eng"), codec },
+      { ...subtitleStream(1, "eng"), codec: " SubRip " },
     ];
     const result = getDefaultPlaybackSettings(ALL_MODES, prefs, [], subtitles);
     expect(result.subtitleTrack).toBe(1);
   });
 
-  // The server refuses XSUB on the WebVTT route, so it must not be auto-picked.
-  it("never auto-selects an XSUB subtitle for the preferred language", () => {
+  it.each([
+    "dvb_teletext",
+    " DVB_Teletext ",
+    " HDMV_PGS_SUBTITLE ",
+  ])("selects no subtitle when the only match is %j", (codec) => {
     const prefs = makePrefs({ preferredSubtitleLanguage: "en" });
-    const subtitles = [
-      { ...subtitleStream(0, "eng"), codec: "xsub" },
-      subtitleStream(1, "eng"),
-    ];
+    const subtitles = [{ ...subtitleStream(0, "eng"), codec }];
     const result = getDefaultPlaybackSettings(ALL_MODES, prefs, [], subtitles);
-    expect(result.subtitleTrack).toBe(1);
+    expect(result.subtitleTrack).toBeNull();
   });
 });
 
@@ -327,9 +333,14 @@ describe("resolvePlaybackSettings", () => {
     expect(result.subtitleTrack).toBe(1);
   });
 
-  it("rejects a subtitle selection that points at a bitmap track", () => {
+  it.each([
+    "hdmv_pgs_subtitle",
+    "arib_caption",
+    " HDMV_PGS_SUBTITLE ",
+    " DVB_Teletext ",
+  ])("rejects a saved subtitle selection that points at %j", (codec) => {
     const subtitles = [
-      { ...subtitleStream(0, "eng"), codec: "hdmv_pgs_subtitle" },
+      { ...subtitleStream(0, "eng"), codec },
       subtitleStream(1, "spa"),
     ];
     const result = resolvePlaybackSettings(

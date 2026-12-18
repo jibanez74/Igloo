@@ -37,41 +37,24 @@ Left unfixed on 2026-11-03: no library file reaches it, and the fix would delay 
 Dolby resume by the measurement (0.05–0.3 s). Reopen if a library sweep finds audio starting more
 than 4 s after video, or a TV resume fails with an `init.mp4` that has no `dec3`.
 
-### A subtitle track copy made from a read cut short is kept
+### Some text in angle brackets is still lost from WebVTT cues
 
-Found by the council review of the subtitle fixes on 2026-12-17 and not seen in a library. FFmpeg
-exits 0 when its input ends early: Igloo's build logs `File ended prematurely` and writes the
-packets it reached. `extractSubtitleTrackToCache` (`server/cmd/api/subtitle_track_cache.go`)
-publishes a Matroska copy on that exit code alone, so such a copy lacks the cues past the break,
-and streams and WebVTT requests use it for as long as the source keeps its size, times, device
-and inode. For a file that really is truncated the copy holds all there is. The case that
-matters is a read that fails part-way on a network share and would succeed later, which is not
-measured: no test here makes a read fail mid-file. Kept WebVTT is not affected, since the
-request does not keep output from a run that logged an error. Fix: do the same for Matroska
-copies, and weigh that a file which logs an error on every read would then be copied again for
-each stream.
+Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. Two cases are left after the
+server began escaping a literal `<` in `web.vtt`:
 
-### WebVTT cues with a literal `<` lose text in the browser
+- FFmpeg's SubRip decoder takes a `<` followed directly by a plain word, up to the next `>`, for
+  an HTML tag, and drops the ones it does not know before the server sees the text: a SubRip cue
+  reading `I <3 you > all` comes out as `I  all`, and `x <y> z` as `x  z`. `1 < 2 & 3 > 2`
+  survives, as does a `<` with no `>` after it in the cue. Fix: keep unknown tags as text in
+  the SubRip decoder of the `igloo-ffmpeg` build.
+- Text that spells WebVTT markup cannot be told from markup once FFmpeg has written it: a cue
+  reading `Name the <i> tag` (`&lt;i&gt;` in a WebVTT source) is sent as it is, and the browser
+  takes `<i>` for a tag. The same goes for the other tags the server leaves alone
+  (`docs/ffmpeg.md`), so `a <b and c> d` loses `<b and c>`. Fix: escape text in the WebVTT
+  encoder of the `igloo-ffmpeg` build.
 
-Measured with Igloo's FFmpeg and Chromium on 2026-12-17, during the council review of the
-subtitle fixes; not seen in a library. FFmpeg's WebVTT encoder writes cue text as it decoded it
-and does not escape `<` or `&`. A SubRip cue reading `1 < 2 & 3 > 2` comes out of `web.vtt`
-unchanged, and a `<track>` then takes `< 2 & 3 >` for a tag and shows `1  2`. A WebVTT track in
-Matroska whose cue reads `I &lt;3 you &gt; everybody` comes out as `I <3 you > everybody` and
-shows as `I  everybody`. Markup FFmpeg writes on purpose (`<i>`, `<b>`, `<u>`) cannot be told
-from literal text once it is in the output, so the fix belongs where the cue is encoded: escape
-text in the WebVTT encoder of the `igloo-ffmpeg` build.
-
-### The web client offers subtitle tracks the server cannot decode
-
-Read from the code by the council review of the subtitle fixes on 2026-12-17 and not seen in a
-library. `web/src/lib/constants.ts` lists only the image-based codecs (`BITMAP_SUBTITLE_CODECS`),
-which Playback Settings disables and the subtitle language preference skips
-(`web/src/lib/playback.ts`). `hdmv_text_subtitle`, `dvb_teletext` and `arib_caption` are offered
-as text tracks and can be picked by language, but Igloo's FFmpeg has no decoder for them and
-`web.vtt` answers `415`, so the player shows no cues and no message. Fix: list them in the web
-client beside the image-based codecs, disabled under a label of their own, and skip them when
-picking a track by language.
+A subtitle stream of a SubRip or ASS track is not affected, since it carries the packets as they
+are.
 
 ### Two seeks inside one settle window can lose the newer target
 

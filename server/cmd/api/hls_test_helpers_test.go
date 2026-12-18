@@ -54,6 +54,8 @@ type fakeFFmpeg struct {
 	extractTrackFunc  func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error
 	streamCalls       []ffmpeg.SubtitleStreamParams
 	extractTrackCalls []ffmpeg.SubtitleExtractParams
+	// extractTrackDiagnostics is what a copy that ended well reports FFmpeg logged.
+	extractTrackDiagnostics string
 	// capabilities, when non-nil, is what Capabilities() reports. The default
 	// unprobed value is trusted by the explicit-audio encoder gate, matching
 	// ResolveHLSDevice's treatment of unprobed builds.
@@ -171,15 +173,20 @@ func (f *fakeFFmpeg) StreamSubtitleMatroska(ctx context.Context, params ffmpeg.S
 	return streamFunc(ctx, params)
 }
 
-func (f *fakeFFmpeg) ExtractSubtitleMatroska(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+func (f *fakeFFmpeg) ExtractSubtitleMatroska(ctx context.Context, params ffmpeg.SubtitleExtractParams) (string, error) {
 	f.mu.Lock()
 	f.extractTrackCalls = append(f.extractTrackCalls, params)
 	extractTrackFunc := f.extractTrackFunc
+	diagnostics := f.extractTrackDiagnostics
 	f.mu.Unlock()
 	if extractTrackFunc == nil {
-		return errors.New("unexpected ExtractSubtitleMatroska call")
+		return "", errors.New("unexpected ExtractSubtitleMatroska call")
 	}
-	return extractTrackFunc(ctx, params)
+	err := extractTrackFunc(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	return diagnostics, nil
 }
 
 func (f *fakeFFmpeg) StreamCalls() []ffmpeg.SubtitleStreamParams {

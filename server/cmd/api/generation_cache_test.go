@@ -142,9 +142,9 @@ func TestGenerationCacheResolveAtDropsAFillAfterAnEarlierInvalidation(t *testing
 	c.invalidate("movie:1")
 
 	filled := false
-	resolved, err := c.resolveAt(gen, "movie:1", func() (string, error) {
+	resolved, err := c.resolveAt(gen, "movie:1", func() (string, bool, error) {
 		filled = true
-		return "stale", nil
+		return "stale", true, nil
 	})
 	must.NoErr(t, err, "resolveAt")
 	if !filled || resolved != "stale" {
@@ -187,9 +187,9 @@ func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
 	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
 	c.entries.Set("key", "cached", time.Minute)
 
-	resolved, err := c.resolveAt(c.snapshot(), "key", func() (string, error) {
+	resolved, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) {
 		t.Fatal("a hit ran the fill")
-		return "", nil
+		return "", true, nil
 	})
 	must.NoErr(t, err, "resolveAt")
 	must.Eq(t, "resolveAt", resolved, "cached")
@@ -197,6 +197,47 @@ func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
 	renewed := time.Until(expiration) > 30*time.Minute
 	if !renewed {
 		t.Errorf("entry expires in %s after a hit, want about an hour", time.Until(expiration))
+	}
+}
+
+// A fill that says its value must not outlive the TTL keeps the expiry its
+// publish set through every hit, until a fill that may be renewed replaces it.
+func TestGenerationCacheResolveAtKeepsTheExpiryOfAFillThatMayNotBeRenewed(t *testing.T) {
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	fill := func(value string, renewable bool) func() (string, bool, error) {
+		return func() (string, bool, error) { return value, renewable, nil }
+	}
+	expiresIn := func() time.Duration {
+		t.Helper()
+		_, expiration, found := c.entries.GetWithExpiration("key")
+		must.Eq(t, "cached", found, true)
+		return time.Until(expiration)
+	}
+
+	// As if the hour were nearly over when the next hit comes.
+	shortenExpiry := func(c *generationCache[string], key string) {
+		cached, found := c.entries.Get(key)
+		must.Eq(t, "cached", found, true)
+		c.entries.Set(key, cached, time.Minute)
+	}
+
+	_, err := c.resolveAt(c.snapshot(), "key", fill("partial", false))
+	must.NoErr(t, err, "resolveAt")
+	shortenExpiry(c, "key")
+	hit, isHit := c.getAt(c.snapshot(), "key")
+	must.Eq(t, "hit", hit, "partial")
+	must.Eq(t, "is a hit", isHit, true)
+	if expiresIn() > 2*time.Minute {
+		t.Errorf("a hit renewed an entry its fill said may not be: expires in %s", expiresIn())
+	}
+
+	c.entries.Delete("key")
+	_, err = c.resolveAt(c.snapshot(), "key", fill("whole", true))
+	must.NoErr(t, err, "resolveAt")
+	shortenExpiry(c, "key")
+	c.getAt(c.snapshot(), "key")
+	if expiresIn() < 30*time.Minute {
+		t.Errorf("a hit did not renew an entry its fill said may be: expires in %s", expiresIn())
 	}
 }
 

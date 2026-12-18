@@ -139,13 +139,17 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 
 	// The first request makes the track's copy and converts it; the next,
 	// with the WebVTT cache emptied, converts the copy it finds. Both must
-	// match what the media file itself converts to.
+	// match what the media file itself converts to, with its text escaped as
+	// the route sends it.
 	webVTTTracks := []struct {
 		name       string
 		movieID    int64
 		trackIndex string
 		ref        subtitleTrackRef
-		wantCue    string
+		// wantCue is a cue FFmpeg writes and wantSent that cue as the route
+		// sends it.
+		wantCue  string
+		wantSent string
 	}{
 		{
 			name: "WebVTT through the copy", movieID: matroskaID, trackIndex: "1",
@@ -162,12 +166,12 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			// another, so the request keeps the media file's own conversion.
 			name: "a WebVTT track from its kept WebVTT", movieID: matroskaID, trackIndex: "3",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, AsWebVTT: true},
-			wantCue: "I <3 you > everybody",
+			wantCue: "I <3 you > everybody", wantSent: "I &lt;3 you > everybody",
 		},
 		{
 			name: "a WebVTT track from its kept WebVTT, source with a nonzero start", movieID: shiftedID, trackIndex: "1",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.ShiftedMatroska, AsWebVTT: true},
-			wantCue: "First <br> second",
+			wantCue: "First <br> second", wantSent: "First &lt;br> second",
 		},
 	}
 	for _, track := range webVTTTracks {
@@ -175,14 +179,23 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			const startSec = 3.5
 			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
-			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
-			if !bytes.Contains(fromMediaFile, []byte("-->")) || !bytes.Contains(fromMediaFile, []byte(track.wantCue)) {
-				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, fromMediaFile)
+			hasCue := bytes.Contains(unshifted, []byte("-->")) && bytes.Contains(unshifted, []byte(track.wantCue))
+			if !hasCue {
+				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, unshifted)
+			}
+			fromMediaFile := helpers.ShiftWebVTT(helpers.EscapeWebVTTText(unshifted), startSec)
+			hasShiftedCue := bytes.Contains(fromMediaFile, []byte("-->"))
+			if !hasShiftedCue {
+				t.Fatalf("no cues left to compare after the shift:\n%s", fromMediaFile)
 			}
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
+			}
+			sentEscaped := bytes.Contains(fromNewCopy, []byte(track.wantSent))
+			if !sentEscaped {
+				t.Fatalf("no cue sent as %q:\n%s", track.wantSent, fromNewCopy)
 			}
 			published := app.cachedSubtitleTrack(track.ref)
 			if published == "" {
@@ -196,6 +209,58 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			}
 		})
 	}
+
+	// What the escape rests on: FFmpeg's SubRip decoder passes WebVTT markup
+	// with a class, and a timestamp, on as text, which a browser reads as the
+	// markup it is, beside text with a "<" that is no markup at all.
+	t.Run("markup a SubRip file carries is sent as markup", func(t *testing.T) {
+		srt := "1\n00:00:01,000 --> 00:00:02,000\n<c.yellow>a</c> <c>b</c>\n" +
+			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n<v.speaker Alice < Bob>hi\n1 < 2 & 3 > 2\n\n"
+		srtPath := filepath.Join(t.TempDir(), "markup.srt")
+		must.NoErr(t, os.WriteFile(srtPath, []byte(srt), 0o600), "write the SubRip file")
+
+		converted, _, convertErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), srtPath, 0)
+
+		must.NoErr(t, convertErr, "convert the SubRip file")
+		sent := helpers.EscapeWebVTTText(converted)
+		wantCue := "<c.yellow>a b\n<00:00:01.280> hello<00:00:01.600> world\n<v.speaker Alice < Bob>hi\n1 &lt; 2 & 3 > 2\n"
+		sentAsMarkup := bytes.Contains(sent, []byte(wantCue))
+		if !sentAsMarkup {
+			t.Fatalf("sent:\n%s\nwant a cue reading:\n%s\nFFmpeg wrote:\n%s", sent, wantCue, converted)
+		}
+	})
+
+	// FFmpeg exits 0 on a file that ends early and logs that it did. The copy
+	// of such a read is not kept, yet answers the request that made it; the
+	// next read gives as many bytes, and its copy is kept.
+	t.Run("a file that ends early is copied once its read repeats", func(t *testing.T) {
+		whole, readErr := os.ReadFile(fixtures.Matroska)
+		must.NoErr(t, readErr, "read the fixture")
+		truncated := filepath.Join(t.TempDir(), "truncated.mkv")
+		must.NoErr(t, os.WriteFile(truncated, whole[:len(whole)*2/3], 0o600), "write the truncated file")
+		truncatedID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, truncated, "mkv")
+		insertTestSubtitle(t, app, truncatedID, subtitletestutil.MatroskaSubRipStream, "subrip", "spa")
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: truncatedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: truncated}
+		vttPath := fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", truncatedID)
+
+		fromUnkeptCopy := get(t, vttPath)
+
+		hasCue := bytes.Contains(fromUnkeptCopy, []byte("-->"))
+		if !hasCue {
+			t.Fatalf("no cues from the file that ends early:\n%s", fromUnkeptCopy)
+		}
+		keptAfterFirst := app.cachedSubtitleTrack(resolvedNow(app, ref))
+		must.Eq(t, "copy left by the first read of a file that ends early", keptAfterFirst, "")
+
+		app.SubtitleVTTCache.entries.Flush()
+		fromKeptCopy := get(t, vttPath)
+
+		must.Eq(t, "WebVTT from the second read, against the first's", string(fromKeptCopy), string(fromUnkeptCopy))
+		keptAfterSecond := app.cachedSubtitleTrack(resolvedNow(app, ref))
+		if keptAfterSecond == "" {
+			t.Fatal("the second read, which gave as much, left no copy")
+		}
+	})
 }
 
 func requireTimesNear(t *testing.T, label string, got []float64, want []float64) {

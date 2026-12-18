@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -80,6 +82,41 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 	if fake.SubtitleCallCount() != 0 {
 		t.Fatalf("shifting must not trigger extraction, got %d calls", fake.SubtitleCallCount())
 	}
+}
+
+// FFmpeg writes a "<" that was text in the source as it is, and a browser reads
+// it as the start of a tag: "1 < 2 > 0" would show as "1  0".
+func TestSubtitleWebVTT_EscapesTextABrowserWouldReadAsATag(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	app.FFmpeg = &fakeFFmpeg{}
+
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, "subrip", "eng")
+
+	converted := "WEBVTT\n\n00:10:05.000 --> 00:10:07.000\n<i>1 < 2</i> > 0\n"
+	cacheKey := helpers.SubtitleCacheKey("movie", movieID, 2)
+	app.SubtitleVTTCache.entries.Set(cacheKey, []byte(converted), subtitleCacheTTL)
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{name: "as converted", query: "", want: "WEBVTT\n\n00:10:05.000 --> 00:10:07.000\n<i>1 &lt; 2</i> > 0\n"},
+		{name: "shifted onto a session", query: "?start=600", want: "WEBVTT\n\n00:00:05.000 --> 00:00:07.000\n<i>1 &lt; 2</i> > 0\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", tt.query)
+
+			must.Status(t, recorder, http.StatusOK)
+			must.Eq(t, "body", recorder.Body.String(), tt.want)
+		})
+	}
+
+	kept, _ := app.SubtitleVTTCache.get(cacheKey)
+	must.Eq(t, "cached conversion, as FFmpeg wrote it", string(kept), converted)
 }
 
 // A film's cues are sent compressed to a client that accepts gzip, shifted or
@@ -381,6 +418,77 @@ func TestSubtitleWebVTT_CacheHitRestartsTheTTL(t *testing.T) {
 	}
 }
 
+// WebVTT that may be missing cues answers the requests of the next hour, but a
+// hit does not keep it longer: what cut its read short may pass, and a request
+// after that reads the track again.
+func TestSubtitleWebVTT_AHitDoesNotRenewWebVTTThatMayBeMissingCues(t *testing.T) {
+	const cutShort = "File ended prematurely"
+	tests := []struct {
+		name      string
+		container string
+		codec     string
+		read      loggedRead
+		wantRenew bool
+	}{
+		{
+			name:      "a whole read kept as WebVTT",
+			container: "mkv", codec: "webvtt",
+			read:      loggedRead{output: "WEBVTT\n\nNOTE every cue\n"},
+			wantRenew: true,
+		},
+		{
+			name:      "a read kept as WebVTT that FFmpeg logged an error in",
+			container: "mkv", codec: "webvtt",
+			read: loggedRead{"WEBVTT\n\nNOTE half\n", cutShort},
+		},
+		{
+			name:      "the conversion of a copy set aside",
+			container: "mkv", codec: "subrip",
+			read: loggedRead{"half", cutShort},
+		},
+		{
+			name:      "a direct read FFmpeg logged an error in",
+			container: "mp4", codec: "mov_text",
+			read: loggedRead{"WEBVTT\n\nNOTE half\n", cutShort},
+		},
+		{
+			name:      "a whole direct read",
+			container: "mp4", codec: "mov_text",
+			read:      loggedRead{output: "WEBVTT\n\nNOTE every cue\n"},
+			wantRenew: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			movieID, _ := insertSubtitleStreamMovie(t, app, tt.container, tt.codec)
+			fake := &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{tt.read}}
+			app.FFmpeg = fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
+
+			first := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+			must.Status(t, first, http.StatusOK)
+			cached, _, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+			must.Eq(t, "answer cached", found, true)
+			// As if the hour were nearly over when the next request comes.
+			app.SubtitleVTTCache.entries.Set(key, cached, time.Minute)
+
+			second := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+
+			must.Status(t, second, http.StatusOK)
+			must.Eq(t, "second answer", second.Body.String(), first.Body.String())
+			must.Eq(t, "reads of the media file", int(fake.calls.Load()), 1)
+			_, expiration, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
+			must.Eq(t, "still cached", found, true)
+			renewed := time.Until(expiration) > subtitleCacheTTL-time.Minute
+			must.Eq(t, "renewed by the hit", renewed, tt.wantRenew)
+		})
+	}
+}
+
 // Image-based tracks, and text codecs Igloo's FFmpeg has no decoder for.
 func TestSubtitleWebVTT_UnsupportedCodecContract(t *testing.T) {
 	codecs := []string{
@@ -675,6 +783,132 @@ func TestSubtitleWebVTT_ExtractionTimeoutAndShutdown(t *testing.T) {
 			if found {
 				t.Fatal("failed extraction entered cache")
 			}
+		})
+	}
+}
+
+type controlledWebVTTFile struct {
+	read   func([]byte) (int, error)
+	closed bool
+}
+
+func (f *controlledWebVTTFile) Read(p []byte) (int, error) {
+	return f.read(p)
+}
+
+func (f *controlledWebVTTFile) Close() error {
+	f.closed = true
+	return nil
+}
+
+func setupCachedWebVTT(t *testing.T) (*Application, *fakeFFmpeg, subtitleTrackRef, string) {
+	t.Helper()
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{}
+	app.FFmpeg = fake
+	id, source := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	ref := testTrackRef(id, source)
+	ref.AsWebVTT = true
+	key := helpers.SubtitleCacheKey("movie", id, ref.StreamIndex)
+	return app, fake, ref, key
+}
+
+func TestExtractSubtitleWebVTT_CachedReadCancellation(t *testing.T) {
+	for _, cause := range []string{"timeout", "shutdown", "shutdown at EOF"} {
+		t.Run(cause, func(t *testing.T) {
+			app, fake, ref, key := setupCachedWebVTT(t)
+			writeCachedTrack(t, expectedCachePath(t, app, ref), time.Now())
+
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				reads := 0
+				file := &controlledWebVTTFile{read: func(p []byte) (int, error) {
+					reads++
+					if reads > 1 {
+						return 0, io.EOF
+					}
+					if cause == "shutdown at EOF" {
+						app.HLS.beginShutdown()
+						return copy(p, "WEBVTT\n"), io.EOF
+					}
+					<-release
+					return copy(p, "WEBVTT\n"), nil
+				}}
+				previous := openCachedWebVTT
+				openCachedWebVTT = func(string) (io.ReadCloser, error) { return file, nil }
+				defer func() { openCachedWebVTT = previous }()
+
+				done := make(chan error, 1)
+				go func() {
+					_, err := app.extractSubtitleWebVTT(t.Context(), key, ref, true, app.SubtitleVTTCache.snapshot())
+					app.Wait.Wait()
+					done <- err
+				}()
+				synctest.Wait()
+				must.Eq(t, "reads started", reads, 1)
+				want := context.Canceled
+				switch cause {
+				case "timeout":
+					time.Sleep(subtitleExtractTimeout)
+					want = context.DeadlineExceeded
+				case "shutdown":
+					app.HLS.beginShutdown()
+				}
+				synctest.Wait()
+				select {
+				case err := <-done:
+					must.Eq(t, "extraction error", err, want)
+				default:
+					t.Error("extraction or app.Wait still waiting on the canceled read")
+				}
+				_, cached := app.SubtitleVTTCache.get(key)
+				must.Eq(t, "cached during cancellation", cached, false)
+				must.Eq(t, "fallbacks", fake.SubtitleCallCount(), 0)
+
+				close(release)
+				synctest.Wait()
+				must.Eq(t, "reads including late completion", reads, 1)
+				must.Eq(t, "file closed", file.closed, true)
+				_, cached = app.SubtitleVTTCache.get(key)
+				must.Eq(t, "cached after completion", cached, false)
+				must.Eq(t, "late fallbacks", fake.SubtitleCallCount(), 0)
+			})
+		})
+	}
+}
+
+func TestExtractSubtitleWebVTT_CachedRead(t *testing.T) {
+	const cues = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nI <3 you\n"
+	for _, tc := range []struct {
+		name      string
+		want      string
+		fallbacks int
+	}{
+		{"success", cues, 0},
+		{"read failure", "WEBVTT\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, fake, ref, key := setupCachedWebVTT(t)
+			path := expectedCachePath(t, app, ref)
+			writeCachedTrack(t, path, time.Now())
+			err := os.WriteFile(path, []byte(cues), 0o644)
+			must.NoErr(t, err)
+			if tc.fallbacks > 0 {
+				previous := openCachedWebVTT
+				openCachedWebVTT = func(string) (io.ReadCloser, error) {
+					return &controlledWebVTTFile{read: func(p []byte) (int, error) {
+						return copy(p, "partial"), io.ErrUnexpectedEOF
+					}}, nil
+				}
+				defer func() { openCachedWebVTT = previous }()
+			}
+
+			out, err := app.extractSubtitleWebVTT(t.Context(), key, ref, true, app.SubtitleVTTCache.snapshot())
+			must.NoErr(t, err)
+			must.Eq(t, "extracted", string(out), tc.want)
+			cached, _ := app.SubtitleVTTCache.get(key)
+			must.Eq(t, "cached", string(cached), tc.want)
+			must.Eq(t, "fallbacks", fake.SubtitleCallCount(), tc.fallbacks)
 		})
 	}
 }

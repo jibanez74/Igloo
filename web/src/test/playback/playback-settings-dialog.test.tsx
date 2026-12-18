@@ -139,7 +139,10 @@ describe("PlaybackSettingsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("disables image-based subtitle options", () => {
+  it.each([
+    "hdmv_pgs_subtitle",
+    " HDMV_PGS_SUBTITLE ",
+  ])("disables image-based %j subtitle options", (codec) => {
     prefersCoarse.value = true;
     const queryClient = createTestQueryClient();
     const details = technicalDetails();
@@ -147,7 +150,7 @@ describe("PlaybackSettingsDialog", () => {
       ...sdhSubtitle(),
       id: 2,
       stream_index: 4,
-      codec: "hdmv_pgs_subtitle",
+      codec,
       title: nullableString("Signs"),
     });
     queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
@@ -167,6 +170,41 @@ describe("PlaybackSettingsDialog", () => {
       name: /\(image-based\)/,
     });
     expect(bitmapOption).toBeDisabled();
+
+    const textOption = screen.getByRole("option", { name: /SDH/ });
+    expect(textOption).not.toBeDisabled();
+  });
+
+  it.each([
+    "hdmv_text_subtitle",
+    " DVB_Teletext ",
+  ])("disables %j subtitle options the server cannot decode", (codec) => {
+    prefersCoarse.value = true;
+    const queryClient = createTestQueryClient();
+    const details = technicalDetails();
+    details.data!.subtitles.push({
+      ...sdhSubtitle(),
+      id: 2,
+      stream_index: 4,
+      codec,
+      title: nullableString("Text"),
+    });
+    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
+
+    renderWithQueryClient(
+      <PlaybackSettingsDialog
+        movieId={22}
+        open
+        onOpenChange={vi.fn()}
+        settings={{ mode: "direct", audioTrack: 0, subtitleTrack: null }}
+        onSave={vi.fn()}
+      />,
+      { queryClient },
+    );
+
+    const undecodableOption = screen.getByRole("option", { name: /Text.*\(not supported\)$/ });
+    expect(undecodableOption).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /image-based/ })).not.toBeInTheDocument();
 
     const textOption = screen.getByRole("option", { name: /SDH/ });
     expect(textOption).not.toBeDisabled();

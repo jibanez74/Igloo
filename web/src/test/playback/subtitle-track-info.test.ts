@@ -47,6 +47,29 @@ describe("buildSubtitleTrackInfo", () => {
     expect(info?.url).toBe("/api/movies/7/subtitles/0/web.vtt?start=591.174");
   });
 
+  // The WebVTT route answers 415 for these. A watch room made before its
+  // track was known to be one still names it.
+  it.each([
+    "hdmv_pgs_subtitle",
+    "hdmv_text_subtitle",
+    "dvb_teletext",
+    "arib_caption",
+    " HDMV_PGS_SUBTITLE ",
+    " DVB_Teletext ",
+  ])(
+    "builds no track for a %s stream",
+    (codec) => {
+      const info = buildSubtitleTrackInfo({
+        media: movieMediaRef(7),
+        resolvedSubtitleTrack: 1,
+        techLoaded: true,
+        subtitleStreams: [subtitleStream(), subtitleStream({ codec })],
+      });
+
+      expect(info).toBeNull();
+    },
+  );
+
   it("omits the offset when the session starts at zero", () => {
     const info = buildSubtitleTrackInfo({
       media: movieMediaRef(7),

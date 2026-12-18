@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
@@ -23,6 +26,7 @@ import (
 var (
 	subtitleStartProbeTimeout = 10 * time.Second
 	subtitleExtractTimeout    = 30 * time.Minute
+	openCachedWebVTT          = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 )
 
 const (
@@ -194,8 +198,12 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
 		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
-			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, error) {
-				return app.convertSubtitleToWebVTT(ref, copyTrack)
+			// WebVTT that may be missing cues is answered with, but it expires
+			// the TTL after it was made, however often it is asked for: what cut
+			// its read short may pass.
+			return app.SubtitleVTTCache.resolveAt(generation, cacheKey, func() ([]byte, bool, error) {
+				vtt, cutShort, err := app.convertSubtitleToWebVTT(ref, copyTrack)
+				return vtt, !cutShort, err
 			})
 		})
 		results <- singleflight.Result{Val: val, Err: err, Shared: shared}
@@ -219,47 +227,116 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 // reading the media file (all of it for Matroska) then also serves every later
 // request and stream. A copy kept as WebVTT is the answer itself. Reads the
 // media file directly when there is no copy to convert. The copy has its own
-// budget; subtitleExtractTimeout starts after it.
-func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
+// budget; subtitleExtractTimeout starts after it. The bool marks WebVTT that
+// may be missing cues: from a read FFmpeg logged an error in, or a copy set
+// aside from one.
+func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, bool, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
 		converted, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
 		// and reading the media file again would only repeat its failure.
-		answered := converted != nil || err != nil
+		answered := converted.cues != nil || err != nil
 		if answered {
-			return converted, err
+			return converted.cues, converted.cutShort, err
 		}
-		cachePath = app.cachedSubtitleTrack(ref)
+		// A read FFmpeg logged an error in keeps no copy. Whenever this one
+		// kept none, the longest copy set aside from such a read is converted
+		// in its place, instead of the media file being read a second time.
+		cachePath = app.convertibleSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
 	shuttingDown := app.HLS.shuttingDown()
 	if shuttingDown {
-		return nil, errHLSShuttingDown
+		return nil, false, errHLSShuttingDown
 	}
 
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
 	defer cancel()
-	if cachePath != "" {
+	for cachePath != "" {
 		var out []byte
 		var err error
 		if ref.AsWebVTT {
-			out, err = os.ReadFile(cachePath)
+			out, err = readCachedWebVTT(ctx, cachePath)
 		} else {
 			out, err = app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
 		}
+		wasSetAside := strings.HasSuffix(cachePath, subtitleTrackCutShortExt)
 		if err == nil {
-			return out, nil
+			return out, wasSetAside, nil
 		}
 		if ctx.Err() != nil {
+			return nil, false, err
+		}
+		// A copy set aside is removed when one is kept in its place, which a
+		// read that ended meanwhile may have done: that one is converted then.
+		keptSince := ""
+		if wasSetAside {
+			keptSince = app.cachedSubtitleTrack(ref)
+		}
+		if keptSince == "" {
+			app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
+				"track", ref.String(), "error", err)
+		}
+		cachePath = keptSince
+	}
+	out, diagnostics, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	return out, diagnostics != "", err
+}
+
+type subtitleFileReader struct {
+	ctx  context.Context
+	file io.Reader
+}
+
+func (r subtitleFileReader) Read(p []byte) (int, error) {
+	err := r.ctx.Err()
+	if err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
+}
+
+// A stalled filesystem call can outlive shutdown. Only this goroutine owns
+// the file, and its buffered send needs no caller left waiting for it.
+func readCachedWebVTT(ctx context.Context, path string) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	open := openCachedWebVTT
+	go func() {
+		file, err := open(path)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer file.Close()
+		// Sized from the file, so a large one is not held twice while read.
+		var data bytes.Buffer
+		sized, isFile := file.(interface{ Stat() (fs.FileInfo, error) })
+		if isFile {
+			info, statErr := sized.Stat()
+			if statErr == nil {
+				data.Grow(int(info.Size()) + bytes.MinRead)
+			}
+		}
+		_, err = data.ReadFrom(subtitleFileReader{ctx: ctx, file: file})
+		done <- result{data: data.Bytes(), err: err}
+	}()
+	select {
+	case res := <-done:
+		// Both cases may be ready. A canceled read must never fill the cache.
+		err := ctx.Err()
+		if err != nil {
 			return nil, err
 		}
-		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
-			"track", ref.String(), "error", err)
+		return res.data, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
-	return out, err
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.
@@ -309,5 +386,5 @@ func parseSubtitleStartSec(r *http.Request) (float64, error) {
 func writeSubtitleWebVTT(w http.ResponseWriter, vtt []byte, startSec float64) {
 	w.Header().Set("Content-Type", subtitleWebVTTContentType)
 	w.Header().Set("Cache-Control", "no-cache")
-	_ = helpers.WriteBody(w, http.StatusOK, helpers.ShiftWebVTT(vtt, startSec))
+	_ = helpers.WriteBody(w, http.StatusOK, helpers.ShiftWebVTT(helpers.EscapeWebVTTText(vtt), startSec))
 }
