@@ -215,7 +215,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	// markup it is, beside text with a "<" that is no markup at all.
 	t.Run("markup a SubRip file carries is sent as markup", func(t *testing.T) {
 		srt := "1\n00:00:01,000 --> 00:00:02,000\n<c.yellow>a</c> <c>b</c>\n" +
-			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n1 < 2 & 3 > 2\n\n"
+			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n<v.speaker Alice < Bob>hi\n1 < 2 & 3 > 2\n\n"
 		srtPath := filepath.Join(t.TempDir(), "markup.srt")
 		must.NoErr(t, os.WriteFile(srtPath, []byte(srt), 0o600), "write the SubRip file")
 
@@ -223,7 +223,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 
 		must.NoErr(t, convertErr, "convert the SubRip file")
 		sent := helpers.EscapeWebVTTText(converted)
-		wantCue := "<c.yellow>a b\n<00:00:01.280> hello<00:00:01.600> world\n1 &lt; 2 & 3 > 2\n"
+		wantCue := "<c.yellow>a b\n<00:00:01.280> hello<00:00:01.600> world\n<v.speaker Alice < Bob>hi\n1 &lt; 2 & 3 > 2\n"
 		sentAsMarkup := bytes.Contains(sent, []byte(wantCue))
 		if !sentAsMarkup {
 			t.Fatalf("sent:\n%s\nwant a cue reading:\n%s\nFFmpeg wrote:\n%s", sent, wantCue, converted)
@@ -255,9 +255,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		app.SubtitleVTTCache.entries.Flush()
 		fromKeptCopy := get(t, vttPath)
 
-		if !bytes.Equal(fromKeptCopy, fromUnkeptCopy) {
-			t.Fatalf("WebVTT differs:\nfirst read:\n%s\nsecond read:\n%s", fromUnkeptCopy, fromKeptCopy)
-		}
+		must.Eq(t, "WebVTT from the second read, against the first's", string(fromKeptCopy), string(fromUnkeptCopy))
 		keptAfterSecond := app.cachedSubtitleTrack(resolvedNow(app, ref))
 		if keptAfterSecond == "" {
 			t.Fatal("the second read, which gave as much, left no copy")

@@ -45,12 +45,13 @@ server began escaping a literal `<` in `web.vtt`:
 - FFmpeg's SubRip decoder takes a `<` followed directly by a plain word, up to the next `>`, for
   an HTML tag, and drops the ones it does not know before the server sees the text: a SubRip cue
   reading `I <3 you > all` comes out as `I  all`, and `x <y> z` as `x  z`. `1 < 2 & 3 > 2`
-  survives, as does a `<` with no `>` after it on the line. Fix: keep unknown tags as text in
+  survives, as does a `<` with no `>` after it in the cue. Fix: keep unknown tags as text in
   the SubRip decoder of the `igloo-ffmpeg` build.
 - Text that spells WebVTT markup cannot be told from markup once FFmpeg has written it: a cue
   reading `Name the <i> tag` (`&lt;i&gt;` in a WebVTT source) is sent as it is, and the browser
   takes `<i>` for a tag. The same goes for the other tags the server leaves alone
-  (`docs/ffmpeg.md`). Fix: escape text in the WebVTT encoder of the `igloo-ffmpeg` build.
+  (`docs/ffmpeg.md`), so `a <b and c> d` loses `<b and c>`. Fix: escape text in the WebVTT
+  encoder of the `igloo-ffmpeg` build.
 
 The subtitle stream is not affected, since it carries the packets as they are.
 

@@ -488,16 +488,22 @@ func unkeptSubtitleTrack(ref subtitleTrackRef, tempPath string, size int64) []by
 }
 
 // The copy read did not keep, when a lookup for ref made now would have found
-// it had it been kept: the source and the transcode directory are still those
-// it was made for. A link pointed at another file since leaves nil, as the
-// lookup would have missed, and the request reads the file its path leads to
-// instead of converting one file's cues against another's start time.
+// it had it been kept: ref is admitted as a lookup's is, and the source and the
+// transcode directory are still those the copy was made for. A link pointed at
+// another file since, or an invalidation, leaves nil, as the lookup would have
+// missed, and the request reads the file its path leads to instead of
+// converting one file's cues against another's start time.
 func (app *Application) unkeptSubtitleTrackFor(ref subtitleTrackRef, read subtitleTrackRead) []byte {
 	if read.Unkept == nil {
 		return nil
 	}
+	transcodeRoot := app.hlsTranscodeRoot()
+	_, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
+	if !admitted {
+		return nil
+	}
 	current, err := os.Stat(ref.SourcePath)
-	stillTheSource := err == nil && subtitleTrackCachePath(app.hlsTranscodeRoot(), ref, current) == read.UnkeptPath
+	stillTheSource := err == nil && subtitleTrackCachePath(transcodeRoot, ref, current) == read.UnkeptPath
 	if !stillTheSource {
 		return nil
 	}

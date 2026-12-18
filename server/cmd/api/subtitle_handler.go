@@ -266,7 +266,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		if err == nil {
 			return out, nil
 		}
-		if ctx.Err() != nil {
+		stopped := ctx.Err() != nil
+		if stopped {
 			return nil, err
 		}
 		app.Logger.Warn("subtitle track copy that was not kept could not be converted; reading the media file",

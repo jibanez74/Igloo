@@ -1843,6 +1843,96 @@ func TestSubtitleWebVTT_DoesNotConvertAnUnkeptCopyOfAFileThePathHasLeft(t *testi
 	}
 }
 
+// The shared read ends before the request looks for a kept copy, and what the
+// request may convert is decided there, as a kept copy's lookup is: not after
+// the link was pointed elsewhere, nor after the scanner invalidated the file.
+func TestUnkeptSubtitleTrackFor_HandsOverOnlyWhatALookupWouldHaveFound(t *testing.T) {
+	tests := []struct {
+		name          string
+		afterRead     func(t *testing.T, app *Application, ref subtitleTrackRef, other string)
+		wantHandsOver bool
+	}{
+		{name: "nothing changed", wantHandsOver: true},
+		{
+			name: "the link is pointed at another file",
+			afterRead: func(t *testing.T, _ *Application, ref subtitleTrackRef, other string) {
+				must.NoErr(t, os.Remove(ref.SourcePath), "remove the link")
+				must.NoErr(t, os.Symlink(other, ref.SourcePath), "point the link at the other file")
+			},
+		},
+		{
+			name: "the scanner invalidated the file",
+			afterRead: func(_ *testing.T, app *Application, ref subtitleTrackRef, _ string) {
+				app.invalidateSubtitleTrackCache(ref.Kind, ref.FileID)
+				app.Wait.Wait()
+			},
+		},
+		{
+			name: "the transcode directory moved",
+			afterRead: func(t *testing.T, app *Application, _ subtitleTrackRef, _ string) {
+				moved := *app.CurrentSettings()
+				moved.TranscodeDir = filepath.Join(t.TempDir(), "moved")
+				app.SetSettings(&moved)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			asked := sourcePath + ".asked"
+			other := sourcePath + ".other"
+			must.NoErr(t, os.Rename(sourcePath, asked), "move the source behind a link")
+			must.NoErr(t, os.WriteFile(other, []byte("another film's bytes"), 0o644), "write the other file")
+			must.NoErr(t, os.Symlink(asked, sourcePath), "point the link")
+			app.FFmpeg = &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{{"half", "File ended prematurely"}}}
+			ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
+			read, err := app.copySubtitleTrack(ref)
+			must.NoErr(t, err, "copySubtitleTrack")
+			must.Eq(t, "copy the read did not keep", string(read.Unkept), "half")
+			if tt.afterRead != nil {
+				tt.afterRead(t, app, ref, other)
+			}
+
+			handedOver := app.unkeptSubtitleTrackFor(ref, read)
+
+			must.Eq(t, "handed over", handedOver != nil, tt.wantHandsOver)
+		})
+	}
+}
+
+// Only a WebVTT request converts an unkept copy, and a text track's is small:
+// a copy converted to SubRip, or over the limit, is left on disk to be removed.
+func TestCopySubtitleTrack_HandsOverOnlyACopyAWebVTTRequestCanConvert(t *testing.T) {
+	atLimit := strings.Repeat("x", subtitleTrackUnkeptMaxBytes)
+	tests := []struct {
+		name            string
+		output          string
+		convertToSubRip bool
+		wantHandsOver   bool
+	}{
+		{name: "a copy at the limit", output: atLimit, wantHandsOver: true},
+		{name: "a copy over the limit", output: atLimit + "x"},
+		{name: "a copy converted to SubRip", output: "half", convertToSubRip: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			app.FFmpeg = &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{{tt.output, "File ended prematurely"}}}
+			ref := testTrackRef(movieID, sourcePath)
+			ref.ConvertToSubRip = tt.convertToSubRip
+
+			read, err := app.copySubtitleTrack(resolvedNow(app, ref))
+
+			must.NoErr(t, err, "copySubtitleTrack")
+			must.Eq(t, "handed over", read.Unkept != nil, tt.wantHandsOver)
+			must.Eq(t, "bytes handed over", len(read.Unkept), map[bool]int{true: len(tt.output)}[tt.wantHandsOver])
+			requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
+		})
+	}
+}
+
 // replacedSourceFFmpeg holds the first conversion until a second one starts,
 // and gives the two different cues.
 type replacedSourceFFmpeg struct {

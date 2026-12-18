@@ -5,13 +5,18 @@ import (
 	"regexp"
 )
 
-// What a browser reads as WebVTT markup: a start or end tag of one of its
-// names, with classes or an annotation, or a timestamp, closed on its line.
+// How WebVTT markup begins, as a browser reads it: a start or end tag of one
+// of its names, up to the character that ends the name, or a timestamp tag.
 // FFmpeg's encoder writes <i>, <b> and <u> itself, and its SubRip decoder
 // passes on a tag with a class and a timestamp as the text they were.
-var webvttTag = regexp.MustCompile(
-	`^<(?:/?(?:c|i|b|u|v|lang|ruby|rt)(?:[ \t.][^<>]*)?|(?:\d+:)?\d{2}:\d{2}\.\d{3})>`,
+var (
+	webvttTagHead   = regexp.MustCompile(`^</?(?:c|i|b|u|v|lang|ruby|rt)[ \t\r\n.>]`)
+	webvttTimestamp = regexp.MustCompile(`^<(?:\d+:)?[0-5]\d:[0-5]\d\.\d{3}>`)
 )
+
+// Longer than a tag's head or a timestamp tag. A pattern is matched against
+// this much of the text and no more, so its cost does not grow with the cue.
+const webvttTagWindow = 32
 
 // FFmpeg's WebVTT encoder writes cue text as it decoded it, so a "<" that was
 // text in the source reaches the browser as the start of a tag, and the text up
@@ -19,78 +24,103 @@ var webvttTag = regexp.MustCompile(
 // begin WebVTT markup. "&" is left alone: a source may carry character
 // references, which the browser already reads as the source meant.
 func EscapeWebVTTText(raw []byte) []byte {
-	needsEscape := hasWebVTTTextToEscape(raw)
-	if !needsEscape {
+	// Most tracks have none, and are served without a look at their lines.
+	hasBracket := bytes.IndexByte(raw, '<') >= 0
+	if !hasBracket {
 		return raw
 	}
 
-	lines := bytes.Split(raw, []byte("\n"))
-	inCue := false
-	for i, line := range lines {
-		// Only an empty line ends a cue: FFmpeg writes a line of one space for
-		// a hard space on a line of its own, and the browser reads on past it.
+	// Allocated at the first "<" to escape: a track whose every "<" is markup,
+	// as one with italics is, is served without a copy being made.
+	var escaped []byte
+	kept := 0
+	for pos := 0; pos < len(raw); {
+		line, next := webvttLine(raw, pos)
+		pos = next
+		isTiming := webvttCueTiming.Match(bytes.TrimSpace(line))
+		if !isTiming {
+			continue
+		}
+		end := webvttCueTextEnd(raw, pos)
+		text := raw[pos:end]
+		lastClose := bytes.LastIndexByte(text, '>')
+		for at := webvttTextBracket(text, 0, lastClose); at >= 0; at = webvttTextBracket(text, at+1, lastClose) {
+			if escaped == nil {
+				escaped = make([]byte, 0, len(raw)+64)
+			}
+			escaped = append(escaped, raw[kept:pos+at]...)
+			escaped = append(escaped, "&lt;"...)
+			kept = pos + at + 1
+		}
+		pos = end
+	}
+	if escaped == nil {
+		return raw
+	}
+	return append(escaped, raw[kept:]...)
+}
+
+// The line of raw that begins at pos, and where the next one does.
+func webvttLine(raw []byte, pos int) ([]byte, int) {
+	end := bytes.IndexByte(raw[pos:], '\n')
+	if end < 0 {
+		return raw[pos:], len(raw)
+	}
+	return raw[pos : pos+end], pos + end + 1
+}
+
+// Where the text of the cue whose first line begins at pos ends. Only an empty
+// line ends it: FFmpeg writes a line of one space for a hard space on a line of
+// its own, and the browser reads on past it.
+func webvttCueTextEnd(raw []byte, pos int) int {
+	for pos < len(raw) {
+		line, next := webvttLine(raw, pos)
 		isEmpty := len(bytes.TrimSuffix(line, []byte("\r"))) == 0
 		if isEmpty {
-			inCue = false
-			continue
+			return pos
 		}
-		if !inCue {
-			inCue = webvttCueTiming.Match(bytes.TrimSpace(line))
-			continue
-		}
-		lines[i] = escapeWebVTTLine(line)
+		pos = next
 	}
-	return bytes.Join(lines, []byte("\n"))
+	return len(raw)
 }
 
-// Nearly every track has none, and is then served without a copy being made.
-// A tag is matched within its line, as escapeWebVTTLine matches it.
-func hasWebVTTTextToEscape(raw []byte) bool {
-	for {
-		at := bytes.IndexByte(raw, '<')
-		if at < 0 {
-			return false
+// The offset, at or after from, of the next "<" in a cue's text that begins no
+// WebVTT markup, or -1. lastClose is where the last ">" of the text is: a "<"
+// after it closes nowhere, and is text without a search for where it might.
+func webvttTextBracket(text []byte, from, lastClose int) int {
+	for from < len(text) {
+		open := bytes.IndexByte(text[from:], '<')
+		if open < 0 {
+			return -1
 		}
-		raw = raw[at:]
-		tagLen := webvttTagLen(raw)
+		from += open
+		tagLen := 0
+		closes := from < lastClose
+		if closes {
+			tagLen = webvttTagLen(text[from:])
+		}
 		if tagLen == 0 {
-			return true
+			return from
 		}
-		raw = raw[tagLen:]
+		from += tagLen
 	}
+	return -1
 }
 
-func escapeWebVTTLine(line []byte) []byte {
-	needsEscape := hasWebVTTTextToEscape(line)
-	if !needsEscape {
-		return line
-	}
-
-	escaped := make([]byte, 0, len(line)+len("&lt;"))
-	for len(line) > 0 {
-		if line[0] != '<' {
-			escaped = append(escaped, line[0])
-			line = line[1:]
-			continue
-		}
-		tagLen := webvttTagLen(line)
-		if tagLen == 0 {
-			escaped = append(escaped, "&lt;"...)
-			line = line[1:]
-			continue
-		}
-		escaped = append(escaped, line[:tagLen]...)
-		line = line[tagLen:]
-	}
-	return escaped
-}
-
-// The length of the WebVTT markup text begins with, or 0. An annotation does
-// not run past its line: a ">" on a later one closes no tag here.
+// The length of the WebVTT markup that text, with a ">" somewhere in it, begins
+// with, or 0 when its "<" is text. A tag's classes and annotation run to the
+// next ">", over the ends of lines and any "<" on the way, as a browser reads
+// them.
 func webvttTagLen(text []byte) int {
-	lineEnd := bytes.IndexByte(text, '\n')
-	if lineEnd >= 0 {
-		text = text[:lineEnd]
+	head := text[:min(len(text), webvttTagWindow)]
+	timestampLen := len(webvttTimestamp.Find(head))
+	if timestampLen > 0 {
+		return timestampLen
 	}
-	return len(webvttTag.Find(text))
+	headLen := len(webvttTagHead.Find(head))
+	if headLen == 0 {
+		return 0
+	}
+	// The head's last character is the ">" or begins what runs up to it.
+	return headLen + bytes.IndexByte(text[headLen-1:], '>')
 }

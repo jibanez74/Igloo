@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/must"
@@ -47,9 +48,26 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Bob>hi</v> <lang en>x</lang> <ruby>k<rt>r</rt></ruby> <c>y</c>\n",
 		},
 		{
-			name: "a tag left open on its line is text",
-			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\na <b c and <v Bob\nd > e <c.x <i>f</i>\n",
-			want: "WEBVTT\n\n00:01.000 --> 00:02.000\na &lt;b c and &lt;v Bob\nd > e &lt;c.x <i>f</i>\n",
+			// A browser reads classes and an annotation up to the next ">",
+			// wherever it is in the cue.
+			name: "an annotation runs to the next > over a < and a line end",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<v.speaker Alice < Bob>hello <v Bob\nSmith>hi</v> <c.x <i>f</i> <v\nAnn>a <lang\r\nen>b\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<v.speaker Alice < Bob>hello <v Bob\nSmith>hi</v> <c.x <i>f</i> <v\nAnn>a <lang\r\nen>b\n",
+		},
+		{
+			name: "a tag its cue never closes is text",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>a</i> <b c and <v Bob\nd e\n\n00:03.000 --> 00:04.000\nnext > cue\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>a</i> &lt;b c and &lt;v Bob\nd e\n\n00:03.000 --> 00:04.000\nnext > cue\n",
+		},
+		{
+			name: "a timestamp no clock shows is text",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<00:99.999> a <00:59.999> b <61:00.000> c\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n&lt;00:99.999> a <00:59.999> b &lt;61:00.000> c\n",
+		},
+		{
+			name: "text with no line end after it",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\na < b <i>c</i>",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\na &lt; b <i>c</i>",
 		},
 		{
 			name: "markup beside literal text",
@@ -93,6 +111,20 @@ func TestEscapeWebVTTText(t *testing.T) {
 			must.Eq(t, "escaped", string(got), tt.want)
 			again := EscapeWebVTTText(got)
 			must.Eq(t, "escaped twice", string(again), tt.want)
+		})
+	}
+}
+
+// A cue of one long line full of markup, or of "<" that is text, is read once:
+// what is done at each "<" does not grow with the cue.
+func BenchmarkEscapeWebVTTTextLongCue(b *testing.B) {
+	for _, bracket := range []string{"<c.x>word</c> ", "< word ", "<v word "} {
+		raw := []byte("WEBVTT\n\n00:01.000 --> 00:02.000\n" + strings.Repeat(bracket, 100_000) + "\n")
+		b.Run(strings.TrimSpace(bracket), func(b *testing.B) {
+			b.SetBytes(int64(len(raw)))
+			for b.Loop() {
+				EscapeWebVTTText(raw)
+			}
 		})
 	}
 }
