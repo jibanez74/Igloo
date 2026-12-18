@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
@@ -315,9 +316,12 @@ func readCachedWebVTT(ctx context.Context, path string) ([]byte, error) {
 		defer file.Close()
 		// Sized from the file, so a large one is not held twice while read.
 		var data bytes.Buffer
-		info, statErr := os.Stat(path)
-		if statErr == nil {
-			data.Grow(int(info.Size()) + bytes.MinRead)
+		sized, isFile := file.(interface{ Stat() (fs.FileInfo, error) })
+		if isFile {
+			info, statErr := sized.Stat()
+			if statErr == nil {
+				data.Grow(int(info.Size()) + bytes.MinRead)
+			}
 		}
 		_, err = data.ReadFrom(subtitleFileReader{ctx: ctx, file: file})
 		done <- result{data: data.Bytes(), err: err}
