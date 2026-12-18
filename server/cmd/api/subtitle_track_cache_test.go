@@ -2639,6 +2639,13 @@ func TestSubtitleWebVTT_ReadsTheMediaFileWhenNoCopyCanBeConverted(t *testing.T) 
 			if published != tt.wantPublished {
 				t.Fatalf("copy published = %v (stat error %v), want %v", published, err, tt.wantPublished)
 			}
+			// None of these tracks keeps its WebVTT: the media file's conversion
+			// is not a whole-file read for them, or a Matroska copy stands in.
+			kept, globErr := filepath.Glob(filepath.Join(filepath.Dir(cachePath), "*"+subtitleTrackWebVTTExt))
+			must.NoErr(t, globErr)
+			if len(kept) != 0 {
+				t.Fatalf("WebVTT kept in the track cache: %v", kept)
+			}
 			requireNoTemporaryFiles(t, filepath.Dir(cachePath))
 		})
 	}
