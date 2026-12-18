@@ -113,6 +113,7 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort
 	if strings.TrimSpace(transcodeRoot) == "" {
 		return ""
 	}
+	lookedAt := time.Now()
 	info, err := os.Stat(ref.SourcePath)
 	if err != nil {
 		return ""
@@ -126,11 +127,7 @@ func (app *Application) subtitleTrackCopyOnDisk(ref subtitleTrackRef, orCutShort
 	app.SubtitleTrackCacheMu.Lock()
 	_, admitted := app.admitSubtitleTrackRefLocked(ref, transcodeRoot)
 	if admitted {
-		// keptPath is named from a stat taken before the lock, so the source
-		// may have been replaced since and a copy set aside for the new one.
-		// Copies set aside are left to invalidation and the sweep: pruning one
-		// would drop the length a later read of the file is measured against.
-		removeStaleSubtitleTrackCopies(filepath.Dir(keptPath), ref.StreamIndex, filepath.Base(keptPath))
+		removeStaleSubtitleTrackCopies(filepath.Dir(keptPath), ref.StreamIndex, filepath.Base(keptPath), lookedAt)
 		found = subtitleTrackCopyAt(keptPath)
 		if found == "" && orCutShort {
 			found = subtitleTrackCopyAt(cutShortPath)
@@ -161,20 +158,38 @@ func subtitleTrackCopyAt(path string) string {
 	return path
 }
 
+// A copy set aside since then, or just before it, is left: keep is named from
+// a stat of the source taken at lookedAt, so a source replaced since and a
+// copy set aside for the new one would read as stale, and pruning it would drop
+// the length a later read of that file is measured against. File times may
+// trail the clock, hence the margin.
+const subtitleTrackSetAsideMargin = time.Minute
+
 // Matroska copies and kept WebVTT are pruned apart: a track can have one of
 // each, the first for its streams and the other for WebVTT requests. A copy set
-// aside ends in subtitleTrackCutShortExt, so neither prune matches it.
-func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string) {
+// aside goes with the Matroska copies, unless it is newer than the lookup.
+func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string, lookedAt time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	prefix := fmt.Sprintf("%d-", streamIndex)
 	ext := filepath.Ext(keep)
+	setAsideExt := ext + subtitleTrackCutShortExt
 	for _, entry := range entries {
 		name := entry.Name()
-		isCopyOfStream := strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ext)
-		if isCopyOfStream && name != keep {
+		ofStream := strings.HasPrefix(name, prefix)
+		isCopy := ofStream && strings.HasSuffix(name, ext)
+		if isCopy && name != keep {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+		isSetAside := ofStream && strings.HasSuffix(name, setAsideExt) && name != keep+subtitleTrackCutShortExt
+		if !isSetAside {
+			continue
+		}
+		info, err := entry.Info()
+		setAsideBefore := err == nil && info.ModTime().Before(lookedAt.Add(-subtitleTrackSetAsideMargin))
+		if setAsideBefore {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

@@ -200,45 +200,105 @@ func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
 	}
 }
 
-// A fill that says its value must not outlive the TTL keeps the expiry its
-// publish set through every hit, until a fill that may be renewed replaces it.
-func TestGenerationCacheResolveAtKeepsTheExpiryOfAFillThatMayNotBeRenewed(t *testing.T) {
+// As if the TTL from the entry's publish were over.
+func expireFixedLife[T any](t *testing.T, c *generationCache[T], key string) {
+	t.Helper()
+	cached, found := c.entries.Get(key)
+	must.Eq(t, "cached", found, true)
+	entry, isFixedLife := cached.(*fixedLifeEntry[T])
+	must.Eq(t, "fixed-life entry", isFixedLife, true)
+	entry.freshUntil = time.Now().Add(-time.Second)
+}
+
+// A fill that says its value must not be served past the TTL is a miss once
+// its TTL from publish is over, however often it was read, until a fill that
+// may be renewed replaces it. It is still kept while it is asked for.
+func TestGenerationCacheResolveAtServesAFillThatMayNotBeRenewedForItsTTL(t *testing.T) {
 	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
 	fill := func(value string, renewable bool) func() (string, bool, error) {
 		return func() (string, bool, error) { return value, renewable, nil }
 	}
-	expiresIn := func() time.Duration {
-		t.Helper()
-		_, expiration, found := c.entries.GetWithExpiration("key")
-		must.Eq(t, "cached", found, true)
-		return time.Until(expiration)
-	}
-
-	// As if the hour were nearly over when the next hit comes.
-	shortenExpiry := func(c *generationCache[string], key string) {
-		cached, found := c.entries.Get(key)
-		must.Eq(t, "cached", found, true)
-		c.entries.Set(key, cached, time.Minute)
-	}
 
 	_, err := c.resolveAt(c.snapshot(), "key", fill("partial", false))
 	must.NoErr(t, err, "resolveAt")
-	shortenExpiry(c, "key")
 	hit, isHit := c.getAt(c.snapshot(), "key")
 	must.Eq(t, "hit", hit, "partial")
 	must.Eq(t, "is a hit", isHit, true)
-	if expiresIn() > 2*time.Minute {
-		t.Errorf("a hit renewed an entry its fill said may not be: expires in %s", expiresIn())
+
+	expireFixedLife(t, c, "key")
+	c.entries.Set("key", c.entries.Items()["key"].Object, time.Minute)
+	hit, isHit = c.getAt(c.snapshot(), "key")
+	must.Eq(t, "hit past the TTL", hit, "")
+	must.Eq(t, "is a hit past the TTL", isHit, false)
+	_, expiration, found := c.entries.GetWithExpiration("key")
+	must.Eq(t, "kept past the TTL", found, true)
+	if time.Until(expiration) < 30*time.Minute {
+		t.Errorf("a read did not keep the entry: expires in %s", time.Until(expiration))
 	}
 
-	c.entries.Delete("key")
 	_, err = c.resolveAt(c.snapshot(), "key", fill("whole", true))
 	must.NoErr(t, err, "resolveAt")
-	shortenExpiry(c, "key")
-	c.getAt(c.snapshot(), "key")
-	if expiresIn() < 30*time.Minute {
-		t.Errorf("a hit did not renew an entry its fill said may be: expires in %s", expiresIn())
+	hit, isHit = c.getAt(c.snapshot(), "key")
+	must.Eq(t, "hit after a renewable fill", hit, "whole")
+	must.Eq(t, "is a hit after a renewable fill", isHit, true)
+}
+
+// A refresh that fails answers with the value it was to replace, which is
+// served for another TTL, rather than failing every request until one works.
+func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T) {
+	failed := errors.New("ffmpeg timed out")
+	failing := func() (string, bool, error) { return "", false, failed }
+	tests := []struct {
+		name string
+		// Runs during the failing fill.
+		meanwhile func(c *generationCache[string])
+		want      string
+		wantHit   string
+	}{
+		{name: "nothing else happened", meanwhile: func(*generationCache[string]) {}, want: "partial", wantHit: "partial"},
+		{
+			name:      "an invalidation",
+			meanwhile: func(c *generationCache[string]) { c.invalidate("key") },
+		},
+		{
+			name:      "another key's invalidation",
+			meanwhile: func(c *generationCache[string]) { c.invalidate("other") },
+		},
+		{
+			name: "another fill published",
+			meanwhile: func(c *generationCache[string]) {
+				_, _ = c.fillAt(c.snapshot(), "key", func() (string, bool, error) { return "whole", true, nil })
+			},
+			wantHit: "whole",
+		},
 	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+			_, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) { return "partial", false, nil })
+			must.NoErr(t, err, "resolveAt")
+			expireFixedLife(t, c, "key")
+
+			gen := c.snapshot()
+			resolved, err := c.resolveAt(gen, "key", func() (string, bool, error) {
+				tt.meanwhile(c)
+				return failing()
+			})
+
+			must.Eq(t, "error", errors.Is(err, failed), true)
+			must.Eq(t, "answered with", resolved, tt.want)
+			hit, _ := c.getAt(c.snapshot(), "key")
+			must.Eq(t, "served after", hit, tt.wantHit)
+		})
+	}
+
+	t.Run("no entry before", func(t *testing.T) {
+		c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+		resolved, err := c.resolveAt(c.snapshot(), "key", failing)
+		must.Eq(t, "error", errors.Is(err, failed), true)
+		must.Eq(t, "answered with", resolved, "")
+	})
 }
 
 // Stream-file lookups sit on every range request; a warm hit must not wait on

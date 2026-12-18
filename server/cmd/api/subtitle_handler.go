@@ -155,6 +155,12 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	}
 	copyTrack := plan == helpers.SubtitleMatroskaCopy || keepsWebVTT
 	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
+	servedAgain := err != nil && out != nil
+	if servedAgain {
+		app.Logger.Warn("subtitle extraction failed: serving the WebVTT that may be missing cues again until the next refresh",
+			"media", track.Media.String(), "stream_index", sub.StreamIndex, "codec", sub.Codec, "error", err)
+		err = nil
+	}
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
@@ -215,12 +221,10 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	if result.Err != nil {
-		return nil, result.Err
-	}
-
+	// A failed refresh of WebVTT that may be missing cues comes with that
+	// WebVTT (generationCache.fillAt).
 	out, _ := result.Val.([]byte)
-	return out, nil
+	return out, result.Err
 }
 
 // Converts the track's copy (a few KB), making it first when copyTrack allows:

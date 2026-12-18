@@ -465,6 +465,12 @@ func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
 			want: "",
 		},
 		{
+			// A cue lost to a shortage that passes: a later read brings it back.
+			name:   "a cue the subtitle decoder had no memory for",
+			stderr: "[sist#0:4/webvtt @ 0x5b1c7e0d6c80] Error decoding subtitles: Cannot allocate memory\n",
+			want:   "[sist#0:4/webvtt @ 0x5b1c7e0d6c80] Error decoding subtitles: Cannot allocate memory",
+		},
+		{
 			// A decoder's message with no line end, and the demuxer's after it.
 			name:   "a read that ended early, written after a decoder's message",
 			stderr: decoder + "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)\n",

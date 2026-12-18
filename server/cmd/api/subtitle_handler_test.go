@@ -475,16 +475,70 @@ func TestSubtitleWebVTT_AHitDoesNotRenewWebVTTThatMayBeMissingCues(t *testing.T)
 			must.Eq(t, "answer cached", found, true)
 			// As if the hour were nearly over when the next request comes.
 			app.SubtitleVTTCache.entries.Set(key, cached, time.Minute)
+			fixedLife, isFixedLife := cached.(*fixedLifeEntry[[]byte])
+			var servedUntil time.Time
+			if isFixedLife {
+				servedUntil = fixedLife.freshUntil
+			}
 
 			second := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 
 			must.Status(t, second, http.StatusOK)
 			must.Eq(t, "second answer", second.Body.String(), first.Body.String())
 			must.Eq(t, "reads of the media file", int(fake.calls.Load()), 1)
+			must.Eq(t, "served only for the hour from its publish", isFixedLife, !tt.wantRenew)
+			if isFixedLife {
+				must.Eq(t, "served until", fixedLife.freshUntil, servedUntil)
+				return
+			}
 			_, expiration, found := app.SubtitleVTTCache.entries.GetWithExpiration(key)
 			must.Eq(t, "still cached", found, true)
 			renewed := time.Until(expiration) > subtitleCacheTTL-time.Minute
-			must.Eq(t, "renewed by the hit", renewed, tt.wantRenew)
+			must.Eq(t, "renewed by the hit", renewed, true)
+		})
+	}
+}
+
+// Once its hour is over, WebVTT that may be missing cues is read again. A read
+// that fails then answers with it for another hour, rather than failing every
+// request until a read works.
+func TestSubtitleWebVTT_AFailedRereadOfWebVTTThatMayBeMissingCuesServesItAgain(t *testing.T) {
+	const cutShort = "File ended prematurely"
+	failed := errors.New("ffmpeg subtitle extraction failed: signal: killed")
+	tests := []struct {
+		name      string
+		container string
+		codec     string
+		read      loggedRead
+	}{
+		{name: "a read kept as WebVTT", container: "mkv", codec: "webvtt", read: loggedRead{output: "WEBVTT\n\nNOTE half\n", diagnostics: cutShort}},
+		{name: "a direct read", container: "mp4", codec: "mov_text", read: loggedRead{output: "WEBVTT\n\nNOTE half\n", diagnostics: cutShort}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			movieID, _ := insertSubtitleStreamMovie(t, app, tt.container, tt.codec)
+			fake := &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: []loggedRead{tt.read}, failure: failed}
+			app.FFmpeg = fake
+			app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+			key := helpers.SubtitleCacheKey("movie", movieID, testSubtitleStreamIndex)
+
+			first := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+			must.Status(t, first, http.StatusOK)
+			expireFixedLife(t, app.SubtitleVTTCache, key)
+
+			reread := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			app.Wait.Wait()
+			must.Status(t, reread, http.StatusOK)
+			must.Eq(t, "answer of the failed read", reread.Body.String(), first.Body.String())
+			must.Eq(t, "reads of the media file", int(fake.calls.Load()), 2)
+
+			next := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+			must.Status(t, next, http.StatusOK)
+			must.Eq(t, "answer within the next hour", next.Body.String(), first.Body.String())
+			must.Eq(t, "reads of the media file within the next hour", int(fake.calls.Load()), 2)
 		})
 	}
 }
