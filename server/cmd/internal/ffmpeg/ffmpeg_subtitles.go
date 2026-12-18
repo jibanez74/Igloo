@@ -129,6 +129,7 @@ var readFailurePhrases = [][]byte{
 	[]byte("Read error"),
 	[]byte("Error during demuxing"),
 	[]byte("invalid as first byte of an EBML number"),
+	[]byte("partial file"),
 }
 
 func (r *readFailures) take(line []byte) {

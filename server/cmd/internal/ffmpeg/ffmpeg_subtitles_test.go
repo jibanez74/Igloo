@@ -471,6 +471,11 @@ func TestReadFailuresKeepsWhatFFmpegLoggedAboutTheFile(t *testing.T) {
 			want:   "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_sizeFile ended prematurely at pos. 13332 (0x3414)",
 		},
 		{
+			name:   "a sample the MP4 reader could not reach, written after a decoder's message",
+			stderr: "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_size[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5d3c1e0e8c00] stream 1, offset 0x2f1a3: partial file\n",
+			want:   "[hevc @ 0x5d3c1e0f0a40] Invalid value for log2_min_tb_size[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5d3c1e0e8c00] stream 1, offset 0x2f1a3: partial file",
+		},
+		{
 			name:   "a line longer than the tail, with no line end",
 			stderr: strings.Repeat("x", stderrTailBytes+10) + "\n" + decoder,
 			want:   strings.Repeat("x", stderrTailBytes),

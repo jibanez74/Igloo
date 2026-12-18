@@ -300,12 +300,20 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		must.NoErr(t, err, "convert the damaged file")
 		must.Eq(t, "WebVTT of the damaged file", string(fromDamaged), string(fromWhole))
 		must.Eq(t, "diagnostics converting it", diagnostics, "")
-		copyPath := filepath.Join(t.TempDir(), "track.tmp")
-		diagnostics, err = f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
-			SourcePath: damaged, StreamIndex: subtitletestutil.MatroskaWebVTTStream, OutputPath: copyPath,
-		})
-		must.NoErr(t, err, "copy the damaged file's track")
+		copySize := func(sourcePath string) (int64, string) {
+			copyPath := filepath.Join(t.TempDir(), "track.tmp")
+			copyDiagnostics, copyErr := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{
+				SourcePath: sourcePath, StreamIndex: subtitletestutil.MatroskaWebVTTStream, OutputPath: copyPath,
+			})
+			must.NoErr(t, copyErr, "copy the track of "+sourcePath)
+			info, statErr := os.Stat(copyPath)
+			must.NoErr(t, statErr)
+			return info.Size(), copyDiagnostics
+		}
+		wholeSize, _ := copySize(fixtures.Matroska)
+		damagedSize, diagnostics := copySize(damaged)
 		must.Eq(t, "diagnostics copying it", diagnostics, "")
+		must.Eq(t, "bytes of its copy", damagedSize, wholeSize)
 	})
 
 	t.Run("a copy that reaches its size cap is reported by its size", func(t *testing.T) {
