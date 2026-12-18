@@ -474,6 +474,38 @@ func TestCacheSubtitleTrack_SmallSourcesSkipAheadOfALargeCopy(t *testing.T) {
 	waitStart(thirdSource)
 }
 
+// A scheduled copy holds an extraction slot. A stream that found the source
+// replaced joins the job already running for that track: a job of its own would
+// take the other slot too.
+func TestCacheSubtitleTrack_OneScheduledJobForATrackAcrossAReplacement(t *testing.T) {
+	app := setupTestApp(t)
+	release, open := releaseCopiesAtCleanup(t)
+	started := make(chan struct{}, 2)
+	app.FFmpeg = &fakeFFmpeg{extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+		started <- struct{}{}
+		<-release
+		return copyingTracks(ctx, params)
+	}}
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	startCopy(app, ref)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the scheduled copy never started")
+	}
+	replaceSourceKeepingSizeAndTime(t, sourcePath)
+
+	startCopy(app, ref)
+
+	select {
+	case <-started:
+		t.Fatal("a second scheduled job took a slot for the same track")
+	case <-time.After(100 * time.Millisecond):
+	}
+	open()
+}
+
 // A large source never takes the small slot, even when it is free.
 func TestCacheSubtitleTrack_LargeSourceWaitsForTheMainSlot(t *testing.T) {
 	overrideSubtitleTrackSmallSource(t, 1<<20)
@@ -1669,6 +1701,25 @@ func TestSubtitleWebVTT_ARequestAfterAReplacementDoesNotWaitOnTheReadBeforeIt(t 
 	}
 }
 
+// A library root may be relative, and so may a link's target. FFmpeg reads a
+// relative name such as file:other.mkv as a protocol and a path.
+func TestCopySubtitleTrack_GivesFFmpegAnAbsolutePath(t *testing.T) {
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
+	app.FFmpeg = fake
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	changeWorkingDirectory(t, filepath.Dir(sourcePath))
+	ref := resolvedNow(app, testTrackRef(movieID, filepath.Base(sourcePath)))
+
+	_, err := app.copySubtitleTrack(ref)
+
+	must.NoErr(t, err)
+	calls := fake.ExtractTrackCalls()
+	if len(calls) != 1 || calls[0].SourcePath != sourcePath {
+		t.Fatalf("extract calls = %+v, want one of %s", calls, sourcePath)
+	}
+}
+
 // linkedSourceFFmpeg converts to the bytes of the file at the path it is given,
 // read between before and after.
 type linkedSourceFFmpeg struct {
@@ -2100,8 +2151,10 @@ func TestCopySubtitleTrack_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
 		{
 			name: "another path",
 			differ: func(t *testing.T, ref *subtitleTrackRef) {
-				ref.SourcePath = filepath.Join(t.TempDir(), "moved source.mkv")
-				err := os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
+				dir, err := filepath.EvalSymlinks(t.TempDir())
+				must.NoErr(t, err, "resolve the temporary directory")
+				ref.SourcePath = filepath.Join(dir, "moved source.mkv")
+				err = os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
 				must.NoErr(t, err, "write the moved source")
 			},
 		},

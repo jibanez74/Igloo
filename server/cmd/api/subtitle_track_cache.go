@@ -206,6 +206,10 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 	// pointed at another file during the read cannot put that file's cues under
 	// this one's name. A source that cannot be found starts no copy.
 	sourcePath, err := filepath.EvalSymlinks(ref.SourcePath)
+	if err == nil {
+		// FFmpeg reads a relative name such as file:x.mkv as a protocol and a path.
+		sourcePath, err = filepath.Abs(sourcePath)
+	}
 	if err != nil {
 		return nil, nil
 	}
