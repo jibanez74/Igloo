@@ -1568,6 +1568,7 @@ type replacedSourceFFmpeg struct {
 	calls         atomic.Int32
 	duringFirst   func()
 	secondStarted chan struct{}
+	noSecond      atomic.Bool
 }
 
 func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
@@ -1579,7 +1580,8 @@ func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, 
 	f.duringFirst()
 	select {
 	case <-f.secondStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
+		f.noSecond.Store(true)
 	}
 	return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplaced\n"), "", nil
 }
@@ -1606,6 +1608,9 @@ func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T
 	beforeReplacement, err := app.copySubtitleTrack(ref)
 
 	must.NoErr(t, err)
+	if fake.noSecond.Load() {
+		t.Fatal("no read of the replacement started while the read of the file before it ran")
+	}
 	if !strings.Contains(string(beforeReplacement), "replaced\n") {
 		t.Fatalf("the read that began before the replacement returned %q", beforeReplacement)
 	}

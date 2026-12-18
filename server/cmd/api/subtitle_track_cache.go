@@ -172,7 +172,11 @@ func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {
 	if !admitted {
 		return
 	}
-	key := subtitleTrackCopyKey(ref, transcodeRoot, generation)
+	source, err := os.Stat(ref.SourcePath)
+	if err != nil {
+		return
+	}
+	key := subtitleTrackCopyKey(ref, transcodeRoot, generation, source)
 	_, _, _ = app.SubtitleTrackCacheGroup.Do(key, func() (any, error) {
 		release, ok := app.acquireSubtitleTrackExtractSlot(ref)
 		if !ok {
@@ -199,9 +203,15 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 	if !admitted {
 		return nil, nil
 	}
-	key := subtitleTrackCopyKey(ref, transcodeRoot, generation)
+	// One stat names the shared work and the copy, and a source that cannot be
+	// found starts none: callers who share a read asked for the same file.
+	source, err := os.Stat(ref.SourcePath)
+	if err != nil {
+		return nil, nil
+	}
+	key := subtitleTrackCopyKey(ref, transcodeRoot, generation, source)
 	converted, err, _ := app.SubtitleTrackCopyGroup.Do(key, func() (any, error) {
-		return app.extractSubtitleTrackToCache(ref, transcodeRoot, generation)
+		return app.extractSubtitleTrackToCache(ref, transcodeRoot, generation, source)
 	})
 	vtt, _ := converted.([]byte)
 	return vtt, err
@@ -212,12 +222,12 @@ func (app *Application) copySubtitleTrack(ref subtitleTrackRef) ([]byte, error) 
 // shares nothing, and the directory and its generation, so no caller waits on a
 // copy an invalidation or a moved cache already refused. It holds the source's
 // identity too: a request for a file replaced while a copy of it is made must
-// not be answered with the cues of the file before it.
-func subtitleTrackCopyKey(ref subtitleTrackRef, transcodeRoot string, generation uint64) string {
+// not be answered with the cues of the file before it. source is nil for one
+// that cannot be found, of which no copy is made.
+func subtitleTrackCopyKey(ref subtitleTrackRef, transcodeRoot string, generation uint64, source fs.FileInfo) string {
 	copyOf := subtitleTrackCacheDir(transcodeRoot, ref.Kind, ref.FileID)
-	info, err := os.Stat(ref.SourcePath)
-	if err == nil {
-		copyOf = subtitleTrackCachePath(transcodeRoot, ref, info)
+	if source != nil {
+		copyOf = subtitleTrackCachePath(transcodeRoot, ref, source)
 	}
 	return fmt.Sprintf("%s:%d:%t:%t:g%d:%s", copyOf, ref.StreamIndex, ref.ConvertToSubRip, ref.AsWebVTT, generation, ref.SourcePath)
 }
@@ -255,15 +265,12 @@ func (app *Application) acquireSubtitleTrackExtractSlot(ref subtitleTrackRef) (f
 }
 
 // generation is the one the caller keyed the copy on, read before anything here.
-// Returns the WebVTT it converted for a ref kept as WebVTT, even when that was
-// not published, or the error that conversion ended with.
-func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transcodeRoot string, generation uint64) ([]byte, error) {
+// before is the source as the caller found it, which names the copy. Returns
+// the WebVTT it converted for a ref kept as WebVTT, even when that was not
+// published, or the error that conversion ended with.
+func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transcodeRoot string, generation uint64, before fs.FileInfo) ([]byte, error) {
 	cached := app.cachedSubtitleTrack(ref)
 	if cached != "" {
-		return nil, nil
-	}
-	before, err := os.Stat(ref.SourcePath)
-	if err != nil {
 		return nil, nil
 	}
 	freeBytes, err := freeDiskBytes(transcodeRoot)

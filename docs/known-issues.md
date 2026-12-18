@@ -44,11 +44,12 @@ exits 0 when its input ends early: Igloo's build logs `File ended prematurely` a
 packets it reached. `extractSubtitleTrackToCache` (`server/cmd/api/subtitle_track_cache.go`)
 publishes a Matroska copy on that exit code alone, so such a copy lacks the cues past the break,
 and streams and WebVTT requests use it for as long as the source keeps its size, times, device
-and inode. For a file that really is truncated the copy holds all there is. The case that matters is a read
-that fails part-way on a network share and would succeed later, which is not measured: no test
-here makes a read fail mid-file. Kept WebVTT is not affected, since the request does not keep
-output from a run that logged an error. Fix: do the same for Matroska copies, and weigh that a
-file which logs an error on every read would then be copied again for each stream.
+and inode. For a file that really is truncated the copy holds all there is. The case that
+matters is a read that fails part-way on a network share and would succeed later, which is not
+measured: no test here makes a read fail mid-file. Kept WebVTT is not affected, since the
+request does not keep output from a run that logged an error. Fix: do the same for Matroska
+copies, and weigh that a file which logs an error on every read would then be copied again for
+each stream.
 
 ### WebVTT cues with a literal `<` lose text in the browser
 

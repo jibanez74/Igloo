@@ -188,7 +188,8 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 			// it refused, which leaves no copy and has the shorter budget.
 			transcodeRoot := app.hlsTranscodeRoot()
 			trackGeneration, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
-			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+			source, _ := os.Stat(ref.SourcePath)
+			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration, source)
 			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
 		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
