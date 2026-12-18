@@ -53,7 +53,8 @@ server began escaping a literal `<` in `web.vtt`:
   (`docs/ffmpeg.md`), so `a <b and c> d` loses `<b and c>`. Fix: escape text in the WebVTT
   encoder of the `igloo-ffmpeg` build.
 
-The subtitle stream is not affected, since it carries the packets as they are.
+A subtitle stream of a SubRip or ASS track is not affected, since it carries the packets as they
+are.
 
 ### Two seeks inside one settle window can lose the newer target
 
