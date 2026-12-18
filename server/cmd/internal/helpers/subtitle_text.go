@@ -5,14 +5,13 @@ import (
 	"regexp"
 )
 
-// How WebVTT markup begins, as a browser reads it: a start tag of one of its
-// names, up to the character that ends the name, an end tag, whose name runs
-// to the ">" and so must be one of them right before it, or a timestamp, here
+// How WebVTT markup begins, as a browser reads it: a start or end tag of one
+// of its names, up to the character that ends the name, or a timestamp, here
 // from the ":" after its first number, which is hours when another ":" follows
 // the minutes. FFmpeg's encoder writes <i>, <b> and <u> itself, and its SubRip
 // decoder passes on a tag with a class and a timestamp as the text they were.
 var (
-	webvttTagHead         = regexp.MustCompile(`^(?:<(?:c|i|b|u|v|lang|ruby|rt)[ \t\f\r\n.>]|</(?:c|i|b|u|v|lang|ruby|rt)>)`)
+	webvttTagHead         = regexp.MustCompile(`^</?(?:c|i|b|u|v|lang|ruby|rt)[ \t\f\r\n.>]`)
 	webvttTimestampTail   = regexp.MustCompile(`^:[0-5]\d\.\d{3}`)
 	webvttTimestampInHour = regexp.MustCompile(`^:[0-5]\d:[0-5]\d\.\d{3}`)
 )

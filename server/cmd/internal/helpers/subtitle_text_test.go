@@ -55,12 +55,12 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<v.speaker Alice < Bob>hello <v Bob\nSmith>hi</v> <c.x <i>f</i> <v\nAnn>a <lang\r\nen>b\n",
 		},
 		{
-			// A browser reads an end tag's name up to the ">", so one with
-			// a class, a space or a line end in it is no tag it knows, and
-			// would not be shown.
-			name: "an end tag with more than a name in it is text",
+			// A browser drops an end tag with more than its name in it as
+			// one it does not know. Such a tag is far more often markup
+			// written loosely than text meant to be seen, so it is left.
+			name: "an end tag with more than a name in it is left",
 			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow>a</c.yellow> <i>b</i > <v Bob>c</v\n> <b>d</b>\n",
-			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow>a&lt;/c.yellow> <i>b&lt;/i > <v Bob>c&lt;/v\n> <b>d</b>\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow>a</c.yellow> <i>b</i > <v Bob>c</v\n> <b>d</b>\n",
 		},
 		{
 			name: "a tag its cue never closes is text",

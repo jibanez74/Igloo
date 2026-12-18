@@ -214,9 +214,16 @@ func TestGenerationCacheResolveAtKeepsTheExpiryOfAFillThatMayNotBeRenewed(t *tes
 		return time.Until(expiration)
 	}
 
+	// As if the hour were nearly over when the next hit comes.
+	shortenExpiry := func(c *generationCache[string], key string) {
+		cached, found := c.entries.Get(key)
+		must.Eq(t, "cached", found, true)
+		c.entries.Set(key, cached, time.Minute)
+	}
+
 	_, err := c.resolveAt(c.snapshot(), "key", fill("partial", false))
 	must.NoErr(t, err, "resolveAt")
-	c.entries.Set("key", "partial", time.Minute)
+	shortenExpiry(c, "key")
 	hit, isHit := c.getAt(c.snapshot(), "key")
 	must.Eq(t, "hit", hit, "partial")
 	must.Eq(t, "is a hit", isHit, true)
@@ -227,7 +234,7 @@ func TestGenerationCacheResolveAtKeepsTheExpiryOfAFillThatMayNotBeRenewed(t *tes
 	c.entries.Delete("key")
 	_, err = c.resolveAt(c.snapshot(), "key", fill("whole", true))
 	must.NoErr(t, err, "resolveAt")
-	c.entries.Set("key", "whole", time.Minute)
+	shortenExpiry(c, "key")
 	c.getAt(c.snapshot(), "key")
 	if expiresIn() < 30*time.Minute {
 		t.Errorf("a hit did not renew an entry its fill said may be: expires in %s", expiresIn())

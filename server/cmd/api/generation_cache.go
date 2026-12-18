@@ -21,9 +21,12 @@ type generationCache[T any] struct {
 	// mu pairs the counter with a write; go-cache's own lock does not.
 	mu  sync.Mutex
 	gen uint64
-	// Keys whose entry hits do not renew, under mu: a fill said its value
-	// should not outlive the TTL from its publish.
-	fixedLife map[string]struct{}
+}
+
+// An entry hits do not renew: its fill said it should not outlive the TTL
+// from its publish.
+type fixedLifeEntry[T any] struct {
+	value T
 }
 
 func newGenerationCache[T any](ttl time.Duration, sweep time.Duration) *generationCache[T] {
@@ -38,9 +41,18 @@ func newSlidingGenerationCache[T any](ttl time.Duration, sweep time.Duration) *g
 }
 
 func (c *generationCache[T]) get(key string) (T, bool) {
-	cached, _ := c.entries.Get(key)
-	resolved, ok := cached.(T)
+	resolved, _, ok := c.lookup(key)
 	return resolved, ok
+}
+
+func (c *generationCache[T]) lookup(key string) (resolved T, fixedLife bool, ok bool) {
+	cached, _ := c.entries.Get(key)
+	entry, fixedLife := cached.(fixedLifeEntry[T])
+	if fixedLife {
+		return entry.value, true, true
+	}
+	resolved, ok = cached.(T)
+	return resolved, false, ok
 }
 
 // Callers that read the fill's inputs before resolveAt take the snapshot first,
@@ -62,9 +74,8 @@ func (c *generationCache[T]) getAt(gen uint64, key string) (T, bool) {
 	if stale {
 		return zero, false
 	}
-	resolved, ok := c.get(key)
-	_, fixed := c.fixedLife[key]
-	renew := ok && c.renewOnHit && !fixed
+	resolved, fixedLife, ok := c.lookup(key)
+	renew := ok && c.renewOnHit && !fixedLife
 	if renew {
 		_ = c.entries.Replace(key, resolved, cache.DefaultExpiration)
 	}
@@ -78,7 +89,6 @@ func (c *generationCache[T]) invalidate(key string) {
 
 	c.gen++
 	c.entries.Delete(key)
-	delete(c.fixedLife, key)
 }
 
 func (c *generationCache[T]) invalidatePrefix(prefix string) {
@@ -92,11 +102,6 @@ func (c *generationCache[T]) invalidatePrefix(prefix string) {
 			c.entries.Delete(key)
 		}
 	}
-	for key := range c.fixedLife {
-		if strings.HasPrefix(key, prefix) {
-			delete(c.fixedLife, key)
-		}
-	}
 }
 
 func (c *generationCache[T]) invalidateAll() {
@@ -105,7 +110,6 @@ func (c *generationCache[T]) invalidateAll() {
 
 	c.gen++
 	c.entries.Flush()
-	clear(c.fixedLife)
 }
 
 // For fixed-TTL caches: a hit skips the generation mutex and never renews. An
@@ -146,14 +150,10 @@ func (c *generationCache[T]) fillAt(gen uint64, key string, fill func() (T, bool
 	if c.gen != gen {
 		return resolved, nil
 	}
-	c.entries.SetDefault(key, resolved)
 	if renewable {
-		delete(c.fixedLife, key)
-		return resolved, nil
+		c.entries.SetDefault(key, resolved)
+	} else {
+		c.entries.SetDefault(key, fixedLifeEntry[T]{value: resolved})
 	}
-	if c.fixedLife == nil {
-		c.fixedLife = make(map[string]struct{})
-	}
-	c.fixedLife[key] = struct{}{}
 	return resolved, nil
 }
