@@ -48,10 +48,12 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	insertTestSubtitle(t, app, matroskaID, subtitletestutil.MatroskaPGSStream, "hdmv_pgs_subtitle", "eng")
 	insertTestSubtitle(t, app, matroskaID, subtitletestutil.MatroskaSubRipStream, "subrip", "spa")
 	insertTestSubtitle(t, app, matroskaID, subtitletestutil.MatroskaDVDStream, "dvd_subtitle", "eng")
+	insertTestSubtitle(t, app, matroskaID, subtitletestutil.MatroskaWebVTTStream, "webvtt", "ita")
 	mp4ID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, fixtures.MP4, "mp4")
 	insertTestSubtitle(t, app, mp4ID, subtitletestutil.MP4MovTextStream, "mov_text", "eng")
 	shiftedID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, fixtures.ShiftedMatroska, "mkv")
 	insertTestSubtitle(t, app, shiftedID, subtitletestutil.MatroskaSubRipStream, "subrip", "spa")
+	insertTestSubtitle(t, app, shiftedID, subtitletestutil.MatroskaWebVTTStream, "webvtt", "ita")
 	server := subtitleStreamServer(t, app, viewer.ID)
 
 	get := func(t *testing.T, path string) []byte {
@@ -143,6 +145,7 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		movieID    int64
 		trackIndex string
 		ref        subtitleTrackRef
+		wantCue    string
 	}{
 		{
 			name: "WebVTT through the copy", movieID: matroskaID, trackIndex: "1",
@@ -154,15 +157,27 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			name: "WebVTT through the copy of a source with a nonzero start", movieID: shiftedID, trackIndex: "0",
 			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: fixtures.ShiftedMatroska},
 		},
+		{
+			// A SubRip copy would break one cue's line and drop text from
+			// another, so the request keeps the media file's own conversion.
+			name: "a WebVTT track from its kept WebVTT", movieID: matroskaID, trackIndex: "3",
+			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, AsWebVTT: true},
+			wantCue: "I <3 you > everybody",
+		},
+		{
+			name: "a WebVTT track from its kept WebVTT, source with a nonzero start", movieID: shiftedID, trackIndex: "1",
+			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.ShiftedMatroska, AsWebVTT: true},
+			wantCue: "First <br> second",
+		},
 	}
 	for _, track := range webVTTTracks {
 		t.Run(track.name, func(t *testing.T) {
 			const startSec = 3.5
-			unshifted, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
+			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
 			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
-			if !bytes.Contains(fromMediaFile, []byte("-->")) {
-				t.Fatalf("no cues to compare:\n%s", fromMediaFile)
+			if !bytes.Contains(fromMediaFile, []byte("-->")) || !bytes.Contains(fromMediaFile, []byte(track.wantCue)) {
+				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, fromMediaFile)
 			}
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)

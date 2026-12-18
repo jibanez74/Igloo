@@ -65,6 +65,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 		{name: "DVD copied", path: fixtures.Matroska, stream: subtitletestutil.MatroskaDVDStream},
 		// The MP4 track pads its gaps with empty samples, which SubRip drops.
 		{name: "mov_text converted", path: fixtures.MP4, stream: subtitletestutil.MP4MovTextStream, convert: true, wantSource: cueStarts},
+		{name: "WebVTT converted", path: fixtures.Matroska, stream: subtitletestutil.MatroskaWebVTTStream, convert: true},
 		{name: "source with a nonzero start", path: fixtures.ShiftedMatroska, stream: subtitletestutil.MatroskaSubRipStream},
 	}
 
@@ -176,7 +177,7 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 				cancel()
 				t.Fatalf("%s: ExtractSubtitleMatroska: %v", track.name, extractErr)
 			}
-			fromSource, sourceErr := f.ExtractSubtitleAsWebVTT(ctx, track.path, track.stream)
+			fromSource, diagnostics, sourceErr := f.ExtractSubtitleAsWebVTT(ctx, track.path, track.stream)
 			fromCache, cacheErr := f.ExtractCachedSubtitleAsWebVTT(ctx, cachePath, sourceStart)
 			cancel()
 			if sourceErr != nil || cacheErr != nil {
@@ -188,6 +189,33 @@ func TestExternalFFmpegSubtitleStreamsLandOnTheSessionTimeline(t *testing.T) {
 			if !bytes.Contains(fromSource, []byte("-->")) {
 				t.Fatalf("%s: no cues to compare:\n%s", track.name, fromSource)
 			}
+			if diagnostics != "" {
+				t.Fatalf("%s: diagnostics for a whole file: %q", track.name, diagnostics)
+			}
+		}
+	})
+
+	// What keeps cut-short WebVTT out of the track cache: FFmpeg exits 0 with
+	// the cues it reached, and says so only in its log.
+	t.Run("a file that ends early converts with diagnostics", func(t *testing.T) {
+		whole, readErr := os.ReadFile(fixtures.Matroska)
+		must.NoErr(t, readErr, "read the fixture")
+		truncated := filepath.Join(t.TempDir(), "truncated.mkv")
+		must.NoErr(t, os.WriteFile(truncated, whole[:len(whole)*2/3], 0o600), "write the truncated file")
+		ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+		defer cancel()
+
+		fromWhole, _, wholeErr := f.ExtractSubtitleAsWebVTT(ctx, fixtures.Matroska, subtitletestutil.MatroskaWebVTTStream)
+		must.NoErr(t, wholeErr, "convert the whole file")
+		fromTruncated, diagnostics, err := f.ExtractSubtitleAsWebVTT(ctx, truncated, subtitletestutil.MatroskaWebVTTStream)
+
+		must.NoErr(t, err, "convert the truncated file")
+		cues := bytes.Count(fromTruncated, []byte("-->"))
+		if cues == 0 || cues >= bytes.Count(fromWhole, []byte("-->")) {
+			t.Fatalf("truncated file gave %d cues, want some but not all:\n%s", cues, fromTruncated)
+		}
+		if diagnostics == "" {
+			t.Fatal("no diagnostics for a file that ends early")
 		}
 	})
 

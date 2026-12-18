@@ -32,7 +32,16 @@ var matroskaCopySubtitleCodecs = map[string]bool{
 	"dvb_subtitle":      true,
 }
 
-var unconvertibleSubtitleCodecs = map[string]bool{"dvb_teletext": true, "arib_caption": true}
+// Igloo's FFmpeg has no decoder for these, so a run could only fail.
+var undecodableSubtitleCodecs = map[string]bool{
+	"dvb_teletext":       true,
+	"arib_caption":       true,
+	"hdmv_text_subtitle": true,
+}
+
+func IsUndecodableSubtitleCodec(codec string) bool {
+	return undecodableSubtitleCodecs[normalizeCodec(codec)]
+}
 
 // A VobSub track is copied only out of Matroska, which keeps the palette in its
 // codec data; a player cannot draw it without one.
@@ -45,11 +54,23 @@ func SubtitleMatroskaPlanFor(codec string, container string) SubtitleMatroskaPla
 	if matroskaCopySubtitleCodecs[name] {
 		return SubtitleMatroskaCopy
 	}
-	isImageBased := bitmapSubtitleCodecs[name] || unconvertibleSubtitleCodecs[name]
-	if isImageBased || name == "" {
+	hasNoText := bitmapSubtitleCodecs[name] || undecodableSubtitleCodecs[name]
+	if hasNoText || name == "" {
 		return SubtitleMatroskaUnsupported
 	}
 	return SubtitleMatroskaSubRip
+}
+
+// Whether a WebVTT request keeps the track's converted WebVTT on disk. True for
+// every text track in Matroska whose copy would be converted to SubRip, which
+// in practice are webvtt and text: reading it means reading the whole file, and
+// the SubRip in between changes cues the media file's own conversion keeps, so
+// no Matroska copy can stand in. Elsewhere such a track (mov_text in MP4) is
+// read through the container's index, which is quick.
+func SubtitleWebVTTKeepsOutput(codec string, container string) bool {
+	storedContainer := normalizeCodec(container)
+	inMatroska := storedContainer == "mkv" || storedContainer == "webm"
+	return inMatroska && SubtitleMatroskaPlanFor(codec, container) == SubtitleMatroskaSubRip
 }
 
 // fileID is the physical file (a show file id is shared by every episode in it),

@@ -141,11 +141,11 @@ func (f *fakeFFmpeg) SeekLandingCalls() []ffmpeg.SeekLandingParams {
 	return append([]ffmpeg.SeekLandingParams(nil), f.seekLandingCalls...)
 }
 
-func (f *fakeFFmpeg) ExtractSubtitleAsWebVTT(_ context.Context, _ string, _ int64) ([]byte, error) {
+func (f *fakeFFmpeg) ExtractSubtitleAsWebVTT(_ context.Context, _ string, _ int64) ([]byte, string, error) {
 	f.mu.Lock()
 	f.subtitleCalls++
 	f.mu.Unlock()
-	return []byte("WEBVTT\n"), nil
+	return []byte("WEBVTT\n"), "", nil
 }
 
 func (f *fakeFFmpeg) ExtractCachedSubtitleAsWebVTT(_ context.Context, cachePath string, sourceStartSec float64) ([]byte, error) {

@@ -160,8 +160,12 @@ func overrideSubtitleStreamTiming(t *testing.T, keepalive time.Duration, slotWai
 // so the track cache can fingerprint it, with one subtitle of codec.
 func insertSubtitleStreamMovie(t *testing.T, app *Application, container string, codec string) (int64, string) {
 	t.Helper()
-	sourcePath := filepath.Join(t.TempDir(), "movie source."+container)
-	err := os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
+	// A copy is made of the file the path leads to; macOS temporary directories
+	// sit behind a link, and tests compare the path FFmpeg was given.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must.NoErr(t, err, "resolve the temporary directory")
+	sourcePath := filepath.Join(dir, "movie source."+container)
+	err = os.WriteFile(sourcePath, []byte("media bytes"), 0o644)
 	must.NoErr(t, err, "write source")
 	movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 1080, sourcePath, container)
 	insertTestSubtitle(t, app, movieID, testSubtitleStreamIndex, codec, "eng")
@@ -235,6 +239,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 	app.FFmpeg = fake
 	vobSubInMP4, _ := insertSubtitleStreamMovie(t, app, "mp4", "dvd_subtitle")
 	xsub, _ := insertSubtitleStreamMovie(t, app, "avi", "xsub")
+	hdmvText, _ := insertSubtitleStreamMovie(t, app, "mkv", "hdmv_text_subtitle")
 	subrip, _ := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 
 	tests := []struct {
@@ -244,6 +249,7 @@ func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 	}{
 		{name: "VobSub outside Matroska", path: movieSubtitleStreamPath(vobSubInMP4, "0", ""), want: http.StatusUnsupportedMediaType},
 		{name: "XSUB", path: movieSubtitleStreamPath(xsub, "0", ""), want: http.StatusUnsupportedMediaType},
+		{name: "HDMV text, which FFmpeg cannot decode", path: movieSubtitleStreamPath(hdmvText, "0", ""), want: http.StatusUnsupportedMediaType},
 		{name: "malformed track", path: movieSubtitleStreamPath(subrip, "x", ""), want: http.StatusBadRequest},
 		{name: "track out of range", path: movieSubtitleStreamPath(subrip, "1", ""), want: http.StatusBadRequest},
 		{name: "negative start", path: movieSubtitleStreamPath(subrip, "0", "?start=-3"), want: http.StatusBadRequest},

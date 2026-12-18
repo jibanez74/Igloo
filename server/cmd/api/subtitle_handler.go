@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,11 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 		helpers.ErrorJSON(w, errors.New("image-based subtitles cannot be converted to WebVTT"), http.StatusUnsupportedMediaType)
 		return
 	}
+	undecodable := helpers.IsUndecodableSubtitleCodec(sub.Codec)
+	if undecodable {
+		helpers.ErrorJSON(w, fmt.Errorf("%s subtitles cannot be converted to WebVTT", sub.Codec), http.StatusUnsupportedMediaType)
+		return
+	}
 
 	cacheKey := helpers.SubtitleCacheKey(string(kind), track.Source.FileID, sub.StreamIndex)
 
@@ -129,18 +135,21 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	}
 
 	// The same plan as the subtitle stream's, so a copy made for one serves the
-	// other. A track converted to SubRip is not copied for this request: for
-	// mov_text the conversion drops text the direct read keeps.
+	// other. A track converted to SubRip is not copied for this request, since
+	// the conversion changes cues the direct read keeps: where that read is of
+	// the whole file, the request keeps its WebVTT instead.
 	plan := helpers.SubtitleMatroskaPlanFor(sub.Codec, track.Source.Container)
+	keepsWebVTT := helpers.SubtitleWebVTTKeepsOutput(sub.Codec, track.Source.Container)
 	ref := subtitleTrackRef{
 		Kind:            kind,
 		FileID:          track.Source.FileID,
 		StreamIndex:     sub.StreamIndex,
 		SourcePath:      track.Source.FilePath,
-		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip,
+		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip && !keepsWebVTT,
+		AsWebVTT:        keepsWebVTT,
 		ResolvedAt:      track.ResolvedAt,
 	}
-	copyTrack := plan == helpers.SubtitleMatroskaCopy
+	copyTrack := plan == helpers.SubtitleMatroskaCopy || keepsWebVTT
 	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
 	if err != nil {
 		clientGone := r.Context().Err() != nil
@@ -180,7 +189,8 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 			// it refused, which leaves no copy and has the shorter budget.
 			transcodeRoot := app.hlsTranscodeRoot()
 			trackGeneration, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
-			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration)
+			source, _ := os.Stat(ref.SourcePath)
+			copyKey := subtitleTrackCopyKey(ref, transcodeRoot, trackGeneration, source)
 			flightKey += fmt.Sprintf(":%s:admitted=%t", copyKey, admitted)
 		}
 		val, err, shared := app.SubtitleExtractGroup.Do(flightKey, func() (interface{}, error) {
@@ -207,13 +217,20 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 
 // Converts the track's copy (a few KB), making it first when copyTrack allows:
 // reading the media file (all of it for Matroska) then also serves every later
-// request and stream. Reads the media file directly when there is no copy to
-// convert. The copy has its own budget; subtitleExtractTimeout starts after it.
+// request and stream. A copy kept as WebVTT is the answer itself. Reads the
+// media file directly when there is no copy to convert. The copy has its own
+// budget; subtitleExtractTimeout starts after it.
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, error) {
 	cachePath := app.cachedSubtitleTrack(ref)
 	makeCopy := cachePath == "" && copyTrack
 	if makeCopy {
-		app.copySubtitleTrack(ref)
+		converted, err := app.copySubtitleTrack(ref)
+		// WebVTT converted to be kept is the answer even if it could not be kept,
+		// and reading the media file again would only repeat its failure.
+		answered := converted != nil || err != nil
+		if answered {
+			return converted, err
+		}
 		cachePath = app.cachedSubtitleTrack(ref)
 	}
 	// A copy stopped by shutdown is no reason to start reading the file again.
@@ -225,7 +242,13 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
 	defer cancel()
 	if cachePath != "" {
-		out, err := app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
+		var out []byte
+		var err error
+		if ref.AsWebVTT {
+			out, err = os.ReadFile(cachePath)
+		} else {
+			out, err = app.convertCachedSubtitleToWebVTT(ctx, ref, cachePath)
+		}
 		if err == nil {
 			return out, nil
 		}
@@ -235,7 +258,8 @@ func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack 
 		app.Logger.Warn("cached subtitle track could not be converted; reading the media file",
 			"track", ref.String(), "error", err)
 	}
-	return app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	out, _, err := app.FFmpeg.ExtractSubtitleAsWebVTT(ctx, ref.SourcePath, ref.StreamIndex)
+	return out, err
 }
 
 // Uses the container's start time; reading it costs ffprobe a header look only.
