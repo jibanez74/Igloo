@@ -15,20 +15,23 @@ var webvttEncoderTags = [][]byte{
 // begin one of the encoder's own tags. "&" is left alone: a source may carry
 // character references, which the browser already reads as the source meant.
 func EscapeWebVTTText(raw []byte) []byte {
-	if !hasWebVTTTextToEscape(raw) {
+	needsEscape := hasWebVTTTextToEscape(raw)
+	if !needsEscape {
 		return raw
 	}
 
 	lines := bytes.Split(raw, []byte("\n"))
 	inCue := false
 	for i, line := range lines {
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
+		// Only an empty line ends a cue: FFmpeg writes a line of one space for
+		// a hard space on a line of its own, and the browser reads on past it.
+		isEmpty := len(bytes.TrimSuffix(line, []byte("\r"))) == 0
+		if isEmpty {
 			inCue = false
 			continue
 		}
 		if !inCue {
-			inCue = webvttCueTiming.Match(trimmed)
+			inCue = webvttCueTiming.Match(bytes.TrimSpace(line))
 			continue
 		}
 		lines[i] = escapeWebVTTLine(line)
@@ -53,7 +56,8 @@ func hasWebVTTTextToEscape(raw []byte) bool {
 }
 
 func escapeWebVTTLine(line []byte) []byte {
-	if !hasWebVTTTextToEscape(line) {
+	needsEscape := hasWebVTTTextToEscape(line)
+	if !needsEscape {
 		return line
 	}
 
@@ -78,7 +82,8 @@ func escapeWebVTTLine(line []byte) []byte {
 
 func webvttEncoderTagAt(text []byte) []byte {
 	for _, tag := range webvttEncoderTags {
-		if bytes.HasPrefix(text, tag) {
+		startsWithTag := bytes.HasPrefix(text, tag)
+		if startsWithTag {
 			return tag
 		}
 	}

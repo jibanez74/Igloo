@@ -49,6 +49,11 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\r\n\r\n01:00:01.000 --> 01:00:02.000 line:0\r\na &lt; b\r\n",
 		},
 		{
+			name: "a line of spaces does not end the cue",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\na\n \nb <c\n\u00a0\nd <e\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\na\n \nb &lt;c\n\u00a0\nd &lt;e\n",
+		},
+		{
 			name: "only cue text is touched",
 			raw:  "WEBVTT - <title>\n\nNOTE a < b\n\n00:01.000 --> 00:02.000\nplain\n",
 			want: "WEBVTT - <title>\n\nNOTE a < b\n\n00:01.000 --> 00:02.000\nplain\n",

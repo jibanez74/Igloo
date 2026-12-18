@@ -146,7 +146,10 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		movieID    int64
 		trackIndex string
 		ref        subtitleTrackRef
-		wantCue    string
+		// wantCue is a cue FFmpeg writes and wantSent that cue as the route
+		// sends it.
+		wantCue  string
+		wantSent string
 	}{
 		{
 			name: "WebVTT through the copy", movieID: matroskaID, trackIndex: "1",
@@ -163,12 +166,12 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			// another, so the request keeps the media file's own conversion.
 			name: "a WebVTT track from its kept WebVTT", movieID: matroskaID, trackIndex: "3",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, AsWebVTT: true},
-			wantCue: "I <3 you > everybody",
+			wantCue: "I <3 you > everybody", wantSent: "I &lt;3 you > everybody",
 		},
 		{
 			name: "a WebVTT track from its kept WebVTT, source with a nonzero start", movieID: shiftedID, trackIndex: "1",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.ShiftedMatroska, AsWebVTT: true},
-			wantCue: "First <br> second",
+			wantCue: "First <br> second", wantSent: "First &lt;br> second",
 		},
 	}
 	for _, track := range webVTTTracks {
@@ -184,6 +187,9 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
+			}
+			if !bytes.Contains(fromNewCopy, []byte(track.wantSent)) {
+				t.Fatalf("no cue sent as %q:\n%s", track.wantSent, fromNewCopy)
 			}
 			published := app.cachedSubtitleTrack(track.ref)
 			if published == "" {

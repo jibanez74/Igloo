@@ -11,7 +11,12 @@ import {
   WATCH_PROGRESS_SAVE_TIMEOUT_MS,
 } from "@/lib/constants";
 import { mediaApiBasePath } from "@/lib/media-ref";
-import { formatSubtitleLabel, normalizeLang, streamModeLabel } from "@/lib/playback";
+import {
+  formatSubtitleLabel,
+  isUnplayableSubtitleCodec,
+  normalizeLang,
+  streamModeLabel,
+} from "@/lib/playback";
 import { unwrapStringOrUndefined } from "@/lib/nullable";
 import type {
   PlaybackMediaRef,
@@ -193,6 +198,8 @@ export function buildSubtitleTrackInfo({
   }
 
   const sub = subtitleStreams[resolvedSubtitleTrack];
+  // A watch room keeps the track it was made with, whatever its codec.
+  if (isUnplayableSubtitleCodec(sub.codec)) return null;
   // A rebased session's timeline starts at zero, but cues carry absolute
   // timestamps, so the server shifts them by the session start.
   const query = actualHlsStartSec > 0 ? `?start=${actualHlsStartSec}` : "";

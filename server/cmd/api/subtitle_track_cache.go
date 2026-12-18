@@ -355,18 +355,6 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 			"track", ref.String(), "max_bytes", subtitleTrackCacheMaxBytes)
 		return vtt, nil
 	}
-	// A read FFmpeg complained about may have lost cues, and a kept copy would
-	// outlive whatever cut the read short. A second such read that gives as many
-	// bytes is of a file damaged as it lies, and its copy holds all there is.
-	if diagnostics != "" {
-		damagedAtRest := app.subtitleTrackReadRepeats(cachePath, copied.Size())
-		if !damagedAtRest {
-			app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
-				"track", ref.String(), "diagnostics", diagnostics)
-			return vtt, nil
-		}
-	}
-
 	// A source rewritten or replaced meanwhile, or a moved transcode directory,
 	// leaves an unreachable copy.
 	after, err := os.Stat(sourcePath)
@@ -374,6 +362,22 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	rootUnchanged := app.hlsTranscodeRoot() == transcodeRoot
 	if !sourceUnchanged || !rootUnchanged {
 		return vtt, nil
+	}
+	// A read FFmpeg complained about may have lost cues, and a kept copy would
+	// outlive whatever cut the read short. Without a Matroska copy every stream
+	// reads the file again, so a second such read that gives as many bytes is
+	// taken for one of a file damaged as it lies, whose copy holds all there
+	// is. Kept WebVTT is never kept from such a read: its requests are answered
+	// from memory meanwhile.
+	if diagnostics != "" {
+		damagedAtRest := !ref.AsWebVTT && app.subtitleTrackReadRepeats(cachePath, copied.Size())
+		if !damagedAtRest {
+			app.Logger.Warn("not caching subtitle track: FFmpeg reported errors reading it",
+				"track", ref.String(), "diagnostics", diagnostics)
+			return app.webVTTOfUnkeptSubtitleTrack(ref, tempPath, vtt), nil
+		}
+		app.Logger.Warn("caching subtitle track from a read FFmpeg reported errors in: the read before gave as much",
+			"track", ref.String(), "diagnostics", diagnostics)
 	}
 	// The scanner's invalidation may have removed this directory, or be removing
 	// it. Holding the lock across the rename makes an invalidation either stop it
@@ -383,6 +387,10 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 	invalidated := max(app.SubtitleTrackCacheMovedAt, app.SubtitleTrackCacheInvalidatedAt[file]) != generation
 	if !invalidated {
 		err = os.Rename(tempPath, cachePath)
+	}
+	renamed := !invalidated && err == nil
+	if renamed {
+		delete(app.SubtitleTrackCacheCutShort, cachePath)
 	}
 	app.SubtitleTrackCacheMu.Unlock()
 	if invalidated {
@@ -408,21 +416,37 @@ func (app *Application) extractSubtitleTrackToCache(ref subtitleTrackRef, transc
 
 // Reports whether the last read of this copy that FFmpeg complained about gave
 // as many bytes, and remembers size for the next. The name carries the source's
-// identity, so a rewritten source starts again.
+// identity, so a rewritten source starts again. Publishing the copy drops the
+// entry; one for a source since rewritten stays, a few bytes for each track
+// whose read was cut short.
 func (app *Application) subtitleTrackReadRepeats(cachePath string, size int64) bool {
 	app.SubtitleTrackCacheMu.Lock()
 	defer app.SubtitleTrackCacheMu.Unlock()
 	previous, seen := app.SubtitleTrackCacheCutShort[cachePath]
-	repeats := seen && previous == size
-	if repeats {
-		delete(app.SubtitleTrackCacheCutShort, cachePath)
-		return true
-	}
 	if app.SubtitleTrackCacheCutShort == nil {
 		app.SubtitleTrackCacheCutShort = make(map[string]int64)
 	}
 	app.SubtitleTrackCacheCutShort[cachePath] = size
-	return false
+	return seen && previous == size
+}
+
+// What a WebVTT request waiting on a read is answered with when the read's copy
+// is not kept: converted is the WebVTT of a ref kept as such, and a Matroska
+// copy of the codec as it is converts as a kept one would. Reading the media
+// file a second time for the same packets could double a wait of minutes. Nil
+// sends the request to the media file.
+func (app *Application) webVTTOfUnkeptSubtitleTrack(ref subtitleTrackRef, tempPath string, converted []byte) []byte {
+	// WebVTT requests do not use a copy converted to SubRip, which changes cues.
+	if ref.AsWebVTT || ref.ConvertToSubRip {
+		return converted
+	}
+	ctx, cancel := context.WithTimeout(app.HLS.shutdownContext(), subtitleExtractTimeout)
+	defer cancel()
+	vtt, err := app.convertCachedSubtitleToWebVTT(ctx, ref, tempPath)
+	if err != nil {
+		return nil
+	}
+	return vtt
 }
 
 // Read before a file's rows are, so an invalidation committed meanwhile marks

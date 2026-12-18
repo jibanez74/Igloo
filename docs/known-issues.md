@@ -43,9 +43,10 @@ Measured with Igloo's FFmpeg on 2026-12-17; not seen in a library. A SubRip cue 
 `I <3 you > all` comes out of `web.vtt` as `I  all`, and `x <y> z` as `x  z`: FFmpeg's SubRip
 decoder takes any `<...>` span for an HTML tag and drops the ones it does not know, before the
 server sees the text. A `<` with no `>` after it on the line survives and is escaped by the
-server, as is every `<` from an ASS or WebVTT track. The subtitle stream is not affected, since
-it carries the SubRip packets as they are. Fix: keep unknown tags as text in the SubRip decoder
-of the `igloo-ffmpeg` build.
+server, as is every `<` from an ASS or WebVTT track that does not spell `<i>`, `<b>`, `<u>` or
+one of their closing tags. The subtitle stream is not affected, since it carries the SubRip
+packets as they are. Fix: keep unknown tags as text in the SubRip decoder of the `igloo-ffmpeg`
+build.
 
 ### Two seeks inside one settle window can lose the newer target
 

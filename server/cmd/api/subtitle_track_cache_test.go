@@ -1624,15 +1624,18 @@ func (f *loggedReadsFFmpeg) ExtractSubtitleMatroska(_ context.Context, params ff
 
 // FFmpeg exits 0 on a read cut short and says so only in its log. Such a read
 // may have failed part-way on a share and succeed later, so its copy is not
-// kept; a file that is itself damaged gives as many bytes the next time, and
-// is not read again for every request.
+// kept. A file that is itself damaged gives as many bytes the next time, and
+// its Matroska copy is then kept, or every stream would read the file again;
+// kept WebVTT, whose requests memory answers meanwhile, never is.
 func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 	const cutShort = "File ended prematurely"
 	tests := []struct {
 		name string
 		// replaceBefore is the read before which the source is swapped for
-		// another file of the same size and times.
+		// another file of the same size and times, and removeBefore the one
+		// before which the kept copy is deleted.
 		replaceBefore int
+		removeBefore  int
 		reads         []loggedRead
 		wantKept      []bool
 	}{
@@ -1662,6 +1665,13 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			reads:         []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
 			wantKept:      []bool{false, false, true},
 		},
+		{
+			// The whole read between them is what the first is compared with no more.
+			name:         "cut short again after a whole copy was lost",
+			removeBefore: 2,
+			reads:        []loggedRead{{"half", cutShort}, {output: "every cue"}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:     []bool{false, true, false, true},
+		},
 	}
 	forms := []struct {
 		name     string
@@ -1677,6 +1687,7 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 				app := setupTestApp(t)
 				movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", form.codec)
 				app.FFmpeg = &loggedReadsFFmpeg{fakeFFmpeg: &fakeFFmpeg{}, reads: tt.reads}
+				app.Ffprobe = startTimeProbe{startTime: "0.000000"}
 				ref := testTrackRef(movieID, sourcePath)
 				ref.AsWebVTT = form.asWebVTT
 
@@ -1685,13 +1696,26 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 					if replaced {
 						replaceSourceKeepingSizeAndTime(t, sourcePath)
 					}
+					removed := tt.removeBefore != 0 && read == tt.removeBefore
+					if removed {
+						must.NoErr(t, os.Remove(expectedCachePath(t, app, ref)), "remove the kept copy")
+					}
+					logged := tt.reads[read].diagnostics != ""
+					if form.asWebVTT {
+						wantKept = !logged
+					}
 
 					vtt, err := app.copySubtitleTrack(resolvedNow(app, ref))
 
 					must.NoErr(t, err, "copySubtitleTrack")
+					// A request waiting on the read is answered from it, kept or
+					// not; a Matroska copy that is kept is converted by the caller.
 					wantVTT := ""
-					if form.asWebVTT {
+					switch {
+					case form.asWebVTT:
 						wantVTT = tt.reads[read].output
+					case !wantKept:
+						wantVTT = "WEBVTT\n\nNOTE from the cached track\n"
 					}
 					if string(vtt) != wantVTT {
 						t.Fatalf("read %d answered %q, want %q", read+1, vtt, wantVTT)
@@ -1705,6 +1729,35 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The copy a WebVTT request makes is of the whole media file. When FFmpeg
+// logged an error reading it the copy is not kept, and the request converts it
+// all the same instead of reading the file a second time.
+func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
+	app := setupTestApp(t)
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks, extractTrackDiagnostics: "File ended prematurely"}
+	app.FFmpeg = fake
+	app.Ffprobe = startTimeProbe{startTime: "0.000000"}
+	ref := testTrackRef(movieID, sourcePath)
+
+	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
+	app.Wait.Wait()
+
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "WEBVTT\n\nNOTE from the cached track\n" {
+		t.Fatalf("response = %d %q, want the copy's conversion", recorder.Code, recorder.Body.String())
+	}
+	copies, conversions, mediaFileConversions := len(fake.ExtractTrackCalls()), len(fake.CachedSubtitleCalls()), fake.SubtitleCallCount()
+	if copies != 1 || conversions != 1 || mediaFileConversions != 0 {
+		t.Fatalf("copies %d, copy conversions %d, media file conversions %d: want one read of the media file",
+			copies, conversions, mediaFileConversions)
+	}
+	if app.cachedSubtitleTrack(resolvedNow(app, ref)) != "" {
+		t.Fatal("a copy from a read FFmpeg complained about was kept")
+	}
+	requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
 }
 
 // replacedSourceFFmpeg holds the first conversion until a second one starts,
