@@ -50,7 +50,7 @@ import {
 } from "./fixtures/shows";
 import { randomUUID } from "node:crypto";
 import { opendir, stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, extname } from "node:path";
 import {
   createServer,
   type IncomingMessage,
@@ -409,12 +409,16 @@ function currentUser(request: IncomingMessage) {
   return users.find(user => user.id === userId) ?? null;
 }
 
-async function readJSONBody(request: IncomingMessage) {
+async function readBody(request: IncomingMessage) {
   const chunks: Buffer[] = [];
   for await (const chunk of request as AsyncIterable<Buffer | string>) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
-  const raw = Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function readJSONBody(request: IncomingMessage) {
+  const raw = (await readBody(request)).toString("utf8");
   if (!raw) return {};
 
   const parsed = JSON.parse(raw) as unknown;
@@ -790,6 +794,23 @@ async function handleUserRoutes(
   if (url.pathname === "/api/user/avatar" && method === "PUT") {
     const body = await readJSONBody(request);
     user.avatar = stringField(body, "avatar", user.avatar ?? "").trim() || null;
+    touchUser(user);
+    sendSuccess(response, { user: publicUser(user) });
+    return true;
+  }
+
+  // Like the server, each upload gets a new name in the static avatars
+  // folder, which the mock answers with its placeholder image.
+  if (url.pathname === "/api/user/avatar/upload" && method === "POST") {
+    const form = await new Response(await readBody(request), {
+      headers: { "Content-Type": request.headers["content-type"] ?? "" },
+    }).formData();
+    const avatar = form.get("avatar");
+    if (!(avatar instanceof File)) {
+      sendFailure(response, 400, "no file uploaded");
+      return true;
+    }
+    user.avatar = `/api/static/avatars/${user.id}-${Date.now()}${extname(avatar.name)}`;
     touchUser(user);
     sendSuccess(response, { user: publicUser(user) });
     return true;

@@ -1,8 +1,13 @@
 import { expect, test } from "./e2e-test";
-import type { APIRequestContext, Page, Response } from "@playwright/test";
+import type { APIRequestContext, Page, Request, Response } from "@playwright/test";
 
 import type { AuthUser } from "../src/types/user";
-import { readE2EEnv, requireRealInstance, type Credentials } from "./e2e-env";
+import {
+  readE2EEnv,
+  requireMockApi,
+  requireRealInstance,
+  type Credentials,
+} from "./e2e-env";
 import { isApiResourceEcho } from "./e2e-browser-issues";
 import { getApiData } from "./e2e-api";
 import { loginPageViaApi, loginViaApi } from "./e2e-auth";
@@ -309,6 +314,53 @@ test.describe("Account settings", () => {
       );
       expect(userStillExists).toBe(false);
     });
+  });
+
+  test("uploads a chosen image as multipart form data and shows it as the avatar", async ({
+    page,
+  }) => {
+    requireMockApi();
+    // A 1x1 PNG.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    // Chromium hands a file upload's body only to a route that intercepts it;
+    // the route passes the request on to the mock server.
+    const uploads: Request[] = [];
+    await page.route("**/api/user/avatar/upload", async route => {
+      uploads.push(route.request());
+      await route.fallback();
+    });
+    await loginPageViaApi(page);
+    await page.goto("/settings/account");
+    const avatar = page.getByRole("main").getByRole("img", { name: "Igloo Admin" });
+    await expect(page.getByText("Profile information")).toBeVisible();
+    await expect(avatar).toHaveCount(0);
+
+    await page.getByLabel("Upload image").setInputFiles({
+      name: "avatar.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+
+    await expect(page.getByText("Avatar uploaded successfully")).toBeVisible();
+    await expect(avatar).toHaveAttribute("src", /^\/api\/static\/avatars\/1-\d+\.png$/);
+
+    expect(uploads.map(request => request.method())).toEqual(["POST"]);
+    const contentType = (await uploads[0].headerValue("content-type")) ?? "";
+    expect(contentType).toMatch(/^multipart\/form-data; boundary=/);
+    // Parsed the way a server would, by the runtime's own multipart reader.
+    const body = new Uint8Array(uploads[0].postDataBuffer() ?? []);
+    const form = await new globalThis.Response(body, {
+      headers: { "Content-Type": contentType },
+    }).formData();
+    expect([...form.keys()]).toEqual(["avatar"]);
+    const file = form.get("avatar");
+    expect(file).toBeInstanceOf(File);
+    expect((file as File).name).toBe("avatar.png");
+    expect((file as File).type).toBe("image/png");
+    expect(Buffer.from(await (file as File).arrayBuffer())).toEqual(png);
   });
 
   test("manages the profile PIN accessibly without browser noise", async ({

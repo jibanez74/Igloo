@@ -8,8 +8,11 @@ import type {
   MoviePlaylistRowType,
   MoviePlaylistSummaryType,
   MoviesLibraryListItemType,
+  TmdbSearchMoviesRequest,
+  TmdbSearchResultType,
   UpdateMoviePlaylistRequest,
 } from "../src/types/movies";
+import type { CreateNotificationRequest } from "../src/types/notifications";
 import {
   apiResponse,
   fulfillJSON,
@@ -17,7 +20,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
-import { mockApi } from "./e2e-mock-api";
+import { apiReply, mockApi } from "./e2e-mock-api";
 import {
   fillLibraryPage,
   libraryMovie,
@@ -81,6 +84,27 @@ function moviePlaylistRow(playlist: MoviePlaylistSummaryType): MoviePlaylistRowT
   };
 }
 
+// What TMDB finds for the Request Movie search.
+const tmdbResults: TmdbSearchResultType[] = [
+  {
+    tmdb_id: 220289,
+    title: "Coherence",
+    release_date: "2013-09-19",
+    overview: "Friends gather during a comet sighting.",
+    poster_path: "/coherence.jpg",
+    already_in_library: false,
+  },
+  {
+    tmdb_id: 1001,
+    title: "Signal Fire",
+    release_date: "2024-03-01",
+    overview: "",
+    poster_path: "",
+    already_in_library: true,
+    library_movie_id: 101,
+  },
+];
+
 function playlistNotFound(playlistId: number) {
   return { error: true, message: `Movie playlist ${playlistId} not found` };
 }
@@ -95,6 +119,8 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
   const updatedPlaylistRequests: UpdateMoviePlaylistRequest[] = [];
   const deletedPlaylistIds: number[] = [];
   const removedMovieRequests: { playlistId: number; movieId: number }[] = [];
+  const tmdbSearchRequests: TmdbSearchMoviesRequest[] = [];
+  const notificationRequests: CreateNotificationRequest[] = [];
   const libraryPage = ({ url }: { url: URL }) =>
     pagedList(url, "movies", moviePages[url.searchParams.get("page") === "2" ? 1 : 0], {
       total: 25,
@@ -120,6 +146,14 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
       },
       "/api/movies/stats": { total_movies: 25 },
       "/api/tmdb/status": { available: tmdbAvailable },
+      "POST /api/tmdb/movies/search": ({ route }) => {
+        tmdbSearchRequests.push(route.request().postDataJSON() as TmdbSearchMoviesRequest);
+        return { results: tmdbResults };
+      },
+      "POST /api/notifications": ({ route }) => {
+        notificationRequests.push(route.request().postDataJSON() as CreateNotificationRequest);
+        return apiReply({ error: false, message: "Notification created" }, 201);
+      },
       "/api/movies/playlists": () => ({ playlists }),
       "/api/movies/library": libraryPage,
       "/api/movies/liked": libraryPage,
@@ -215,6 +249,8 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
     updatedPlaylistRequests,
     deletedPlaylistIds,
     removedMovieRequests,
+    tmdbSearchRequests,
+    notificationRequests,
   };
 }
 
@@ -378,6 +414,48 @@ test("an unavailable Request Movie is reachable and says why on focus and on hov
   await page.getByRole("button", { name: "More options" }).click();
   await item.hover();
   await expect(tooltip).toHaveText(reason);
+});
+
+test("Request Movie searches TMDB and sends the picked movie to the admin queue", async ({
+  page,
+}) => {
+  const { tmdbSearchRequests, notificationRequests } = await mockMoviesApi(page);
+
+  await page.goto("/movies");
+  const moreOptions = page.getByRole("button", { name: "More options" });
+  await moreOptions.click();
+  await page.getByRole("menuitem", { name: "Request Movie" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Request Movie" });
+  await dialog.getByLabel("Title").fill("Coherence");
+  await dialog.getByLabel("Year").fill("2013");
+  await dialog.getByRole("button", { name: "Search TMDB" }).click();
+
+  await expect(dialog.getByText("2 results found")).toBeVisible();
+  expect(tmdbSearchRequests).toEqual([{ title: "Coherence", year: 2013 }]);
+  // The radio itself is visually hidden: the card is what a pointer picks.
+  await dialog.getByText("TMDB ID: 220289").click();
+  await expect(dialog.getByRole("radio", { name: /^Coherence/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Send Request" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Movie request created")).toBeVisible();
+  await expect(
+    page.getByText('"Coherence" was sent to the admin notification queue.'),
+  ).toBeVisible();
+  await expect(moreOptions).toBeFocused();
+  expect(notificationRequests).toEqual([
+    {
+      title: "movie_request",
+      message: [
+        "Requester: Test User <test@example.com>",
+        "Movie: Coherence",
+        "Year: 2013",
+        "TMDB ID: 220289",
+        "TMDB URL: https://www.themoviedb.org/movie/220289",
+      ].join("\n"),
+    },
+  ]);
 });
 
 test("removing a movie from a playlist page drops its card and updates the count", async ({ page }) => {
