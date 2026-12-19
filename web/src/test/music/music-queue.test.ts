@@ -663,12 +663,29 @@ describe("an endless shuffle queue", () => {
     expect(title()).toBe("Song 3");
   });
 
+  it("drops a refill that lands after another queue started", async () => {
+    const { queue, title, getShuffleTracks, settle } = makeQueue();
+    getShuffleTracks.mockResolvedValueOnce(shufflePage(range(1, BATCH_SIZE)));
+    const held = holdEveryCall(getShuffleTracks);
+
+    await queue.startEndless("shuffle");
+    queue.step(1);
+    expect(held).toHaveLength(1);
+
+    queue.start(songs(201, 3));
+    held[0].resolve(shufflePage(range(101, BATCH_SIZE)));
+    await settle();
+
+    expect(queue.getView()).toMatchObject({ position: 1, total: 3 });
+    expect(title()).toBe("Song 201");
+  });
+
   // The refill resumes a turn after its fetch checked the queue. A start or
   // Stop in that turn must not receive the old queue's tracks. Every turn up
   // to the append is tried, so the test does not depend on how many there are.
   describe.each([0, 1, 2, 3, 4])("%d turns after a refill is answered", turns => {
     it.each([
-      ["a new start", (queue: Queue) => void queue.start(songs(201, 3)), { position: 1, total: 3 }, "Song 201"],
+      ["a new start", (queue: Queue) => void queue.start(songs(201, 1)), { total: 1 }, "Song 201"],
       ["Stop", (queue: Queue) => queue.stop(), { position: 0, total: 0 }, null],
     ])("%s does not receive its tracks", async (_label, replace, view, current) => {
       const { queue, title, getShuffleTracks, settle } = makeQueue();
