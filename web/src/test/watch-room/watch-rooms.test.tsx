@@ -1,21 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import WatchRooms from "@/components/watch-room/WatchRooms";
 import type { WatchRoomType } from "@/types/watch-rooms";
+import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
+import { renderWithQueryClient } from "../helpers/render";
 
-const useQueryMock = vi.fn();
-
-vi.mock("@tanstack/react-query", async () => {
-  const actual =
-    await vi.importActual<typeof import("@tanstack/react-query")>(
-      "@tanstack/react-query",
-    );
-
-  return {
-    ...actual,
-    useQuery: (...args: unknown[]) => useQueryMock(...args),
-  };
-});
+const ROOMS_URL = "/api/watch-rooms";
 
 vi.mock("@/components/shared/LiveAnnouncer", () => ({
   default: ({ message }: { message?: string }) => (
@@ -56,18 +46,11 @@ function buildRoom(overrides: Partial<WatchRoomType> = {}): WatchRoomType {
   };
 }
 
-beforeEach(() => {
-  useQueryMock.mockReset();
-});
-
 describe("WatchRooms", () => {
   it("shows a loading status while watch rooms are pending", () => {
-    useQueryMock.mockReturnValue({
-      data: undefined,
-      isPending: true,
-    });
+    stubApi({ [ROOMS_URL]: () => new Promise(() => {}) }, { user: null });
 
-    render(<WatchRooms />);
+    renderWithQueryClient(<WatchRooms />);
 
     expect(
       screen.getByRole("status", { name: "Loading watch rooms..." }),
@@ -75,55 +58,55 @@ describe("WatchRooms", () => {
     expect(screen.getByTestId("live-announcer")).toBeEmptyDOMElement();
   });
 
-  it("renders nothing for a successful empty watch-room list", () => {
-    useQueryMock.mockReturnValue({
-      data: {
-        error: false,
-        data: {
-          rooms: [],
-        },
-      },
-      isPending: false,
+  it("renders nothing for a successful empty watch-room list", async () => {
+    const fetchMock = stubApi({ [ROOMS_URL]: { rooms: [] } }, { user: null });
+
+    const { container } = renderWithQueryClient(<WatchRooms />);
+
+    await vi.waitFor(() => {
+      expect(countFetchRequests(fetchMock, ROOMS_URL)).toBe(1);
     });
-
-    render(<WatchRooms />);
-
-    expect(
-      screen.queryByRole("region", { name: /watch rooms/i }),
-    ).not.toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(container).toBeEmptyDOMElement();
+    });
   });
 
-  it("shows server errors without rendering room cards and offers Try again", () => {
-    const refetch = vi.fn();
-    useQueryMock.mockReturnValue({
-      data: {
-        error: true,
-        message: "Watch rooms are unavailable.",
+  it("shows server errors without rendering room cards and offers Try again", async () => {
+    let fail = true;
+    const fetchMock = stubApi(
+      {
+        [ROOMS_URL]: () =>
+          fail
+            ? jsonResponse({ error: true, message: "Watch rooms are unavailable." }, 400)
+            : { rooms: [buildRoom()] },
       },
-      isPending: false,
-      refetch,
-    });
+      { user: null },
+    );
 
-    render(<WatchRooms />);
+    renderWithQueryClient(<WatchRooms />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Watch rooms are unavailable.",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("live-announcer")).toHaveTextContent(
       "Watch rooms are unavailable.",
     );
     expect(
       screen.queryByRole("article", { name: /watch room card/i }),
     ).not.toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("article", { name: "Watch room card for Moonfall" }),
+    ).toBeInTheDocument();
+    expect(countFetchRequests(fetchMock, ROOMS_URL)).toBe(2);
   });
 
-  it("announces and renders each available watch room", () => {
-    useQueryMock.mockReturnValue({
-      data: {
-        error: false,
-        data: {
+  it("announces and renders each available watch room", async () => {
+    stubApi(
+      {
+        [ROOMS_URL]: {
           rooms: [
             buildRoom(),
             buildRoom({
@@ -135,15 +118,15 @@ describe("WatchRooms", () => {
           ],
         },
       },
-      isPending: false,
-    });
+      { user: null },
+    );
 
-    render(<WatchRooms />);
+    renderWithQueryClient(<WatchRooms />);
 
+    expect(await screen.findByText("2 rooms")).toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Watch Rooms" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("2 rooms")).toBeInTheDocument();
     expect(screen.getByTestId("live-announcer")).toHaveTextContent(
       "2 watch rooms available",
     );
