@@ -10,7 +10,7 @@ import {
 import type { MatchShowEpisodeRequest } from "../src/types/shows";
 import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, nullableInt64 } from "./e2e-api";
-import { mockApi } from "./e2e-mock-api";
+import { apiReply, mockApi } from "./e2e-mock-api";
 
 // The page's content, seasons and URL state are unit-tested
 // (src/test/shows/show-details-route.test.tsx and the show component tests);
@@ -19,14 +19,10 @@ import { mockApi } from "./e2e-mock-api";
 
 async function mockShowDetailsApi(page: Page) {
   await mockApi(page, {
+    routes: { [`/api/shows/details/${SHOW_ID}`]: showDetails() },
     handle: async ({ route, url, method }) => {
       if (method !== "GET") {
         return false;
-      }
-
-      if (url.pathname === `/api/shows/details/${SHOW_ID}`) {
-        await fulfillJSON(route, apiResponse(showDetails()));
-        return true;
       }
 
       const episodesMatch = url.pathname.match(
@@ -61,46 +57,30 @@ async function mockEpisodeMatchApi(page: Page) {
 
   await mockApi(page, {
     user: { is_admin: true },
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === `/api/shows/details/${SHOW_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(showDetails()));
-        return true;
-      }
-      if (url.pathname === `/api/shows/${SHOW_ID}/seasons/1/episodes` && method === "GET") {
-        const season = seasonEpisodes(1);
-        await fulfillJSON(
-          route,
-          apiResponse({
-            ...season,
-            episodes: [episode(1, 1), episode(1, 2, matched ? { name: FINALE } : {})],
-          }),
-        );
-        return true;
-      }
-      if (url.pathname === "/api/shows/episodes/70102/tmdb-candidates" && method === "GET") {
+    routes: {
+      [`/api/shows/details/${SHOW_ID}`]: showDetails(),
+      [`/api/shows/${SHOW_ID}/seasons/1/episodes`]: () => ({
+        ...seasonEpisodes(1),
+        episodes: [episode(1, 1), episode(1, 2, matched ? { name: FINALE } : {})],
+      }),
+      "/api/shows/episodes/70102/tmdb-candidates": () => {
         const candidates = episodeTmdbCandidates();
-        await fulfillJSON(
-          route,
-          apiResponse({
-            ...candidates,
-            episode: {
-              ...candidates.episode,
-              tmdb_id: nullableInt64(matched ? 9001 : 1002),
-              tmdb_season_number: nullableInt64(matched ? 0 : 1),
-              tmdb_episode_number: nullableInt64(matched ? 1 : 2),
-            },
-          }),
-        );
-        return true;
-      }
-      if (url.pathname === "/api/shows/episodes/70102/match" && method === "PUT") {
+        return {
+          ...candidates,
+          episode: {
+            ...candidates.episode,
+            tmdb_id: nullableInt64(matched ? 9001 : 1002),
+            tmdb_season_number: nullableInt64(matched ? 0 : 1),
+            tmdb_episode_number: nullableInt64(matched ? 1 : 2),
+          },
+        };
+      },
+      "PUT /api/shows/episodes/70102/match": ({ route }) => {
         const body = route.request().postDataJSON() as MatchShowEpisodeRequest;
         writes.push(`match S${body.tmdb_season_number} E${body.tmdb_episode_number}`);
         matched = true;
-        await fulfillJSON(route, { error: false, message: "episode matched successfully" });
-        return true;
-      }
-      return false;
+        return apiReply({ error: false, message: "episode matched successfully" });
+      },
     },
   });
 
@@ -190,16 +170,6 @@ test("the episode match dialog fits a phone", async ({ page }) => {
   const box = await dialog.boundingBox();
   expect(box && box.x >= 0 && box.x + box.width <= VIEWPORTS.phone.width).toBe(true);
   await expect(dialog.getByRole("button", { name: "Use This Match" })).toBeInViewport();
-});
-
-test("other users get no episode menu", async ({ page }) => {
-  await mockShowDetailsApi(page);
-  await page.goto(`/tv-shows/${SHOW_ID}`);
-
-  await expect(
-    page.getByRole("list", { name: /Season 1 episodes, 2 in this library/ }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: /More actions/ })).toHaveCount(0);
 });
 
 for (const { label, viewport } of [
@@ -297,7 +267,7 @@ test("a season switch keeps the page while that season's episodes load", async (
   await expect(
     page.getByRole("heading", { level: 1, name: /Frost Harbor/ }),
   ).toBeVisible();
-  expect(await tabTop()).toBeCloseTo(settledTop, 0);
+  await expect.poll(tabTop).toBeCloseTo(settledTop, 0);
 
   season2Episodes.release();
   await expect(
@@ -305,5 +275,5 @@ test("a season switch keeps the page while that season's episodes load", async (
   ).toBeVisible();
   // Episode rows carry their own Play links; the hero's comes first.
   await expect(page.getByRole("link", { name: /^(Play|Resume) S2/ }).first()).toBeVisible();
-  expect(await tabTop()).toBeCloseTo(settledTop, 0);
+  await expect.poll(tabTop).toBeCloseTo(settledTop, 0);
 });

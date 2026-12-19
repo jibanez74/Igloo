@@ -1,9 +1,9 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
 import { PLAYLIST_TRACKS_PAGE_SIZE } from "../src/lib/constants";
-import { apiResponse, fulfillJSON, gateRoute, nullableInt64, nullableString } from "./e2e-api";
+import { gateRoute, nullableInt64, nullableString } from "./e2e-api";
 import { VIEWPORTS } from "./e2e-layout";
-import { mockApi } from "./e2e-mock-api";
+import { apiReply, fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import { playlist, playlistDetail, playlistTrack } from "./fixtures/music";
 
 const PLAYLIST_ID = 55;
@@ -32,6 +32,11 @@ function longHaulTrack(position: number) {
   });
 }
 
+/** A tracks response holding the whole playlist. */
+function onePageOfTracks<T>(tracks: T[]) {
+  return { tracks, total: tracks.length, has_more: false, next_offset: tracks.length };
+}
+
 const allPlaylistTracks = Array.from({ length: TOTAL_TRACKS }, (_, index) =>
   longHaulTrack(index + 1),
 );
@@ -57,20 +62,14 @@ async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
   const details = structuredClone(playlistDetails);
 
   await mockApi(page, {
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === `/api/music/playlists/${PLAYLIST_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(details));
-        return true;
-      }
-
-      if (url.pathname === `/api/music/playlists/${PLAYLIST_ID}` && method === "PUT") {
+    routes: {
+      [`/api/music/playlists/${PLAYLIST_ID}`]: details,
+      [`PUT /api/music/playlists/${PLAYLIST_ID}`]: ({ route }) => {
         const body = route.request().postDataJSON() as { name: string };
         details.playlist.name = body.name;
-        await fulfillJSON(route, apiResponse({ playlist: details.playlist }));
-        return true;
-      }
-
-      if (url.pathname === TRACKS_PATH && method === "GET") {
+        return { playlist: details.playlist };
+      },
+      [TRACKS_PATH]: ({ url }) => {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         const limit = Number(url.searchParams.get("limit") ?? PLAYLIST_TRACKS_PAGE_SIZE);
         const slice = allPlaylistTracks.slice(offset, offset + limit);
@@ -78,41 +77,20 @@ async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
         trackPageRequests.push(offset);
 
         if (offset === options.failAtOffset) {
-          await fulfillJSON(
-            route,
-            { error: true, message: "Failed to fetch playlist tracks" },
-            500,
-          );
-          return true;
+          return apiReply({ error: true, message: "Failed to fetch playlist tracks" }, 500);
         }
 
-        await fulfillJSON(route, apiResponse({
+        return {
           tracks: slice,
           total: TOTAL_TRACKS,
           has_more: offset + slice.length < TOTAL_TRACKS,
           next_offset: offset + slice.length,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [] }));
-        return true;
-      }
-
-      // Playback starts as soon as a queue is built; the stream itself is
-      // irrelevant here, it just must not count as an unexpected request.
-      if (/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname) && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "audio/flac",
-          body: Buffer.alloc(0),
-        });
-        return true;
-      }
-
-      return false;
+        };
+      },
+      "/api/music/tracks/liked-ids": { liked_track_ids: [] },
     },
+    // Playback starts as soon as a queue is built.
+    handle: fulfillEmptyTrackStream,
   });
 
   return { trackPageRequests };
@@ -338,38 +316,17 @@ test.describe("dragging a track", () => {
   async function mockShortPlaylistApi(page: Page) {
     const reorders: number[][] = [];
 
+    const base = `/api/music/playlists/${SHORT_PLAYLIST_ID}`;
     await mockApi(page, {
-      handle: async ({ route, url, method }) => {
-        const base = `/api/music/playlists/${SHORT_PLAYLIST_ID}`;
-
-        if (url.pathname === base && method === "GET") {
-          await fulfillJSON(route, apiResponse(shortDetails));
-          return true;
-        }
-
-        if (url.pathname === `${base}/tracks` && method === "GET") {
-          await fulfillJSON(route, apiResponse({
-            tracks: shortTracks,
-            total: shortTracks.length,
-            has_more: false,
-            next_offset: shortTracks.length,
-          }));
-          return true;
-        }
-
-        if (url.pathname === `${base}/tracks/reorder` && method === "PUT") {
+      routes: {
+        [base]: shortDetails,
+        [`${base}/tracks`]: onePageOfTracks(shortTracks),
+        [`PUT ${base}/tracks/reorder`]: ({ route }) => {
           const body = route.request().postDataJSON() as { track_ids: number[] };
           reorders.push(body.track_ids);
-          await fulfillJSON(route, { error: false, message: "Playlist reordered" });
-          return true;
-        }
-
-        if (url.pathname === "/api/music/tracks/liked-ids" && method === "GET") {
-          await fulfillJSON(route, apiResponse({ liked_track_ids: [] }));
-          return true;
-        }
-
-        return false;
+          return apiReply({ error: false, message: "Playlist reordered" });
+        },
+        "/api/music/tracks/liked-ids": { liked_track_ids: [] },
       },
     });
 
@@ -435,32 +392,12 @@ test.describe("header art", () => {
       artwork: covers,
     });
 
+    const base = `/api/music/playlists/${COLLAGE_PLAYLIST_ID}`;
     await mockApi(page, {
-      handle: async ({ route, url, method }) => {
-        const base = `/api/music/playlists/${COLLAGE_PLAYLIST_ID}`;
-        if (method !== "GET") return false;
-
-        if (url.pathname === base) {
-          await fulfillJSON(route, apiResponse(details));
-          return true;
-        }
-
-        if (url.pathname === `${base}/tracks`) {
-          await fulfillJSON(route, apiResponse({
-            tracks,
-            total: tracks.length,
-            has_more: false,
-            next_offset: tracks.length,
-          }));
-          return true;
-        }
-
-        if (url.pathname === "/api/music/tracks/liked-ids") {
-          await fulfillJSON(route, apiResponse({ liked_track_ids: [] }));
-          return true;
-        }
-
-        return false;
+      routes: {
+        [base]: details,
+        [`${base}/tracks`]: onePageOfTracks(tracks),
+        "/api/music/tracks/liked-ids": { liked_track_ids: [] },
       },
     });
 

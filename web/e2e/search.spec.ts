@@ -64,7 +64,7 @@ const trackResult = trackListItem({
   musician_name: nullableString("Casino House Band"),
 }) satisfies SearchAllResponseType["tracks"]["results"][number];
 
-const allResults = apiResponse<SearchAllResponseType>({
+const allResults = {
   query: "Casino",
   movies: {
     results: [movieResult],
@@ -86,16 +86,16 @@ const allResults = apiResponse<SearchAllResponseType>({
     results: [trackResult],
     total: 1,
   },
-});
+} satisfies SearchAllResponseType;
 
-const noResults = apiResponse<SearchAllResponseType>({
+const noResults = {
   query: "Nowhere",
   movies: { results: [], total: 0 },
   shows: { results: [], total: 0 },
   albums: { results: [], total: 0 },
   musicians: { results: [], total: 0 },
   tracks: { results: [], total: 0 },
-});
+} satisfies SearchAllResponseType;
 
 // The show result's own page, where the top-bar search test starts and ends.
 const casinoNights = showDetails();
@@ -115,48 +115,28 @@ function searchPage<T>(results: T[]) {
 
 async function mockSearchApi(page: Page) {
   const requestedSearchRequests: string[] = [];
-  const resultsByPath: Record<string, unknown> = {
-    "/api/search": allResults,
-    "/api/search/movies": apiResponse<SearchMoviesResponseType>(searchPage([movieResult])),
-    "/api/search/shows": apiResponse<SearchShowsResponseType>(searchPage([showResult])),
-    "/api/search/albums": apiResponse<SearchAlbumsResponseType>(searchPage([albumResult])),
-    "/api/search/musicians": apiResponse<SearchMusiciansResponseType>(searchPage([musicianResult])),
-    "/api/search/tracks": apiResponse<SearchTracksResponseType>(searchPage([trackResult])),
+  const resultsByPath: Record<string, object> = {
+    "/api/search/movies": searchPage([movieResult]) satisfies SearchMoviesResponseType,
+    "/api/search/shows": searchPage([showResult]) satisfies SearchShowsResponseType,
+    "/api/search/albums": searchPage([albumResult]) satisfies SearchAlbumsResponseType,
+    "/api/search/musicians": searchPage([musicianResult]) satisfies SearchMusiciansResponseType,
+    "/api/search/tracks": searchPage([trackResult]) satisfies SearchTracksResponseType,
   };
 
   await mockApi(page, {
     user: { is_admin: true },
+    routes: {
+      ...resultsByPath,
+      "/api/search": ({ url }) => (url.searchParams.get("q") === "Casino" ? allResults : noResults),
+      [`/api/shows/details/${showResult.id}`]: casinoNights,
+      "/api/music/tracks/liked-ids": { liked_track_ids: [] },
+    },
     handle: async ({ route, url, method }) => {
-      if (method !== "GET") {
-        return false;
-      }
-
-      if (url.pathname === "/api/search" && url.searchParams.get("q") !== "Casino") {
-        await fulfillJSON(route, noResults);
-        return true;
-      }
-
-      if (url.pathname === `/api/shows/details/${showResult.id}`) {
-        await fulfillJSON(route, apiResponse(casinoNights));
-        return true;
-      }
-
       const episodes = url.pathname.match(
         new RegExp(`^/api/shows/${showResult.id}/seasons/(\\d+)/episodes$`),
       );
-      if (episodes) {
+      if (episodes && method === "GET") {
         await fulfillJSON(route, apiResponse(seasonEpisodes(Number(episodes[1]))));
-        return true;
-      }
-
-      const results = resultsByPath[url.pathname];
-      if (results) {
-        await fulfillJSON(route, results);
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [] }));
         return true;
       }
 
@@ -168,7 +148,7 @@ async function mockSearchApi(page: Page) {
   // mounts twice, and the query aborts the request the first mount started.
   page.on("requestfinished", request => {
     const url = new URL(request.url());
-    if (resultsByPath[url.pathname]) {
+    if (url.pathname === "/api/search" || url.pathname in resultsByPath) {
       requestedSearchRequests.push(`${url.pathname}${url.search}`);
     }
   });

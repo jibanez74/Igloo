@@ -48,7 +48,7 @@ export async function expectPageHasNoHorizontalScroll(page: Page) {
 }
 
 /** The layouts a responsive audit walks: the three VIEWPORTS and two in between. */
-export const AUDIT_VIEWPORTS = [
+const AUDIT_VIEWPORTS = [
   { name: "small phone", width: 360, height: 800 },
   { name: "phone", ...VIEWPORTS.phone },
   { name: "tablet portrait", ...VIEWPORTS.tablet },

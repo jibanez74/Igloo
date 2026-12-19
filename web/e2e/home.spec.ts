@@ -116,150 +116,119 @@ const northboundDetails: MovieDetailsType = {
 async function mockHomeApi(page: Page) {
   await mockApi(page, {
     user: { is_admin: true },
-    handle: async ({ route, url }) => {
-      const { pathname } = url;
-
-      if (pathname === "/api/watch-rooms") {
-        await fulfillJSON(route, apiResponse({
-          rooms: [
-            {
-              id: 7,
-              movie_id: 101,
-              movie_title: "Signal Fire",
-              movie_poster: "/signal-fire.jpg",
-              owner: {
-                id: 1,
-                name: "Admin User",
-                avatar: null,
-              },
-              members: [
-                { id: 1, name: "Admin User", avatar: null },
-                { id: 2, name: "Maya Chen", avatar: null },
-                { id: 3, name: "Rowan Price", avatar: null },
-                { id: 4, name: "Luis Ortiz", avatar: null },
-                { id: 5, name: "Ava Bell", avatar: null },
-              ],
-              playback_mode: "direct",
-              is_owner: true,
-              created_at: "2026-01-01T00:00:00Z",
+    routes: {
+      "/api/watch-rooms": {
+        rooms: [
+          {
+            id: 7,
+            movie_id: 101,
+            movie_title: "Signal Fire",
+            movie_poster: "/signal-fire.jpg",
+            owner: {
+              id: 1,
+              name: "Admin User",
+              avatar: null,
             },
-          ] satisfies WatchRoomType[],
-        }));
-        return true;
-      }
-
-      if (pathname === "/api/continue-watching") {
-        await fulfillJSON(route, apiResponse({ items: continueWatchingItems }));
-        return true;
-      }
-
-      if (pathname === "/api/movies/latest") {
-        await fulfillJSON(route, apiResponse({
-          movies: [
-            {
-              id: 101,
-              title: "Signal Fire",
-              poster_path: nullableString("/signal-fire.jpg"),
-              backdrop_path: nullableString("/signal-fire-backdrop.jpg"),
-              overview: nullableString(
-                "A lighthouse keeper finds a message that was never meant to arrive.",
-              ),
-              year: nullableInt64(2026),
-            },
-            {
-              id: 102,
-              title: "Cinder Vale",
-              poster_path: nullableString("/cinder-vale.jpg"),
-              backdrop_path: nullableString(),
-              overview: nullableString(),
-              year: nullableInt64(2025),
-            },
-            {
-              id: 103,
-              title: "Mercury Harbor",
-              poster_path: nullableString(),
-              backdrop_path: nullableString(),
-              overview: nullableString(),
-              year: nullableInt64(2024),
-            },
-          ] satisfies LatestMovieType[],
-        }));
-        return true;
-      }
-
-      if (pathname === "/api/shows/latest") {
-        await fulfillJSON(route, apiResponse({
-          shows: [
-            {
-              id: 301,
-              name: "Frost Harbor",
-              poster_path: nullableString("/frost-harbor.jpg"),
-              premiere_year: nullableInt64(2026),
-            },
-            {
-              id: 302,
-              name: "Halcyon Drift",
-              poster_path: nullableString("/halcyon-drift.jpg"),
-              premiere_year: nullableInt64(2024),
-            },
-            {
-              id: 303,
-              name: "Lantern Bay",
-              poster_path: nullableString(),
-              premiere_year: nullableInt64(),
-            },
-          ] satisfies LatestShowType[],
-        }));
-        return true;
-      }
-
-      if (pathname === "/api/music/albums/latest") {
-        await fulfillJSON(route, apiResponse({
-          albums: [
-            {
-              id: 201,
-              title: "Blue Record",
-              cover: nullableString("albums/blue-record.jpg"),
-              musician: nullableString("Aurora Pines"),
-              year: nullableInt64(2026),
-            },
-            {
-              id: 202,
-              title: "Warm Static",
-              cover: nullableString(),
-              musician: nullableString("Amber Field"),
-              year: nullableInt64(2025),
-            },
-            {
-              id: 203,
-              title: "Night Transit",
-              cover: nullableString(),
-              musician: nullableString("Cedar Room"),
-              year: nullableInt64(2024),
-            },
-          ] satisfies SimpleAlbumType[],
-        }));
-        return true;
-      }
-
-      if (pathname === "/api/tmdb/movies/in-theaters") {
-        await fulfillJSON(route, apiResponse({
-          movies: [
-            northbound,
-            theaterMovie(302, "Glass Harbor", "/glass-harbor.jpg", 6.2, "2026-05-16"),
-            theaterMovie(303, "Red Echo", "", 4.8, "2026-04-08"),
-          ],
-        }));
-        return true;
-      }
-
+            members: [
+              { id: 1, name: "Admin User", avatar: null },
+              { id: 2, name: "Maya Chen", avatar: null },
+              { id: 3, name: "Rowan Price", avatar: null },
+              { id: 4, name: "Luis Ortiz", avatar: null },
+              { id: 5, name: "Ava Bell", avatar: null },
+            ],
+            playback_mode: "direct",
+            is_owner: true,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ] satisfies WatchRoomType[],
+      },
+      "/api/continue-watching": { items: continueWatchingItems },
+      "/api/movies/latest": {
+        movies: [
+          {
+            id: 101,
+            title: "Signal Fire",
+            poster_path: nullableString("/signal-fire.jpg"),
+            backdrop_path: nullableString("/signal-fire-backdrop.jpg"),
+            overview: nullableString(
+              "A lighthouse keeper finds a message that was never meant to arrive.",
+            ),
+            year: nullableInt64(2026),
+          },
+          {
+            id: 102,
+            title: "Cinder Vale",
+            poster_path: nullableString("/cinder-vale.jpg"),
+            backdrop_path: nullableString(),
+            overview: nullableString(),
+            year: nullableInt64(2025),
+          },
+          {
+            id: 103,
+            title: "Mercury Harbor",
+            poster_path: nullableString(),
+            backdrop_path: nullableString(),
+            overview: nullableString(),
+            year: nullableInt64(2024),
+          },
+        ] satisfies LatestMovieType[],
+      },
+      "/api/shows/latest": {
+        shows: [
+          {
+            id: 301,
+            name: "Frost Harbor",
+            poster_path: nullableString("/frost-harbor.jpg"),
+            premiere_year: nullableInt64(2026),
+          },
+          {
+            id: 302,
+            name: "Halcyon Drift",
+            poster_path: nullableString("/halcyon-drift.jpg"),
+            premiere_year: nullableInt64(2024),
+          },
+          {
+            id: 303,
+            name: "Lantern Bay",
+            poster_path: nullableString(),
+            premiere_year: nullableInt64(),
+          },
+        ] satisfies LatestShowType[],
+      },
+      "/api/music/albums/latest": {
+        albums: [
+          {
+            id: 201,
+            title: "Blue Record",
+            cover: nullableString("albums/blue-record.jpg"),
+            musician: nullableString("Aurora Pines"),
+            year: nullableInt64(2026),
+          },
+          {
+            id: 202,
+            title: "Warm Static",
+            cover: nullableString(),
+            musician: nullableString("Amber Field"),
+            year: nullableInt64(2025),
+          },
+          {
+            id: 203,
+            title: "Night Transit",
+            cover: nullableString(),
+            musician: nullableString("Cedar Room"),
+            year: nullableInt64(2024),
+          },
+        ] satisfies SimpleAlbumType[],
+      },
+      "/api/tmdb/movies/in-theaters": {
+        movies: [
+          northbound,
+          theaterMovie(302, "Glass Harbor", "/glass-harbor.jpg", 6.2, "2026-05-16"),
+          theaterMovie(303, "Red Echo", "", 4.8, "2026-04-08"),
+        ],
+      },
       // The in-theaters details page reads TMDB, not the library.
-      if (pathname === `/api/tmdb/movies/${northbound.id}`) {
-        await fulfillJSON(route, apiResponse({ movie: northboundDetails }));
-        return true;
-      }
-
-      return false;
+      [`/api/tmdb/movies/${northbound.id}`]: { movie: northboundDetails },
     },
   });
 }

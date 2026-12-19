@@ -106,7 +106,7 @@ function libraryMovieTechnicalDetails(
   };
 }
 
-const noWatchProgress: WatchProgressType = {
+export const noWatchProgress: WatchProgressType = {
   progress_sec: null,
   duration_sec: null,
   watched: false,

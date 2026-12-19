@@ -8,13 +8,12 @@ import {
 } from "../src/lib/constants";
 import { VIEWPORTS, expectNoOverflowingElements } from "./e2e-layout";
 import {
-  apiResponse,
   expectApiRequest,
-  fulfillJSON,
   nullableInt64,
   nullableString,
+  pagedList,
 } from "./e2e-api";
-import { mockApi } from "./e2e-mock-api";
+import { fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import {
   playlistSummary,
   simpleAlbum,
@@ -76,74 +75,35 @@ async function mockMusicApi(page: Page) {
 
   await mockApi(page, {
     user: { is_admin: true },
-    handle: async ({ route, url }) => {
-      if (url.pathname === "/api/music/stats") {
-        await fulfillJSON(route, apiResponse({
-          total_albums: 3,
-          total_tracks: TOTAL_TRACKS,
-          total_musicians: 1,
-        }));
-        return true;
-      }
-
+    routes: {
+      "/api/music/stats": {
+        total_albums: 3,
+        total_tracks: TOTAL_TRACKS,
+        total_musicians: 1,
+      },
       // The library menu's request items read these on every tab.
-      if (url.pathname === "/api/spotify/status" || url.pathname === "/api/music/album-search/status") {
-        await fulfillJSON(route, apiResponse({ available: false }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/albums") {
+      "/api/spotify/status": { available: false },
+      "/api/music/album-search/status": { available: false },
+      "/api/music/albums": ({ url }) => {
         const albumPage = Number(url.searchParams.get("page") ?? "1");
         const perPage = Number(
           url.searchParams.get("per_page") ?? String(ALBUMS_PER_PAGE),
         );
         albumRequests.push(url);
 
-        await fulfillJSON(route, apiResponse({
+        return {
           albums: albumPage === 2 ? [pageTwoAlbum] : [mockAlbum, coverlessAlbum],
           total: 3,
           page: albumPage,
           per_page: perPage,
           total_pages: 2,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/musicians") {
-        await fulfillJSON(route, apiResponse({
-          musicians: [mockMusician],
-          total: 1,
-          page: 1,
-          per_page: MUSICIANS_PER_PAGE,
-          total_pages: 1,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/playlists") {
-        await fulfillJSON(route, apiResponse({
-          playlists: [mockPlaylist],
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [] }));
-        return true;
-      }
-
-      // A started queue loads its track; the stream itself is irrelevant here,
-      // it just must not count as an unexpected request.
-      if (/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname)) {
-        await route.fulfill({
-          status: 200,
-          contentType: "audio/flac",
-          body: Buffer.alloc(0),
-        });
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks") {
+        };
+      },
+      "/api/music/musicians": ({ url }) =>
+        pagedList(url, "musicians", [mockMusician], { total: 1, perPage: MUSICIANS_PER_PAGE }),
+      "/api/music/playlists": { playlists: [mockPlaylist] },
+      "/api/music/tracks/liked-ids": { liked_track_ids: [] },
+      "/api/music/tracks": ({ url }) => {
         const limit = Number(
           url.searchParams.get("limit") ?? String(TRACKS_INFINITE_PAGE_SIZE),
         );
@@ -151,18 +111,17 @@ async function mockMusicApi(page: Page) {
         const trackCount = Math.max(0, Math.min(limit, TOTAL_TRACKS - offset));
         trackOffsets.push(offset);
 
-        await fulfillJSON(route, apiResponse({
+        return {
           tracks: Array.from({ length: trackCount }, (_, index) => track(offset + index + 1)),
           total: TOTAL_TRACKS,
           offset,
           limit,
           has_more: offset + limit < TOTAL_TRACKS,
-        }));
-        return true;
-      }
-
-      return false;
+        };
+      },
     },
+    // A started queue loads its track.
+    handle: fulfillEmptyTrackStream,
   });
 
   return { trackOffsets, albumRequests };
