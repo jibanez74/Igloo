@@ -123,13 +123,17 @@ func (r *readFailures) Write(p []byte) (int, error) {
 // writes a message logged without its line end and the next one on the same
 // line, the second with no context of its own, so one of these can follow a
 // decoder's text: "[hevc @ ...] Invalid value for log2_min_tb_sizeFile ended
-// prematurely at pos. 13332".
+// prematurely at pos. 13332". A decoder that ran out of memory skipped what it
+// was decoding, which a later read can bring back: "[sist#0:0/webvtt @ ...]
+// Error decoding subtitles: Cannot allocate memory" (ENOMEM's text on Linux
+// and macOS).
 var readFailurePhrases = [][]byte{
 	[]byte("File ended prematurely"),
 	[]byte("Read error"),
 	[]byte("Error during demuxing"),
 	[]byte("invalid as first byte of an EBML number"),
 	[]byte("partial file"),
+	[]byte("Cannot allocate memory"),
 }
 
 func (r *readFailures) take(line []byte) {

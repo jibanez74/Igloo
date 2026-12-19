@@ -247,24 +247,49 @@ func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
 }
 
 // A lookup names copies from a stat taken before the cache lock, so a copy set
-// aside under another name may be the one of a source replaced meanwhile. It is
-// left for invalidation and the sweep to remove.
-func TestSubtitleTrackLookup_LeavesCopiesSetAsideUnderAnotherName(t *testing.T) {
-	app := setupTestApp(t)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	ref := testTrackRef(movieID, sourcePath)
-	cachePath := expectedCachePath(t, app, ref)
-	otherVersion := filepath.Join(filepath.Dir(cachePath),
-		fmt.Sprintf("%d-1-1-1-1-1.mkv%s", testSubtitleStreamIndex, subtitleTrackCutShortExt))
-	writeCachedTrack(t, otherVersion, time.Now())
+// aside under another name since then may be the one of a source replaced
+// meanwhile, and is left. One set aside well before it is of a source the
+// lookup no longer finds, and goes as a stale kept copy does.
+func TestSubtitleTrackLookup_PrunesOnlyCopiesSetAsideBeforeIt(t *testing.T) {
+	tests := []struct {
+		name      string
+		setAside  time.Time
+		wantFound bool
+	}{
+		{name: "set aside after the lookup's stat", setAside: time.Now().Add(time.Hour), wantFound: true},
+		{name: "set aside within the margin before it", setAside: time.Now().Add(-subtitleTrackSetAsideMargin / 2), wantFound: true},
+		{name: "set aside before it", setAside: time.Now().Add(-2 * subtitleTrackSetAsideMargin), wantFound: false},
+	}
 
-	kept := app.cachedSubtitleTrack(ref)
-	convertible := app.convertibleSubtitleTrack(ref)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+			ref := testTrackRef(movieID, sourcePath)
+			cachePath := expectedCachePath(t, app, ref)
+			otherVersion := filepath.Join(filepath.Dir(cachePath),
+				fmt.Sprintf("%d-1-1-1-1-1.mkv%s", testSubtitleStreamIndex, subtitleTrackCutShortExt))
+			writeCachedTrack(t, otherVersion, tt.setAside)
+			otherStream := filepath.Join(filepath.Dir(cachePath), "9-1-1-1-1-1.mkv"+subtitleTrackCutShortExt)
+			writeCachedTrack(t, otherStream, tt.setAside)
+			webVTTRef := ref
+			webVTTRef.AsWebVTT = true
 
-	must.Eq(t, "kept copy", kept, "")
-	must.Eq(t, "convertible copy", convertible, "")
-	_, err := os.Stat(otherVersion)
-	must.NoErr(t, err, "the copy set aside under another name was removed")
+			webVTT := app.cachedSubtitleTrack(webVTTRef)
+			_, err := os.Stat(otherVersion)
+			must.NoErr(t, err, "a lookup of kept WebVTT removed a Matroska copy set aside")
+			kept := app.cachedSubtitleTrack(ref)
+			convertible := app.convertibleSubtitleTrack(ref)
+
+			must.Eq(t, "kept WebVTT", webVTT, "")
+			must.Eq(t, "kept copy", kept, "")
+			must.Eq(t, "convertible copy", convertible, "")
+			_, err = os.Stat(otherVersion)
+			must.Eq(t, "copy set aside under another name still there", err == nil, tt.wantFound)
+			_, err = os.Stat(otherStream)
+			must.NoErr(t, err, "another stream's copy set aside was removed")
+		})
+	}
 }
 
 // The scanner tells such a source apart by its status-change time and inode,
@@ -1626,29 +1651,41 @@ type loggedRead struct {
 
 // loggedReadsFFmpeg answers each read of a media file, for a Matroska copy or
 // for WebVTT, with the next of reads. during, when set, runs while a Matroska
-// copy is read, with the read's number from 0.
+// copy is read, with the read's number from 0. When failure is set, a read
+// past reads fails with it.
 type loggedReadsFFmpeg struct {
 	*fakeFFmpeg
-	reads  []loggedRead
-	during func(read int)
-	calls  atomic.Int32
+	reads   []loggedRead
+	failure error
+	during  func(read int)
+	calls   atomic.Int32
 }
 
-func (f *loggedReadsFFmpeg) next() loggedRead {
+func (f *loggedReadsFFmpeg) next() (loggedRead, error) {
 	read := int(f.calls.Add(1) - 1)
 	if f.during != nil {
 		f.during(read)
 	}
-	return f.reads[read]
+	failed := f.failure != nil && read >= len(f.reads)
+	if failed {
+		return loggedRead{}, f.failure
+	}
+	return f.reads[read], nil
 }
 
 func (f *loggedReadsFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
-	read := f.next()
+	read, err := f.next()
+	if err != nil {
+		return nil, "", err
+	}
 	return []byte(read.output), read.diagnostics, nil
 }
 
 func (f *loggedReadsFFmpeg) ExtractSubtitleMatroska(_ context.Context, params ffmpeg.SubtitleExtractParams) (string, error) {
-	read := f.next()
+	read, err := f.next()
+	if err != nil {
+		return "", err
+	}
 	return read.diagnostics, os.WriteFile(params.OutputPath, []byte(read.output), 0o644)
 }
 
@@ -2030,6 +2067,36 @@ func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 
 	must.Eq(t, "reads of the media file after a scheduled copy", len(fake.ExtractTrackCalls()), 2)
 	must.Eq(t, "conversions of the copy after a scheduled copy", len(fake.CachedSubtitleCalls()), 1)
+}
+
+// The copy's file time says when it was set aside, not when FFmpeg last wrote
+// it: a lookup that began before then must not take it for one set aside long
+// before the source it found.
+func TestCopySubtitleTrack_MarksACopySetAsideWithWhenItWas(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	longAgo := time.Now().Add(-time.Hour)
+	fake := &fakeFFmpeg{
+		extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
+			err := copyingTracks(ctx, params)
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(params.OutputPath, longAgo, longAgo)
+		},
+		extractTrackDiagnostics: "File ended prematurely",
+	}
+	app.FFmpeg = fake
+	ref := testTrackRef(movieID, sourcePath)
+
+	_, err := app.copySubtitleTrack(resolvedNow(app, ref))
+	must.NoErr(t, err, "copy")
+
+	setAside, err := os.Stat(expectedCachePath(t, app, ref) + subtitleTrackCutShortExt)
+	must.NoErr(t, err, "copy set aside")
+	if time.Since(setAside.ModTime()) > time.Minute {
+		t.Fatalf("copy set aside at %v, want about now", setAside.ModTime())
+	}
 }
 
 // A read that gave less than one before it has lost cues the file can give.

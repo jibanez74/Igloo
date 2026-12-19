@@ -200,44 +200,203 @@ func TestGenerationCacheResolveAtHitSkipsTheFillAndRenews(t *testing.T) {
 	}
 }
 
-// A fill that says its value must not outlive the TTL keeps the expiry its
-// publish set through every hit, until a fill that may be renewed replaces it.
-func TestGenerationCacheResolveAtKeepsTheExpiryOfAFillThatMayNotBeRenewed(t *testing.T) {
+// As if d had passed with no read of the entry: neither its freshness nor
+// its retention renewed.
+func ageFixedLife[T any](t *testing.T, c *generationCache[T], key string, d time.Duration) {
+	t.Helper()
+	cached, expiration, found := c.entries.GetWithExpiration(key)
+	must.Eq(t, "cached", found, true)
+	entry, isFixedLife := cached.(*fixedLifeEntry[T])
+	must.Eq(t, "fixed-life entry", isFixedLife, true)
+	entry.freshUntil = entry.freshUntil.Add(-d)
+	retention := time.Until(expiration.Add(-d))
+	if retention <= 0 {
+		c.entries.Delete(key)
+		return
+	}
+	c.entries.Set(key, entry, retention)
+}
+
+// A fill that says its value must not be served past the TTL is a miss once
+// its TTL from publish is over, however often it was read, until a fill that
+// may be renewed replaces it. It is kept, read or not, for another TTL.
+func TestGenerationCacheResolveAtServesAFillThatMayNotBeRenewedForItsTTL(t *testing.T) {
 	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
 	fill := func(value string, renewable bool) func() (string, bool, error) {
 		return func() (string, bool, error) { return value, renewable, nil }
 	}
-	expiresIn := func() time.Duration {
-		t.Helper()
-		_, expiration, found := c.entries.GetWithExpiration("key")
-		must.Eq(t, "cached", found, true)
-		return time.Until(expiration)
-	}
-
-	// As if the hour were nearly over when the next hit comes.
-	shortenExpiry := func(c *generationCache[string], key string) {
-		cached, found := c.entries.Get(key)
-		must.Eq(t, "cached", found, true)
-		c.entries.Set(key, cached, time.Minute)
-	}
 
 	_, err := c.resolveAt(c.snapshot(), "key", fill("partial", false))
 	must.NoErr(t, err, "resolveAt")
-	shortenExpiry(c, "key")
 	hit, isHit := c.getAt(c.snapshot(), "key")
 	must.Eq(t, "hit", hit, "partial")
 	must.Eq(t, "is a hit", isHit, true)
-	if expiresIn() > 2*time.Minute {
-		t.Errorf("a hit renewed an entry its fill said may not be: expires in %s", expiresIn())
-	}
 
-	c.entries.Delete("key")
+	ageFixedLife(t, c, "key", time.Hour+time.Minute)
+	hit, isHit = c.getAt(c.snapshot(), "key")
+	must.Eq(t, "hit past the TTL", hit, "")
+	must.Eq(t, "is a hit past the TTL", isHit, false)
+	_, found := c.entries.Get("key")
+	must.Eq(t, "kept past the TTL with no read", found, true)
+
+	ageFixedLife(t, c, "key", time.Hour)
+	_, found = c.entries.Get("key")
+	must.Eq(t, "kept a TTL past the TTL", found, false)
+
 	_, err = c.resolveAt(c.snapshot(), "key", fill("whole", true))
 	must.NoErr(t, err, "resolveAt")
-	shortenExpiry(c, "key")
-	c.getAt(c.snapshot(), "key")
-	if expiresIn() < 30*time.Minute {
-		t.Errorf("a hit did not renew an entry its fill said may be: expires in %s", expiresIn())
+	hit, isHit = c.getAt(c.snapshot(), "key")
+	must.Eq(t, "hit after a renewable fill", hit, "whole")
+	must.Eq(t, "is a hit after a renewable fill", isHit, true)
+}
+
+// A refresh that fails answers with the value it was to replace, which is
+// served for another TTL, rather than failing every request until one works.
+func TestGenerationCacheFailedRefreshOfAFixedLifeEntryServesItAgain(t *testing.T) {
+	failed := errors.New("ffmpeg timed out")
+	failing := func() (string, bool, error) { return "", false, failed }
+	tests := []struct {
+		name string
+		// Runs during the failing fill.
+		meanwhile func(t *testing.T, c *generationCache[string])
+		want      string
+		wantHit   string
+		// Answered without the fill's error.
+		wantNoErr bool
+	}{
+		{name: "nothing else happened", meanwhile: func(*testing.T, *generationCache[string]) {}, want: "partial", wantHit: "partial"},
+		{
+			name:      "an invalidation",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) { c.invalidate("key") },
+		},
+		{
+			name:      "another key's invalidation",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) { c.invalidate("other") },
+		},
+		{
+			name: "the read outlasting the entry's retention",
+			meanwhile: func(t *testing.T, c *generationCache[string]) {
+				_, expiration, found := c.entries.GetWithExpiration("key")
+				must.Eq(t, "kept while the read runs", found, true)
+				must.Eq(t, "kept however long the read runs", expiration.IsZero(), true)
+			},
+			want: "partial", wantHit: "partial",
+		},
+		{
+			name: "another fill published",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) {
+				_, _ = c.fillAt(c.snapshot(), "key", func() (string, bool, error) { return "whole", true, nil })
+			},
+			want: "whole", wantHit: "whole", wantNoErr: true,
+		},
+		{
+			name: "another fill failed and served it again",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) {
+				_, _ = c.fillAt(c.snapshot(), "key", failing)
+			},
+			want: "partial", wantHit: "partial", wantNoErr: true,
+		},
+		{
+			name: "another fill published, which expired since",
+			meanwhile: func(_ *testing.T, c *generationCache[string]) {
+				_, _ = c.fillAt(c.snapshot(), "key", func() (string, bool, error) { return "whole", true, nil })
+				c.entries.Delete("key")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+			_, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) { return "partial", false, nil })
+			must.NoErr(t, err, "resolveAt")
+			ageFixedLife(t, c, "key", time.Hour+time.Minute)
+
+			gen := c.snapshot()
+			resolved, err := c.resolveAt(gen, "key", func() (string, bool, error) {
+				tt.meanwhile(t, c)
+				return failing()
+			})
+
+			must.Eq(t, "error", errors.Is(err, failed), !tt.wantNoErr)
+			must.Eq(t, "answered with", resolved, tt.want)
+			hit, _ := c.getAt(c.snapshot(), "key")
+			must.Eq(t, "served after", hit, tt.wantHit)
+		})
+	}
+
+	t.Run("no entry before", func(t *testing.T) {
+		c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+		resolved, err := c.resolveAt(c.snapshot(), "key", failing)
+		must.Eq(t, "error", errors.Is(err, failed), true)
+		must.Eq(t, "answered with", resolved, "")
+	})
+}
+
+// A refresh that an invalidation keeps out leaves the entry pinned while a
+// refresh started after that invalidation still runs, so that one's failure
+// can answer with it.
+func TestGenerationCacheRefreshKeptOutLeavesTheEntryPinnedForAnother(t *testing.T) {
+	failed := errors.New("ffmpeg timed out")
+	c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+	_, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) { return "partial", false, nil })
+	must.NoErr(t, err, "resolveAt")
+	ageFixedLife(t, c, "key", time.Hour+time.Minute)
+
+	// fill runs in its own goroutine, and fails once released.
+	refresh := func(gen uint64) (release chan struct{}, done chan error) {
+		started := make(chan struct{})
+		release, done = make(chan struct{}), make(chan error, 1)
+		go func() {
+			_, err := c.fillAt(gen, "key", func() (string, bool, error) {
+				close(started)
+				<-release
+				return "", false, failed
+			})
+			done <- err
+		}()
+		<-started
+		return release, done
+	}
+
+	releaseOld, oldDone := refresh(c.snapshot())
+	c.invalidate("other")
+	releaseNew, newDone := refresh(c.snapshot())
+
+	close(releaseOld)
+	<-oldDone
+	_, expiration, found := c.entries.GetWithExpiration("key")
+	must.Eq(t, "kept", found, true)
+	must.Eq(t, "still pinned", expiration.IsZero(), true)
+
+	close(releaseNew)
+	must.Eq(t, "error", errors.Is(<-newDone, failed), true)
+	hit, _ := c.getAt(c.snapshot(), "key")
+	must.Eq(t, "served after", hit, "partial")
+}
+
+// A refresh that an invalidation keeps out gives the entry it was to replace
+// back the retention its publish set.
+func TestGenerationCacheRefreshKeptOutUnpinsTheEntry(t *testing.T) {
+	for _, fillErr := range []error{nil, errors.New("ffmpeg timed out")} {
+		c := newSlidingGenerationCache[string](time.Hour, time.Hour)
+		_, err := c.resolveAt(c.snapshot(), "key", func() (string, bool, error) { return "partial", false, nil })
+		must.NoErr(t, err, "resolveAt")
+		ageFixedLife(t, c, "key", time.Hour+time.Minute)
+
+		_, _ = c.resolveAt(c.snapshot(), "key", func() (string, bool, error) {
+			c.invalidate("other")
+			return "whole", true, fillErr
+		})
+
+		cached, expiration, found := c.entries.GetWithExpiration("key")
+		must.Eq(t, "kept", found, true)
+		entry, isFixedLife := cached.(*fixedLifeEntry[string])
+		must.Eq(t, "the entry it was to replace", isFixedLife && entry.value == "partial", true)
+		retention := time.Until(expiration)
+		if retention <= 0 || retention > time.Hour {
+			t.Errorf("fill error %v: retention %s, want the hour left of its publish's", fillErr, retention)
+		}
 	}
 }
 
