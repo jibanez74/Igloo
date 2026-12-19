@@ -49,6 +49,7 @@ function videoState(page: Page) {
     currentTime: video.currentTime,
     muted: video.muted,
     volume: video.volume,
+    seeking: video.seeking,
   }));
 }
 
@@ -62,7 +63,14 @@ for (const { label, media, playPath } of players) {
       await page.route(`**${mediaApiPath(media)}/stream*`, async route => {
         const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
         const start = range ? Number(range[1]) : 0;
-        const end = range?.[2] ? Number(range[2]) : clip.length - 1;
+        const end = Math.min(range?.[2] ? Number(range[2]) : clip.length - 1, clip.length - 1);
+        if (start > end) {
+          await route.fulfill({
+            status: 416,
+            headers: { "Content-Range": `bytes */${clip.length}` },
+          });
+          return;
+        }
         await route.fulfill({
           status: range ? 206 : 200,
           contentType: "video/mp4",
@@ -87,8 +95,11 @@ for (const { label, media, playPath } of players) {
       await openPlayer(page);
       expect((await videoState(page)).paused).toBe(true);
 
+      const before = (await videoState(page)).currentTime;
       await page.keyboard.press("Space");
-      await expect.poll(async () => (await videoState(page)).paused).toBe(false);
+      // Playing, not just unpaused: the media clock moves.
+      await expect.poll(async () => (await videoState(page)).currentTime).toBeGreaterThan(before);
+      expect((await videoState(page)).paused).toBe(false);
       await expect(page.getByRole("button", { name: "Pause (Space or K)" })).toBeVisible();
 
       await page.keyboard.press("k");
@@ -99,14 +110,21 @@ for (const { label, media, playPath } of players) {
     test("Right/L and Left/J seek ten seconds", async ({ page }) => {
       await openPlayer(page);
 
+      // Each back step starts at 20, so a jump to the start cannot pass.
       for (const [key, seconds] of [
         ["ArrowRight", 10],
         ["l", 20],
+        ["j", 10],
+        ["l", 20],
         ["ArrowLeft", 10],
-        ["j", 0],
       ] as const) {
         await page.keyboard.press(key);
-        await expect.poll(async () => (await videoState(page)).currentTime, key).toBe(seconds);
+        await expect
+          .poll(async () => {
+            const { currentTime, seeking } = await videoState(page);
+            return { currentTime, seeking };
+          }, key)
+          .toEqual({ currentTime: seconds, seeking: false });
       }
     });
 
@@ -127,9 +145,12 @@ for (const { label, media, playPath } of players) {
 
       await page.keyboard.press("ArrowDown");
       await expect.poll(async () => (await videoState(page)).volume).toBeCloseTo(0.9);
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(async () => (await videoState(page)).volume).toBeCloseTo(0.8);
 
+      // Below the ceiling, so an oversized step would show.
       await page.keyboard.press("ArrowUp");
-      await expect.poll(async () => (await videoState(page)).volume).toBeCloseTo(1);
+      await expect.poll(async () => (await videoState(page)).volume).toBeCloseTo(0.9);
     });
 
     test("F enters and leaves fullscreen", async ({ page }) => {

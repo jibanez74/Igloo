@@ -427,12 +427,14 @@ test("Request Movie searches TMDB and sends the picked movie to the admin queue"
   await page.getByRole("menuitem", { name: "Request Movie" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Request Movie" });
-  await dialog.getByLabel("Title").fill("Coherence");
-  await dialog.getByLabel("Year").fill("2013");
+  // Neither matches the pick, so the request below must take its title and
+  // year from the chosen result, not from the form.
+  await dialog.getByLabel("Title").fill("Coher");
+  await dialog.getByLabel("Year").fill("2014");
   await dialog.getByRole("button", { name: "Search TMDB" }).click();
 
   await expect(dialog.getByText("2 results found")).toBeVisible();
-  expect(tmdbSearchRequests).toEqual([{ title: "Coherence", year: 2013 }]);
+  expect(tmdbSearchRequests).toEqual([{ title: "Coher", year: 2014 }]);
   // The radio itself is visually hidden: the card is what a pointer picks.
   await dialog.getByText("TMDB ID: 220289").click();
   await expect(dialog.getByRole("radio", { name: /^Coherence/ })).toBeChecked();
