@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { format } from "node:util";
-import { afterAll, afterEach, beforeEach, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, onTestFinished, vi } from "vitest";
 import { trackTimers } from "./helpers/leftover-timers";
 
 // Route and dialog tests await React.lazy chunks whose first import pays a cold
@@ -35,10 +35,15 @@ function failOnViolations(when: string) {
   if (found.length > 0) throw new Error(`${when}:\n${found.join("\n\n")}`);
 }
 
-// Output that lands after a test's own check (an onTestFinished callback, a
-// late promise) fails the next test, saying where it came from.
+// Output that lands between tests (a late promise) belongs to no test; the
+// file fails for it once its tests are done.
+const betweenTests: string[] = [];
 beforeEach(() => {
-  failOnViolations("After the previous test finished");
+  betweenTests.push(...violations.splice(0));
+  // Registered first, so it runs after the test's own onTestFinished callbacks.
+  onTestFinished(() => {
+    failOnViolations("During this test");
+  });
 });
 
 // Runs after each file's own afterEach hooks.
@@ -48,7 +53,6 @@ afterEach(() => {
   vi.clearAllMocks();
   // The music player keeps its volume here, so a mute must not outlive its test.
   window.localStorage.clear();
-  failOnViolations("During this test");
 });
 
 // A timer still pending when a file ends must not fire after vitest has
@@ -56,7 +60,10 @@ afterEach(() => {
 const timers = trackTimers();
 afterAll(() => {
   timers.clearLeftovers();
-  failOnViolations("After the file's last test finished");
+  betweenTests.push(...violations.splice(0));
+  if (betweenTests.length > 0) {
+    throw new Error(`Between this file's tests:\n${betweenTests.join("\n\n")}`);
+  }
 });
 
 // jsdom implements none of the following, so each is a stub rather than a

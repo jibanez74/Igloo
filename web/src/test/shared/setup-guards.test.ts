@@ -23,11 +23,9 @@ describe("test setup guards", () => {
     await fetchAtImport("/api/setup-guards-probe").catch(() => {});
   });
 
-  it("leave output after a test's own check to the next test", () => {
+  it.fails("fail a test whose own onTestFinished callback logs", () => {
     onTestFinished(() => {
       console.error("setup-guards probe: this late error is expected");
     });
   });
-
-  it.fails("fail the test after output that landed between tests", () => {});
 });
