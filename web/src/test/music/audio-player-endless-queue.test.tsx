@@ -8,8 +8,8 @@ import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { getShuffleTracks, getTracksPaginated } from "@/lib/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import type { TrackListItemType } from "@/types/music";
 import { stubMediaElement } from "../helpers/dom";
+import { playAllPage, shufflePage } from "../helpers/music";
 
 vi.mock("@/lib/api", () => ({
   getShuffleTracks: vi.fn(),
@@ -23,22 +23,6 @@ vi.mock("@/lib/api", () => ({
 }));
 
 const BATCH_SIZE = 10;
-
-function rawTrack(id: number): TrackListItemType {
-  return {
-    id,
-    title: `Song ${id}`,
-    duration: 100,
-    codec: "flac",
-    mime_type: "audio/flac",
-    bit_rate: 900000,
-    album_id: { Int64: id, Valid: true },
-    album_title: { String: "", Valid: false },
-    album_cover: { String: "", Valid: false },
-    musician_id: { Int64: id, Valid: true },
-    musician_name: { String: "The Band", Valid: true },
-  };
-}
 
 // The queue is never published as a context, so these assertions read the
 // player's own UI: the "Track N of M" counter and the track title heading.
@@ -65,12 +49,9 @@ describe("endless shuffle queue", () => {
     stubMediaElement();
 
     let nextId = 1;
-    vi.mocked(getShuffleTracks).mockImplementation(async () => ({
-      error: false as const,
-      data: {
-        tracks: Array.from({ length: BATCH_SIZE }, () => rawTrack(nextId++)),
-      },
-    }));
+    vi.mocked(getShuffleTracks).mockImplementation(async () =>
+      shufflePage(Array.from({ length: BATCH_SIZE }, () => nextId++)),
+    );
   });
 
   // Regression guard for the now-playing context split: queue appends must not
@@ -81,12 +62,7 @@ describe("endless shuffle queue", () => {
     const pendingBatches: Array<() => void> = [];
     let fetchCalls = 0;
     let nextId = 1;
-    const makeBatch = () => ({
-      error: false as const,
-      data: {
-        tracks: Array.from({ length: BATCH_SIZE }, () => rawTrack(nextId++)),
-      },
-    });
+    const makeBatch = () => shufflePage(Array.from({ length: BATCH_SIZE }, () => nextId++));
     vi.mocked(getShuffleTracks).mockImplementation(() => {
       fetchCalls++;
       if (fetchCalls === 1) return Promise.resolve(makeBatch());
@@ -159,10 +135,7 @@ describe("endless shuffle queue on an exhausted library", () => {
           .filter(id => !excluded.has(id))
           .slice(0, limit);
 
-        return {
-          error: false as const,
-          data: { tracks: available.map(rawTrack) },
-        };
+        return shufflePage(available);
       },
     );
   }
@@ -238,22 +211,6 @@ describe("a pending Shuffle all / Play all", () => {
       </>
     );
   }
-
-  const shufflePage = (ids: number[]) => ({
-    error: false as const,
-    data: { tracks: ids.map(rawTrack) },
-  });
-
-  const playAllPage = (ids: number[]) => ({
-    error: false as const,
-    data: {
-      tracks: ids.map(rawTrack),
-      total: ids.length,
-      offset: 0,
-      limit: BATCH_SIZE,
-      has_more: false,
-    },
-  });
 
   const range = (from: number, count: number) =>
     Array.from({ length: count }, (_, index) => from + index);

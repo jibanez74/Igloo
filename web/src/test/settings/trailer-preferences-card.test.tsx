@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import TrailerPreferencesCard from "@/components/settings/TrailerPreferencesCard";
 import { BUSY_CONTROL_CLASS, LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
+import type { ApiSuccessType } from "@/types/api";
 import type { TrailerPreferencesData } from "@/types/playback";
 import { mutationSettled, renderAcrossSessions } from "../helpers/session";
 import { renderWithQueryClient } from "../helpers/render";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 const getTrailerPreferencesMock = vi.fn();
 const updateTrailerPreferencesMock = vi.fn();
@@ -35,22 +37,15 @@ const defaults: TrailerPreferencesData = {
   source: "both",
 };
 
-function success(data: TrailerPreferencesData) {
-  return { error: false as const, data };
-}
-
 function toggle() {
   return screen.getByRole("switch", { name: "Play trailers before movies" });
 }
 
 beforeEach(() => {
-  getTrailerPreferencesMock.mockResolvedValue(success(defaults));
-  getTmdbStatusMock.mockResolvedValue({
-    error: false,
-    data: { available: true },
-  });
+  getTrailerPreferencesMock.mockResolvedValue(apiSuccess(defaults));
+  getTmdbStatusMock.mockResolvedValue(apiSuccess({ available: true }));
   updateTrailerPreferencesMock.mockImplementation(
-    async (prefs: TrailerPreferencesData) => success(prefs),
+    async (prefs: TrailerPreferencesData) => apiSuccess(prefs),
   );
 });
 
@@ -101,7 +96,7 @@ describe("TrailerPreferencesCard", () => {
   // The switch used to be disabled for the length of every save, which
   // dropped keyboard focus in Chromium each time it was toggled.
   it("keeps focus on the switch while its save is in flight", async () => {
-    let finish: (value: ReturnType<typeof success>) => void = () => {};
+    let finish: (value: ApiSuccessType<TrailerPreferencesData>) => void = () => {};
     updateTrailerPreferencesMock.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -127,7 +122,7 @@ describe("TrailerPreferencesCard", () => {
     await user.keyboard(" ");
     expect(updateTrailerPreferencesMock).toHaveBeenCalledTimes(1);
 
-    finish(success({ ...defaults, enabled: true }));
+    finish(apiSuccess({ ...defaults, enabled: true }));
     await waitFor(() => expect(toggle()).not.toHaveAttribute("aria-disabled"));
     expect(toggle()).toHaveFocus();
     expect(toggle()).not.toHaveClass(BUSY_CONTROL_CLASS.split(" ")[0]);
@@ -138,7 +133,7 @@ describe("TrailerPreferencesCard", () => {
   // for the length of the save, the trigger could not take it (Firefox, on
   // any save slower than the list's closing).
   it("keeps both selects focusable while a save is in flight", async () => {
-    let finish: (value: ReturnType<typeof success>) => void = () => {};
+    let finish: (value: ApiSuccessType<TrailerPreferencesData>) => void = () => {};
     updateTrailerPreferencesMock.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -171,7 +166,7 @@ describe("TrailerPreferencesCard", () => {
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(updateTrailerPreferencesMock).toHaveBeenCalledTimes(1);
 
-    finish(success({ ...defaults, enabled: true }));
+    finish(apiSuccess({ ...defaults, enabled: true }));
     await waitFor(() =>
       expect(selects()[0]).not.toHaveAttribute("aria-disabled"),
     );
@@ -183,10 +178,9 @@ describe("TrailerPreferencesCard", () => {
     // a "saved" message, had one been scheduled, would be spoken by then.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    updateTrailerPreferencesMock.mockResolvedValue({
-      error: true,
-      message: "trailer count must be between 1 and 5",
-    });
+    updateTrailerPreferencesMock.mockResolvedValue(
+      apiFailure("trailer count must be between 1 and 5"),
+    );
     renderWithQueryClient(<TrailerPreferencesCard />);
     await screen.findByRole("switch");
 
@@ -195,10 +189,7 @@ describe("TrailerPreferencesCard", () => {
     await waitFor(() =>
       expect(showActionFailedMock).toHaveBeenCalledWith(
         "save trailer preferences",
-        expect.objectContaining({
-          error: true,
-          message: "trailer count must be between 1 and 5",
-        }),
+        expect.objectContaining(apiFailure("trailer count must be between 1 and 5")),
       ),
     );
     expect(toggle()).toHaveAttribute("aria-checked", "false");
@@ -209,10 +200,7 @@ describe("TrailerPreferencesCard", () => {
   });
 
   it("explains that theaters trailers fall back to the library without TMDB", async () => {
-    getTmdbStatusMock.mockResolvedValue({
-      error: false,
-      data: { available: false },
-    });
+    getTmdbStatusMock.mockResolvedValue(apiSuccess({ available: false }));
     renderWithQueryClient(<TrailerPreferencesCard />);
 
     const hint = await screen.findByText(
@@ -225,11 +213,7 @@ describe("TrailerPreferencesCard", () => {
   });
 
   it("words a server failure instead of showing its internal message", async () => {
-    getTrailerPreferencesMock.mockResolvedValue({
-      error: true,
-      message: "sql: database is locked",
-      status: 500,
-    });
+    getTrailerPreferencesMock.mockResolvedValue(apiFailure("sql: database is locked", 500));
     renderWithQueryClient(<TrailerPreferencesCard />);
 
     const alert = await screen.findByRole("alert");
@@ -238,10 +222,7 @@ describe("TrailerPreferencesCard", () => {
   });
 
   it("keeps its place with a loading card, then an error card", async () => {
-    getTrailerPreferencesMock.mockResolvedValue({
-      error: true,
-      message: "failed to load trailer preferences",
-    });
+    getTrailerPreferencesMock.mockResolvedValue(apiFailure("failed to load trailer preferences"));
     renderWithQueryClient(<TrailerPreferencesCard />);
 
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -275,7 +256,7 @@ describe("TrailerPreferencesCard", () => {
 
     await endSession();
     getTrailerPreferencesMock.mockResolvedValue(
-      success({ enabled: false, count: 1, source: "library" }),
+      apiSuccess({ enabled: false, count: 1, source: "library" }),
     );
     await signIn();
     await waitFor(() =>
@@ -293,7 +274,7 @@ describe("TrailerPreferencesCard", () => {
       screen.getByRole("combobox", { name: "Number of trailers" }),
     ).toHaveTextContent("1 trailer");
     expect(queryClient.getQueryData(["trailer-preferences"])).toEqual(
-      success({ enabled: false, count: 1, source: "library" }),
+      apiSuccess({ enabled: false, count: 1, source: "library" }),
     );
     expect(showActionFailedMock).not.toHaveBeenCalled();
     expect(getTrailerPreferencesMock).toHaveBeenCalledTimes(2);

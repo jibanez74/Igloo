@@ -10,7 +10,14 @@ import {
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
 import type { MoviePlaylistSummaryType } from "@/types/movies";
-import { countFetchRequests, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  countFetchRequests,
+  jsonResponse,
+  stubApi,
+  type StubApiRoute,
+} from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
 import { restoreMatchMedia, setReducedMotionPreference, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
@@ -21,18 +28,10 @@ const toastMocks = vi.hoisted(() => ({
   showSuccess: vi.fn(),
 }));
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: toastMocks.showActionFailed,
-    showSuccess: toastMocks.showSuccess,
-  };
-});
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  ...toastMocks,
+}));
 
 function movie(id: number, title: string, year: number) {
   return {
@@ -93,10 +92,7 @@ function mockMoviesFetch(options?: {
         statsRequestCount += 1;
 
         if (options?.statsRefreshFailure && statsRequestCount > 1) {
-          return jsonResponse({
-            error: true,
-            message: "Movie stats are unavailable.",
-          });
+          return jsonResponse(apiFailure("Movie stats are unavailable."));
         }
 
         return { total_movies: 42 };
@@ -277,10 +273,10 @@ describe("movies route library refresh", () => {
     const scanUrl = "/api/settings/scan/movies";
     const inactiveDetailsKey = [LIBRARY_MOVIE_DETAILS_KEY, 999] as const;
 
-    queryClient.setQueryData(inactiveDetailsKey, {
-      error: false,
-      data: { movie: { id: 999, title: "Cached detail" } },
-    });
+    queryClient.setQueryData(
+      inactiveDetailsKey,
+      apiSuccess({ movie: { id: 999, title: "Cached detail" } }),
+    );
 
     const initialStatsCalls = countFetchRequests(fetchMock, statsUrl);
     const initialLibraryCalls = countFetchRequests(fetchMock, libraryUrl);

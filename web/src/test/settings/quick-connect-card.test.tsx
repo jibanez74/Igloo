@@ -6,6 +6,7 @@ import { DEVICES_KEY } from "@/lib/constants";
 import { forgetEndedSession } from "@/lib/session";
 import type { DeviceType } from "@/types/devices";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 const lookupQuickConnectMock = vi.fn();
 const approveQuickConnectMock = vi.fn();
@@ -45,7 +46,7 @@ function makeDevice(id: number, name: string): DeviceType {
 }
 
 function devicesResponse(devices: DeviceType[]) {
-  return { error: false, data: { devices } };
+  return apiSuccess({ devices });
 }
 
 function renderCard() {
@@ -86,10 +87,7 @@ async function submitCodeAndConfirm() {
 
 describe("QuickConnectApproveCard", () => {
   beforeEach(() => {
-    lookupQuickConnectMock.mockResolvedValue({
-      error: false,
-      data: PENDING_DEVICE,
-    });
+    lookupQuickConnectMock.mockResolvedValue(apiSuccess(PENDING_DEVICE));
     approveQuickConnectMock.mockResolvedValue({
       error: false,
       message: "Device approved. It will finish signing in shortly.",
@@ -277,11 +275,7 @@ describe("QuickConnectApproveCard", () => {
   it("stops waiting at the deadline even while every poll fails", async () => {
     vi.useFakeTimers();
     renderCard();
-    getDevicesMock.mockResolvedValue({
-      error: true,
-      message: "devices query failed",
-      status: 500,
-    });
+    getDevicesMock.mockResolvedValue(apiFailure("devices query failed", 500));
 
     await submitCodeAndConfirm();
     expect(screen.getByRole("status")).toHaveTextContent(/Waiting for/);
@@ -395,11 +389,9 @@ describe("QuickConnectApproveCard", () => {
   });
 
   it("shows an actionable message when the looked-up code is invalid or expired", async () => {
-    lookupQuickConnectMock.mockResolvedValue({
-      error: true,
-      message: "404 - The resource you requested was not found.",
-      status: 404,
-    });
+    lookupQuickConnectMock.mockResolvedValue(
+      apiFailure("404 - The resource you requested was not found.", 404),
+    );
 
     const user = userEvent.setup();
     renderCard();
@@ -418,11 +410,9 @@ describe("QuickConnectApproveCard", () => {
   });
 
   it("returns to the code input when the code expires between lookup and approval", async () => {
-    approveQuickConnectMock.mockResolvedValue({
-      error: true,
-      message: "404 - The resource you requested was not found.",
-      status: 404,
-    });
+    approveQuickConnectMock.mockResolvedValue(
+      apiFailure("404 - The resource you requested was not found.", 404),
+    );
 
     const user = userEvent.setup();
     renderCard();
@@ -466,11 +456,7 @@ describe("QuickConnectApproveCard", () => {
     );
     expect(code).toHaveFocus();
 
-    finish({
-      error: true,
-      message: "404 - The resource you requested was not found.",
-      status: 404,
-    });
+    finish(apiFailure("404 - The resource you requested was not found.", 404));
     await screen.findByRole("alert");
     expect(code).toHaveFocus();
   });
@@ -500,7 +486,7 @@ describe("QuickConnectApproveCard", () => {
     );
     expect(heading).toHaveFocus();
 
-    finish({ error: true, message: "internal_error", status: 500 });
+    finish(apiFailure("internal_error", 500));
     const approve = await screen.findByRole("button", { name: "Approve device" });
     await waitFor(() => expect(approve).toHaveFocus());
     expect(screen.getByRole("alert")).toBeInTheDocument();

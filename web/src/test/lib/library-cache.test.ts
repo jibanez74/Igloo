@@ -14,16 +14,11 @@ import {
   refreshLibraryWithToasts,
 } from "@/lib/library-cache";
 import { tracksInfiniteQueryOpts } from "@/lib/query-opts";
-import { jsonResponse } from "../helpers/api";
+import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
+import { apiSuccess, jsonResponse } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 
-const showActionFailedMock = vi.fn();
-const showSuccessMock = vi.fn();
-
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-  showSuccess: (...args: unknown[]) => showSuccessMock(...args),
-}));
+vi.mock("@/lib/toast-helpers", () => ({ showActionFailed: vi.fn(), showSuccess: vi.fn() }));
 
 const KEYS = {
   searchAll: [SEARCH_ALL_KEY, "harbor"],
@@ -108,10 +103,9 @@ describe("refreshLibraryWithToasts", () => {
       vi.fn(() =>
         failTracks
           ? jsonResponse({ error: true, message: "tracks query failed" }, 503)
-          : jsonResponse({
-              error: false,
-              data: { tracks: [], total: 0, offset: 0, limit: 50, has_more: false },
-            }),
+          : jsonResponse(
+              apiSuccess({ tracks: [], total: 0, offset: 0, limit: 50, has_more: false }),
+            ),
       ),
     );
     const queryClient = createTestQueryClient();
@@ -126,8 +120,8 @@ describe("refreshLibraryWithToasts", () => {
     await refreshLibraryWithToasts(queryClient, "music");
     unsubscribe();
 
-    expect(showSuccessMock).not.toHaveBeenCalled();
-    expect(showActionFailedMock).toHaveBeenCalledWith(
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(showActionFailed).toHaveBeenCalledWith(
       "refresh the music library",
     );
     expect(error).toHaveBeenCalledExactlyOnceWith(

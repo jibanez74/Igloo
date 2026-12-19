@@ -1,6 +1,5 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { appSourceFiles } from "../helpers/public-files";
 
 /**
  * Failure copy names what did not work and stops (design-system §3.4). It
@@ -11,25 +10,15 @@ const BANNED_FAILURE_PHRASES = [/please try again/i, /check your connection/i];
 
 describe("failure copy contract", () => {
   it("keeps retry advice and guessed causes out of every source file", () => {
-    const srcDir = resolve(process.cwd(), "src");
-    const sourceFiles = readdirSync(srcDir, {
-      recursive: true,
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-      .map((entry) => resolve(entry.parentPath, entry.name))
-      .filter((path) => !path.startsWith(resolve(srcDir, "test")));
+    const sourceFiles = appSourceFiles({ withRouteTree: true });
 
     const violations: string[] = [];
-    for (const path of sourceFiles) {
-      const name = path.slice(srcDir.length + 1);
-      readFileSync(path, "utf8")
-        .split("\n")
-        .forEach((line, index) => {
-          if (BANNED_FAILURE_PHRASES.some((phrase) => phrase.test(line))) {
-            violations.push(`${name}:${index + 1}: ${line.trim()}`);
-          }
-        });
+    for (const { name, source } of sourceFiles) {
+      source.split("\n").forEach((line, index) => {
+        if (BANNED_FAILURE_PHRASES.some((phrase) => phrase.test(line))) {
+          violations.push(`${name}:${index + 1}: ${line.trim()}`);
+        }
+      });
     }
 
     expect(sourceFiles.length).toBeGreaterThan(100);

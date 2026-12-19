@@ -6,6 +6,7 @@ import { Tv } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import LibraryAllTab from "@/components/shared/LibraryAllTab";
 import type { ApiResponseType } from "@/types/api";
+import { apiSuccess } from "../helpers/api";
 import { renderWithQueryClient } from "../helpers/render";
 import { waitOutLiveAnnounceDelay } from "../helpers/dom";
 
@@ -59,16 +60,13 @@ const toolbar = () =>
 const sortToggle = () => screen.queryByRole("button", { name: /Sorted A to Z/ });
 
 function onePage(items: Item[]): ApiResponseType<Payload> {
-  return {
-    error: false,
-    data: {
-      items,
-      total: items.length,
-      page: 1,
-      per_page: 24,
-      total_pages: items.length > 0 ? 1 : 0,
-    },
-  };
+  return apiSuccess({
+    items,
+    total: items.length,
+    page: 1,
+    per_page: 24,
+    total_pages: items.length > 0 ? 1 : 0,
+  });
 }
 
 // The route tests cover the happy path; these are the branches a loader-fed
@@ -79,16 +77,7 @@ describe("LibraryAllTab", () => {
     const queryFn = vi
       .fn<() => Promise<ApiResponseType<Payload>>>()
       .mockResolvedValueOnce({ error: true, message: "Shows are unavailable." })
-      .mockResolvedValueOnce({
-        error: false,
-        data: {
-          items: [{ id: 1, name: "Frost Harbor" }],
-          total: 1,
-          page: 1,
-          per_page: 24,
-          total_pages: 1,
-        },
-      });
+      .mockResolvedValueOnce(onePage([{ id: 1, name: "Frost Harbor" }]));
 
     renderTab(queryFn);
 
@@ -114,10 +103,7 @@ describe("LibraryAllTab", () => {
   });
 
   it("renders the minimal empty state when the page has no items", async () => {
-    renderTab(async () => ({
-      error: false,
-      data: { items: [], total: 0, page: 1, per_page: 24, total_pages: 0 },
-    }));
+    renderTab(async () => onePage([]));
 
     expect(
       await screen.findByText("No shows found in your library."),
@@ -167,10 +153,8 @@ describe("LibraryAllTab", () => {
     const onPageChange = vi.fn();
 
     renderTab(
-      async () => ({
-        error: false,
-        data: { items: [], total: 25, page: 5, per_page: 24, total_pages: 2 },
-      }),
+      async () =>
+        apiSuccess({ items: [], total: 25, page: 5, per_page: 24, total_pages: 2 }),
       { currentPage: 5, onPageChange },
     );
 
@@ -182,13 +166,7 @@ describe("LibraryAllTab", () => {
   it("stays on the empty state when the library itself is empty", async () => {
     const onPageChange = vi.fn();
 
-    renderTab(
-      async () => ({
-        error: false,
-        data: { items: [], total: 0, page: 1, per_page: 24, total_pages: 0 },
-      }),
-      { onPageChange },
-    );
+    renderTab(async () => onePage([]), { onPageChange });
 
     expect(
       await screen.findByText("No shows found in your library."),
@@ -318,16 +296,15 @@ describe("LibraryAllTab without sort", () => {
     const toolbarSelector = '[data-slot="library-tab-toolbar"]';
     expect(container.querySelector(toolbarSelector)).not.toBeNull();
 
-    resolve({
-      error: false,
-      data: {
+    resolve(
+      apiSuccess({
         items: [{ id: 1, name: "Frost Harbor" }],
         total: 72,
         page: 1,
         per_page: 3,
         total_pages: 3,
-      },
-    });
+      }),
+    );
 
     await screen.findByText("Frost Harbor");
 
@@ -369,16 +346,13 @@ describe("LibraryAllTab without sort", () => {
     const { container, queryClient } = renderUnsortedTab(async () => {
       calls += 1;
       if (calls > 1) throw new Error("offline");
-      return {
-        error: false,
-        data: {
-          items: [{ id: 1, name: "Frost Harbor" }],
-          total: 72,
-          page: 1,
-          per_page: 3,
-          total_pages: 3,
-        },
-      };
+      return apiSuccess({
+        items: [{ id: 1, name: "Frost Harbor" }],
+        total: 72,
+        page: 1,
+        per_page: 3,
+        total_pages: 3,
+      });
     });
 
     await screen.findByText("Page 1 of 3");

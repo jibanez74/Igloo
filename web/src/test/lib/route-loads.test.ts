@@ -11,7 +11,7 @@ import { Route as MusicRoute } from "@/routes/_auth/music/index";
 import { Route as SearchRoute } from "@/routes/_auth/search/index";
 import { Route as ShowDetailsRoute } from "@/routes/_auth/tv-shows/$id/index";
 import { Route as TvShowsRoute } from "@/routes/_auth/tv-shows/index";
-import { jsonResponse, requestURL } from "../helpers/api";
+import { apiSuccess, jsonResponse, requestURL } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { SHOW_ID, showDetails } from "../helpers/show-details";
 
@@ -122,10 +122,7 @@ describe("in-page navigations do not wait for the page's queries", () => {
   function showLoad(cause: "enter" | "stay") {
     stubHangingFetch();
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(showDetailsQueryOpts(SHOW_ID).queryKey, {
-      error: false,
-      data: showDetails(),
-    });
+    queryClient.setQueryData(showDetailsQueryOpts(SHOW_ID).queryKey, apiSuccess(showDetails()));
 
     return runLoader(ShowDetailsRoute, {
       context: { queryClient },

@@ -1,13 +1,14 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useLastSuccess } from "@/hooks/useLastSuccess";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 type Envelope =
   | { error: false; data: { title: string } }
   | { error: true; message: string };
 
-const success = (title: string): Envelope => ({ error: false, data: { title } });
-const failure: Envelope = { error: true, message: "Server unavailable" };
+const success = (title: string): Envelope => apiSuccess({ title });
+const failure: Envelope = apiFailure("Server unavailable");
 
 describe("useLastSuccess", () => {
   it("passes a failure through before anything has loaded", () => {

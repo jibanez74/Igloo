@@ -5,8 +5,20 @@
 // mock.
 
 import { expect, onTestFinished, vi } from "vitest";
+import type { ApiFailureType, ApiSuccessType } from "@/types/api";
 import type { AuthUser } from "@/types/user";
 import { authUser } from "./fixtures";
+import { scanStatuses } from "./scan-status";
+
+/** The success envelope `apiRequest` resolves to. */
+export function apiSuccess<T extends Record<string, unknown>>(data: T): ApiSuccessType<T> {
+  return { error: false, data };
+}
+
+/** A failure envelope, with the status `apiRequest` stamps when given. */
+export function apiFailure(message: string, status?: number): ApiFailureType {
+  return status === undefined ? { error: true, message } : { error: true, message, status };
+}
 
 /** Resolves to a JSON `Response`, matching what the real API returns. */
 export function jsonResponse(body: unknown, status = 200) {
@@ -83,6 +95,11 @@ type StubApiOptions = {
    */
   user?: Partial<AuthUser> | null;
   /**
+   * Also answers the signed-in shell's polls the table leaves out: the unread
+   * notification count, and for an admin the scan status.
+   */
+  shell?: boolean;
+  /**
    * Called with `"METHOD url"` for each request no route answers. By default
    * those requests fail the test when it finishes.
    */
@@ -104,9 +121,21 @@ type StubApiOptions = {
  */
 export function stubApi(
   routes: Record<string, StubApiRoute>,
-  { user = {}, onUnhandled }: StubApiOptions = {},
+  { user = {}, shell = false, onUnhandled }: StubApiOptions = {},
 ) {
   const table: Record<string, StubApiRoute> = { ...routes };
+  const shellPolls: [string, () => unknown][] = shell
+    ? [
+        ["/api/notifications/unread-count", () => ({ unread_count: 0 })],
+        ...(user?.is_admin ? [["/api/settings/scan", () => scanStatuses()] as [string, () => unknown]] : []),
+      ]
+    : [];
+  for (const [path, answer] of shellPolls) {
+    // A route the table gives this path, for any method, wins over the default.
+    if (!Object.keys(table).some(key => key === path || key.endsWith(` ${path}`))) {
+      table[`GET ${path}`] = answer;
+    }
+  }
   if (user !== null && !("/api/auth/user" in table) && !("GET /api/auth/user" in table)) {
     table["GET /api/auth/user"] = () => jsonResponse(authUser(user));
   }

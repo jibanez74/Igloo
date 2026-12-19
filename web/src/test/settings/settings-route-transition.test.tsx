@@ -12,11 +12,10 @@ import {
 } from "@/lib/constants";
 import type { AudioPlayerNowPlaying } from "@/types/audio-player";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
-import { stubApi } from "../helpers/api";
+import { apiSuccess, stubApi } from "../helpers/api";
 import { restoreMatchMedia, expectNoClass } from "../helpers/dom";
 import { playbackSettings } from "../helpers/fixtures";
 import { renderRoute } from "../helpers/render-route";
-import { scanStatuses } from "../helpers/scan-status";
 
 // The shell mounts the real player, whose state would shadow the wrapper's
 // now-playing slice below; these tests only need the shell to see one.
@@ -57,9 +56,6 @@ function mockSettingsFetch() {
   stubApi(
     {
       "/api/settings/general": { settings: generalSettings() },
-      // The shell's own requests.
-      "/api/notifications/unread-count": { unread_count: 0 },
-      "/api/settings/scan": scanStatuses(),
       "/api/settings/playback": {
         settings: playbackSettings({ server_upload_mbps: 20 }),
       },
@@ -78,6 +74,7 @@ function mockSettingsFetch() {
         email: "settings@example.com",
         is_admin: true,
       },
+      shell: true,
     },
   );
 }
@@ -236,16 +233,13 @@ describe("settings form query updates", () => {
     );
 
     await act(async () => {
-      queryClient.setQueryData([GENERAL_SETTINGS_KEY], {
-        error: false,
-        data: {
-          settings: {
-            ...generalSettings(),
-            static_dir: "/srv/igloo/static",
-            transcode_dir: "/srv/igloo/transcode",
-          },
+      queryClient.setQueryData([GENERAL_SETTINGS_KEY], apiSuccess({
+        settings: {
+          ...generalSettings(),
+          static_dir: "/srv/igloo/static",
+          transcode_dir: "/srv/igloo/transcode",
         },
-      });
+      }));
     });
 
     await waitFor(() => {
@@ -264,16 +258,13 @@ describe("settings form query updates", () => {
     await user.type(staticDirectory, "/draft/static");
 
     await act(async () => {
-      queryClient.setQueryData([GENERAL_SETTINGS_KEY], {
-        error: false,
-        data: {
-          settings: {
-            ...generalSettings(),
-            static_dir: "/srv/igloo/static",
-            transcode_dir: "/srv/igloo/transcode",
-          },
+      queryClient.setQueryData([GENERAL_SETTINGS_KEY], apiSuccess({
+        settings: {
+          ...generalSettings(),
+          static_dir: "/srv/igloo/static",
+          transcode_dir: "/srv/igloo/transcode",
         },
-      });
+      }));
     });
 
     expect(screen.getByLabelText("Static directory")).toHaveValue(
@@ -323,14 +314,11 @@ describe("settings form query updates", () => {
     );
 
     await act(async () => {
-      queryClient.setQueryData([SETTINGS_KEY], {
-        error: false,
-        data: {
-          ...librarySettings(),
-          movies_dir: "/srv/movies",
-          music_dir: "/srv/music",
-        },
-      });
+      queryClient.setQueryData([SETTINGS_KEY], apiSuccess({
+        ...librarySettings(),
+        movies_dir: "/srv/movies",
+        music_dir: "/srv/music",
+      }));
     });
 
     await waitFor(() => {
@@ -349,14 +337,11 @@ describe("settings form query updates", () => {
     await user.type(moviesPath, "/draft/movies");
 
     await act(async () => {
-      queryClient.setQueryData([SETTINGS_KEY], {
-        error: false,
-        data: {
-          ...librarySettings(),
-          movies_dir: "/srv/movies",
-          music_dir: "/srv/music",
-        },
-      });
+      queryClient.setQueryData([SETTINGS_KEY], apiSuccess({
+        ...librarySettings(),
+        movies_dir: "/srv/movies",
+        music_dir: "/srv/music",
+      }));
     });
 
     expect(screen.getByLabelText("Movies library path")).toHaveValue(
@@ -380,12 +365,9 @@ describe("settings form query updates", () => {
     ).toHaveValue(20);
 
     await act(async () => {
-      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], {
-        error: false,
-        data: {
-          settings: playbackSettings({ server_upload_mbps: 25 }),
-        },
-      });
+      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], apiSuccess({
+        settings: playbackSettings({ server_upload_mbps: 25 }),
+      }));
     });
 
     await waitFor(() => {
@@ -406,12 +388,9 @@ describe("settings form query updates", () => {
     await user.type(serverUpload, "12.5");
 
     await act(async () => {
-      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], {
-        error: false,
-        data: {
-          settings: playbackSettings({ server_upload_mbps: 25 }),
-        },
-      });
+      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], apiSuccess({
+        settings: playbackSettings({ server_upload_mbps: 25 }),
+      }));
     });
 
     expect(

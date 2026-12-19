@@ -1,7 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { appSourceFiles } from "../helpers/public-files";
 
 /**
  * A keyboard-shortcut hint is a parenthesized key list closing a label:
@@ -89,21 +88,9 @@ describe("shortcut hint contracts", () => {
   });
 
   it("keeps every source file free of hard-coded shortcut hints", () => {
-    const srcDir = resolve(process.cwd(), "src");
-    const sourceFiles = readdirSync(srcDir, {
-      recursive: true,
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-      .map((entry) => resolve(entry.parentPath, entry.name))
-      .filter((path) => !path.startsWith(resolve(srcDir, "test")))
-      .filter((path) => path !== resolve(srcDir, "routeTree.gen.ts"));
-
-    const violations: string[] = [];
-    for (const path of sourceFiles) {
-      const name = path.slice(srcDir.length + 1);
-      violations.push(...findHardCodedHints(name, readFileSync(path, "utf8")));
-    }
+    const violations = appSourceFiles().flatMap(({ name, source }) =>
+      findHardCodedHints(name, source),
+    );
 
     expect(violations).toEqual([]);
   });

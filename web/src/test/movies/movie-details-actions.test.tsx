@@ -14,65 +14,40 @@ import {
 import type { ApiResponseType } from "@/types/api";
 import type { LibraryMovieDetailsMovieType } from "@/types/movies";
 import type { WatchProgressType } from "@/types/playback";
-import { stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, deferred, stubApi } from "../helpers/api";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
-const toggleLikeMovieMock = vi.fn();
-const setMovieWatchedMock = vi.fn();
-const addMoviesToMoviePlaylistMock = vi.fn();
-const showActionFailedMock = vi.fn();
-const showAddedMock = vi.fn();
+const {
+  toggleLikeMovieMock,
+  setMovieWatchedMock,
+  addMoviesToMoviePlaylistMock,
+  showActionFailedMock,
+  showAddedMock,
+} = vi.hoisted(() => ({
+  toggleLikeMovieMock: vi.fn(),
+  setMovieWatchedMock: vi.fn(),
+  addMoviesToMoviePlaylistMock: vi.fn(),
+  showActionFailedMock: vi.fn(),
+  showAddedMock: vi.fn(),
+}));
 
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  addMoviesToMoviePlaylist: addMoviesToMoviePlaylistMock,
+  setMovieWatched: setMovieWatchedMock,
+  toggleLikeMovie: toggleLikeMovieMock,
+}));
 
-  return {
-    ...actual,
-    addMoviesToMoviePlaylist: (...args: unknown[]) =>
-      addMoviesToMoviePlaylistMock(...args),
-    setMovieWatched: (...args: unknown[]) => setMovieWatchedMock(...args),
-    toggleLikeMovie: (...args: unknown[]) => toggleLikeMovieMock(...args),
-  };
-});
-
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-    showAdded: (...args: unknown[]) => showAddedMock(...args),
-  };
-});
-
-function success<T extends Record<string, unknown>>(
-  data: T,
-): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  return { promise, resolve, reject };
-}
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: showActionFailedMock,
+  showAdded: showAddedMock,
+}));
 
 function renderWithClient(
   ui: ReactElement,
@@ -115,7 +90,7 @@ function movie(overrides: Partial<LibraryMovieDetailsMovieType> = {}) {
 function progress(
   overrides: Partial<WatchProgressType> = {},
 ): ApiResponseType<WatchProgressType> {
-  return success({
+  return apiSuccess({
     progress_sec: 120,
     duration_sec: 3600,
     watched: false,
@@ -130,7 +105,7 @@ function renderLikeButton(isLiked = false) {
     queryClient => {
       queryClient.setQueryData(
         [MOVIE_LIKE_STATUS_KEY, 22],
-        success({ is_liked: isLiked }),
+        apiSuccess({ is_liked: isLiked }),
       );
     },
   );
@@ -161,7 +136,7 @@ function renderHeroActions(watched = false) {
     queryClient => {
       queryClient.setQueryData(
         [MOVIE_LIKE_STATUS_KEY, 22],
-        success({ is_liked: false }),
+        apiSuccess({ is_liked: false }),
       );
       queryClient.setQueryData(
         [MOVIE_WATCH_PROGRESS_KEY, 22],
@@ -169,7 +144,7 @@ function renderHeroActions(watched = false) {
       );
       queryClient.setQueryData(
         [MOVIE_PLAYLISTS_KEY],
-        success({
+        apiSuccess({
           playlists: [
             moviePlaylistSummary({ id: 5, name: "Friday Feature", movie_count: 3 }),
           ],
@@ -190,7 +165,7 @@ beforeEach(() => {
 describe("MovieDetailsHeroActions More menu", () => {
   it("offers Add to Playlist to every viewer and adds the movie through the picker", async () => {
     const user = userEvent.setup();
-    addMoviesToMoviePlaylistMock.mockResolvedValue(success({ added: 1, skipped: 0 }));
+    addMoviesToMoviePlaylistMock.mockResolvedValue(apiSuccess({ added: 1, skipped: 0 }));
     // The add invalidates the playlists list, which the picker then refetches.
     stubApi(
       {
@@ -244,10 +219,10 @@ describe("MovieLikeButton", () => {
     });
 
     expect(queryClient.getQueryData([MOVIE_LIKE_STATUS_KEY, 22])).toEqual(
-      success({ is_liked: true }),
+      apiSuccess({ is_liked: true }),
     );
 
-    pending.resolve(success({ movie_id: 22, is_liked: true }));
+    pending.resolve(apiSuccess({ movie_id: 22, is_liked: true }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
@@ -268,15 +243,15 @@ describe("MovieLikeButton", () => {
 
     await waitFor(() => {
       expect(queryClient.getQueryData([MOVIE_LIKE_STATUS_KEY, 22])).toEqual(
-        success({ is_liked: true }),
+        apiSuccess({ is_liked: true }),
       );
     });
 
-    pending.resolve({ error: true, message: "Like failed." });
+    pending.resolve(apiFailure("Like failed."));
 
     await waitFor(() => {
       expect(queryClient.getQueryData([MOVIE_LIKE_STATUS_KEY, 22])).toEqual(
-        success({ is_liked: false }),
+        apiSuccess({ is_liked: false }),
       );
     });
     expect(showActionFailedMock).toHaveBeenCalledWith(
@@ -339,7 +314,7 @@ describe("MovieDetailsHeroActions watched button", () => {
       );
     });
 
-    pending.resolve({ error: true, message: "Watched failed." });
+    pending.resolve(apiFailure("Watched failed."));
 
     await waitFor(() => {
       expect(queryClient.getQueryData([MOVIE_WATCH_PROGRESS_KEY, 22])).toEqual(

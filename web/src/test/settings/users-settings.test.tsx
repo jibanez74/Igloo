@@ -4,7 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { USER_NAME_MAX_LENGTH } from "@/lib/constants";
 import type { AuthUser } from "@/types/user";
-import { jsonResponse, requestURL, stubApi, type StubApiRequest, type StubApiRoute } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  jsonResponse,
+  requestURL,
+  stubApi,
+  type StubApiRequest,
+  type StubApiRoute,
+} from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { passwordCases } from "../helpers/password-cases";
 import { watchRoomInviteUsersQueryOpts } from "@/lib/query-opts";
@@ -80,24 +88,21 @@ function setupUsersFetch(
   } = {},
 ) {
   let listStalled = false;
-  const refusal = (message: string) => jsonResponse({ error: true, message }, 409);
+  const refusal = (message: string) => jsonResponse(apiFailure(message), 409);
   const routes: Record<string, StubApiRoute> = {
     "/api/auth/user": () => ({ user: users[0] }),
     // The shell polls scan progress for administrators.
     "GET /api/settings/scan": scanStatuses(),
     "GET /api/admin/users": () => {
       if (failList) {
-        return jsonResponse({ error: true, message: "internal_error" }, 500);
+        return jsonResponse(apiFailure("internal_error"), 500);
       }
       if (listStalled) return new Promise<Response>(() => {});
       return { users };
     },
     "POST /api/admin/users": ({ init }: StubApiRequest) =>
       refuse.create ? refusal(refuse.create) : jsonResponse(
-        {
-          error: false,
-          data: { user: testUser({ id: 10, ...requestBody(init) }) },
-        },
+        apiSuccess({ user: testUser({ id: 10, ...requestBody(init) }) }),
         201,
       ),
   };
@@ -208,7 +213,7 @@ describe("Users settings", () => {
     const user = userEvent.setup();
     const { fetchMock, queryClient } = await renderUsersRoute();
     const inviteListKey = watchRoomInviteUsersQueryOpts().queryKey;
-    queryClient.setQueryData(inviteListKey, { error: false, data: { users: [] } });
+    queryClient.setQueryData(inviteListKey, apiSuccess({ users: [] }));
 
     await user.click(screen.getByRole("button", { name: "Add user" }));
     await user.type(screen.getByLabelText("Name"), "Walter Skinner");

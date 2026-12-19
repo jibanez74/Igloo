@@ -9,47 +9,26 @@ import {
 } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
 import type { MovieTechnicalDetailsResponse } from "@/types/movies";
-import { jsonResponse } from "../helpers/api";
-import {
-  nullableFloat64,
-  nullableInt64,
-  nullableString,
-} from "../helpers/fixtures";
+import { apiFailure, apiSuccess, jsonResponse } from "../helpers/api";
+import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   audioStream,
+  movieTechnicalDetails,
   subtitleStream,
   videoStream,
 } from "../helpers/tech-details";
 
-type Details = MovieTechnicalDetailsResponse;
-
 function technicalDetails(
   runtimeMinutes: number | null,
-  overrides: Partial<Omit<Details, "movie">> & {
-    movie?: Partial<Details["movie"]>;
-  } = {},
-): ApiResponseType<Details> {
-  const { movie, ...streams } = overrides;
-  return {
-    error: false,
-    data: {
-      movie: {
-        file_name: "arrival.mp4",
-        size: 1000,
-        container: "mp4",
-        mime_type: "video/mp4",
-        run_time: nullableInt64(runtimeMinutes),
-        duration: nullableFloat64(6960),
-        ...movie,
-      },
-      video_streams: [],
-      audio_streams: [],
-      subtitles: [],
-      chapters: [],
-      ...streams,
-    },
-  };
+  overrides: Parameters<typeof movieTechnicalDetails>[0] = {},
+): ApiResponseType<MovieTechnicalDetailsResponse> {
+  return apiSuccess(
+    movieTechnicalDetails({
+      ...overrides,
+      movie: { run_time: nullableInt64(runtimeMinutes), ...overrides.movie },
+    }),
+  );
 }
 
 function renderDialog(
@@ -76,11 +55,10 @@ describe("TechnicalDetailsDialog", () => {
   it("reports a failed load with Try again instead of an empty body", async () => {
     const user = userEvent.setup();
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], {
-      error: true,
-      message: "failed to read streams",
-      status: 500,
-    });
+    queryClient.setQueryData(
+      [MOVIE_TECHNICAL_DETAILS_KEY, 22],
+      apiFailure("failed to read streams", 500),
+    );
     vi.stubGlobal(
       "fetch",
       vi.fn(() => jsonResponse(technicalDetails(116))),

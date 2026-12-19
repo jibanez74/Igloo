@@ -4,10 +4,12 @@ import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { toggleLikeTrack } from "@/lib/api";
 import { showActionFailed } from "@/lib/toast-helpers";
-import { likedTrackIds as likedIds } from "@/test/helpers/api";
+import { apiSuccess, deferred, likedTrackIds as likedIds } from "@/test/helpers/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import type { PlayableTrackData } from "@/types/audio-player";
 import { stubMediaElement } from "../helpers/dom";
+import { nullableInt64 } from "../helpers/fixtures";
+import { queueTrack } from "../helpers/music";
 
 const likedIdsRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async importOriginal => {
@@ -29,28 +31,9 @@ const ADD_LABEL = "Add Alabaster to liked";
 const REMOVE_LABEL = "Remove Alabaster from liked";
 
 const rawTrack: PlayableTrackData = {
-  id: TRACK_ID,
-  title: "Alabaster",
-  duration: 100,
-  codec: "flac",
-  mime_type: "audio/flac",
-  bit_rate: 900000,
-  album_id: { Int64: 7, Valid: true },
-  musician_id: { Int64: 8, Valid: true },
-  album_cover: { String: "", Valid: false },
-  musician_name: { String: "The Band", Valid: true },
-  album_title: { String: "Blue Record", Valid: true },
+  ...queueTrack(TRACK_ID, { title: "Alabaster", albumId: 7, albumTitle: "Blue Record" }),
+  musician_id: nullableInt64(8),
 };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function PlayerHarness() {
   const actions = useAudioPlayerActions();
@@ -150,10 +133,7 @@ describe("audio player like button", () => {
     expect(button).toHaveAttribute("aria-pressed", "true");
     expect(toggleLikeTrack).toHaveBeenCalledWith(TRACK_ID);
 
-    toggle.resolve({
-      error: false,
-      data: { track_id: TRACK_ID, is_liked: true },
-    });
+    toggle.resolve(apiSuccess({ track_id: TRACK_ID, is_liked: true }));
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: REMOVE_LABEL }),
@@ -197,10 +177,7 @@ describe("audio player like button", () => {
 
     expect(toggleLikeTrack).toHaveBeenCalledTimes(1);
 
-    toggle.resolve({
-      error: false,
-      data: { track_id: TRACK_ID, is_liked: true },
-    });
+    toggle.resolve(apiSuccess({ track_id: TRACK_ID, is_liked: true }));
     await waitFor(() => {
       expect(
         within(miniBar).getByRole("button", { name: REMOVE_LABEL }),

@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
+import { apiFailure } from "../helpers/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 vi.mock("@tanstack/react-router", async () =>
@@ -121,11 +122,7 @@ describe("MediaDetailGuard", () => {
   it("words a 404 as the subject being missing, not the client's status string", () => {
     renderGuard({
       isError: false,
-      data: {
-        error: true,
-        message: "404 - The resource you requested was not found.",
-        status: 404,
-      },
+      data: apiFailure("404 - The resource you requested was not found.", 404),
       payload: null,
     });
 

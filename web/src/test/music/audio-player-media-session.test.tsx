@@ -18,7 +18,12 @@ import {
 import type { TrackType } from "@/types/music";
 import { nullableInt64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
-import { stubMediaElement } from "../helpers/dom";
+import {
+  mockMediaSession,
+  positionReports,
+  restoreMediaSession,
+  stubMediaElement,
+} from "../helpers/dom";
 
 vi.mock("@/lib/api", async importOriginal => {
   const { LIKED_TRACK_IDS_URL, likedTrackIds, mockApiRequest } = await import("../helpers/api");
@@ -30,14 +35,6 @@ vi.mock("@/hooks/use-coarse-pointer", () => ({
   usePrefersCoarsePointer: () => prefersCoarse.value,
 }));
 
-const originalMediaMetadataDescriptor = Object.getOwnPropertyDescriptor(
-  globalThis,
-  "MediaMetadata",
-);
-const originalNavigatorMediaSessionDescriptor = Object.getOwnPropertyDescriptor(
-  navigator,
-  "mediaSession",
-);
 function track(overrides: Partial<TrackType> = {}): TrackType {
   return {
     id: 42,
@@ -183,41 +180,6 @@ function AudioPlayerFocusHarness() {
   );
 }
 
-function mockMediaSession() {
-  const mediaSession = {
-    metadata: null,
-    playbackState: "none",
-    setActionHandler: vi.fn(),
-    setPositionState: vi.fn(),
-  };
-
-  Object.defineProperty(navigator, "mediaSession", {
-    configurable: true,
-    value: mediaSession,
-  });
-
-  return mediaSession;
-}
-
-// The position reports, without the argument-less calls that clear the
-// timeline when a player takes the session over.
-function positionReports(mediaSession: { setPositionState: { mock: { calls: unknown[][] } } }) {
-  return mediaSession.setPositionState.mock.calls.filter((call) => call.length > 0);
-}
-
-function restoreProperty(
-  object: object,
-  property: string,
-  descriptor: PropertyDescriptor | undefined,
-) {
-  if (descriptor) {
-    Object.defineProperty(object, property, descriptor);
-    return;
-  }
-
-  Reflect.deleteProperty(object, property);
-}
-
 function expectChromeButtons(names: string[]) {
   for (const name of names) {
     expect(screen.getByRole("button", { name })).toHaveClass(
@@ -243,17 +205,7 @@ describe("AudioPlayer Media Session", () => {
     // finds it.
     cleanup();
     prefersCoarse.value = false;
-
-    restoreProperty(
-      navigator,
-      "mediaSession",
-      originalNavigatorMediaSessionDescriptor,
-    );
-    restoreProperty(
-      globalThis,
-      "MediaMetadata",
-      originalMediaMetadataDescriptor,
-    );
+    restoreMediaSession();
   });
 
   it("does not sync position when audio duration is NaN", async () => {

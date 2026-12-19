@@ -6,6 +6,8 @@ import { forgetEndedSession } from "@/lib/session";
 import {
   type StubApiRequest,
   type StubApiRoute,
+  apiFailure,
+  apiSuccess,
   countFetchRequests,
   deferredResponse,
   jsonResponse,
@@ -263,10 +265,7 @@ describe("EpisodeMatchDialog", () => {
     ).toHaveFocus();
 
     held.resolve(
-      jsonResponse(
-        { error: true, message: "TMDB has no such episode for this show" },
-        400,
-      ),
+      jsonResponse(apiFailure("TMDB has no such episode for this show"), 400),
     );
 
     await waitFor(() =>
@@ -289,32 +288,26 @@ describe("EpisodeMatchDialog", () => {
     let renumbered = false;
     const fetchMock = stubShow({
       [CANDIDATES]: () =>
-        jsonResponse({
-          error: false,
-          data: renumbered
-            ? {
-                ...candidates,
-                seasons: [
-                  {
-                    season_number: 1,
-                    name: "Season 1",
-                    episodes: [
-                      { tmdb_id: 1001, episode_number: 1, name: "Pilot", air_date: "" },
-                      { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
-                      { tmdb_id: 1004, episode_number: 3, name: "Interlude", air_date: "" },
-                      { tmdb_id: 1003, episode_number: 4, name: "Café Noir", air_date: "" },
-                    ],
-                  },
-                ],
-              }
-            : candidates,
-        }),
+        renumbered
+          ? {
+              ...candidates,
+              seasons: [
+                {
+                  season_number: 1,
+                  name: "Season 1",
+                  episodes: [
+                    { tmdb_id: 1001, episode_number: 1, name: "Pilot", air_date: "" },
+                    { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
+                    { tmdb_id: 1004, episode_number: 3, name: "Interlude", air_date: "" },
+                    { tmdb_id: 1003, episode_number: 4, name: "Café Noir", air_date: "" },
+                  ],
+                },
+              ],
+            }
+          : candidates,
       [MATCH]: () => {
         renumbered = true;
-        return jsonResponse(
-          { error: true, message: "TMDB has no such episode for this show" },
-          400,
-        );
+        return jsonResponse(apiFailure("TMDB has no such episode for this show"), 400);
       },
     });
 
@@ -341,30 +334,24 @@ describe("EpisodeMatchDialog", () => {
     let moved = false;
     stubShow({
       [CANDIDATES]: () =>
-        jsonResponse({
-          error: false,
-          data: moved
-            ? {
-                ...candidates,
-                seasons: [
-                  {
-                    season_number: 1,
-                    name: "Season 1",
-                    episodes: [
-                      { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
-                      { tmdb_id: 9001, episode_number: 4, name: "Extended", air_date: "" },
-                    ],
-                  },
-                ],
-              }
-            : candidates,
-        }),
+        moved
+          ? {
+              ...candidates,
+              seasons: [
+                {
+                  season_number: 1,
+                  name: "Season 1",
+                  episodes: [
+                    { tmdb_id: 1002, episode_number: 2, name: "The Thaw", air_date: "" },
+                    { tmdb_id: 9001, episode_number: 4, name: "Extended", air_date: "" },
+                  ],
+                },
+              ],
+            }
+          : candidates,
       [MATCH]: () => {
         moved = true;
-        return jsonResponse(
-          { error: true, message: "TMDB has no such episode for this show" },
-          400,
-        );
+        return jsonResponse(apiFailure("TMDB has no such episode for this show"), 400);
       },
     });
 
@@ -389,11 +376,8 @@ describe("EpisodeMatchDialog", () => {
     stubShow({
       [CANDIDATES]: () =>
         refused
-          ? jsonResponse(
-              { error: true, message: "the show is not matched to TMDB" },
-              409,
-            )
-          : jsonResponse({ error: false, data: episodeTmdbCandidates() }),
+          ? jsonResponse(apiFailure("the show is not matched to TMDB"), 409)
+          : episodeTmdbCandidates(),
     });
 
     const dialog = await openFixMatch(user);
@@ -444,7 +428,7 @@ describe("EpisodeMatchDialog", () => {
     );
     dialog = await reopenFixMatch(user);
 
-    held.resolve(jsonResponse({ error: false, data: {} }));
+    held.resolve(jsonResponse(apiSuccess({})));
 
     await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
     await within(dialog).findAllByRole("radio");
@@ -462,7 +446,7 @@ describe("EpisodeMatchDialog", () => {
         sent.push(bodyOf(request));
         return sent.length === 1
           ? first.promise
-          : jsonResponse({ error: false, data: {} });
+          : jsonResponse(apiSuccess({}));
       },
     });
 
@@ -489,7 +473,7 @@ describe("EpisodeMatchDialog", () => {
       within(dialog).getByRole("button", { name: /Use This Match…/ }),
     ).toBeDisabled();
 
-    first.resolve(jsonResponse({ error: false, data: {} }));
+    first.resolve(jsonResponse(apiSuccess({})));
 
     await waitFor(() =>
       expect(sent).toEqual([
@@ -573,7 +557,7 @@ describe("EpisodeMatchDialog", () => {
     if (signedOut) forgetEndedSession();
     // One task covers the response body and the handler after it.
     await act(async () => {
-      held.resolve(jsonResponse({ error: false, data: {} }));
+      held.resolve(jsonResponse(apiSuccess({})));
       await new Promise(resolve => setTimeout(resolve, 0));
     });
 

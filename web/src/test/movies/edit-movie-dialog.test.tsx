@@ -8,8 +8,8 @@ import {
   MOVIES_LIBRARY_KEY,
   SEARCH_CATEGORY_KEYS,
 } from "@/lib/constants";
-import type { ApiResponseType } from "@/types/api";
 import type { LibraryMovieDetailsMovieType, TmdbSearchResultType } from "@/types/movies";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
@@ -31,18 +31,10 @@ const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
-  return {
-    ...actual,
-    identifyMovie: (...args: unknown[]) => apiMocks.identifyMovie(...args),
-    searchTmdbMovies: (...args: unknown[]) => apiMocks.searchTmdbMovies(...args),
-    updateMovieMetadata: (...args: unknown[]) =>
-      apiMocks.updateMovieMetadata(...args),
-  };
-});
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  ...apiMocks,
+}));
 
 // The dialog reloads the movie route after a save so its head picks up a new
 // title; the tests render without a router.
@@ -52,20 +44,7 @@ vi.mock("@tanstack/react-router", async () =>
   }),
 );
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: toastMocks.error,
-    info: toastMocks.info,
-    success: toastMocks.success,
-  },
-}));
-
-function success<T extends Record<string, unknown>>(data: T): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
+vi.mock("sonner", () => ({ toast: toastMocks }));
 
 function tmdbResult(
   overrides: Partial<TmdbSearchResultType> = {},
@@ -282,7 +261,7 @@ describe("EditMovieDialog", () => {
   });
 
   it("saves only fields changed from the current manual baseline", async () => {
-    apiMocks.updateMovieMetadata.mockResolvedValue(success({}));
+    apiMocks.updateMovieMetadata.mockResolvedValue(apiSuccess({}));
 
     const user = userEvent.setup();
     const { rerenderDialog, onOpenChange, queryClient } = renderDialog();
@@ -290,8 +269,8 @@ describe("EditMovieDialog", () => {
     // Lists elsewhere that show the movie's title.
     const libraryPage = [MOVIES_LIBRARY_KEY, 1, 24, "asc"];
     const searchPage = [SEARCH_CATEGORY_KEYS.movies, "matrix", 1, 24];
-    queryClient.setQueryData(libraryPage, { error: false, data: {} });
-    queryClient.setQueryData(searchPage, { error: false, data: {} });
+    queryClient.setQueryData(libraryPage, apiSuccess({}));
+    queryClient.setQueryData(searchPage, apiSuccess({}));
 
     await openManualTab(user);
 
@@ -330,7 +309,7 @@ describe("EditMovieDialog", () => {
 
   it("supports keyboard selection when identifying a movie with TMDB", async () => {
     apiMocks.searchTmdbMovies.mockResolvedValue(
-      success({
+      apiSuccess({
         results: [
           tmdbResult(),
           tmdbResult({
@@ -341,7 +320,7 @@ describe("EditMovieDialog", () => {
         ],
       }),
     );
-    apiMocks.identifyMovie.mockResolvedValue(success({}));
+    apiMocks.identifyMovie.mockResolvedValue(apiSuccess({}));
 
     const user = userEvent.setup();
     const { onOpenChange, queryClient } = renderDialog();
@@ -412,7 +391,7 @@ describe("EditMovieDialog", () => {
   });
 
   it("sends each changed manual field, and 0 for a year cleared", async () => {
-    apiMocks.updateMovieMetadata.mockResolvedValue(success({}));
+    apiMocks.updateMovieMetadata.mockResolvedValue(apiSuccess({}));
     const user = userEvent.setup();
     renderDialog();
     await openManualTab(user);
@@ -462,11 +441,7 @@ describe("EditMovieDialog", () => {
   });
 
   it("keeps the dialog open with the edit when the server refuses it", async () => {
-    apiMocks.updateMovieMetadata.mockResolvedValue({
-      error: true,
-      message: "title is too long",
-      status: 400,
-    });
+    apiMocks.updateMovieMetadata.mockResolvedValue(apiFailure("title is too long", 400));
     const user = userEvent.setup();
     const { onOpenChange } = renderDialog();
     await openManualTab(user);

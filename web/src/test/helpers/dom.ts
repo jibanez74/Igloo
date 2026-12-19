@@ -8,6 +8,8 @@ import { expect, vi } from "vitest";
 import { LIVE_ANNOUNCE_DELAY_MS } from "@/lib/constants";
 
 const realMatchMedia = window.matchMedia;
+const realMediaSession = Object.getOwnPropertyDescriptor(navigator, "mediaSession");
+const realMediaMetadata = Object.getOwnPropertyDescriptor(globalThis, "MediaMetadata");
 
 /**
  * Makes `(prefers-reduced-motion: reduce)` answer `prefersReducedMotion` and
@@ -61,6 +63,84 @@ export function stubMediaElement() {
   vi.spyOn(window.HTMLMediaElement.prototype, "pause").mockImplementation(
     () => {},
   );
+}
+
+/** Stubs the MediaError code constants the player's error handler reads; jsdom has none. */
+export function stubMediaError() {
+  vi.stubGlobal("MediaError", {
+    MEDIA_ERR_ABORTED: 1,
+    MEDIA_ERR_NETWORK: 2,
+    MEDIA_ERR_DECODE: 3,
+    MEDIA_ERR_SRC_NOT_SUPPORTED: 4,
+  });
+}
+
+/** Gives `video` a MediaError with `code`, without firing anything. */
+export function setMediaError(video: HTMLElement, code: number) {
+  Object.defineProperty(video, "error", { configurable: true, value: { code } });
+}
+
+/** Gives `video` a MediaError with `code` and fires its error event inside act. */
+export function fireMediaError(video: HTMLElement, code: number) {
+  setMediaError(video, code);
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+}
+
+export type MockMediaSession = {
+  metadata: unknown;
+  playbackState: string;
+  setActionHandler: ReturnType<typeof vi.fn>;
+  setPositionState: ReturnType<typeof vi.fn>;
+};
+
+/**
+ * Installs and returns a navigator.mediaSession whose methods are spies. Pair
+ * with `restoreMediaSession` in `afterEach`.
+ */
+export function mockMediaSession(): MockMediaSession {
+  const mediaSession: MockMediaSession = {
+    metadata: null,
+    playbackState: "none",
+    setActionHandler: vi.fn(),
+    setPositionState: vi.fn(),
+  };
+  Object.defineProperty(navigator, "mediaSession", {
+    configurable: true,
+    value: mediaSession,
+  });
+  return mediaSession;
+}
+
+/**
+ * The setPositionState reports, without the argument-less calls that clear
+ * the timeline when a player takes the session over.
+ */
+export function positionReports(mediaSession: MockMediaSession) {
+  return mediaSession.setPositionState.mock.calls.filter(call => call.length > 0);
+}
+
+/** Puts back the navigator.mediaSession and MediaMetadata found at import. */
+export function restoreMediaSession() {
+  for (const [object, key, descriptor] of [
+    [navigator, "mediaSession", realMediaSession],
+    [globalThis, "MediaMetadata", realMediaMetadata],
+  ] as const) {
+    if (descriptor) Object.defineProperty(object, key, descriptor);
+    else Reflect.deleteProperty(object, key);
+  }
+}
+
+/**
+ * Deletes the Fullscreen API members a test defined on HTMLElement.prototype
+ * and document. jsdom implements none of them, so this restores it.
+ */
+export function removeFullscreenStubs() {
+  Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
+  for (const key of ["exitFullscreen", "fullscreenEnabled", "fullscreenElement"]) {
+    Reflect.deleteProperty(document, key);
+  }
 }
 
 /**

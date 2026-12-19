@@ -23,9 +23,11 @@ import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   audioStream,
+  movieTechnicalDetails,
   subtitleStream,
   videoStream,
 } from "../helpers/tech-details";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 // A browser that takes any HEVC copy, so a room's own refusal is what keeps
 // remux off an HEVC source.
@@ -42,10 +44,8 @@ const createWatchRoomMock = vi.fn();
 // its refetch, and useSessionMutation's at each callback, read it.
 const sessionEnded = vi.hoisted(() => ({ value: false }));
 
-vi.mock("@/lib/session", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/session")>(
-    "@/lib/session",
-  );
+vi.mock("@/lib/session", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/session")>();
   return {
     ...actual,
     sessionEndedSince: (stamp: { session: number } | undefined) =>
@@ -65,47 +65,23 @@ vi.mock("@tanstack/react-router", async () =>
 );
 
 vi.mock("@/lib/api", async importOriginal => {
-  const { mockApiRequest } = await import("../helpers/api");
+  const { apiSuccess, mockApiRequest } = await import("../helpers/api");
   const { playbackSettings } = await import("../helpers/fixtures");
   return {
     ...(await mockApiRequest(importOriginal, {
       "/api/movies/22/technical-details": () => getMovieTechnicalDetailsMock(),
-      "/api/settings/playback": () => ({ error: false, data: playbackSettings() }),
+      "/api/settings/playback": () => apiSuccess(playbackSettings()),
     })),
     createWatchRoom: (...args: unknown[]) => createWatchRoomMock(...args),
   };
 });
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-    showCreated: (...args: unknown[]) => showCreatedMock(...args),
-    showValidationError: (...args: unknown[]) =>
-      showValidationErrorMock(...args),
-  };
-});
-
-function success<T extends Record<string, unknown>>(
-  data: T,
-): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
-
-function failure(message: string): ApiResponseType<never> {
-  return {
-    error: true,
-    message,
-  };
-}
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
+  showCreated: (...args: unknown[]) => showCreatedMock(...args),
+  showValidationError: (...args: unknown[]) => showValidationErrorMock(...args),
+}));
 
 // The default English SDH subtitle this dialog's fixtures carry.
 function sdhSubtitle(overrides: Partial<SubtitleType> = {}): SubtitleType {
@@ -120,31 +96,24 @@ function sdhSubtitle(overrides: Partial<SubtitleType> = {}): SubtitleType {
 function technicalDetails(
   video = videoStream(),
 ): ApiResponseType<MovieTechnicalDetailsResponse> {
-  return success({
-    movie: {
-      file_name: "arrival.mp4",
-      size: 1000,
-      container: "mp4",
-      mime_type: "video/mp4",
-      run_time: { Int64: 116, Valid: true },
-      duration: { Float64: 6960, Valid: true },
-    },
-    video_streams: [video],
-    audio_streams: [
-      audioStream(),
-      audioStream({
-        id: 2,
-        stream_index: 2,
-        language: { String: "spa", Valid: true },
-      }),
-    ],
-    subtitles: [sdhSubtitle()],
-    chapters: [],
-  });
+  return apiSuccess(
+    movieTechnicalDetails({
+      video_streams: [video],
+      audio_streams: [
+        audioStream(),
+        audioStream({
+          id: 2,
+          stream_index: 2,
+          language: { String: "spa", Valid: true },
+        }),
+      ],
+      subtitles: [sdhSubtitle()],
+    }),
+  );
 }
 
 function inviteUsers(): ApiResponseType<WatchRoomInviteUsersResponseType> {
-  return success({
+  return apiSuccess({
     users: [
       {
         id: 2,
@@ -284,7 +253,7 @@ describe("CreateWatchRoomDialog", () => {
 
   it("reports a technical-details failure instead of leaving the button silently disabled", async () => {
     getMovieTechnicalDetailsMock.mockResolvedValue(
-      failure("Technical details are unavailable."),
+      apiFailure("Technical details are unavailable."),
     );
     renderDialog({}, { seedTechnicalDetails: false });
 
@@ -308,7 +277,7 @@ describe("CreateWatchRoomDialog", () => {
 
   it("creates the room with resolved playback settings and navigates to it", async () => {
     createWatchRoomMock.mockResolvedValue(
-      success<CreateWatchRoomResponseType>({ room_id: 123 }),
+      apiSuccess<CreateWatchRoomResponseType>({ room_id: 123 }),
     );
 
     const user = userEvent.setup();
@@ -345,7 +314,7 @@ describe("CreateWatchRoomDialog", () => {
 
   it("neither toasts nor navigates when the session ends during the rooms refetch", async () => {
     createWatchRoomMock.mockResolvedValue(
-      success<CreateWatchRoomResponseType>({ room_id: 123 }),
+      apiSuccess<CreateWatchRoomResponseType>({ room_id: 123 }),
     );
     const user = userEvent.setup();
     const { invalidateSpy } = renderDialog();
@@ -377,7 +346,7 @@ describe("CreateWatchRoomDialog", () => {
   // an HEVC file would get a transcode it never agreed to.
   it("never creates a remux room for an HEVC source", async () => {
     createWatchRoomMock.mockResolvedValue(
-      success<CreateWatchRoomResponseType>({ room_id: 124 }),
+      apiSuccess<CreateWatchRoomResponseType>({ room_id: 124 }),
     );
 
     const user = userEvent.setup();
@@ -403,10 +372,7 @@ describe("CreateWatchRoomDialog", () => {
   });
 
   it("keeps the dialog open and reports API errors", async () => {
-    createWatchRoomMock.mockResolvedValue({
-      error: true,
-      message: "No HLS profile is available.",
-    });
+    createWatchRoomMock.mockResolvedValue(apiFailure("No HLS profile is available."));
 
     const user = userEvent.setup();
     const { onOpenChange } = renderDialog();
@@ -417,7 +383,7 @@ describe("CreateWatchRoomDialog", () => {
     await waitFor(() => {
       expect(showActionFailedMock).toHaveBeenCalledWith(
         "create watch room",
-        expect.objectContaining({ error: true, message: "No HLS profile is available." }),
+        expect.objectContaining(apiFailure("No HLS profile is available.")),
       );
     });
 

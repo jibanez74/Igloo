@@ -5,6 +5,7 @@ import { Disc3, Film, Music, User } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import LibraryStats from "@/components/shared/LibraryStats";
 import type { ApiResponseType } from "@/types/api";
+import { apiSuccess } from "../helpers/api";
 import { renderWithQueryClient } from "../helpers/render";
 
 type MoviesPayload = { total_movies: number };
@@ -39,10 +40,7 @@ function renderMovieStats(
 
 describe("LibraryStats", () => {
   it("names the region after one figure", async () => {
-    renderMovieStats(async () => ({
-      error: false,
-      data: { total_movies: 42 },
-    }));
+    renderMovieStats(async () => apiSuccess({ total_movies: 42 }));
 
     expect(
       await screen.findByRole("region", {
@@ -54,10 +52,7 @@ describe("LibraryStats", () => {
   });
 
   it("leaves the counts inside the region for a reader to reach", async () => {
-    renderMovieStats(async () => ({
-      error: false,
-      data: { total_movies: 42 },
-    }));
+    renderMovieStats(async () => apiSuccess({ total_movies: 42 }));
 
     const region = await screen.findByRole("region", {
       name: "Library statistics: 42 movies",
@@ -75,10 +70,8 @@ describe("LibraryStats", () => {
       <LibraryStats
         queryOpts={queryOptions({
           queryKey: ["library-stats-music"],
-          queryFn: async (): Promise<ApiResponseType<MusicPayload>> => ({
-            error: false,
-            data: { total_albums: 1, total_tracks: 5, total_musicians: 1 },
-          }),
+          queryFn: async (): Promise<ApiResponseType<MusicPayload>> =>
+            apiSuccess({ total_albums: 1, total_tracks: 5, total_musicians: 1 }),
         })}
         figures={[
           {
@@ -116,10 +109,8 @@ describe("LibraryStats", () => {
         className="min-w-0 flex-1"
         queryOpts={queryOptions({
           queryKey: ["library-stats-class"],
-          queryFn: async (): Promise<ApiResponseType<MoviesPayload>> => ({
-            error: false,
-            data: { total_movies: 3 },
-          }),
+          queryFn: async (): Promise<ApiResponseType<MoviesPayload>> =>
+            apiSuccess({ total_movies: 3 }),
         })}
         figures={[
           {

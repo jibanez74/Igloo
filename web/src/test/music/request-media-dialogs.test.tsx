@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import { AUTH_USER_KEY } from "@/lib/constants";
-import type { ApiResponseType } from "@/types/api";
 import type { CreateNotificationResponseType } from "@/types/notifications";
 import type { AlbumSearchResultType, SpotifyTrackSearchResultType } from "@/types/music";
+import { apiSuccess } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
@@ -39,31 +39,12 @@ vi.mock("@tanstack/react-router", async () =>
   }),
 );
 
-vi.mock("@/lib/api", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
-  return {
-    ...actual,
-    createNotification: (...args: unknown[]) =>
-      apiMocks.createNotification(...args),
-    searchMusicAlbums: (...args: unknown[]) =>
-      apiMocks.searchMusicAlbums(...args),
-    searchSpotifyTracks: (...args: unknown[]) =>
-      apiMocks.searchSpotifyTracks(...args),
-  };
-});
-
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: toastMocks.showActionFailed,
-  showCreated: toastMocks.showCreated,
-  showInfo: toastMocks.showInfo,
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  ...apiMocks,
 }));
 
-function success<T extends Record<string, unknown>>(
-  data: T,
-): ApiResponseType<T> {
-  return { error: false, data };
-}
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 function authUser() {
   return authUserData({
@@ -112,7 +93,7 @@ function spotifyTrackResult(
 
 function renderDialog(Dialog: typeof RequestAlbumDialog) {
   const queryClient = createTestQueryClient();
-  queryClient.setQueryData([AUTH_USER_KEY], success({ user: authUser() }));
+  queryClient.setQueryData([AUTH_USER_KEY], apiSuccess({ user: authUser() }));
   const onOpenChange = vi.fn();
 
   function DialogHarness() {
@@ -228,7 +209,7 @@ describe.each(CASES)("$name", (testCase) => {
 
   it("searches and submits the request notification", async () => {
     testCase.searchMock.mockResolvedValue(
-      success({ results: testCase.results() }),
+      apiSuccess({ results: testCase.results() }),
     );
     apiMocks.createNotification.mockResolvedValue(notificationResponse());
 
@@ -313,7 +294,7 @@ describe.each(CASES)("$name", (testCase) => {
 
   it("clears the confirm loading state when sending the request rejects", async () => {
     testCase.searchMock.mockResolvedValue(
-      success({ results: testCase.rejectResults() }),
+      apiSuccess({ results: testCase.rejectResults() }),
     );
     apiMocks.createNotification.mockRejectedValue(new Error("network down"));
 
@@ -343,7 +324,7 @@ describe.each(CASES)("$name", (testCase) => {
 // The branches only the album dialog has.
 describe("RequestAlbumDialog", () => {
   it("sends the artist when one is typed", async () => {
-    apiMocks.searchMusicAlbums.mockResolvedValue(success({ results: [] }));
+    apiMocks.searchMusicAlbums.mockResolvedValue(apiSuccess({ results: [] }));
 
     const user = userEvent.setup();
     renderDialog(RequestAlbumDialog);
@@ -365,7 +346,7 @@ describe("RequestAlbumDialog", () => {
   // count and its own id lines.
   it("files a Spotify result with Spotify's lines and its track count", async () => {
     apiMocks.searchMusicAlbums.mockResolvedValue(
-      success({
+      apiSuccess({
         results: [
           albumResult({
             provider: "spotify",
@@ -411,7 +392,7 @@ describe("RequestAlbumDialog", () => {
 
   it("opens the existing album instead of creating a request", async () => {
     apiMocks.searchMusicAlbums.mockResolvedValue(
-      success({
+      apiSuccess({
         results: [
           albumResult({
             provider_id: "group111",

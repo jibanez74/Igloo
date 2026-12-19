@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { removeFullscreenStubs } from "../helpers/dom";
 import { authUser } from "../helpers/fixtures";
 import { renderRoute } from "../helpers/render-route";
 
@@ -53,10 +54,9 @@ describe("trailer route load errors", () => {
 describe("trailer route without a trailer", () => {
   it("lays the Go Back icon and label out on one line", async () => {
     mockTrailerFetch(() =>
-      jsonResponse({
-        error: false,
-        data: { movie: { title: "Resident Evil", videos: { results: [] } } },
-      }),
+      jsonResponse(
+        apiSuccess({ movie: { title: "Resident Evil", videos: { results: [] } } }),
+      ),
     );
 
     await renderRoute("/trailer?mediaType=movie&tmdbId=19");
@@ -279,10 +279,7 @@ describe("trailer route player", () => {
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/trailer");
     } finally {
-      Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
-      Reflect.deleteProperty(document, "fullscreenEnabled");
-      Reflect.deleteProperty(document, "exitFullscreen");
-      Reflect.deleteProperty(document, "fullscreenElement");
+      removeFullscreenStubs();
     }
   });
 });
@@ -292,9 +289,8 @@ describe("trailer route from a TMDB id", () => {
     const players: FakeTrailerPlayer[] = [];
     installFakeYouTube(players);
     mockTrailerFetch(() =>
-      jsonResponse({
-        error: false,
-        data: {
+      jsonResponse(
+        apiSuccess({
           movie: {
             title: "Signal Fire",
             videos: {
@@ -305,8 +301,8 @@ describe("trailer route from a TMDB id", () => {
               ],
             },
           },
-        },
-      }),
+        }),
+      ),
     );
 
     await renderRoute("/trailer?mediaType=movie&tmdbId=19");

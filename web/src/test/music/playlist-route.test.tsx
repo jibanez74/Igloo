@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants";
 import { playlistDetailsQueryOpts } from "@/lib/query-opts";
+import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import type { components } from "@/types/openapi.gen";
-import { jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
@@ -14,15 +15,13 @@ import { readDocumentHead, renderRoute } from "../helpers/render-route";
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
 
-const showActionFailedMock = vi.fn();
-const showRemovedMock = vi.fn();
+const showActionFailedMock = vi.mocked(showActionFailed);
+const showRemovedMock = vi.mocked(showRemoved);
 
-vi.mock("@/lib/toast-helpers", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/toast-helpers")>(
-    "@/lib/toast-helpers",
-  )),
-  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-  showRemoved: (...args: unknown[]) => showRemovedMock(...args),
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: vi.fn(),
+  showRemoved: vi.fn(),
 }));
 
 const TRACKS_PAGE_URL = (offset: number) =>
@@ -368,16 +367,12 @@ describe("music playlist route", () => {
         Object.fromEntries(
           offsets.map((offset, index) => {
             const last = index === offsets.length - 1;
-            const page = () =>
-              jsonResponse({
-                error: false,
-                data: {
-                  tracks: pages[index],
-                  total: 4,
-                  has_more: !last,
-                  next_offset: last ? 4 : offsets[index + 1],
-                },
-              });
+            const page = () => ({
+              tracks: pages[index],
+              total: 4,
+              has_more: !last,
+              next_offset: last ? 4 : offsets[index + 1],
+            });
             return [
               TRACKS_PAGE_URL(offset),
               () => (index === 0 ? page() : gates.get(offset)!.opened.then(page)),
@@ -622,10 +617,7 @@ describe("music playlist route", () => {
     mockPlaylistFetch(roadTrip(), {
       "/api/music/playlists/21/tracks/reorder": ({ init }) => {
         reorderRequests.push(JSON.parse(String(init?.body)));
-        return jsonResponse(
-          { error: true, message: "You can't edit this playlist." },
-          403,
-        );
+        return jsonResponse(apiFailure("You can't edit this playlist."), 403);
       },
     });
 

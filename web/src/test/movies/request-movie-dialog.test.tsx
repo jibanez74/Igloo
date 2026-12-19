@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import { AUTH_USER_KEY, NOTIFICATIONS_UNREAD_COUNT_KEY } from "@/lib/constants";
-import type { ApiResponseType } from "@/types/api";
 import type { CreateNotificationResponseType } from "@/types/notifications";
 import type { TmdbSearchResultType } from "@/types/movies";
+import { apiSuccess } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
@@ -32,31 +32,12 @@ vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
-  return {
-    ...actual,
-    createNotification: (...args: unknown[]) =>
-      apiMocks.createNotification(...args),
-    searchTmdbMovies: (...args: unknown[]) =>
-      apiMocks.searchTmdbMovies(...args),
-  };
-});
-
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: toastMocks.showActionFailed,
-  showCreated: toastMocks.showCreated,
-  showInfo: toastMocks.showInfo,
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  ...apiMocks,
 }));
 
-function success<T extends Record<string, unknown>>(data: T): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 function authUser() {
   return authUserData({
@@ -86,7 +67,7 @@ function notificationResponse(): CreateNotificationResponseType {
 
 function renderDialog() {
   const queryClient = createTestQueryClient();
-  queryClient.setQueryData([AUTH_USER_KEY], success({ user: authUser() }));
+  queryClient.setQueryData([AUTH_USER_KEY], apiSuccess({ user: authUser() }));
   const onOpenChange = vi.fn();
 
   function DialogHarness() {
@@ -135,7 +116,7 @@ describe("RequestMovieDialog", () => {
 
   it("searches TMDB and submits a movie request notification", async () => {
     apiMocks.searchTmdbMovies.mockResolvedValue(
-      success({
+      apiSuccess({
         results: [
           tmdbResult({
             tmdb_id: 220289,
@@ -150,10 +131,7 @@ describe("RequestMovieDialog", () => {
 
     const user = userEvent.setup();
     const { onOpenChange, queryClient } = renderDialog();
-    queryClient.setQueryData([NOTIFICATIONS_UNREAD_COUNT_KEY], {
-      error: false,
-      data: { unread_count: 0 },
-    });
+    queryClient.setQueryData([NOTIFICATIONS_UNREAD_COUNT_KEY], apiSuccess({ unread_count: 0 }));
 
     await user.type(screen.getByLabelText("Title"), "Coherence");
     await user.type(screen.getByLabelText("Year"), "2013");
@@ -222,7 +200,7 @@ describe("RequestMovieDialog", () => {
 
   it("blocks sending a request when the movie already exists in the library", async () => {
     apiMocks.searchTmdbMovies.mockResolvedValue(
-      success({
+      apiSuccess({
         results: [
           tmdbResult({
             tmdb_id: 603,

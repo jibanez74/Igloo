@@ -11,6 +11,8 @@ import {
 import type { ApiResponseType } from "@/types/api";
 import type { WatchRoomType } from "@/types/watch-rooms";
 import { renderWithQueryClient } from "@/test/helpers/render";
+import { watchRoom } from "@/test/helpers/watch-rooms";
+import { apiFailure, apiSuccess } from "@/test/helpers/api";
 
 const deleteWatchRoomMock = vi.fn();
 const leaveWatchRoomMock = vi.fn();
@@ -25,15 +27,12 @@ beforeEach(() => {
   leaveWatchRoomMock.mockReset();
   updateWatchRoomMembersMock.mockReset();
   getWatchRoomInviteUsersMock.mockReset();
-  getWatchRoomInviteUsersMock.mockResolvedValue({
-    error: false,
-    data: {
-      users: [
-        { id: 2, name: "Invited Guest", email: "guest@example.test", avatar: null },
-        { id: 3, name: "Third Viewer", email: "third@example.test", avatar: null },
-      ],
-    },
-  });
+  getWatchRoomInviteUsersMock.mockResolvedValue(apiSuccess({
+    users: [
+      { id: 2, name: "Invited Guest", email: "guest@example.test", avatar: null },
+      { id: 3, name: "Third Viewer", email: "third@example.test", avatar: null },
+    ],
+  }));
 });
 
 vi.mock("@tanstack/react-router", async () =>
@@ -63,55 +62,18 @@ vi.mock("@/lib/api", async importOriginal => {
   };
 });
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-    showSuccess: (...args: unknown[]) => showSuccessMock(...args),
-    showUpdated: (...args: unknown[]) => showUpdatedMock(...args),
-  };
-});
-
-function buildRoom(overrides: Partial<WatchRoomType> = {}): WatchRoomType {
-  return {
-    id: 42,
-    movie_id: 8,
-    movie_title: "Moonfall",
-    movie_poster: null,
-    owner: {
-      id: 1,
-      name: "Room Owner",
-      avatar: null,
-    },
-    members: [
-      {
-        id: 1,
-        name: "Room Owner",
-        avatar: null,
-      },
-      {
-        id: 2,
-        name: "Invited Guest",
-        avatar: null,
-      },
-    ],
-    playback_mode: "direct",
-    is_owner: true,
-    created_at: "2026-04-14T12:00:00Z",
-    ...overrides,
-  };
-}
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
+  showSuccess: (...args: unknown[]) => showSuccessMock(...args),
+  showUpdated: (...args: unknown[]) => showUpdatedMock(...args),
+}));
 
 describe("WatchRoomCard", () => {
   it("uses the shared motion contracts for the card surface and poster", () => {
     const { container } = renderWithQueryClient(
       <WatchRoomCard
-        room={buildRoom({
+        room={watchRoom({
           movie_poster: "/moonfall.jpg",
         })}
       />,
@@ -136,7 +98,7 @@ describe("WatchRoomCard", () => {
     // The server stores the full URL, so the card must not prefix it again.
     renderWithQueryClient(
       <WatchRoomCard
-        room={buildRoom({
+        room={watchRoom({
           members: [
             { id: 1, name: "Room Owner", avatar: "/api/static/avatars/1.webp" },
             {
@@ -161,14 +123,14 @@ describe("WatchRoomCard", () => {
 
   it("shows the owner delete affordance only for owners", () => {
     const { rerender } = renderWithQueryClient(
-      <WatchRoomCard room={buildRoom({ is_owner: true })} />,
+      <WatchRoomCard room={watchRoom({ is_owner: true })} />,
     );
 
     expect(
       screen.getByRole("button", { name: /close watch room for moonfall/i }),
     ).toBeInTheDocument();
 
-    rerender(<WatchRoomCard room={buildRoom({ is_owner: false })} />);
+    rerender(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     expect(
       screen.queryByRole("button", { name: /close watch room for moonfall/i }),
@@ -176,13 +138,10 @@ describe("WatchRoomCard", () => {
   });
 
   it("keeps the confirmation dialog open when delete fails", async () => {
-    deleteWatchRoomMock.mockResolvedValue({
-      error: true,
-      message: "Room deletion failed.",
-    });
+    deleteWatchRoomMock.mockResolvedValue(apiFailure("Room deletion failed."));
 
     const user = userEvent.setup();
-    renderWithQueryClient(<WatchRoomCard room={buildRoom()} />);
+    renderWithQueryClient(<WatchRoomCard room={watchRoom()} />);
 
     await user.click(
       screen.getByRole("button", { name: /close watch room for moonfall/i }),
@@ -198,23 +157,20 @@ describe("WatchRoomCard", () => {
 
     expect(showActionFailedMock).toHaveBeenCalledWith(
       "close watch room",
-      expect.objectContaining({ error: true, message: "Room deletion failed." }),
+      expect.objectContaining(apiFailure("Room deletion failed.")),
     );
     expect(showSuccessMock).not.toHaveBeenCalled();
     expect(screen.getByText("Close watch room?")).toBeInTheDocument();
   });
 
   it("removes a deleted room from cached watch-room queries", async () => {
-    deleteWatchRoomMock.mockResolvedValue({
-      error: false,
-      data: {
-        deleted: true,
-      },
-    });
+    deleteWatchRoomMock.mockResolvedValue(apiSuccess({
+      deleted: true,
+    }));
 
     const user = userEvent.setup();
-    const room = buildRoom();
-    const otherRoom = buildRoom({
+    const room = watchRoom();
+    const otherRoom = watchRoom({
       id: 43,
       movie_id: 9,
       movie_title: "Arrival",
@@ -222,19 +178,13 @@ describe("WatchRoomCard", () => {
     const { queryClient } = renderWithQueryClient(<WatchRoomCard room={room} />);
     queryClient.setQueryData<ApiResponseType<{ rooms: WatchRoomType[] }>>(
       [WATCH_ROOMS_KEY],
-      {
-        error: false,
-        data: {
-          rooms: [room, otherRoom],
-        },
-      },
+      apiSuccess({
+        rooms: [room, otherRoom],
+      }),
     );
-    queryClient.setQueryData([WATCH_ROOM_KEY, room.id], {
-      error: false,
-      data: {
-        room,
-      },
-    });
+    queryClient.setQueryData([WATCH_ROOM_KEY, room.id], apiSuccess({
+      room,
+    }));
 
     await user.click(
       screen.getByRole("button", { name: /close watch room for moonfall/i }),
@@ -264,7 +214,7 @@ describe("WatchRoomCard", () => {
   });
 
   it("offers an invitee Leave instead of the owner's edit and close", () => {
-    renderWithQueryClient(<WatchRoomCard room={buildRoom({ is_owner: false })} />);
+    renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     expect(
       screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
@@ -275,14 +225,14 @@ describe("WatchRoomCard", () => {
   });
 
   it("drops a room the invitee left from the cached rooms", async () => {
-    leaveWatchRoomMock.mockResolvedValue({ error: false, data: { left: true } });
+    leaveWatchRoomMock.mockResolvedValue(apiSuccess({ left: true }));
     const user = userEvent.setup();
-    const room = buildRoom({ is_owner: false });
+    const room = watchRoom({ is_owner: false });
     const { queryClient } = renderWithQueryClient(<WatchRoomCard room={room} />);
-    queryClient.setQueryData([WATCH_ROOMS_KEY], {
-      error: false,
-      data: { rooms: [room, buildRoom({ id: 43 })] },
-    });
+    queryClient.setQueryData(
+      [WATCH_ROOMS_KEY],
+      apiSuccess({ rooms: [room, watchRoom({ id: 43 })] }),
+    );
 
     await user.click(
       screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
@@ -309,9 +259,9 @@ describe("WatchRoomCard", () => {
   });
 
   it("keeps the leave dialog open when leaving fails", async () => {
-    leaveWatchRoomMock.mockResolvedValue({ error: true, message: "access denied" });
+    leaveWatchRoomMock.mockResolvedValue(apiFailure("access denied"));
     const user = userEvent.setup();
-    renderWithQueryClient(<WatchRoomCard room={buildRoom({ is_owner: false })} />);
+    renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     await user.click(
       screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
@@ -334,17 +284,13 @@ describe("WatchRoomCard", () => {
       { id: 1, name: "Room Owner", avatar: null },
       { id: 3, name: "Third Viewer", avatar: null },
     ];
-    updateWatchRoomMembersMock.mockResolvedValue({
-      error: false,
-      data: { room: { ...buildRoom(), members: updatedMembers } },
-    });
+    updateWatchRoomMembersMock.mockResolvedValue(
+      apiSuccess({ room: { ...watchRoom(), members: updatedMembers } }),
+    );
     const user = userEvent.setup();
-    const room = buildRoom();
+    const room = watchRoom();
     const { queryClient } = renderWithQueryClient(<WatchRoomCard room={room} />);
-    queryClient.setQueryData([WATCH_ROOMS_KEY], {
-      error: false,
-      data: { rooms: [room] },
-    });
+    queryClient.setQueryData([WATCH_ROOMS_KEY], apiSuccess({ rooms: [room] }));
 
     await user.click(screen.getByRole("button", { name: "Edit invitees for Moonfall" }));
     const guest = await screen.findByRole("checkbox", { name: "Invite Invited Guest" });
@@ -378,12 +324,11 @@ describe("WatchRoomCard", () => {
   });
 
   it("keeps the edit dialog open when saving fails", async () => {
-    updateWatchRoomMembersMock.mockResolvedValue({
-      error: true,
-      message: "one or more invited users do not exist",
-    });
+    updateWatchRoomMembersMock.mockResolvedValue(
+      apiFailure("one or more invited users do not exist"),
+    );
     const user = userEvent.setup();
-    renderWithQueryClient(<WatchRoomCard room={buildRoom()} />);
+    renderWithQueryClient(<WatchRoomCard room={watchRoom()} />);
 
     await user.click(screen.getByRole("button", { name: "Edit invitees for Moonfall" }));
     await user.click(await screen.findByRole("checkbox", { name: "Invite Third Viewer" }));

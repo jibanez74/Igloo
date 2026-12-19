@@ -26,6 +26,7 @@ import {
   shouldRebaseHlsSession,
   stopHlsPlaybackSession,
 } from "@/lib/video-playback";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 const session = "4a5d0cb7-66f7-45ec-95d9-93fbe6e9eea4";
 
@@ -217,9 +218,9 @@ describe("persistWatchProgress", () => {
   it("resolves once the server stored the position, and throws when it refused", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: false, data: {} }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(apiSuccess({})), { status: 200 }))
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: true, message: "stale save sequence" }), { status: 409 }),
+        new Response(JSON.stringify(apiFailure("stale save sequence")), { status: 409 }),
       );
     vi.stubGlobal("fetch", fetchMock);
 

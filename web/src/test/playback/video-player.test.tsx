@@ -22,6 +22,7 @@ import {
   HLS_SEGMENT_NOT_READY_MAX_RETRIES,
   MOVIE_BUFFERING_SPINNER_DELAY_MS,
 } from "@/lib/constants";
+import { fireMediaError, stubMediaError } from "../helpers/dom";
 
 type FakeHlsListener = (event: string, data: unknown) => void;
 
@@ -211,23 +212,6 @@ function renderPlayer(props: Partial<PlayerProps> = {}) {
 async function advance(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
-  });
-}
-
-// jsdom has no MediaError, which the player's error handler reads.
-function stubMediaError() {
-  vi.stubGlobal("MediaError", {
-    MEDIA_ERR_ABORTED: 1,
-    MEDIA_ERR_NETWORK: 2,
-    MEDIA_ERR_DECODE: 3,
-    MEDIA_ERR_SRC_NOT_SUPPORTED: 4,
-  });
-}
-
-function fireMediaError(video: HTMLElement, code: number) {
-  Object.defineProperty(video, "error", { configurable: true, value: { code } });
-  act(() => {
-    video.dispatchEvent(new Event("error"));
   });
 }
 
