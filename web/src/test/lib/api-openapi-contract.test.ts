@@ -32,83 +32,187 @@ const BODY = {} as never;
 const MOVIE = movieMediaRef(7);
 const EPISODE = episodeMediaRef(9);
 
-// Every endpoint wrapper, called with dummy arguments; a label's first word
-// names the wrapper. A wrapper whose route is missing from the contract would
+// Every endpoint wrapper, called with dummy arguments, and the request it
+// must send; a label's first word names the wrapper. A wrapper whose route is missing from the contract would
 // be left out here with a comment naming it.
-const WRAPPER_CALLS: [string, () => Promise<unknown>][] = [
-  ["login", () => api.login("a@b.c", "secret")],
-  ["logout", () => api.logout()],
-  ["lookupQuickConnect", () => api.lookupQuickConnect("ABC123")],
-  ["approveQuickConnect", () => api.approveQuickConnect("ABC123")],
-  ["renameDevice", () => api.renameDevice(1, "TV")],
-  ["revokeDevice", () => api.revokeDevice(1)],
-  ["updateUserName", () => api.updateUserName("Ana")],
-  ["updateUserEmail", () => api.updateUserEmail("a@b.c")],
-  ["updateUserPassword", () => api.updateUserPassword("old", "new")],
-  ["updateUserPin", () => api.updateUserPin("1234")],
-  ["updateUserAvatar", () => api.updateUserAvatar("fox")],
-  ["uploadUserAvatar", () => api.uploadUserAvatar(new File(["x"], "a.png"))],
-  ["deleteUserAccount", () => api.deleteUserAccount()],
-  ["createNotification", () => api.createNotification(BODY)],
-  ["markNotificationRead", () => api.markNotificationRead(1)],
-  ["markAllNotificationsRead", () => api.markAllNotificationsRead()],
-  ["deleteNotification", () => api.deleteNotification(1)],
-  ["searchTmdbMovies", () => api.searchTmdbMovies(BODY)],
-  ["searchMusicAlbums", () => api.searchMusicAlbums(BODY)],
-  ["searchAlbumMatches", () => api.searchAlbumMatches(1, BODY)],
-  ["fixMusicMatch (album)", () => api.fixMusicMatch("album", 1, BODY)],
-  ["fixMusicMatch (musician)", () => api.fixMusicMatch("musician", 1, BODY)],
-  ["resetMusicMatch (album)", () => api.resetMusicMatch("album", 1)],
-  ["resetMusicMatch (musician)", () => api.resetMusicMatch("musician", 1)],
-  ["refreshMusicItem (album)", () => api.refreshMusicItem("album", 1)],
-  ["refreshMusicItem (musician)", () => api.refreshMusicItem("musician", 1)],
-  ["searchMusicianMatches", () => api.searchMusicianMatches(1, BODY)],
-  ["searchSpotifyTracks", () => api.searchSpotifyTracks(BODY)],
-  ["identifyMovie", () => api.identifyMovie(1, 2)],
-  ["matchShowEpisode", () => api.matchShowEpisode(1, BODY)],
-  ["updateMovieMetadata", () => api.updateMovieMetadata(1, BODY)],
-  ["deleteMovie", () => api.deleteMovie(1, false)],
-  ["toggleLikeMovie", () => api.toggleLikeMovie(1)],
-  ["updateMediaWatchProgress (movie)", () => api.updateMediaWatchProgress(MOVIE, 1, 2, "s", 1)],
-  ["updateMediaWatchProgress (episode)", () => api.updateMediaWatchProgress(EPISODE, 1, 2, "s", 1)],
-  ["deleteMediaWatchProgress (movie)", () => api.deleteMediaWatchProgress(MOVIE)],
-  ["deleteMediaWatchProgress (episode)", () => api.deleteMediaWatchProgress(EPISODE)],
-  ["setMediaWatched (movie)", () => api.setMediaWatched(MOVIE, true)],
-  ["setMediaWatched (episode)", () => api.setMediaWatched(EPISODE, true)],
-  ["setMovieWatched", () => api.setMovieWatched(1, true)],
-  ["deleteAlbum", () => api.deleteAlbum(1)],
-  ["getTracksPaginated", () => api.getTracksPaginated(50, 0)],
-  ["getShuffleTracks", () => api.getShuffleTracks(10, [1, 2])],
-  ["toggleLikeTrack", () => api.toggleLikeTrack(1)],
-  ["recordPlayEvent", () => api.recordPlayEvent(1, 30, true)],
-  ["createPlaylist", () => api.createPlaylist(BODY)],
-  ["updatePlaylist", () => api.updatePlaylist(1, BODY)],
-  ["deletePlaylist", () => api.deletePlaylist(1)],
-  ["addTracksToPlaylist", () => api.addTracksToPlaylist(1, [2])],
-  ["removeTrackFromPlaylist", () => api.removeTrackFromPlaylist(1, 2)],
-  ["reorderPlaylistTracks", () => api.reorderPlaylistTracks(1, [2])],
-  ["createMoviePlaylist", () => api.createMoviePlaylist(BODY)],
-  ["updateMoviePlaylist", () => api.updateMoviePlaylist(1, BODY)],
-  ["deleteMoviePlaylist", () => api.deleteMoviePlaylist(1)],
-  ["addMoviesToMoviePlaylist", () => api.addMoviesToMoviePlaylist(1, [2])],
-  ["removeMovieFromMoviePlaylist", () => api.removeMovieFromMoviePlaylist(1, 2)],
-  ["updateGeneralSettings", () => api.updateGeneralSettings(BODY)],
-  ["updateLibrarySettings", () => api.updateLibrarySettings(BODY)],
-  ["updatePlaybackSettings", () => api.updatePlaybackSettings(BODY)],
-  ["updateTrailerPreferences", () => api.updateTrailerPreferences(BODY)],
-  ["triggerScan (movies)", () => api.triggerScan("movies")],
-  ["triggerScan (music)", () => api.triggerScan("music")],
-  ["triggerScan (shows)", () => api.triggerScan("shows")],
-  ["adminCreateUser", () => api.adminCreateUser(BODY)],
-  ["adminUpdateUser", () => api.adminUpdateUser(1, BODY)],
-  ["adminDeleteUser", () => api.adminDeleteUser(1)],
-  ["adminResetUserPassword", () => api.adminResetUserPassword(1, "secret")],
-  ["createWatchRoom", () => api.createWatchRoom(BODY)],
-  ["getWatchRoom", () => api.getWatchRoom(1)],
-  ["joinWatchRoom", () => api.joinWatchRoom(1)],
-  ["updateWatchRoomMembers", () => api.updateWatchRoomMembers(1, BODY)],
-  ["leaveWatchRoom", () => api.leaveWatchRoom(1)],
-  ["deleteWatchRoom", () => api.deleteWatchRoom(1)],
+const WRAPPER_CALLS: [string, string, () => Promise<unknown>][] = [
+  ["login", "POST /api/auth/login", () => api.login("a@b.c", "secret")],
+  ["logout", "DELETE /api/auth/logout", () => api.logout()],
+  ["lookupQuickConnect", "POST /api/quick-connect/lookup", () => api.lookupQuickConnect("ABC123")],
+  [
+    "approveQuickConnect",
+    "POST /api/quick-connect/approve",
+    () => api.approveQuickConnect("ABC123"),
+  ],
+  ["renameDevice", "PATCH /api/devices/1", () => api.renameDevice(1, "TV")],
+  ["revokeDevice", "DELETE /api/devices/1", () => api.revokeDevice(1)],
+  ["updateUserName", "PUT /api/user/name", () => api.updateUserName("Ana")],
+  ["updateUserEmail", "PUT /api/user/email", () => api.updateUserEmail("a@b.c")],
+  ["updateUserPassword", "PUT /api/user/password", () => api.updateUserPassword("old", "new")],
+  ["updateUserPin", "PUT /api/user/pin", () => api.updateUserPin("1234")],
+  ["updateUserAvatar", "PUT /api/user/avatar", () => api.updateUserAvatar("fox")],
+  [
+    "uploadUserAvatar",
+    "POST /api/user/avatar/upload",
+    () => api.uploadUserAvatar(new File(["x"], "a.png")),
+  ],
+  ["deleteUserAccount", "DELETE /api/user", () => api.deleteUserAccount()],
+  ["createNotification", "POST /api/notifications", () => api.createNotification(BODY)],
+  ["markNotificationRead", "POST /api/notifications/1/read", () => api.markNotificationRead(1)],
+  [
+    "markAllNotificationsRead",
+    "POST /api/notifications/read-all",
+    () => api.markAllNotificationsRead(),
+  ],
+  ["deleteNotification", "DELETE /api/notifications/1", () => api.deleteNotification(1)],
+  ["searchTmdbMovies", "POST /api/tmdb/movies/search", () => api.searchTmdbMovies(BODY)],
+  ["searchMusicAlbums", "POST /api/music/album-search", () => api.searchMusicAlbums(BODY)],
+  [
+    "searchAlbumMatches",
+    "POST /api/music/albums/1/match/search",
+    () => api.searchAlbumMatches(1, BODY),
+  ],
+  [
+    "fixMusicMatch (album)",
+    "POST /api/music/albums/1/match",
+    () => api.fixMusicMatch("album", 1, BODY),
+  ],
+  [
+    "fixMusicMatch (musician)",
+    "POST /api/music/musicians/1/match",
+    () => api.fixMusicMatch("musician", 1, BODY),
+  ],
+  [
+    "resetMusicMatch (album)",
+    "DELETE /api/music/albums/1/match",
+    () => api.resetMusicMatch("album", 1),
+  ],
+  [
+    "resetMusicMatch (musician)",
+    "DELETE /api/music/musicians/1/match",
+    () => api.resetMusicMatch("musician", 1),
+  ],
+  [
+    "refreshMusicItem (album)",
+    "POST /api/music/albums/1/refresh",
+    () => api.refreshMusicItem("album", 1),
+  ],
+  [
+    "refreshMusicItem (musician)",
+    "POST /api/music/musicians/1/refresh",
+    () => api.refreshMusicItem("musician", 1),
+  ],
+  [
+    "searchMusicianMatches",
+    "POST /api/music/musicians/1/match/search",
+    () => api.searchMusicianMatches(1, BODY),
+  ],
+  ["searchSpotifyTracks", "POST /api/spotify/tracks/search", () => api.searchSpotifyTracks(BODY)],
+  ["identifyMovie", "PUT /api/movies/1/identify", () => api.identifyMovie(1, 2)],
+  ["matchShowEpisode", "PUT /api/shows/episodes/1/match", () => api.matchShowEpisode(1, BODY)],
+  ["updateMovieMetadata", "PATCH /api/movies/1", () => api.updateMovieMetadata(1, BODY)],
+  ["deleteMovie", "DELETE /api/movies/1", () => api.deleteMovie(1, false)],
+  ["toggleLikeMovie", "POST /api/movies/1/like", () => api.toggleLikeMovie(1)],
+  [
+    "updateMediaWatchProgress (movie)",
+    "PUT /api/movies/7/watch-progress",
+    () => api.updateMediaWatchProgress(MOVIE, 1, 2, "s", 1),
+  ],
+  [
+    "updateMediaWatchProgress (episode)",
+    "PUT /api/shows/episodes/9/watch-progress",
+    () => api.updateMediaWatchProgress(EPISODE, 1, 2, "s", 1),
+  ],
+  [
+    "deleteMediaWatchProgress (movie)",
+    "DELETE /api/movies/7/watch-progress",
+    () => api.deleteMediaWatchProgress(MOVIE),
+  ],
+  [
+    "deleteMediaWatchProgress (episode)",
+    "DELETE /api/shows/episodes/9/watch-progress",
+    () => api.deleteMediaWatchProgress(EPISODE),
+  ],
+  [
+    "setMediaWatched (movie)",
+    "PUT /api/movies/7/watch-progress/watched",
+    () => api.setMediaWatched(MOVIE, true),
+  ],
+  [
+    "setMediaWatched (episode)",
+    "PUT /api/shows/episodes/9/watch-progress/watched",
+    () => api.setMediaWatched(EPISODE, true),
+  ],
+  [
+    "setMovieWatched",
+    "PUT /api/movies/1/watch-progress/watched",
+    () => api.setMovieWatched(1, true),
+  ],
+  ["deleteAlbum", "DELETE /api/music/albums/1", () => api.deleteAlbum(1)],
+  ["getTracksPaginated", "GET /api/music/tracks", () => api.getTracksPaginated(50, 0)],
+  ["getShuffleTracks", "GET /api/music/tracks/shuffle", () => api.getShuffleTracks(10, [1, 2])],
+  ["toggleLikeTrack", "POST /api/music/tracks/1/like", () => api.toggleLikeTrack(1)],
+  ["recordPlayEvent", "POST /api/music/user-stats/play", () => api.recordPlayEvent(1, 30, true)],
+  ["createPlaylist", "POST /api/music/playlists", () => api.createPlaylist(BODY)],
+  ["updatePlaylist", "PUT /api/music/playlists/1", () => api.updatePlaylist(1, BODY)],
+  ["deletePlaylist", "DELETE /api/music/playlists/1", () => api.deletePlaylist(1)],
+  [
+    "addTracksToPlaylist",
+    "POST /api/music/playlists/1/tracks",
+    () => api.addTracksToPlaylist(1, [2]),
+  ],
+  [
+    "removeTrackFromPlaylist",
+    "DELETE /api/music/playlists/1/tracks/2",
+    () => api.removeTrackFromPlaylist(1, 2),
+  ],
+  [
+    "reorderPlaylistTracks",
+    "PUT /api/music/playlists/1/tracks/reorder",
+    () => api.reorderPlaylistTracks(1, [2]),
+  ],
+  ["createMoviePlaylist", "POST /api/movies/playlists", () => api.createMoviePlaylist(BODY)],
+  ["updateMoviePlaylist", "PUT /api/movies/playlists/1", () => api.updateMoviePlaylist(1, BODY)],
+  ["deleteMoviePlaylist", "DELETE /api/movies/playlists/1", () => api.deleteMoviePlaylist(1)],
+  [
+    "addMoviesToMoviePlaylist",
+    "POST /api/movies/playlists/1/movies",
+    () => api.addMoviesToMoviePlaylist(1, [2]),
+  ],
+  [
+    "removeMovieFromMoviePlaylist",
+    "DELETE /api/movies/playlists/1/movies/2",
+    () => api.removeMovieFromMoviePlaylist(1, 2),
+  ],
+  ["updateGeneralSettings", "PUT /api/settings/general", () => api.updateGeneralSettings(BODY)],
+  ["updateLibrarySettings", "PUT /api/settings/libraries", () => api.updateLibrarySettings(BODY)],
+  ["updatePlaybackSettings", "PUT /api/settings/playback", () => api.updatePlaybackSettings(BODY)],
+  [
+    "updateTrailerPreferences",
+    "PUT /api/user/preferences/trailers",
+    () => api.updateTrailerPreferences(BODY),
+  ],
+  ["triggerScan (movies)", "POST /api/settings/scan/movies", () => api.triggerScan("movies")],
+  ["triggerScan (music)", "POST /api/settings/scan/music", () => api.triggerScan("music")],
+  ["triggerScan (shows)", "POST /api/settings/scan/shows", () => api.triggerScan("shows")],
+  ["adminCreateUser", "POST /api/admin/users", () => api.adminCreateUser(BODY)],
+  ["adminUpdateUser", "PATCH /api/admin/users/1", () => api.adminUpdateUser(1, BODY)],
+  ["adminDeleteUser", "DELETE /api/admin/users/1", () => api.adminDeleteUser(1)],
+  [
+    "adminResetUserPassword",
+    "PUT /api/admin/users/1/password",
+    () => api.adminResetUserPassword(1, "secret"),
+  ],
+  ["createWatchRoom", "POST /api/watch-rooms", () => api.createWatchRoom(BODY)],
+  ["getWatchRoom", "GET /api/watch-rooms/1", () => api.getWatchRoom(1)],
+  ["joinWatchRoom", "POST /api/watch-rooms/1/join", () => api.joinWatchRoom(1)],
+  [
+    "updateWatchRoomMembers",
+    "PUT /api/watch-rooms/1/members",
+    () => api.updateWatchRoomMembers(1, BODY),
+  ],
+  ["leaveWatchRoom", "POST /api/watch-rooms/1/leave", () => api.leaveWatchRoom(1)],
+  ["deleteWatchRoom", "DELETE /api/watch-rooms/1", () => api.deleteWatchRoom(1)],
 ];
 
 describe("api.ts wrappers against docs/openapi.json", () => {
@@ -119,7 +223,7 @@ describe("api.ts wrappers against docs/openapi.json", () => {
     expect([...listed].sort()).toEqual(wrappers.sort());
   });
 
-  it.each(WRAPPER_CALLS)("%s requests a documented route", async (_label, call) => {
+  it.each(WRAPPER_CALLS)("%s sends %s, a documented route", async (_label, expected, call) => {
     const fetchMock = vi.fn<typeof fetch>(() => jsonResponse(apiSuccess({})));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -129,6 +233,7 @@ describe("api.ts wrappers against docs/openapi.json", () => {
     const [input, init] = fetchMock.mock.calls[0];
     const method = init?.method ?? "GET";
     const path = new URL(requestURL(input), "http://localhost").pathname;
-    expect(documentedRoute(method, path), `${method} ${path}`).toBeDefined();
+    expect(`${method} ${path}`).toBe(expected);
+    expect(documentedRoute(method, path), expected).toBeDefined();
   });
 });

@@ -100,6 +100,10 @@ describe("useAudioPlaybackKeyboard", () => {
     audio!.volume = 0.5;
     press("ArrowDown");
     expect(audio!.volume).toBeCloseTo(0.5 - AUDIO_VOLUME_STEP);
+
+    audio!.volume = 0.5;
+    press("ArrowUp");
+    expect(audio!.volume).toBeCloseTo(0.5 + AUDIO_VOLUME_STEP);
   });
 
   it.each(["m", "M"])("toggles mute with %s", key => {

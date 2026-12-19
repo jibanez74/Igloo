@@ -17,17 +17,19 @@ import { SHOW_ID, showDetails } from "../helpers/show-details";
 
 const NEVER = new Promise<never>(() => {});
 
-// Resolves to whether `promise` settled once the event loop has drained,
-// which is all an unawaited load needs. Timers are fake, so a hanging
-// request's own deadline never fires.
+// Resolves to whether `promise` fulfilled once the event loop has drained,
+// which is all an unawaited load needs, and rethrows a rejection. Timers are
+// fake, so a hanging request's own deadline never fires.
 async function settles(promise: Promise<unknown>) {
   let settled = false;
+  let failure: { error: unknown } | null = null;
   promise.then(
     () => (settled = true),
-    () => (settled = true),
+    (error: unknown) => (failure = { error }),
   );
   await vi.advanceTimersByTimeAsync(0);
 
+  if (failure) throw (failure as { error: unknown }).error;
   return settled;
 }
 
