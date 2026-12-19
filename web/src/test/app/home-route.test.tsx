@@ -7,6 +7,7 @@ import {
   MOTION_SECTION_ENTER_DELAYED_CLASS,
 } from "@/lib/constants";
 import { jsonResponse, stubApi } from "../helpers/api";
+import { scanStatuses } from "../helpers/scan-status";
 import { renderRoute } from "../helpers/render-route";
 
 vi.mock("@/components/app/AppShell", () => ({
@@ -119,9 +120,9 @@ function mockHomeFetch(options: MockHomeFetchOptions = {}) {
       },
       "/api/music/albums/latest": { albums: [] },
       "/api/tmdb/movies/in-theaters": { movies: [] },
+      "/api/settings/scan": scanStatuses(),
     },
     {
-      shell: true,
       user: {
         name: "Admin User",
         email: "admin@example.com",

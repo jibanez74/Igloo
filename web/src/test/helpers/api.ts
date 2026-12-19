@@ -123,13 +123,19 @@ export function stubApi(
   routes: Record<string, StubApiRoute>,
   { user = {}, shell = false, onUnhandled }: StubApiOptions = {},
 ) {
-  const shellRoutes: Record<string, StubApiRoute> = shell
-    ? {
-        "/api/notifications/unread-count": { unread_count: 0 },
-        ...(user?.is_admin ? { "/api/settings/scan": scanStatuses() } : {}),
-      }
-    : {};
-  const table: Record<string, StubApiRoute> = { ...shellRoutes, ...routes };
+  const table: Record<string, StubApiRoute> = { ...routes };
+  const shellPolls: [string, () => unknown][] = shell
+    ? [
+        ["/api/notifications/unread-count", () => ({ unread_count: 0 })],
+        ...(user?.is_admin ? [["/api/settings/scan", scanStatuses] as [string, () => unknown]] : []),
+      ]
+    : [];
+  for (const [path, answer] of shellPolls) {
+    // A route the table gives this path, for any method, wins over the default.
+    if (!Object.keys(table).some(key => key === path || key.endsWith(` ${path}`))) {
+      table[`GET ${path}`] = answer;
+    }
+  }
   if (user !== null && !("/api/auth/user" in table) && !("GET /api/auth/user" in table)) {
     table["GET /api/auth/user"] = () => jsonResponse(authUser(user));
   }

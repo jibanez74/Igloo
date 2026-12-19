@@ -46,7 +46,7 @@ function mockShowDetailsFetch({
       [`/api/shows/${SHOW_ID}/seasons/47/episodes`]: seasonEpisodes(47),
     },
     {
-      shell: true,
+      shell: isAdmin,
       user: {
         name: "Show User",
         email: "shows@example.com",

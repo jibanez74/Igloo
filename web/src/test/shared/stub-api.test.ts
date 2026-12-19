@@ -70,6 +70,30 @@ describe("stubApi", () => {
     });
   });
 
+  it("answers the shell's polls with GET defaults the table has not claimed", async () => {
+    const reported: string[] = [];
+    stubApi(
+      { "POST /api/settings/scan": "scan started" },
+      { user: { is_admin: true }, shell: true, onUnhandled: request => reported.push(request) },
+    );
+
+    expect(await body(await fetch("/api/notifications/unread-count"))).toMatchObject({
+      data: { unread_count: 0 },
+    });
+    expect((await fetch("/api/notifications/unread-count", { method: "POST" })).status).toBe(404);
+    // The table's POST claims the path, so a GET gets no default.
+    expect((await fetch("/api/settings/scan")).status).toBe(404);
+    expect(reported).toEqual(["POST /api/notifications/unread-count", "GET /api/settings/scan"]);
+  });
+
+  it("answers scan status only for an admin", async () => {
+    const reported: string[] = [];
+    stubApi({}, { shell: true, onUnhandled: request => reported.push(request) });
+
+    expect((await fetch("/api/settings/scan")).status).toBe(404);
+    expect(reported).toEqual(["GET /api/settings/scan"]);
+  });
+
   it("answers a request no route answers with a 404 and reports it", async () => {
     const reported: string[] = [];
     stubApi({}, { user: null, onUnhandled: request => reported.push(request) });
