@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import TrackActionsMenu from "@/components/music/TrackActionsMenu";
 import TrackItem from "@/components/music/TrackItem";
@@ -114,6 +114,8 @@ describe("TrackItem like button", () => {
     loadingButton.focus();
     expect(loadingButton).toHaveFocus();
     fireEvent.click(loadingButton);
+    // A mutation starts a few microtasks after the click.
+    await act(async () => {});
     expect(toggleLikeTrack).not.toHaveBeenCalled();
 
     status.resolve(likedIds([]));

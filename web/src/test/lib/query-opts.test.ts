@@ -11,17 +11,26 @@ import {
   scanStatusQueryOpts,
   tracksInfiniteQueryOpts,
 } from "@/lib/query-opts";
-import { apiSuccess, jsonResponse, likedTrackIds } from "../helpers/api";
+import {
+  LIKED_TRACK_IDS_URL,
+  apiSuccess,
+  jsonResponse,
+  likedTrackIds,
+  requestURL,
+} from "../helpers/api";
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
 const TRACKS_PAGE = apiSuccess({ tracks: [], total: 0, offset: 0, limit: 50, has_more: false });
+const TRACKS_PATH = "/api/music/tracks";
 
-const refocusWindow = async () => {
+const fetchedPaths = (fetchMock: { mock: { calls: [RequestInfo | URL, ...unknown[]][] } }) =>
+  fetchMock.mock.calls.map(([input]) => requestURL(input).split("?")[0]);
+
+const refocusWindow = () => {
   act(() => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
   });
-  await new Promise(resolve => setTimeout(resolve, 20));
 };
 
 describe("window-focus refetching", () => {
@@ -30,23 +39,33 @@ describe("window-focus refetching", () => {
   });
 
   it("skips it for an infinite track list, which would replay every loaded page", async () => {
-    const fetchMock = vi.fn(() => jsonResponse(TRACKS_PAGE));
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      jsonResponse(
+        requestURL(input).startsWith(LIKED_TRACK_IDS_URL) ? likedTrackIds() : TRACKS_PAGE,
+      ),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const queryClient = createTestQueryClient();
     const options = tracksInfiniteQueryOpts();
 
-    const { result } = renderHook(() => useInfiniteQuery(options), {
-      wrapper: queryClientWrapper(queryClient),
-    });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // The liked ids refetch on the same focus event, so their request shows
+    // the focus has been handled.
+    const { result } = renderHook(
+      () => [useInfiniteQuery(options), useQuery(likedTrackIdsQueryOpts())] as const,
+      { wrapper: queryClientWrapper(queryClient) },
+    );
+    await waitFor(() => expect(result.current.every(query => query.isSuccess)).toBe(true));
 
-    await queryClient.invalidateQueries({
-      queryKey: options.queryKey,
-      refetchType: "none",
-    });
-    await refocusWindow();
+    await queryClient.invalidateQueries({ refetchType: "none" });
+    refocusWindow();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(fetchedPaths(fetchMock)).toEqual([
+        TRACKS_PATH,
+        LIKED_TRACK_IDS_URL,
+        LIKED_TRACK_IDS_URL,
+      ]),
+    );
   });
 
   it("keeps it for an ordinary stale query", async () => {
@@ -64,7 +83,7 @@ describe("window-focus refetching", () => {
       queryKey: options.queryKey,
       refetchType: "none",
     });
-    await refocusWindow();
+    refocusWindow();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
