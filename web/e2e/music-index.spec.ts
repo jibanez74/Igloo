@@ -342,6 +342,36 @@ test("musicians tab renders accessible count text and URL-backed pagination", as
   await expect(page.getByRole("link", { name: "Northern Signal, 3 albums, 27 tracks" })).toBeVisible();
 });
 
+test("musicians tab shows an inline error with a working retry", async ({ page }) => {
+  await mockMusicIndexApi(page);
+
+  let failNextMusiciansRequest = true;
+  await page.route(/\/api\/music\/musicians\?/, async route => {
+    if (!failNextMusiciansRequest) {
+      await route.fallback();
+      return;
+    }
+
+    failNextMusiciansRequest = false;
+    await fulfillJSON(route, {
+      error: true,
+      message: "Music library is unavailable",
+    });
+  });
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto("/music?tab=musicians");
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Music library is unavailable");
+
+  await alert.getByRole("button", { name: "Try again" }).click();
+
+  await expect(page.getByRole("link", { name: "Aurora Pines, 2 albums, 18 tracks" })).toBeVisible();
+  await expect(alert).toBeHidden();
+});
+
+
 test("Home sidebar links do not preload in-theaters data from music", async ({ page }) => {
   const { movieRequests, inTheatersRequests } =
     await mockMusicIndexApi(page, { preloadTargets: true });
