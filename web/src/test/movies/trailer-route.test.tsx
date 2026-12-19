@@ -192,11 +192,10 @@ describe("trailer route player", () => {
 
   // A Tab stop there handed focus, the shortcuts and Escape to the iframe.
   it("keeps the embed out of the tab order", async () => {
-    const { container } = await openPlayer();
+    await openPlayer();
     const embed = document.querySelector('[id^="yt-player-"]')?.parentElement;
 
     expect(embed).toHaveAttribute("inert");
-    expect(container).toBeTruthy();
   });
 
   it("takes the OS media controls for the trailer", async () => {

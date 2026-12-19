@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
@@ -80,6 +80,8 @@ describe("audio player like button", () => {
     expect(loadingButton).toHaveAttribute("aria-disabled", "true");
     expect(loadingButton).not.toHaveAttribute("aria-pressed");
     fireEvent.click(loadingButton);
+    // A mutation starts a few microtasks after the click.
+    await act(async () => {});
     expect(toggleLikeTrack).not.toHaveBeenCalled();
 
     likedQuery.resolve(likedIds([TRACK_ID]));

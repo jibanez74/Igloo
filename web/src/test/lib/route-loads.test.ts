@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MOVIES_INDEX_DEFAULT_SEARCH,
   MUSIC_INDEX_DEFAULT_SEARCH,
@@ -17,17 +17,25 @@ import { SHOW_ID, showDetails } from "../helpers/show-details";
 
 const NEVER = new Promise<never>(() => {});
 
-// Resolves to whether `promise` settled within a few event-loop turns, which
-// is all an unawaited load needs: nothing here touches a timer.
+// Resolves to whether `promise` fulfilled once the event loop has drained,
+// which is all an unawaited load needs, and rethrows a rejection. Timers are
+// fake, so a hanging request's own deadline never fires.
 async function settles(promise: Promise<unknown>) {
-  const pending = Symbol("pending");
-  const winner = await Promise.race([
-    promise,
-    new Promise(resolve => setTimeout(() => resolve(pending), 20)),
-  ]);
+  let settled = false;
+  let failure: { error: unknown } | null = null;
+  promise.then(
+    () => (settled = true),
+    (error: unknown) => (failure = { error }),
+  );
+  await vi.advanceTimersByTimeAsync(0);
 
-  return winner !== pending;
+  if (failure) throw (failure as { error: unknown }).error;
+  return settled;
 }
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 
 describe("loadOnEntry", () => {
   it.each(["enter", "preload"] as const)("waits for every load on %s", async cause => {
@@ -44,7 +52,7 @@ describe("loadOnEntry", () => {
 
     try {
       await loadOnEntry("stay", [Promise.reject(new Error("offline"))]);
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
