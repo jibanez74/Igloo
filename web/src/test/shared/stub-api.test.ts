@@ -86,6 +86,13 @@ describe("stubApi", () => {
     expect(reported).toEqual(["POST /api/notifications/unread-count", "GET /api/settings/scan"]);
   });
 
+  it("answers an admin's scan status with the three library reports", async () => {
+    stubApi({}, { user: { is_admin: true }, shell: true });
+
+    const answer = (await body(await fetch("/api/settings/scan"))) as { data: object };
+    expect(Object.keys(answer.data).sort()).toEqual(["movies", "music", "shows"]);
+  });
+
   it("answers scan status only for an admin", async () => {
     const reported: string[] = [];
     stubApi({}, { shell: true, onUnhandled: request => reported.push(request) });

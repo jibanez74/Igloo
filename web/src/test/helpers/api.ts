@@ -127,7 +127,7 @@ export function stubApi(
   const shellPolls: [string, () => unknown][] = shell
     ? [
         ["/api/notifications/unread-count", () => ({ unread_count: 0 })],
-        ...(user?.is_admin ? [["/api/settings/scan", scanStatuses] as [string, () => unknown]] : []),
+        ...(user?.is_admin ? [["/api/settings/scan", () => scanStatuses()] as [string, () => unknown]] : []),
       ]
     : [];
   for (const [path, answer] of shellPolls) {
