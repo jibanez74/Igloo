@@ -12,7 +12,7 @@ import type { ApiResponseType } from "@/types/api";
 import type { PlaylistsListResponseType } from "@/types/music";
 import { playlistSummary } from "@/test/helpers/music";
 import { renderWithQueryClient } from "@/test/helpers/render";
-import { deferred } from "../helpers/api";
+import { apiSuccess, deferred } from "../helpers/api";
 import { nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 
 // The New playlist dialog reads the router to refresh the page after an edit.
@@ -24,14 +24,12 @@ vi.mock("@tanstack/react-router", async () =>
 
 type Response = ApiResponseType<PlaylistsListResponseType>;
 
-const listed = (count: number): Response => ({
-  error: false,
-  data: {
+const listed = (count: number): Response =>
+  apiSuccess({
     playlists: Array.from({ length: count }, (_, i) =>
       playlistSummary({ id: i + 1, name: `Mix ${i + 1}` }),
     ),
-  },
-});
+  });
 
 function LikedView({ back }: { back: LikedViewBack }) {
   return (

@@ -189,3 +189,50 @@ export function albumDetailsResponse(
     total_duration: 180_000,
   };
 }
+
+/** "Song {id}" by The Band, 100 s long; its album and musician ids default to its own id. */
+export function queueTrack(
+  id: number,
+  {
+    title = `Song ${id}`,
+    albumId = id,
+    albumTitle = null,
+    musician = "The Band",
+    cover = null,
+  }: {
+    title?: string;
+    albumId?: number;
+    albumTitle?: string | null;
+    musician?: string;
+    cover?: string | null;
+  } = {},
+): Schema["TrackListItem"] {
+  return trackListItem({
+    id,
+    title,
+    duration: 100,
+    album_id: nullableInt64(albumId),
+    album_title: nullableString(albumTitle),
+    album_cover: nullableString(cover),
+    musician_id: nullableInt64(id),
+    musician_name: nullableString(musician),
+  });
+}
+
+/** A shuffle answer holding queueTrack(id) for each id. */
+export const shufflePage = (ids: number[]) => ({
+  error: false as const,
+  data: { tracks: ids.map(id => queueTrack(id)) },
+});
+
+/** A Play all page of queueTrack rows, `limit` 10, at `offset` in a library of `total`. */
+export const playAllPage = (ids: number[], total = ids.length, offset = 0) => ({
+  error: false as const,
+  data: {
+    tracks: ids.map(id => queueTrack(id)),
+    total,
+    offset,
+    limit: 10,
+    has_more: offset + ids.length < total,
+  },
+});

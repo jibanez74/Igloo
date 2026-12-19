@@ -12,7 +12,6 @@ import {
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { expectThreeStageStagger } from "../helpers/motion";
-import { scanStatuses } from "../helpers/scan-status";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
 
 type MockOptions = {
@@ -45,15 +44,9 @@ function mockShowDetailsFetch({
       // A season the show lacks: the loader asks for the URL's season beside
       // the details, before it can know the show has none.
       [`/api/shows/${SHOW_ID}/seasons/47/episodes`]: seasonEpisodes(47),
-      // What the shell asks for on an admin's behalf.
-      ...(isAdmin
-        ? {
-            "/api/notifications/unread-count": { unread_count: 0 },
-            "/api/settings/scan": scanStatuses(),
-          }
-        : {}),
     },
     {
+      shell: true,
       user: {
         name: "Show User",
         email: "shows@example.com",

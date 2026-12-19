@@ -2,8 +2,9 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import WatchRooms from "@/components/watch-room/WatchRooms";
 import type { WatchRoomType } from "@/types/watch-rooms";
-import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
 import { renderWithQueryClient } from "../helpers/render";
+import { watchRoom } from "../helpers/watch-rooms";
 
 const ROOMS_URL = "/api/watch-rooms";
 
@@ -20,31 +21,6 @@ vi.mock("@/components/watch-room/WatchRoomCard", () => ({
     </article>
   ),
 }));
-
-function buildRoom(overrides: Partial<WatchRoomType> = {}): WatchRoomType {
-  return {
-    id: 42,
-    movie_id: 8,
-    movie_title: "Moonfall",
-    movie_poster: null,
-    owner: {
-      id: 1,
-      name: "Room Owner",
-      avatar: null,
-    },
-    members: [
-      {
-        id: 1,
-        name: "Room Owner",
-        avatar: null,
-      },
-    ],
-    playback_mode: "direct",
-    is_owner: true,
-    created_at: "2026-04-14T12:00:00Z",
-    ...overrides,
-  };
-}
 
 describe("WatchRooms", () => {
   it("shows a loading status while watch rooms are pending", () => {
@@ -77,8 +53,8 @@ describe("WatchRooms", () => {
       {
         [ROOMS_URL]: () =>
           fail
-            ? jsonResponse({ error: true, message: "Watch rooms are unavailable." }, 400)
-            : { rooms: [buildRoom()] },
+            ? jsonResponse(apiFailure("Watch rooms are unavailable."), 400)
+            : { rooms: [watchRoom()] },
       },
       { user: null },
     );
@@ -108,8 +84,8 @@ describe("WatchRooms", () => {
       {
         [ROOMS_URL]: {
           rooms: [
-            buildRoom(),
-            buildRoom({
+            watchRoom(),
+            watchRoom({
               id: 43,
               movie_id: 9,
               movie_title: "Arrival",

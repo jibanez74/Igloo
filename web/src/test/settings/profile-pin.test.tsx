@@ -5,6 +5,7 @@ import ProfilePinCard from "@/components/settings/ProfilePinCard";
 import type { AuthUser } from "@/types/user";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 const getAuthUserMock = vi.fn();
 const getUserPinMock = vi.fn();
@@ -46,10 +47,7 @@ function renderCard() {
 describe("ProfilePinCard", () => {
   beforeEach(() => {
     getAuthUserMock.mockResolvedValue(authUser(testUser()));
-    getUserPinMock.mockResolvedValue({
-      error: false,
-      data: { pin: "1234" },
-    });
+    getUserPinMock.mockResolvedValue(apiSuccess({ pin: "1234" }));
     updateUserPinMock.mockResolvedValue({
       error: false,
       message: "PIN updated successfully",
@@ -194,7 +192,7 @@ describe("ProfilePinCard", () => {
 
     expect(screen.getByText("…")).toBeInTheDocument();
     expect(screen.queryByText("1234")).not.toBeInTheDocument();
-    resolvePin({ error: false, data: { pin: "5678" } });
+    resolvePin(apiSuccess({ pin: "5678" }));
     expect(await screen.findByText("5678")).toBeInTheDocument();
     expect(getUserPinMock).toHaveBeenCalledTimes(2);
   });
@@ -261,11 +259,7 @@ describe("ProfilePinCard", () => {
     getAuthUserMock.mockResolvedValue(
       authUser(testUser({ has_pin: true })),
     );
-    updateUserPinMock.mockResolvedValue({
-      error: true,
-      message: "current PIN is incorrect",
-      status: 401,
-    });
+    updateUserPinMock.mockResolvedValue(apiFailure("current PIN is incorrect", 401));
     const user = userEvent.setup();
     renderCard();
 
@@ -289,11 +283,7 @@ describe("ProfilePinCard", () => {
   });
 
   it("surfaces initial setup rejections on the visible PIN field", async () => {
-    updateUserPinMock.mockResolvedValue({
-      error: true,
-      message: "PIN is not allowed",
-      status: 400,
-    });
+    updateUserPinMock.mockResolvedValue(apiFailure("PIN is not allowed", 400));
     const user = userEvent.setup();
     renderCard();
 

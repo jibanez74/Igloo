@@ -20,15 +20,17 @@ import {
 } from "@/lib/constants";
 import type { WatchRoomDetailType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
-import { deferred, jsonResponse, stubApi } from "@/test/helpers/api";
+import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
+import { removeFullscreenStubs } from "@/test/helpers/dom";
+import { authUser, nullableString } from "@/test/helpers/fixtures";
 import {
-  authUser,
-  nullableFloat64,
-  nullableInt64,
-  nullableString,
-} from "@/test/helpers/fixtures";
-import { audioStream, subtitleStream, videoStream } from "@/test/helpers/tech-details";
+  audioStream,
+  movieTechnicalDetails,
+  subtitleStream,
+  videoStream,
+} from "@/test/helpers/tech-details";
 import { createTestQueryClient, renderWithQueryClient } from "@/test/helpers/render";
+import { watchRoomDetail } from "@/test/helpers/watch-rooms";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 
 const navigateMock = vi.fn();
@@ -181,26 +183,19 @@ vi.mock("@tanstack/react-router", async () => {
   });
 });
 
-vi.mock("@/lib/api", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")),
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   deleteWatchRoom: (...args: unknown[]) => deleteWatchRoomMock(...args),
   getWatchRoom: (...args: unknown[]) => getWatchRoomMock(...args),
   joinWatchRoom: (...args: unknown[]) => joinWatchRoomMock(...args),
 }));
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-    showInfo: (...args: unknown[]) => showInfoMock(...args),
-    showSuccess: (...args: unknown[]) => showSuccessMock(...args),
-  };
-});
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
+  showInfo: (...args: unknown[]) => showInfoMock(...args),
+  showSuccess: (...args: unknown[]) => showSuccessMock(...args),
+}));
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 
@@ -316,28 +311,12 @@ class FakeWebSocket {
 }
 
 function buildRoom(overrides: Partial<WatchRoomDetailType> = {}): WatchRoomDetailType {
-  return {
-    id: 7,
-    movie_id: 22,
-    movie_title: "Arrival",
-    movie_poster: null,
-    owner: { id: 1, name: "Room Owner", avatar: null },
-    members: [
-      { id: 1, name: "Room Owner", avatar: null },
-      { id: 2, name: "Invited Guest", avatar: null },
-    ],
-    playback_mode: "direct",
-    audio_track: 0,
-    subtitle_track: null,
-    is_owner: true,
-    created_at: "2026-04-14T12:00:00Z",
-    ...overrides,
-  };
+  return watchRoomDetail({ id: 7, movie_id: 22, movie_title: "Arrival", ...overrides });
 }
 
 const guestRoom = () => buildRoom({ is_owner: false });
 
-const roomEnvelope = (room: WatchRoomDetailType) => ({ error: false, data: { room } });
+const roomEnvelope = (room: WatchRoomDetailType) => apiSuccess({ room });
 
 // The owner is user 1 and the invited guest user 2, as buildRoom's members.
 function seedSelf(queryClient: QueryClient, room: WatchRoomDetailType) {
@@ -360,7 +339,7 @@ function renderRoomPage(room: WatchRoomDetailType) {
 function renderRoomQueryError(status: number, message: string) {
   const queryClient = createTestQueryClient();
   seedSelf(queryClient, guestRoom());
-  queryClient.setQueryData([WATCH_ROOM_KEY, 7], { error: true, message, status });
+  queryClient.setQueryData([WATCH_ROOM_KEY, 7], apiFailure(message, status));
   renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
 }
 
@@ -482,19 +461,14 @@ describe("WatchRoomPageContent", () => {
     lastVideoPlayerProps.current = null;
     navigateMock.mockReset();
     joinWatchRoomMock.mockReset();
-    joinWatchRoomMock.mockImplementation(async (id: number) => ({
-      error: false,
-      data: { room_id: id, joined: true },
-    }));
+    joinWatchRoomMock.mockImplementation(async (id: number) =>
+      apiSuccess({ room_id: id, joined: true }),
+    );
     deleteWatchRoomMock.mockReset();
     getWatchRoomMock.mockReset();
     // Any test that reconnects re-reads the room: answer as the real helper
     // does when it fails, so the page keeps what it has.
-    getWatchRoomMock.mockResolvedValue({
-      error: true,
-      status: 500,
-      message: "getWatchRoom is not mocked in this test",
-    });
+    getWatchRoomMock.mockResolvedValue(apiFailure("getWatchRoom is not mocked in this test", 500));
     routeParamId = 7;
     globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
   });
@@ -1030,10 +1004,7 @@ describe("WatchRoomPageContent", () => {
 
   it("drops the closed room from this viewer's cache when room_deleted arrives", async () => {
     const { queryClient } = renderRoomPage(guestRoom());
-    queryClient.setQueryData([WATCH_ROOMS_KEY], {
-      error: false,
-      data: { rooms: [{ id: 7 }, { id: 8 }] },
-    });
+    queryClient.setQueryData([WATCH_ROOMS_KEY], apiSuccess({ rooms: [{ id: 7 }, { id: 8 }] }));
     const socket = await waitForSocket();
 
     socket.emitMessage({ type: "room_deleted", room_id: 7 });
@@ -1044,10 +1015,7 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => {
       expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toBeUndefined();
     });
-    expect(queryClient.getQueryData([WATCH_ROOMS_KEY])).toEqual({
-      error: false,
-      data: { rooms: [{ id: 8 }] },
-    });
+    expect(queryClient.getQueryData([WATCH_ROOMS_KEY])).toEqual(apiSuccess({ rooms: [{ id: 8 }] }));
   });
 
   // The server answers a room the viewer may not see with a lowercase
@@ -1150,14 +1118,6 @@ describe("WatchRoomPageContent", () => {
   it("takes only the player card fullscreen, transport row included", async () => {
     const user = userEvent.setup();
     const requested: Element[] = [];
-    const requestDescriptor = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "requestFullscreen",
-    );
-    const exitDescriptor = Object.getOwnPropertyDescriptor(
-      document,
-      "exitFullscreen",
-    );
     let fullscreenElement: Element | null = null;
     const changeFullscreen = (next: Element | null) => {
       fullscreenElement = next;
@@ -1219,17 +1179,7 @@ describe("WatchRoomPageContent", () => {
         screen.getByRole("heading", { name: "People in this room" }),
       ).toBeInTheDocument();
     } finally {
-      if (requestDescriptor) {
-        Object.defineProperty(HTMLElement.prototype, "requestFullscreen", requestDescriptor);
-      } else {
-        delete (HTMLElement.prototype as Partial<HTMLElement>).requestFullscreen;
-      }
-      if (exitDescriptor) {
-        Object.defineProperty(document, "exitFullscreen", exitDescriptor);
-      } else {
-        delete (document as Partial<Document>).exitFullscreen;
-      }
-      Reflect.deleteProperty(document, "fullscreenElement");
+      removeFullscreenStubs();
     }
   });
 
@@ -1291,10 +1241,7 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("redirects only once for owner-initiated deletion", async () => {
-    deleteWatchRoomMock.mockResolvedValue({
-      error: false,
-      data: { deleted: true },
-    });
+    deleteWatchRoomMock.mockResolvedValue(apiSuccess({ deleted: true }));
 
     // A real navigation unmounts the page; this mock leaves it mounted, so
     // the refetch that removing its entry starts must never answer.
@@ -1417,26 +1364,19 @@ describe("WatchRoomPageContent", () => {
     expect(lastVideoPlayerProps.current?.subtitleTrack).toBeNull();
 
     details.resolve(
-      await jsonResponse({
-        error: false,
-        data: {
-          movie: {
-            file_name: "arrival.mkv",
-            size: 1000,
-            container: "matroska",
-            mime_type: "video/x-matroska",
-            run_time: nullableInt64(116),
-            duration: nullableFloat64(6960),
-          },
-          video_streams: [videoStream()],
-          audio_streams: [audioStream()],
-          subtitles: [
-            subtitleStream(),
-            subtitleStream({ id: 2, stream_index: 3, language: nullableString("spa") }),
-          ],
-          chapters: [],
+      await jsonResponse(apiSuccess(movieTechnicalDetails({
+        movie: {
+          file_name: "arrival.mkv",
+          container: "matroska",
+          mime_type: "video/x-matroska",
         },
-      }),
+        video_streams: [videoStream()],
+        audio_streams: [audioStream()],
+        subtitles: [
+          subtitleStream(),
+          subtitleStream({ id: 2, stream_index: 3, language: nullableString("spa") }),
+        ],
+      }))),
     );
 
     await waitFor(() => {
@@ -2040,10 +1980,10 @@ describe("WatchRoomPageContent", () => {
 
     it("writes members_changed into the room and the rooms list", async () => {
       const { queryClient, socket } = await openRoom();
-      queryClient.setQueryData([WATCH_ROOMS_KEY], {
-        error: false,
-        data: { rooms: [{ id: 7, members: [] }, { id: 8, members: [] }] },
-      });
+      queryClient.setQueryData(
+        [WATCH_ROOMS_KEY],
+        apiSuccess({ rooms: [{ id: 7, members: [] }, { id: 8, members: [] }] }),
+      );
       const members = [
         { id: 1, name: "Room Owner", avatar: null },
         { id: 3, name: "New Guest", avatar: null },
@@ -2057,10 +1997,9 @@ describe("WatchRoomPageContent", () => {
         (queryClient.getQueryData([WATCH_ROOM_KEY, 7]) as { data: { room: WatchRoomDetailType } })
           .data.room.members,
       ).toEqual(members);
-      expect(queryClient.getQueryData([WATCH_ROOMS_KEY])).toEqual({
-        error: false,
-        data: { rooms: [{ id: 7, members }, { id: 8, members: [] }] },
-      });
+      expect(queryClient.getQueryData([WATCH_ROOMS_KEY])).toEqual(
+        apiSuccess({ rooms: [{ id: 7, members }, { id: 8, members: [] }] }),
+      );
       expect(navigateMock).not.toHaveBeenCalled();
     });
 
@@ -2092,7 +2031,7 @@ describe("WatchRoomPageContent", () => {
     ])("ends the room when a reconnect's join answers %i", async (status, title) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { socket } = await openRoom();
-      joinWatchRoomMock.mockResolvedValue({ error: true, status, message: "access denied" });
+      joinWatchRoomMock.mockResolvedValue(apiFailure("access denied", status));
 
       await dropAndReconnect(socket);
 
@@ -2106,7 +2045,7 @@ describe("WatchRoomPageContent", () => {
     it("stops reconnecting when the join answers 401", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { socket } = await openRoom();
-      joinWatchRoomMock.mockResolvedValue({ error: true, status: 401, message: "Unauthorized" });
+      joinWatchRoomMock.mockResolvedValue(apiFailure("Unauthorized", 401));
 
       await dropAndReconnect(socket);
       await act(async () => {
@@ -2139,10 +2078,9 @@ describe("WatchRoomPageContent", () => {
         { id: 1, name: "Room Owner", avatar: null },
         { id: 3, name: "New Guest", avatar: null },
       ];
-      getWatchRoomMock.mockResolvedValue({
-        error: false,
-        data: { room: buildRoom({ is_owner: false, members }) },
-      });
+      getWatchRoomMock.mockResolvedValue(
+        apiSuccess({ room: buildRoom({ is_owner: false, members }) }),
+      );
       const { queryClient, socket } = await openRoom();
       expect(getWatchRoomMock).not.toHaveBeenCalled();
 
@@ -2162,9 +2100,9 @@ describe("WatchRoomPageContent", () => {
     // its error envelope, which would empty the page and drop the socket.
     it("keeps the loaded room when the reconnect's re-read fails", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      getWatchRoomMock.mockResolvedValue({ error: true, status: 502, message: "Bad Gateway" });
+      getWatchRoomMock.mockResolvedValue(apiFailure("Bad Gateway", 502));
       const { queryClient, socket } = await openRoom();
-      const loadedRoom = { error: false, data: { room: guestRoom() } };
+      const loadedRoom = apiSuccess({ room: guestRoom() });
       queryClient.setQueryData([WATCH_ROOM_KEY, 7], loadedRoom);
 
       await dropAndReconnect(socket);
@@ -2203,7 +2141,7 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
 
       await act(async () => {
-        answer({ error: false, data: { deleted: true } });
+        answer(apiSuccess({ deleted: true }));
       });
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true });
@@ -2226,7 +2164,7 @@ describe("WatchRoomPageContent", () => {
       expect(joinWatchRoomMock).toHaveBeenCalledTimes(1);
 
       await act(async () => {
-        answer({ error: true, status: 500, message: "failed to delete watch room" });
+        answer(apiFailure("failed to delete watch room", 500));
       });
 
       await waitFor(() => {

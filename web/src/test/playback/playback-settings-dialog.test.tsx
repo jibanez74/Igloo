@@ -9,16 +9,12 @@ import {
 } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
 import type { MovieTechnicalDetailsResponse, SubtitleType } from "@/types/movies";
-import { stubApi } from "../helpers/api";
-import {
-  nullableFloat64,
-  nullableInt64,
-  nullableString,
-  playbackSettings,
-} from "../helpers/fixtures";
+import { apiFailure, apiSuccess, stubApi } from "../helpers/api";
+import { nullableString, playbackSettings } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   audioStream,
+  movieTechnicalDetails,
   subtitleStream,
   videoStream,
 } from "../helpers/tech-details";
@@ -54,31 +50,19 @@ function sdhSubtitle(overrides: Partial<SubtitleType> = {}): SubtitleType {
 }
 
 function technicalDetails(): ApiResponseType<MovieTechnicalDetailsResponse> {
-  return {
-    error: false,
-    data: {
-      movie: {
-        file_name: "arrival.mp4",
-        size: 1000,
-        container: "mp4",
-        mime_type: "video/mp4",
-        run_time: nullableInt64(116),
-        duration: nullableFloat64(6960),
-      },
-      video_streams: [videoStream()],
-      audio_streams: [
-        audioStream({ title: nullableString("English Stereo") }),
-        audioStream({
-          id: 2,
-          stream_index: 2,
-          language: nullableString("spa"),
-          title: nullableString("Spanish Stereo"),
-        }),
-      ],
-      subtitles: [sdhSubtitle()],
-      chapters: [],
-    },
-  };
+  return apiSuccess(movieTechnicalDetails({
+    video_streams: [videoStream()],
+    audio_streams: [
+      audioStream({ title: nullableString("English Stereo") }),
+      audioStream({
+        id: 2,
+        stream_index: 2,
+        language: nullableString("spa"),
+        title: nullableString("Spanish Stereo"),
+      }),
+    ],
+    subtitles: [sdhSubtitle()],
+  }));
 }
 
 describe("PlaybackSettingsDialog", () => {
@@ -257,11 +241,10 @@ describe("PlaybackSettingsDialog", () => {
   it("reports a failed technical-details load instead of offering no modes", () => {
     prefersCoarse.value = true;
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], {
-      error: true,
-      message: "failed to read streams",
-      status: 500,
-    });
+    queryClient.setQueryData(
+      [MOVIE_TECHNICAL_DETAILS_KEY, 22],
+      apiFailure("failed to read streams", 500),
+    );
 
     renderWithQueryClient(
       <PlaybackSettingsDialog

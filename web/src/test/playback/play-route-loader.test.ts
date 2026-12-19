@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPlayRoute } from "@/lib/play-route-loader";
 import { movieMediaRef } from "@/lib/media-ref";
-import { jsonResponse } from "../helpers/api";
+import { apiFailure, jsonResponse } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 
 const preloadHlsLight = vi.hoisted(() => vi.fn());
@@ -10,7 +10,7 @@ vi.mock("@/lib/hls-loader", () => ({ preloadHlsLight }));
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => jsonResponse({ error: true, message: "offline" }, 503)),
+    vi.fn(() => jsonResponse(apiFailure("offline"), 503)),
   );
 });
 

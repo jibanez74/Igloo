@@ -2,10 +2,9 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { albumSearchStatusQueryOpts } from "@/lib/query-opts";
-import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
-import { scanStatuses } from "../helpers/scan-status";
 
 const savedSettings = {
   tmdb_key: null,
@@ -32,7 +31,7 @@ function mockGeneralSettings(refusal?: string, answer?: Promise<Response>) {
       "PUT /api/settings/general": ({ init }) => {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         saves.push(body);
-        if (refusal) return jsonResponse({ error: true, message: refusal }, 400);
+        if (refusal) return jsonResponse(apiFailure(refusal), 400);
         if (answer) return answer;
         const url = String(body.musicbrainz_url).replace(/\/$/, "");
         return jsonResponse({
@@ -52,10 +51,8 @@ function mockGeneralSettings(refusal?: string, answer?: Promise<Response>) {
         });
       },
       "GET /api/settings/general": { settings: savedSettings },
-      "/api/notifications/unread-count": { unread_count: 0 },
-      "/api/settings/scan": scanStatuses(),
     },
-    { user: { is_admin: true } },
+    { user: { is_admin: true }, shell: true },
   );
   return saves;
 }
@@ -105,7 +102,7 @@ describe("general settings: MusicBrainz", () => {
   it("asks again whether album search is available once the switch is saved", async () => {
     mockGeneralSettings();
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(albumSearchStatusQueryOpts().queryKey, { error: false, data: { available: true } });
+    queryClient.setQueryData(albumSearchStatusQueryOpts().queryKey, apiSuccess({ available: true }));
     const user = userEvent.setup();
     await renderRoute("/settings", { queryClient });
 

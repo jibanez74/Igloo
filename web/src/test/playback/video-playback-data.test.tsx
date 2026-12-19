@@ -18,7 +18,7 @@ import type { PlaySearchParams } from "@/lib/route-search";
 import type { AuthUser } from "@/types/user";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { DevicePlaybackPreferences, StreamModeId } from "@/types/playback";
-import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import {
   authUserData,
   nullableFloat64,
@@ -56,18 +56,12 @@ function seedDevicePreferences(
 }
 
 function seedAuthenticatedUser(queryClient: QueryClient) {
-  queryClient.setQueryData([AUTH_USER_KEY], {
-    error: false,
-    data: { user: authenticatedUser() },
-  });
+  queryClient.setQueryData([AUTH_USER_KEY], apiSuccess({ user: authenticatedUser() }));
 }
 
 function seedSettledPlaybackPreferences(queryClient: QueryClient) {
   seedAuthenticatedUser(queryClient);
-  queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], {
-    error: false,
-    data: { settings: playbackSettings() },
-  });
+  queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], apiSuccess({ settings: playbackSettings() }));
 }
 
 const subtitle = (codec: string, language: string) => ({
@@ -83,16 +77,13 @@ function techDetails({
   audio = [{ codec: "aac" }] as object[],
   subtitles = [] as object[],
 } = {}) {
-  return {
-    error: false,
-    data: {
-      movie: { mime_type: mimeType, duration: nullableFloat64(duration) },
-      video_streams: video,
-      audio_streams: audio,
-      subtitles,
-      chapters: [],
-    },
-  };
+  return apiSuccess({
+    movie: { mime_type: mimeType, duration: nullableFloat64(duration) },
+    video_streams: video,
+    audio_streams: audio,
+    subtitles,
+    chapters: [],
+  });
 }
 
 // English and Spanish audio and subtitle tracks.
@@ -455,10 +446,7 @@ describe("useVideoPlaybackData", () => {
 
   it("never falls back to the raw stream after technical-details failure", () => {
     const queryClient = createTestQueryClient();
-    seedMovie(queryClient, 92, {
-      error: true,
-      message: "Technical details unavailable",
-    });
+    seedMovie(queryClient, 92, apiFailure("Technical details unavailable"));
     seedSettledPlaybackPreferences(queryClient);
 
     const { result } = renderPlayback(queryClient, 92, {
@@ -495,14 +483,11 @@ describe("useVideoPlaybackData", () => {
 
     // A window-focus refetch while the server restarts caches the failure.
     await act(async () => {
-      queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 94], {
-        error: true,
-        message: "Technical details unavailable",
-      });
-      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], {
-        error: true,
-        message: "Server unavailable",
-      });
+      queryClient.setQueryData(
+        [MOVIE_TECHNICAL_DETAILS_KEY, 94],
+        apiFailure("Technical details unavailable"),
+      );
+      queryClient.setQueryData([PLAYBACK_SETTINGS_KEY], apiFailure("Server unavailable"));
       // React Query notifies observers on a macrotask.
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -602,10 +587,7 @@ describe("useVideoPlaybackData", () => {
     expect(onSyncSearch).not.toHaveBeenCalled();
 
     authRequest.resolve(
-      jsonResponse({
-        error: false,
-        data: { user: authenticatedUser() },
-      }),
+      jsonResponse(apiSuccess({ user: authenticatedUser() })),
     );
 
     await waitFor(() => {
@@ -622,10 +604,7 @@ describe("useVideoPlaybackData", () => {
     expect(onSyncSearch).not.toHaveBeenCalled();
 
     playbackSettingsRequest.resolve(
-      jsonResponse({
-        error: false,
-        data: { settings: playbackSettings({ server_upload_mbps: 4 }) },
-      }),
+      jsonResponse(apiSuccess({ settings: playbackSettings({ server_upload_mbps: 4 }) })),
     );
 
     await waitFor(() => {
@@ -703,7 +682,7 @@ describe("useVideoPlaybackData", () => {
     );
 
     release(
-      jsonResponse({ error: false, data: { settings: playbackSettings() } }),
+      jsonResponse(apiSuccess({ settings: playbackSettings() })),
     );
 
     await waitFor(() => {
@@ -733,7 +712,7 @@ describe("useVideoPlaybackData", () => {
     );
 
     release(
-      jsonResponse({ error: false, data: { settings: playbackSettings() } }),
+      jsonResponse(apiSuccess({ settings: playbackSettings() })),
     );
 
     await waitFor(() => {
@@ -760,10 +739,7 @@ describe("useVideoPlaybackData", () => {
     );
     expect(playbackStatus(result.current, "2160p_16mbps")).toEqual(PREPARING);
     release(
-      jsonResponse(
-        { error: true, message: "Playback settings unavailable" },
-        500,
-      ),
+      jsonResponse(apiFailure("Playback settings unavailable"), 500),
     );
 
     await waitFor(() => {

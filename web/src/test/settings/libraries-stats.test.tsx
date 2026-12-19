@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, deferredResponse, jsonResponse, stubApi } from "../helpers/api";
 import { renderRoute } from "../helpers/render-route";
 import { musicScanStatus, scanStatuses } from "../helpers/scan-status";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
@@ -22,7 +22,7 @@ function mockLibrariesFetch({
   settingsResponse?: Promise<Response>;
 } = {}) {
   const serverError = () =>
-    jsonResponse({ error: true, message: "internal server error" }, 500);
+    jsonResponse(apiFailure("internal server error"), 500);
 
   stubApi(
     {
@@ -46,9 +46,8 @@ function mockLibrariesFetch({
         total_musicians: 0,
       },
       "/api/shows/stats": serverError,
-      "/api/notifications/unread-count": { unread_count: 0 },
     },
-    { user: { is_admin: true } },
+    { user: { is_admin: true }, shell: true },
   );
 }
 
@@ -131,7 +130,7 @@ describe("where focus stays in the library form", () => {
     await waitFor(() => expect(scan).toBeDisabled());
     expect(screen.getByRole("heading", { name: "Music library" })).toHaveFocus();
 
-    start.resolve(jsonResponse({ error: true, message: "internal_error" }, 500));
+    start.resolve(jsonResponse(apiFailure("internal_error"), 500));
     await waitFor(() => expect(scan).toBeEnabled());
     expect(scan).toHaveFocus();
   });
@@ -166,7 +165,7 @@ describe("library path errors", () => {
     ["shows directory is not readable", "TV shows library path"],
     ["music directory does not exist", "Music library path"],
   ])("puts the server's %j on the %s field", async (message, field) => {
-    mockLibrariesFetch({ saveResponse: jsonResponse({ error: true, message }, 400) });
+    mockLibrariesFetch({ saveResponse: jsonResponse(apiFailure(message), 400) });
     const user = userEvent.setup();
 
     await renderRoute("/settings/libraries");
@@ -186,7 +185,7 @@ describe("library path errors", () => {
 
   it("says the settings are unavailable when they fail to load", async () => {
     mockLibrariesFetch({
-      settingsResponse: jsonResponse({ error: true, message: "database is locked" }, 500),
+      settingsResponse: jsonResponse(apiFailure("database is locked"), 500),
     });
 
     await renderRoute("/settings/libraries");

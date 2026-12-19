@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,6 +5,7 @@ import {
   FOCUS_VISIBLE_RING_CLASS,
   PEER_FOCUS_VISIBLE_RING_CLASS,
 } from "@/lib/constants";
+import { appSourceFiles } from "../helpers/public-files";
 
 /**
  * Files allowed to declare their own ring, with the reason (design-system
@@ -195,22 +194,9 @@ describe("focus contracts", () => {
     // Nothing stops a component hand-writing a ring, so scan every source file
     // rather than trusting review. The check is per string literal, so one
     // allowed declaration can't exempt the rest of a file.
-    const srcDir = resolve(process.cwd(), "src");
-    const sourceFiles = readdirSync(srcDir, {
-      recursive: true,
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-      .map((entry) => resolve(entry.parentPath, entry.name))
-      .filter((path) => !path.startsWith(resolve(srcDir, "test")))
-      .filter((path) => path !== resolve(srcDir, "routeTree.gen.ts"));
-
-    const violations: string[] = [];
-    for (const path of sourceFiles) {
-      const name = path.slice(srcDir.length + 1);
-      if (ALLOWED.has(name)) continue;
-      violations.push(...findRingViolations(name, readFileSync(path, "utf8")));
-    }
+    const violations = appSourceFiles()
+      .filter(({ name }) => !ALLOWED.has(name))
+      .flatMap(({ name, source }) => findRingViolations(name, source));
 
     expect(violations).toEqual([]);
   });

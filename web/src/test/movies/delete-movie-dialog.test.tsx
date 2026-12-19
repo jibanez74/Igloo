@@ -10,6 +10,7 @@ import {
   MOVIES_LIKED_KEY,
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
 const mocks = vi.hoisted(() => ({
@@ -47,12 +48,9 @@ function renderDialog() {
     [CONTINUE_WATCHING_KEY],
   ];
   for (const key of listKeys) {
-    queryClient.setQueryData(key, { error: false, data: {} });
+    queryClient.setQueryData(key, apiSuccess({}));
   }
-  queryClient.setQueryData([LIBRARY_MOVIE_DETAILS_KEY, MOVIE_ID], {
-    error: false,
-    data: {},
-  });
+  queryClient.setQueryData([LIBRARY_MOVIE_DETAILS_KEY, MOVIE_ID], apiSuccess({}));
 
   renderWithQueryClient(
     <DeleteMovieDialog
@@ -94,10 +92,7 @@ describe("DeleteMovieDialog", () => {
   });
 
   it("keeps the caches and stays put when the server refuses", async () => {
-    mocks.deleteMovie.mockResolvedValue({
-      error: true,
-      message: "Movie is playing.",
-    });
+    mocks.deleteMovie.mockResolvedValue(apiFailure("Movie is playing."));
     const user = userEvent.setup();
     const { queryClient, listKeys } = renderDialog();
 

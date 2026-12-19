@@ -11,15 +11,10 @@ import {
   scanStatusQueryOpts,
   tracksInfiniteQueryOpts,
 } from "@/lib/query-opts";
-import { jsonResponse } from "../helpers/api";
+import { apiSuccess, jsonResponse, likedTrackIds } from "../helpers/api";
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
-const TRACKS_PAGE = {
-  error: false,
-  data: { tracks: [], total: 0, offset: 0, limit: 50, has_more: false },
-};
-
-const LIKED_IDS = { error: false, data: { liked_track_ids: [] } };
+const TRACKS_PAGE = apiSuccess({ tracks: [], total: 0, offset: 0, limit: 50, has_more: false });
 
 const refocusWindow = async () => {
   act(() => {
@@ -55,7 +50,7 @@ describe("window-focus refetching", () => {
   });
 
   it("keeps it for an ordinary stale query", async () => {
-    const fetchMock = vi.fn(() => jsonResponse(LIKED_IDS));
+    const fetchMock = vi.fn(() => jsonResponse(likedTrackIds()));
     vi.stubGlobal("fetch", fetchMock);
     const queryClient = createTestQueryClient();
     const options = likedTrackIdsQueryOpts();

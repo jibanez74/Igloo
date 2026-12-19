@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DevicesCard from "@/components/settings/DevicesCard";
 import type { DeviceType } from "@/types/devices";
 import { renderWithQueryClient } from "../helpers/render";
+import { apiFailure, apiSuccess } from "../helpers/api";
 
 const getDevicesMock = vi.fn();
 const renameDeviceMock = vi.fn();
@@ -38,7 +39,7 @@ function device(overrides: Partial<DeviceType> = {}): DeviceType {
 }
 
 function serveDevices(...devices: DeviceType[]) {
-  getDevicesMock.mockResolvedValue({ error: false, data: { devices } });
+  getDevicesMock.mockResolvedValue(apiSuccess({ devices }));
 }
 
 function renderCard() {
@@ -158,10 +159,7 @@ describe("DevicesCard", () => {
 
   it("shows a failure toast and closes the dialog when revoke fails", async () => {
     serveDevices(device());
-    revokeDeviceMock.mockResolvedValue({
-      error: true,
-      message: "something went wrong",
-    });
+    revokeDeviceMock.mockResolvedValue(apiFailure("something went wrong"));
     const user = renderCard();
 
     await openRevoke(user);
@@ -170,7 +168,7 @@ describe("DevicesCard", () => {
     await waitFor(() => {
       expect(showActionFailedMock).toHaveBeenCalledWith(
         "revoke device",
-        expect.objectContaining({ error: true, message: "something went wrong" }),
+        expect.objectContaining(apiFailure("something went wrong")),
       );
     });
     expect(showSuccessMock).not.toHaveBeenCalled();
@@ -300,7 +298,7 @@ describe("DevicesCard", () => {
       );
       expect(input).toHaveFocus();
 
-      finishRename({ error: true, message: "boom", status: 500 });
+      finishRename(apiFailure("boom", 500));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
       );
@@ -309,11 +307,9 @@ describe("DevicesCard", () => {
   });
 
   it("words list errors itself instead of echoing the client's canned text", async () => {
-    getDevicesMock.mockResolvedValue({
-      error: true,
-      message: "500 - A network error occurred while processing your request.",
-      status: 500,
-    });
+    getDevicesMock.mockResolvedValue(
+      apiFailure("500 - A network error occurred while processing your request.", 500),
+    );
 
     renderCard();
 

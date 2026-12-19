@@ -9,6 +9,7 @@ import type {
 } from "@/types/music";
 import { forgetEndedSession } from "@/lib/session";
 import {
+  apiFailure,
   countFetchRequests,
   deferredResponse,
   jsonResponse,
@@ -19,7 +20,6 @@ import {
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
-import { scanStatuses } from "../helpers/scan-status";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
@@ -93,20 +93,16 @@ function stubMusic({
   album?: AlbumDetailsResponseType;
   routes?: Record<string, StubApiRoute>;
 } = {}) {
-  const adminRoutes: Record<string, StubApiRoute> = isAdmin
-    ? {
-        "/api/notifications/unread-count": { unread_count: 0 },
-        "/api/settings/scan": scanStatuses(),
-      }
-    : {};
   return stubApi(
     {
       "/api/music/tracks/liked-ids": { liked_track_ids: [] },
       "/api/music/albums/details/42": album,
-      ...adminRoutes,
       ...routes,
     },
-    { user: { name: "Admin", email: "admin@example.com", is_admin: isAdmin } },
+    {
+      user: { name: "Admin", email: "admin@example.com", is_admin: isAdmin },
+      shell: isAdmin,
+    },
   );
 }
 
@@ -268,10 +264,7 @@ describe("album Fix match", () => {
       routes: {
         "POST /api/music/albums/42/match/search": { results: [albumMatch()] },
         "POST /api/music/albums/42/match": () =>
-          jsonResponse(
-            { error: true, message: "another album already has this Spotify match" },
-            409,
-          ),
+          jsonResponse(apiFailure("another album already has this Spotify match"), 409),
       },
     });
     await renderRoute("/music/album/42");

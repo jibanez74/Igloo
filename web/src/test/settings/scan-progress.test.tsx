@@ -16,7 +16,7 @@ import {
   scanStatuses,
   showScanStatus,
 } from "../helpers/scan-status";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
 
 function ScanView() {
   const query = useScanStatus();
@@ -93,8 +93,8 @@ describe("movie scan progress", () => {
     let status = movieScanStatus();
     let failed = false;
     const fetchMock = vi.fn(() => jsonResponse(failed
-      ? { error: true, message: "Status temporarily unavailable" }
-      : { error: false, data: scanStatuses({ movies: status }) }));
+      ? apiFailure("Status temporarily unavailable")
+      : apiSuccess(scanStatuses({ movies: status }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -141,8 +141,8 @@ describe("movie scan progress", () => {
     vi.useFakeTimers();
     let failed = false;
     const fetchMock = vi.fn(() => jsonResponse(failed
-      ? { error: true, message: "Status temporarily unavailable", status: 503 }
-      : { error: false, data: scanStatuses({ movies: movieScanStatus() }) }));
+      ? apiFailure("Status temporarily unavailable", 503)
+      : apiSuccess(scanStatuses({ movies: movieScanStatus() }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     renderWithQueryClient(<ScanView />, { queryClient: client });
@@ -164,7 +164,7 @@ describe("movie scan progress", () => {
   it("polls in the background at a minute's pace while idle and every two seconds while a scan runs", async () => {
     vi.useFakeTimers();
     let status = movieScanStatus();
-    const fetchMock = vi.fn(() => jsonResponse({ error: false, data: scanStatuses({ movies: status }) }));
+    const fetchMock = vi.fn(() => jsonResponse(apiSuccess(scanStatuses({ movies: status }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     renderWithQueryClient(<BackgroundScanView />, { queryClient: client });
@@ -482,7 +482,7 @@ describe("runs of watcher-detected changes", () => {
   it("refreshes the library lists once a watcher run commits something, and not for one that changed nothing", async () => {
     vi.useFakeTimers();
     let status = movieScanStatus({ scope: "changes", total: 1 });
-    const fetchMock = vi.fn(() => jsonResponse({ error: false, data: scanStatuses({ movies: status }) }));
+    const fetchMock = vi.fn(() => jsonResponse(apiSuccess(scanStatuses({ movies: status }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -511,8 +511,8 @@ describe("runs of watcher-detected changes", () => {
   it("only marks stale, without refetching, what the finished scan it finds at load covers", async () => {
     vi.useFakeTimers();
     let status = movieScanStatus({ run_id: "startup-scan", state: "completed", phase: "enrichment", processed: 418, imported: 418, catalog_revision: 418 });
-    const library = { error: false, data: { movies: [], total: 0 } };
-    const stats = { error: false, data: { total_movies: 418 } };
+    const library = apiSuccess({ movies: [], total: 0 });
+    const stats = apiSuccess({ total_movies: 418 });
     const fetchMock = stubApi({
       "/api/settings/scan": () => scanStatuses({ movies: status }),
       "/api/movies/stats": stats.data,
@@ -523,7 +523,7 @@ describe("runs of watcher-detected changes", () => {
     // A library page and the statistics the loaders filled, both on screen;
     // the scan may have ended after they loaded.
     client.setQueryData(moviesLibraryQueryOpts(1).queryKey, library as never);
-    client.setQueryData(moviesStatsQueryOpts().queryKey, stats as never);
+    client.setQueryData(moviesStatsQueryOpts().queryKey, stats);
     const invalidate = vi.spyOn(client, "invalidateQueries");
     renderWithQueryClient(<><ScanView /><MovieLibraryObservers /></>, { queryClient: client });
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
@@ -553,7 +553,7 @@ describe("runs of watcher-detected changes", () => {
       run_id, scope: "changes", state: "completed", phase: "enrichment", total: 1, processed: 1, unchanged: 1, ...overrides,
     });
     let status = run("idle-run", { catalog_revision: 4 });
-    vi.stubGlobal("fetch", vi.fn(() => jsonResponse({ error: false, data: scanStatuses({ movies: status }) })));
+    vi.stubGlobal("fetch", vi.fn(() => jsonResponse(apiSuccess(scanStatuses({ movies: status })))));
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     renderWithQueryClient(<ScanView />, { queryClient: client });
@@ -592,10 +592,9 @@ describe("runs of watcher-detected changes", () => {
 describe("one poll for every library", () => {
   it("asks for all three reports in one request per poll", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn<(input: RequestInfo | URL) => ReturnType<typeof jsonResponse>>(() => jsonResponse({
-      error: false,
-      data: scanStatuses({ movies: movieScanStatus({ state: "completed" }) }),
-    }));
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => ReturnType<typeof jsonResponse>>(() =>
+      jsonResponse(apiSuccess(scanStatuses({ movies: movieScanStatus({ state: "completed" }) }))),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     renderWithQueryClient(<AllScansView />, { queryClient: client });
@@ -612,7 +611,7 @@ describe("one poll for every library", () => {
   it.each(["completed", "failed", "canceled"] as const)("polls every two seconds while any library runs, and at the idle pace once none does (%s)", async state => {
     vi.useFakeTimers();
     let music = musicScanStatus();
-    const fetchMock = vi.fn(() => jsonResponse({ error: false, data: scanStatuses({ music }) }));
+    const fetchMock = vi.fn(() => jsonResponse(apiSuccess(scanStatuses({ music }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     renderWithQueryClient(<AllScansView />, { queryClient: client });
@@ -632,13 +631,10 @@ describe("one poll for every library", () => {
 
   it("sets each library's baseline from its own first report", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn(() => jsonResponse({
-      error: false,
-      data: scanStatuses({
-        movies: movieScanStatus({ run_id: "movie-run", state: "completed", catalog_revision: 5 }),
-        shows: showScanStatus({ run_id: "show-run", state: "completed", catalog_revision: 3 }),
-      }),
-    }));
+    const fetchMock = vi.fn(() => jsonResponse(apiSuccess(scanStatuses({
+      movies: movieScanStatus({ run_id: "movie-run", state: "completed", catalog_revision: 5 }),
+      shows: showScanStatus({ run_id: "show-run", state: "completed", catalog_revision: 3 }),
+    }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -662,7 +658,7 @@ describe("one poll for every library", () => {
     vi.useFakeTimers();
     const movies = movieScanStatus({ run_id: "movie-run", state: "completed", catalog_revision: 5 });
     let music = musicScanStatus({ ...IDLE_SCAN });
-    const fetchMock = vi.fn(() => jsonResponse({ error: false, data: scanStatuses({ movies, music }) }));
+    const fetchMock = vi.fn(() => jsonResponse(apiSuccess(scanStatuses({ movies, music }))));
     vi.stubGlobal("fetch", fetchMock);
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");

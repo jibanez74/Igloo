@@ -4,7 +4,7 @@ import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { EPISODE_KEY, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
 
@@ -140,10 +140,7 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
     },
     [`GET ${episodes(EPISODE_ID)}`]: () =>
       options.episodeStatus
-        ? jsonResponse(
-            { error: true, message: "episode not found" },
-            options.episodeStatus,
-          )
+        ? jsonResponse(apiFailure("episode not found"), options.episodeStatus)
         : {
             ...episodePayload,
             next_episode:
@@ -252,7 +249,7 @@ describe("episode play route", () => {
       `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
     );
     const previousEpisodeKey = [EPISODE_KEY, EPISODE_ID - 1];
-    queryClient.setQueryData(previousEpisodeKey, { error: false, data: {} });
+    queryClient.setQueryData(previousEpisodeKey, apiSuccess({}));
 
     await screen.findByRole("dialog", { name: "Resume playback?" });
     await waitFor(() => {

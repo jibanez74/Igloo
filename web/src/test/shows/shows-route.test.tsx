@@ -9,7 +9,7 @@ import {
   SHOWS_PER_PAGE,
   SHOWS_STATS_KEY,
 } from "@/lib/constants";
-import { countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
 import {
   restoreMatchMedia,
   setReducedMotionPreference,
@@ -22,18 +22,10 @@ const toastMocks = vi.hoisted(() => ({
   showSuccess: vi.fn(),
 }));
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: toastMocks.showActionFailed,
-    showSuccess: toastMocks.showSuccess,
-  };
-});
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  ...toastMocks,
+}));
 
 function show(id: number, name: string, year: number) {
   return {
@@ -58,10 +50,7 @@ function mockShowsFetch(options?: { statsRefreshFailure?: boolean }) {
         statsRequestCount += 1;
 
         if (options?.statsRefreshFailure && statsRequestCount > 1) {
-          return jsonResponse({
-            error: true,
-            message: "Show stats are unavailable.",
-          });
+          return jsonResponse(apiFailure("Show stats are unavailable."));
         }
 
         return {
@@ -206,10 +195,10 @@ describe("tv shows route library refresh", () => {
     const scanUrl = "/api/settings/scan/shows";
     const inactiveDetailsKey = [SHOW_DETAILS_KEY, 999] as const;
 
-    queryClient.setQueryData(inactiveDetailsKey, {
-      error: false,
-      data: { show: { id: 999, name: "Cached detail" } },
-    });
+    queryClient.setQueryData(
+      inactiveDetailsKey,
+      apiSuccess({ show: { id: 999, name: "Cached detail" } }),
+    );
 
     const initialStatsCalls = countFetchRequests(fetchMock, statsUrl);
     const initialLibraryCalls = countFetchRequests(fetchMock, libraryUrl);

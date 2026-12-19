@@ -8,10 +8,16 @@ import {
   SHOW_DETAILS_KEY,
 } from "@/lib/constants";
 import { generalSettingsQueryOpts } from "@/lib/query-opts";
-import { deferredResponse, jsonResponse, stubApi, type StubApiRoute } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  deferredResponse,
+  jsonResponse,
+  stubApi,
+  type StubApiRoute,
+} from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
-import { scanStatuses } from "../helpers/scan-status";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 
 const showSuccess = vi.hoisted(() => vi.fn());
@@ -59,11 +65,8 @@ function mockGeneralSettings(
         });
       },
       "GET /api/settings/general": load,
-      // The shell's own requests.
-      "/api/notifications/unread-count": { unread_count: 0 },
-      "/api/settings/scan": scanStatuses(),
     },
-    { user: { is_admin: true } },
+    { user: { is_admin: true }, shell: true },
   );
   return saves;
 }
@@ -79,7 +82,7 @@ const artworkQueryKeys = [
 
 function seedArtworkQueries(queryClient: QueryClient) {
   for (const queryKey of artworkQueryKeys) {
-    queryClient.setQueryData(queryKey, { error: false, data: {} });
+    queryClient.setQueryData(queryKey, apiSuccess({}));
   }
 }
 
@@ -267,7 +270,7 @@ describe("general settings: download images", () => {
 
   it("shows an error card when the settings cannot load", async () => {
     mockGeneralSettings(undefined, {
-      load: () => jsonResponse({ error: true, message: "Database is locked" }, 500),
+      load: () => jsonResponse(apiFailure("Database is locked"), 500),
     });
     await renderRoute("/settings");
 
@@ -294,7 +297,7 @@ describe("general settings: a refused save", () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     await waitFor(() => expect(staticDir).toHaveAttribute("readonly"));
     save.resolve(
-      jsonResponse({ error: true, message: "static directory is not accessible" }, 400),
+      jsonResponse(apiFailure("static directory is not accessible"), 400),
     );
     await waitFor(() => expect(staticDir).not.toHaveAttribute("readonly"));
     await waitFor(() => expect(staticDir).toHaveAttribute("aria-invalid", "true"));
@@ -312,7 +315,7 @@ describe("general settings: a refused save", () => {
 
   it("follows a later server change once the refused edits are reset", async () => {
     mockGeneralSettings(
-      jsonResponse({ error: true, message: "static directory is not accessible" }, 400),
+      jsonResponse(apiFailure("static directory is not accessible"), 400),
     );
     const queryClient = createTestQueryClient();
     const user = userEvent.setup();
@@ -326,10 +329,10 @@ describe("general settings: a refused save", () => {
     expect(staticDir).toHaveValue(savedSettings.static_dir);
 
     act(() => {
-      queryClient.setQueryData(generalSettingsQueryOpts().queryKey, {
-        error: false,
-        data: { settings: { ...savedSettings, static_dir: "/srv/igloo/static" } },
-      });
+      queryClient.setQueryData(
+        generalSettingsQueryOpts().queryKey,
+        apiSuccess({ settings: { ...savedSettings, static_dir: "/srv/igloo/static" } }),
+      );
     });
 
     await waitFor(() => expect(staticDir).toHaveValue("/srv/igloo/static"));
@@ -337,7 +340,7 @@ describe("general settings: a refused save", () => {
 
   it("marks the transcode directory when the server refuses it", async () => {
     mockGeneralSettings(
-      jsonResponse({ error: true, message: "transcode directory is not writable" }, 400),
+      jsonResponse(apiFailure("transcode directory is not writable"), 400),
     );
     const user = userEvent.setup();
     await renderRoute("/settings");

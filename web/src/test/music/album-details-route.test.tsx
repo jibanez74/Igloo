@@ -11,7 +11,6 @@ import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";
 import { albumDetailsResponse, albumTrack } from "../helpers/music";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
-import { scanStatuses } from "../helpers/scan-status";
 import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
@@ -22,10 +21,7 @@ const toastMocks = vi.hoisted(() => ({
   showDeleted: vi.fn(),
 }));
 
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: toastMocks.showActionFailed,
-  showDeleted: toastMocks.showDeleted,
-}));
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 type MockAlbumDetailsFetchOptions = {
   deleteAlbumResponse?: {
@@ -61,14 +57,10 @@ function mockAlbumDetailsFetch({
   for (const [albumId, details] of detailsById) {
     routes[`/api/music/albums/details/${albumId}`] = details;
   }
-  if (isAdmin) {
-    // An administrator's shell also polls these.
-    routes["/api/notifications/unread-count"] = { unread_count: 0 };
-    routes["/api/settings/scan"] = scanStatuses();
-  }
-
+  // An administrator's shell also polls the unread count and scan status.
   return stubApi({ ...routes, ...extraRoutes }, {
     user: { name: "Album User", email: "albums@example.com", is_admin: isAdmin },
+    shell: isAdmin,
   });
 }
 

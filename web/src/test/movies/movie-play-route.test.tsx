@@ -22,17 +22,26 @@ import type {
   MovieTechnicalDetailsResponse,
 } from "@/types/movies";
 import type { PrerollTrailer } from "@/types/playback";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiFailure, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { authUser } from "../helpers/fixtures";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
-import { stubMediaElement } from "../helpers/dom";
+import {
+  fireMediaError,
+  setMediaError,
+  stubMediaElement,
+  stubMediaError,
+} from "../helpers/dom";
 import {
   nullableFloat64,
   nullableInt64,
   nullableString,
 } from "../helpers/fixtures";
 import { renderRoute } from "../helpers/render-route";
-import { audioStream, videoStream } from "../helpers/tech-details";
+import {
+  audioStream,
+  movieTechnicalDetails,
+  videoStream,
+} from "../helpers/tech-details";
 
 // The YouTube IFrame API is never loaded in tests; the pre-roll only needs
 // the hook's surface to render its chrome. The clock is mutable so a test can
@@ -140,17 +149,6 @@ const MOVIE_ID = 7;
 const PLAY_PATH = `/movies/${MOVIE_ID}/play`;
 const FRESH_SEARCH = "mode=direct&audio_track=0&subtitle_track=off&start=0";
 
-function setMediaError(video: HTMLVideoElement, code: number) {
-  Object.defineProperty(video, "error", { configurable: true, value: { code } });
-}
-
-function failMedia(video: HTMLVideoElement, code: number) {
-  setMediaError(video, code);
-  act(() => {
-    video.dispatchEvent(new Event("error"));
-  });
-}
-
 const searchOf = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
 
@@ -191,20 +189,16 @@ const movieDetails: LibraryMovieDetailsResponse = {
   extra_videos: [],
 };
 
-const technicalDetails: MovieTechnicalDetailsResponse = {
+const technicalDetails = movieTechnicalDetails({
   movie: {
     file_name: "signal-fire.mp4",
     size: 1024,
-    container: "mp4",
-    mime_type: "video/mp4",
     run_time: nullableInt64(100),
     duration: nullableFloat64(6000),
   },
   video_streams: [videoStream({ movie_id: MOVIE_ID })],
   audio_streams: [audioStream({ movie_id: MOVIE_ID, is_default: true })],
-  subtitles: [],
-  chapters: [],
-};
+});
 
 function trailer(key: string, title: string): PrerollTrailer {
   return {
@@ -243,7 +237,6 @@ function mockMovieApi(options: MovieApiOptions = {}) {
 
   return stubApi({
     ...(options.authUser ? { "GET /api/auth/user": options.authUser } : {}),
-    "/api/notifications/unread-count": { unread_count: 0 },
     "/api/settings/playback": {
       settings: { profiles: [], server_upload_mbps: null },
     },
@@ -251,19 +244,13 @@ function mockMovieApi(options: MovieApiOptions = {}) {
     [`/api/movies/${MOVIE_ID}/technical-details`]: () => {
       technicalDetailsRequests += 1;
       if (options.failTechnicalDetailsOnce && technicalDetailsRequests === 1) {
-        return jsonResponse(
-          { error: true, message: "failed to read the movie's streams" },
-          503,
-        );
+        return jsonResponse(apiFailure("failed to read the movie's streams"), 503);
       }
       return options.technical ?? technicalDetails;
     },
     [`/api/movies/${MOVIE_ID}/preroll`]: () =>
       options.preroll === "fail"
-        ? jsonResponse(
-            { error: true, message: "failed to build the trailer queue" },
-            500,
-          )
+        ? jsonResponse(apiFailure("failed to build the trailer queue"), 500)
         : { trailers: options.preroll ?? [] },
     [`DELETE /api/movies/${MOVIE_ID}/watch-progress`]: { cleared: true },
     [`PUT /api/movies/${MOVIE_ID}/watch-progress`]: { watched: false },
@@ -301,7 +288,7 @@ function mockMovieApi(options: MovieApiOptions = {}) {
         headers: { "Content-Type": "application/vnd.apple.mpegurl" },
       }),
     [`POST /api/movies/${MOVIE_ID}/hls/session/stop`]: {},
-  }, { onUnhandled: options.onUnhandled });
+  }, { shell: true, onUnhandled: options.onUnhandled });
 }
 
 function requestsTo(
@@ -401,21 +388,9 @@ describe("movie play route trailer pre-roll", () => {
     const warmed = await movieVideo();
 
     // The browser cannot play the file directly: the player switches to
-    // remux and arms autoplay for the replacement stream. jsdom has no
-    // MediaError, which the player's error handler reads.
-    vi.stubGlobal("MediaError", {
-      MEDIA_ERR_ABORTED: 1,
-      MEDIA_ERR_NETWORK: 2,
-      MEDIA_ERR_DECODE: 3,
-      MEDIA_ERR_SRC_NOT_SUPPORTED,
-    });
-    Object.defineProperty(warmed, "error", {
-      configurable: true,
-      value: { code: MEDIA_ERR_SRC_NOT_SUPPORTED },
-    });
-    act(() => {
-      warmed.dispatchEvent(new Event("error"));
-    });
+    // remux and arms autoplay for the replacement stream.
+    stubMediaError();
+    fireMediaError(warmed, MEDIA_ERR_SRC_NOT_SUPPORTED);
     await waitFor(() => {
       const search = searchOf(router);
       expect(search.mode).toBe("remux");
@@ -1063,12 +1038,7 @@ describe("movie play route play button", () => {
       fireEvent.click(within(controls).getByRole("button", { name: /^Play/ }));
     });
 
-    vi.stubGlobal("MediaError", {
-      MEDIA_ERR_ABORTED: 1,
-      MEDIA_ERR_NETWORK: 2,
-      MEDIA_ERR_DECODE: 3,
-      MEDIA_ERR_SRC_NOT_SUPPORTED,
-    });
+    stubMediaError();
     setMediaError(video, MEDIA_ERR_SRC_NOT_SUPPORTED);
     await act(async () => {
       video.dispatchEvent(new Event("error"));
@@ -1147,12 +1117,7 @@ describe("movie play route Try again after a playback failure", () => {
   beforeEach(() => {
     stubMediaElement();
     capabilities.nativeHls = false;
-    vi.stubGlobal("MediaError", {
-      MEDIA_ERR_ABORTED: 1,
-      MEDIA_ERR_NETWORK,
-      MEDIA_ERR_DECODE,
-      MEDIA_ERR_SRC_NOT_SUPPORTED,
-    });
+    stubMediaError();
   });
 
   function watchTo(video: HTMLVideoElement, timeSec: number) {
@@ -1180,7 +1145,7 @@ describe("movie play route Try again after a playback failure", () => {
   /** Gives up, presses Try again, and answers with the remounted element. */
   async function failAndRetry(code: number) {
     const failed = await movieVideo();
-    failMedia(failed, code);
+    fireMediaError(failed, code);
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -1358,7 +1323,7 @@ describe("movie play route Try again after a playback failure", () => {
       .find({ queryKey: [AUTH_USER_KEY] })!
       .setState({ dataUpdatedAt: 0 });
 
-    failMedia(video, MEDIA_ERR_NETWORK);
+    fireMediaError(video, MEDIA_ERR_NETWORK);
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
@@ -1392,7 +1357,7 @@ describe("movie play route Try again after a playback failure", () => {
       .find({ queryKey: [AUTH_USER_KEY] })!
       .setState({ dataUpdatedAt: 0 });
 
-    failMedia(video, MEDIA_ERR_NETWORK);
+    fireMediaError(video, MEDIA_ERR_NETWORK);
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     // The navigation's own guard joins the held check, so it commits
@@ -1430,7 +1395,7 @@ describe("movie play route Try again after a playback failure", () => {
       .find({ queryKey: [AUTH_USER_KEY] })!
       .setState({ dataUpdatedAt: 0 });
 
-    failMedia(video, MEDIA_ERR_NETWORK);
+    fireMediaError(video, MEDIA_ERR_NETWORK);
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
@@ -1573,12 +1538,7 @@ describe("movie play route HEVC copy", () => {
     stubMediaElement();
     capabilities.nativeHls = true;
     capabilities.hevcCopy.decodesHevc = true;
-    vi.stubGlobal("MediaError", {
-      MEDIA_ERR_ABORTED: 1,
-      MEDIA_ERR_NETWORK: 2,
-      MEDIA_ERR_DECODE,
-      MEDIA_ERR_SRC_NOT_SUPPORTED,
-    });
+    stubMediaError();
   });
 
   function manifestUrls(fetchMock: ReturnType<typeof mockMovieApi>) {
@@ -1613,7 +1573,7 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
 
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => {
       const search = searchOf(router);
@@ -1642,7 +1602,7 @@ describe("movie play route HEVC copy", () => {
       video.dispatchEvent(new Event("timeupdate"));
     });
 
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
     expect(searchOf(router).start).toBe(900);
@@ -1663,7 +1623,7 @@ describe("movie play route HEVC copy", () => {
     });
     fireEvent.keyDown(document.body, { key: "Home" });
 
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
     expect(searchOf(router).start).toBe(0);
@@ -1676,7 +1636,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    const fail = (code: number) => failMedia(video, code);
+    const fail = (code: number) => fireMediaError(video, code);
 
     // The first lost session retries at once; the second waits its turn.
     fail(2); // MEDIA_ERR_NETWORK
@@ -1705,7 +1665,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    const fail = (code: number) => failMedia(video, code);
+    const fail = (code: number) => fireMediaError(video, code);
     const remuxManifests = () =>
       manifestUrls(fetchMock).filter((url) => url.pathname.includes("/remux/"));
 
@@ -1970,7 +1930,7 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
     await screen.findByText(/remux unavailable/i);
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     expect(
       (await screen.findAllByText(/Your browser couldn't play this stream\./)).length,
@@ -1995,7 +1955,7 @@ describe("movie play route HEVC copy", () => {
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
 
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     await waitFor(() => {
       const search = searchOf(router);
@@ -2012,7 +1972,7 @@ describe("movie play route HEVC copy", () => {
     );
     const video = await movieVideo();
 
-    failMedia(video, MEDIA_ERR_DECODE);
+    fireMediaError(video, MEDIA_ERR_DECODE);
 
     expect(
       await screen.findByText("The browser could not decode this video stream."),

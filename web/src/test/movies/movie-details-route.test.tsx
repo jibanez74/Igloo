@@ -5,7 +5,6 @@ import {
   AUTH_USER_KEY,
   PLAYBACK_SETTINGS_KEY,
 } from "@/lib/constants";
-import type { ApiResponseType } from "@/types/api";
 import type {
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
@@ -17,7 +16,7 @@ import {
   setDevicePlaybackPreferences,
 } from "@/lib/playback-preferences";
 import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
-import { countFetchRequests, stubApi, type StubApiRoute } from "../helpers/api";
+import { apiSuccess, countFetchRequests, stubApi, type StubApiRoute } from "../helpers/api";
 import {
   authUserData,
   nullableFloat64,
@@ -27,6 +26,11 @@ import {
 } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
+import {
+  audioStream,
+  movieTechnicalDetails,
+  videoStream,
+} from "../helpers/tech-details";
 import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
 
 beforeEach(() => {
@@ -41,13 +45,6 @@ const prefersCoarse = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/use-coarse-pointer", () => ({
   usePrefersCoarsePointer: () => prefersCoarse.value,
 }));
-
-function success<T extends Record<string, unknown>>(data: T): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
 
 function authUser() {
   return authUserData({ name: "Movie User", email: "movies@example.com" });
@@ -118,64 +115,36 @@ function movieDetailsResponse(
 }
 
 function technicalDetailsResponse(id: number): MovieTechnicalDetailsResponse {
-  return {
+  return movieTechnicalDetails({
     movie: {
       file_name: `movie-${id}.mkv`,
       size: 1024,
       container: "mkv",
       mime_type: "video/x-matroska",
-      run_time: nullableInt64(116),
-      duration: nullableFloat64(6960),
     },
     video_streams: [
-      {
+      videoStream({
         movie_id: id,
         id,
-        stream_index: 0,
-        codec: "h264",
         codec_profile: nullableString("High"),
-        codec_level: nullableInt64(41),
-        bit_rate: 4000000,
-        width: 1920,
-        height: 1080,
-        coded_width: nullableInt64(1920),
-        coded_height: nullableInt64(1080),
-        aspect_ratio: nullableString("16:9"),
-        frame_rate: 24,
-        avg_frame_rate: nullableString("24/1"),
-        bit_depth: nullableInt64(8),
-        pixel_format: nullableString("yuv420p"),
         color_range: nullableString("tv"),
         color_space: nullableString("bt709"),
         color_primaries: nullableString("bt709"),
         color_transfer: nullableString("bt709"),
         field_order: nullableString("progressive"),
-        rotation: nullableInt64(),
-        dv_profile: nullableInt64(),
-        dv_bl_signal_compatibility_id: nullableInt64(),
         language: nullableString("en"),
         title: nullableString("Main"),
-      },
+      }),
     ],
     audio_streams: [
-      {
+      audioStream({
         movie_id: id,
         id,
-        stream_index: 1,
-        codec: "aac",
-        codec_profile: nullableString("LC"),
-        bit_rate: 192000,
-        sample_rate: nullableInt64(48000),
-        channels: 2,
-        channel_layout: nullableString("stereo"),
         language: nullableString("en"),
         title: nullableString("English"),
-        is_default: false,
-      },
+      }),
     ],
-    subtitles: [],
-    chapters: [],
-  };
+  });
 }
 
 // A fully populated movie: every lower section renders, so each skip link has
@@ -533,10 +502,10 @@ describe("movie details route playback settings sync", () => {
     mockMovieDetailsFetch();
 
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData([AUTH_USER_KEY], success({ user: authUser() }));
+    queryClient.setQueryData([AUTH_USER_KEY], apiSuccess({ user: authUser() }));
     queryClient.setQueryData(
       [PLAYBACK_SETTINGS_KEY],
-      success({ settings: playbackSettings() }),
+      apiSuccess({ settings: playbackSettings() }),
     );
     setDevicePlaybackPreferences(1, { preferredProfile: "1080p_8mbps" });
 

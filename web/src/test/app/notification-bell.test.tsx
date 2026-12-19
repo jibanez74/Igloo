@@ -10,6 +10,7 @@ import type {
   NotificationsListResponseType,
   UnreadNotificationCountResponseType,
 } from "@/types/notifications";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { authUser } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
@@ -31,18 +32,13 @@ vi.mock("@/lib/api", async importOriginal => {
       "/api/notifications": () => apiMocks.getNotifications(),
       "/api/notifications/unread-count": () => apiMocks.getUnreadNotificationCount(),
     })),
-    markNotificationRead: (...args: unknown[]) =>
-      apiMocks.markNotificationRead(...args),
-    markAllNotificationsRead: (...args: unknown[]) =>
-      apiMocks.markAllNotificationsRead(...args),
-    deleteNotification: (...args: unknown[]) =>
-      apiMocks.deleteNotification(...args),
+    markNotificationRead: apiMocks.markNotificationRead,
+    markAllNotificationsRead: apiMocks.markAllNotificationsRead,
+    deleteNotification: apiMocks.deleteNotification,
   };
 });
 
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: toastMocks.showActionFailed,
-}));
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 // Radix Popover relies on pointer capture APIs that jsdom does not implement.
 beforeAll(() => {
@@ -51,22 +47,6 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();
 });
-
-function success<T extends Record<string, unknown>>(data: T): ApiResponseType<T> {
-  return {
-    error: false,
-    data,
-  };
-}
-
-function failure<T extends Record<string, unknown>>(
-  message = "Unable to complete request",
-): ApiResponseType<T> {
-  return {
-    error: true,
-    message,
-  };
-}
 
 function notification(
   overrides: Partial<NotificationListItemType> = {},
@@ -85,7 +65,7 @@ function notification(
 function listResponse(
   notifications: NotificationListItemType[],
 ): ApiResponseType<NotificationsListResponseType> {
-  return success({
+  return apiSuccess({
     notifications,
     unread_count: notifications.filter(item => !item.is_read).length,
   });
@@ -94,7 +74,7 @@ function listResponse(
 function countResponse(
   unread: number,
 ): ApiResponseType<UnreadNotificationCountResponseType> {
-  return success({ unread_count: unread });
+  return apiSuccess({ unread_count: unread });
 }
 
 // The shell's guard has already cached the signed-in user; requests reach
@@ -113,9 +93,9 @@ function renderBell({ isAdmin = true }: { isAdmin?: boolean } = {}) {
 beforeEach(() => {
   apiMocks.getNotifications.mockResolvedValue(listResponse([notification()]));
   apiMocks.getUnreadNotificationCount.mockResolvedValue(countResponse(1));
-  apiMocks.markNotificationRead.mockResolvedValue(success({}));
-  apiMocks.markAllNotificationsRead.mockResolvedValue(success({}));
-  apiMocks.deleteNotification.mockResolvedValue(success({}));
+  apiMocks.markNotificationRead.mockResolvedValue(apiSuccess({}));
+  apiMocks.markAllNotificationsRead.mockResolvedValue(apiSuccess({}));
+  apiMocks.deleteNotification.mockResolvedValue(apiSuccess({}));
 });
 
 describe("NotificationBell", () => {
@@ -167,10 +147,10 @@ describe("NotificationBell", () => {
     // Query observers notify on a later tick: let the bell re-render before
     // asserting that nothing changed.
     await act(async () => {
-      queryClient.setQueryData(authUserQueryOpts().queryKey, {
-        error: true,
-        message: "500 - internal error",
-      });
+      queryClient.setQueryData(
+        authUserQueryOpts().queryKey,
+        apiFailure("500 - internal error"),
+      );
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
@@ -339,9 +319,7 @@ describe("NotificationBell", () => {
 
   it("shows an alert for notification error envelopes without showing the empty state", async () => {
     apiMocks.getUnreadNotificationCount.mockResolvedValue(countResponse(0));
-    apiMocks.getNotifications.mockResolvedValue(
-      failure<NotificationsListResponseType>(),
-    );
+    apiMocks.getNotifications.mockResolvedValue(apiFailure("Unable to complete request"));
 
     const user = userEvent.setup();
     renderBell();
@@ -376,7 +354,7 @@ describe("NotificationBell", () => {
   it("preserves the previous successful list after a later refresh failure", async () => {
     apiMocks.getNotifications
       .mockResolvedValueOnce(listResponse([notification()]))
-      .mockResolvedValueOnce(failure<NotificationsListResponseType>());
+      .mockResolvedValueOnce(apiFailure("Unable to complete request"));
 
     const user = userEvent.setup();
     renderBell();

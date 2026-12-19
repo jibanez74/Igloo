@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useWatchProgressSaver } from "@/hooks/useWatchProgressSaver";
 import { WATCH_PROGRESS_SAVE_TIMEOUT_MS } from "@/lib/constants";
 import { episodeMediaRef, movieMediaRef } from "@/lib/media-ref";
-import { jsonResponse } from "../helpers/api";
+import { apiFailure, apiSuccess, jsonResponse } from "../helpers/api";
 
 const updateMediaWatchProgress = vi.hoisted(() => vi.fn());
 
@@ -24,10 +24,7 @@ function requestBody(fetchMock: ReturnType<typeof vi.fn>) {
   return JSON.parse(options.body as string) as Record<string, unknown>;
 }
 
-const successfulUpdate = {
-  error: false as const,
-  data: { watched: false },
-};
+const successfulUpdate = apiSuccess({ watched: false });
 
 type SaverOptions = Parameters<typeof useWatchProgressSaver>[0];
 type SaverProps = Partial<
@@ -210,7 +207,7 @@ describe("watch progress saver", () => {
         (...args: unknown[]) =>
           new Promise((resolve) => {
             (args[5] as AbortSignal).addEventListener("abort", () =>
-              resolve({ error: true, message: "timed out" }),
+              resolve(apiFailure("timed out")),
             );
           }),
       )
@@ -364,7 +361,7 @@ describe("watch progress saver", () => {
 
     const { pauseSave } = await startPauseSave(result);
     const exitSave = startFlush(result);
-    pauseRequest.resolve({ error: true, message: "offline" });
+    pauseRequest.resolve(apiFailure("offline"));
     await pauseSave;
     await exitSave;
 
@@ -398,7 +395,7 @@ describe("watch progress saver", () => {
     pagehide();
     expect(fetchMock).toHaveBeenCalledOnce();
 
-    pauseRequest.resolve({ error: true, message: "offline" });
+    pauseRequest.resolve(apiFailure("offline"));
     await pauseSave;
     await act(async () => {
       await result.current.flushProgress();
@@ -522,7 +519,7 @@ describe("watch progress saver", () => {
 
   it("retries a position whose save failed", async () => {
     updateMediaWatchProgress
-      .mockResolvedValueOnce({ error: true, message: "offline" })
+      .mockResolvedValueOnce(apiFailure("offline"))
       .mockResolvedValueOnce(successfulUpdate);
     const { result } = renderSaver();
 
@@ -555,10 +552,7 @@ describe("watch progress saver", () => {
   });
 
   it("always saves the end, even right after a pause save", async () => {
-    updateMediaWatchProgress.mockResolvedValue({
-      error: false as const,
-      data: { watched: true },
-    });
+    updateMediaWatchProgress.mockResolvedValue(apiSuccess({ watched: true }));
     const { result } = renderSaver({ time: 999.8 });
 
     await act(async () => {

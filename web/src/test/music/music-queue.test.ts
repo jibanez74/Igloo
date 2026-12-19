@@ -1,44 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMusicQueue, type MusicQueueDeps } from "@/lib/music-queue";
 import { albumTracksForQueue } from "@/lib/audio-utils";
-import type { TrackListItemType } from "@/types/music";
-import { albumTrack } from "../helpers/music";
+import { apiFailure } from "../helpers/api";
+import { albumTrack, playAllPage, queueTrack, shufflePage } from "../helpers/music";
 
 const BATCH_SIZE = 10;
 const DOWNLOADED = "/api/static/albums";
-
-function rawTrack(
-  id: number,
-  display: {
-    albumId?: number;
-    albumTitle?: string | null;
-    musician?: string;
-    cover?: string | null;
-  } = {},
-): TrackListItemType {
-  const { albumId = id, albumTitle = null, musician = "The Band", cover = null } =
-    display;
-
-  return {
-    id,
-    title: `Song ${id}`,
-    duration: 100,
-    codec: "flac",
-    mime_type: "audio/flac",
-    bit_rate: 900000,
-    album_id: { Int64: albumId, Valid: true },
-    album_title:
-      albumTitle === null
-        ? { String: "", Valid: false }
-        : { String: albumTitle, Valid: true },
-    album_cover:
-      cover === null
-        ? { String: "", Valid: false }
-        : { String: cover, Valid: true },
-    musician_id: { Int64: id, Valid: true },
-    musician_name: { String: musician, Valid: true },
-  };
-}
 
 // start() is null only for an empty list or a start track it does not hold.
 function opened(queueId: number | null): number {
@@ -50,29 +17,7 @@ const range = (from: number, count: number) =>
   Array.from({ length: count }, (_, index) => from + index);
 
 const songs = (from: number, count: number) =>
-  range(from, count).map(id => rawTrack(id));
-
-const shufflePage = (ids: number[]) => ({
-  error: false as const,
-  data: { tracks: ids.map(id => rawTrack(id)) },
-});
-
-const playAllPage = (ids: number[], total: number, offset = 0) => ({
-  error: false as const,
-  data: {
-    tracks: ids.map(id => rawTrack(id)),
-    total,
-    offset,
-    limit: BATCH_SIZE,
-    has_more: offset + ids.length < total,
-  },
-});
-
-const failure = (message: string) => ({
-  error: true as const,
-  message,
-  status: 500,
-});
+  range(from, count).map(id => queueTrack(id));
 
 function makeQueue() {
   const deps = {
@@ -199,8 +144,8 @@ describe("a started queue", () => {
 
   it("shows each track's own cover, artist and album as the listener moves", () => {
     const { queue } = makeQueue();
-    const basalt = rawTrack(2, { albumTitle: "Dark Record", musician: "Other Band" });
-    const chalk = rawTrack(3, {
+    const basalt = queueTrack(2, { albumTitle: "Dark Record", musician: "Other Band" });
+    const chalk = queueTrack(3, {
       albumTitle: "White Record",
       musician: "Third Band",
       cover: "/covers/white.jpg",
@@ -228,7 +173,7 @@ describe("a started queue", () => {
   it("clears the album title for a track without one", () => {
     const { queue } = makeQueue();
 
-    queue.start([rawTrack(1, { albumTitle: "Stone Record" }), rawTrack(4)]);
+    queue.start([queueTrack(1, { albumTitle: "Stone Record" }), queueTrack(4)]);
     queue.step(1);
 
     expect(queue.getView().current?.albumTitle).toBe("");
@@ -238,7 +183,7 @@ describe("a started queue", () => {
   it("plays a repeated track once, on its first place", () => {
     const { queue, title } = makeQueue();
 
-    queue.start([rawTrack(1), rawTrack(2), rawTrack(1), rawTrack(3)], {
+    queue.start([queueTrack(1), queueTrack(2), queueTrack(1), queueTrack(3)], {
       startTrackId: 3,
     });
 
@@ -253,7 +198,7 @@ describe("a started queue", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { queue, title } = makeQueue();
 
-    queue.start([...songs(1, 4), rawTrack(2)], { shuffle: true });
+    queue.start([...songs(1, 4), queueTrack(2)], { shuffle: true });
 
     const order = [title()];
     while (queue.getView().hasNext) {
@@ -446,7 +391,7 @@ describe("extend", () => {
     const { queue } = makeQueue();
     const queueId = opened(queue.start(songs(1, 2)));
 
-    queue.extend(queueId, [rawTrack(3), rawTrack(4), rawTrack(3)]);
+    queue.extend(queueId, [queueTrack(3), queueTrack(4), queueTrack(3)]);
 
     expect(queue.getView().total).toBe(4);
   });
@@ -703,7 +648,7 @@ describe("an endless shuffle queue", () => {
   });
 
   it.each([
-    ["an error", () => Promise.resolve(failure("Shuffle failed"))],
+    ["an error", () => Promise.resolve(apiFailure("Shuffle failed", 500))],
     ["a rejection", () => Promise.reject(new Error("offline"))],
   ])("keeps playing after %s and asks again on the next advance", async (_label, answer) => {
     const { queue, title, getShuffleTracks, onLibraryExhausted, settle } = makeQueue();
@@ -927,7 +872,7 @@ describe("an endless play-all queue", () => {
     const { queue, getTracksPaginated, advanceTo } = makeQueue();
     getTracksPaginated
       .mockResolvedValueOnce(libraryPage(0))
-      .mockResolvedValueOnce(failure("Tracks failed"))
+      .mockResolvedValueOnce(apiFailure("Tracks failed", 500))
       .mockImplementation(async (_limit, offset) => libraryPage(offset));
 
     await queue.startEndless("playAll");
@@ -1066,7 +1011,7 @@ describe("a pending Shuffle all / Play all", () => {
   it.each([
     ["success", shufflePage(range(1, BATCH_SIZE))],
     ["empty", shufflePage([])],
-    ["error", failure("Shuffle failed")],
+    ["error", apiFailure("Shuffle failed", 500)],
   ])("drops a shuffle %s that lands after Stop", async (_label, response) => {
     const { queue, getShuffleTracks, onStart, onEmptyLibrary } = makeQueue();
     const held = holdEveryCall(getShuffleTracks);
@@ -1084,7 +1029,7 @@ describe("a pending Shuffle all / Play all", () => {
   it.each([
     ["success", playAllPage(range(1, BATCH_SIZE), BATCH_SIZE)],
     ["empty", playAllPage([], 0)],
-    ["error", failure("Tracks failed")],
+    ["error", apiFailure("Tracks failed", 500)],
   ])("drops a play-all %s that lands after Stop", async (_label, response) => {
     const { queue, getTracksPaginated, onStart, onEmptyLibrary } = makeQueue();
     const held = holdEveryCall(getTracksPaginated);
@@ -1168,8 +1113,8 @@ describe("a pending Shuffle all / Play all", () => {
     ["playAll", "", "Failed to fetch tracks"],
   ] as const)("rejects a %s whose first page fails (%j)", async (mode, message, thrown) => {
     const { queue, title, getShuffleTracks, getTracksPaginated } = makeQueue();
-    getShuffleTracks.mockResolvedValue(failure(message));
-    getTracksPaginated.mockResolvedValue(failure(message));
+    getShuffleTracks.mockResolvedValue(apiFailure(message, 500));
+    getTracksPaginated.mockResolvedValue(apiFailure(message, 500));
     queue.start(songs(1, 2));
 
     await expect(queue.startEndless(mode)).rejects.toThrow(thrown);
@@ -1196,11 +1141,11 @@ describe("refreshArtwork", () => {
   const remoteCover = "https://i.scdn.co/image/album-3";
 
   const mixedQueue = () => [
-    rawTrack(1, { albumId: 1, cover: stoneCover }),
-    rawTrack(2, { albumId: 2, cover: whiteCover }),
-    rawTrack(3, { albumId: 3, cover: remoteCover }),
-    rawTrack(4, { albumId: 1, cover: stoneCover }),
-    rawTrack(5, { albumId: 5 }),
+    queueTrack(1, { albumId: 1, cover: stoneCover }),
+    queueTrack(2, { albumId: 2, cover: whiteCover }),
+    queueTrack(3, { albumId: 3, cover: remoteCover }),
+    queueTrack(4, { albumId: 1, cover: stoneCover }),
+    queueTrack(5, { albumId: 5 }),
   ];
 
   const covers = (queue: ReturnType<typeof makeQueue>["queue"]) => {
@@ -1294,7 +1239,7 @@ describe("refreshArtwork", () => {
     queue.start(mixedQueue());
 
     const refresh = queue.refreshArtwork();
-    queue.start([rawTrack(8, { albumId: 1, cover: stoneCover })]);
+    queue.start([queueTrack(8, { albumId: 1, cover: stoneCover })]);
     held[0].resolve("https://i.scdn.co/image/album-1");
     await refresh;
 
@@ -1306,11 +1251,11 @@ describe("refreshArtwork", () => {
     const { queue, fetchAlbumCover } = makeQueue();
     const held = holdEveryCall(fetchAlbumCover);
     const queueId = opened(
-      queue.start([rawTrack(1, { albumId: 1, cover: stoneCover })]),
+      queue.start([queueTrack(1, { albumId: 1, cover: stoneCover })]),
     );
 
     const refresh = queue.refreshArtwork();
-    queue.extend(queueId, [rawTrack(4, { albumId: 1, cover: stoneCover })]);
+    queue.extend(queueId, [queueTrack(4, { albumId: 1, cover: stoneCover })]);
     held[0].resolve("https://i.scdn.co/image/album-1");
     await refresh;
 
@@ -1394,7 +1339,7 @@ describe("a queue whose last track ended", () => {
     const { queue, title, getShuffleTracks, advanceTo, settle } = makeQueue();
     getShuffleTracks
       .mockResolvedValueOnce(shufflePage(range(1, BATCH_SIZE)))
-      .mockResolvedValue(failure("Shuffle failed"));
+      .mockResolvedValue(apiFailure("Shuffle failed", 500));
 
     await queue.startEndless("shuffle");
     await advanceTo(BATCH_SIZE);

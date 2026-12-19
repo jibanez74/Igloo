@@ -15,7 +15,7 @@ import { Route as TrailerRoute } from "@/routes/_auth/trailer";
 import { Route as ShowDetailsRoute } from "@/routes/_auth/tv-shows/$id/index";
 import { Route as PlayEpisodeRoute } from "@/routes/_auth/tv-shows/$id/episodes/$episodeId/play";
 import { Route as WatchRoomRoute } from "@/routes/_auth/watch-rooms/$id";
-import { stubApi } from "../helpers/api";
+import { apiSuccess, stubApi } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 
 // Route loaders may be a function or a config object; these routes all use
@@ -86,14 +86,11 @@ async function headAfterLoad(
 
 describe("route loaders feed their head", () => {
   const playlistKey = playlistDetailsQueryOpts(7).queryKey;
-  const playlist = {
-    error: false,
-    data: {
-      playlist: { id: 7, name: "Road Trip" },
-      track_count: 12,
-      duration: 2_700_000,
-    },
-  };
+  const playlist = apiSuccess({
+    playlist: { id: 7, name: "Road Trip" },
+    track_count: 12,
+    duration: 2_700_000,
+  });
 
   // The music playlist loader starts these without waiting on them.
   const holdPlaylistPrefetches = () =>
@@ -138,7 +135,7 @@ describe("route loaders feed their head", () => {
     expect(
       await headAfterLoad(
         WatchRoomRoute,
-        [[roomKey, { error: false, data: { room: { movie_title: "Heat" } } }]],
+        [[roomKey, apiSuccess({ room: { movie_title: "Heat" } })]],
         { params: { id: 5 } },
       ),
     ).toEqual({
@@ -161,7 +158,7 @@ describe("route loaders feed their head", () => {
   });
 
   const tmdbKey = movieDetailsQueryOpts(550).queryKey;
-  const fightClub = { error: false, data: { movie: { title: "Fight Club" } } };
+  const fightClub = apiSuccess({ movie: { title: "Fight Club" } });
 
   it("titles a movie trailer after the movie", async () => {
     expect(

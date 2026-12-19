@@ -8,7 +8,7 @@ import {
   MOTION_TRACK_PLAY_BUTTON_CLASS,
   MOTION_TRACK_ROW_CLASS,
 } from "@/lib/constants";
-import { likedTrackIds as likedIds } from "@/test/helpers/api";
+import { apiFailure, apiSuccess, likedTrackIds as likedIds } from "@/test/helpers/api";
 import { expectNoClass } from "@/test/helpers/dom";
 import { renderWithQueryClient } from "@/test/helpers/render";
 
@@ -155,10 +155,7 @@ describe("TrackItem like button", () => {
 
   it("toggles the cached liked ids through the shared mutation", async () => {
     likedIdsRequest.mockResolvedValue(likedIds([]));
-    vi.mocked(toggleLikeTrack).mockResolvedValue({
-      error: false,
-      data: { track_id: 7, is_liked: true },
-    });
+    vi.mocked(toggleLikeTrack).mockResolvedValue(apiSuccess({ track_id: 7, is_liked: true }));
 
     const { queryClient } = renderWithQueryClient(
       <TrackItem
@@ -180,10 +177,7 @@ describe("TrackItem like button", () => {
       expect(toggleLikeTrack).toHaveBeenCalledWith(7);
     });
     await waitFor(() => {
-      expect(queryClient.getQueryData([LIKED_TRACK_IDS_KEY])).toEqual({
-        error: false,
-        data: { liked_track_ids: [7] },
-      });
+      expect(queryClient.getQueryData([LIKED_TRACK_IDS_KEY])).toEqual(likedIds([7]));
     });
   });
 
@@ -229,10 +223,7 @@ describe("TrackItem like button", () => {
       );
     });
 
-    secondToggle.resolve({
-      error: false,
-      data: { track_id: 8, is_liked: true },
-    });
+    secondToggle.resolve(apiSuccess({ track_id: 8, is_liked: true }));
     await waitFor(() => {
       expect(toggleLikeTrack).toHaveBeenCalledTimes(2);
     });
@@ -272,14 +263,8 @@ describe("TrackItem like button", () => {
       );
     });
 
-    queryClient.setQueryData([LIKED_TRACK_IDS_KEY], {
-      error: true,
-      message: "stale cache",
-    });
-    toggle.resolve({
-      error: false,
-      data: { track_id: 7, is_liked: true },
-    });
+    queryClient.setQueryData([LIKED_TRACK_IDS_KEY], apiFailure("stale cache"));
+    toggle.resolve(apiSuccess({ track_id: 7, is_liked: true }));
 
     await waitFor(() => {
       expect(likedIdsRequest).toHaveBeenCalledTimes(2);

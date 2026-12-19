@@ -1,57 +1,12 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
-
-const originalMediaSessionDescriptor = Object.getOwnPropertyDescriptor(
-  navigator,
-  "mediaSession",
-);
-const originalMediaMetadataDescriptor = Object.getOwnPropertyDescriptor(
-  globalThis,
-  "MediaMetadata",
-);
-
-type MockMediaSession = {
-  metadata: unknown;
-  playbackState: string;
-  setActionHandler: ReturnType<typeof vi.fn>;
-  setPositionState: ReturnType<typeof vi.fn>;
-};
-
-function mockMediaSession(): MockMediaSession {
-  const mediaSession: MockMediaSession = {
-    metadata: null,
-    playbackState: "none",
-    setActionHandler: vi.fn(),
-    setPositionState: vi.fn(),
-  };
-
-  Object.defineProperty(navigator, "mediaSession", {
-    configurable: true,
-    value: mediaSession,
-  });
-
-  return mediaSession;
-}
-
-// The position reports, without the argument-less calls that clear the
-// timeline when a player takes the session over.
-function positionReports(mediaSession: { setPositionState: { mock: { calls: unknown[][] } } }) {
-  return mediaSession.setPositionState.mock.calls.filter((call) => call.length > 0);
-}
-
-function restoreProperty(
-  object: object,
-  property: string,
-  descriptor: PropertyDescriptor | undefined,
-) {
-  if (descriptor) {
-    Object.defineProperty(object, property, descriptor);
-    return;
-  }
-
-  Reflect.deleteProperty(object, property);
-}
+import {
+  mockMediaSession,
+  positionReports,
+  restoreMediaSession,
+  type MockMediaSession,
+} from "../helpers/dom";
 
 function capturedActionHandler(
   mediaSession: MockMediaSession,
@@ -124,12 +79,7 @@ describe("useVideoMediaSession", () => {
     // Unmount before removing the mediaSession mock so unmount effects can
     // still reach it (the global setup's cleanup would run too late).
     cleanup();
-    restoreProperty(navigator, "mediaSession", originalMediaSessionDescriptor);
-    restoreProperty(
-      globalThis,
-      "MediaMetadata",
-      originalMediaMetadataDescriptor,
-    );
+    restoreMediaSession();
   });
 
   it("publishes metadata with absolute artwork and clears it on unmount", () => {

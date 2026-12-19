@@ -3,9 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AudioPlayerNowPlayingContext } from "@/context/audio-player-contexts";
 import type { PlaybackSettingsType } from "@/types/settings";
-import { jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, apiSuccess, jsonResponse, stubApi } from "../helpers/api";
 import { playbackSettings } from "../helpers/fixtures";
-import { scanStatuses } from "../helpers/scan-status";
 import { renderRoute } from "../helpers/render-route";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 
@@ -36,14 +35,12 @@ async function renderPlaybackSettings(
     {
       "GET /api/settings/playback": () => loadResponse ?? { settings },
       "PUT /api/settings/playback": () =>
-        saveResponse ?? jsonResponse({ error: false, data: { settings } }),
-      // The settings shell's own requests, and the trailer card beside the form.
-      "/api/notifications/unread-count": { unread_count: 0 },
-      "/api/settings/scan": scanStatuses(),
+        saveResponse ?? jsonResponse(apiSuccess({ settings })),
+      // The trailer card beside the form.
       "/api/user/preferences/trailers": { enabled: false, count: 2, source: "both" },
       "/api/tmdb/status": { available: true },
     },
-    { user: { is_admin: true } },
+    { user: { is_admin: true }, shell: true },
   );
 
   await renderRoute("/settings/playback", {
@@ -218,7 +215,7 @@ describe("server playback form saving", () => {
     await renderPlaybackSettings(
       nvidiaSettings(),
       undefined,
-      jsonResponse({ error: true, message: "database is locked" }, 500),
+      jsonResponse(apiFailure("database is locked"), 500),
     );
 
     expect(await screen.findByText("Settings unavailable")).toBeInTheDocument();

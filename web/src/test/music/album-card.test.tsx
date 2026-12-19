@@ -3,29 +3,27 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AlbumCard from "@/components/music/AlbumCard";
 import { albumDetailsQueryOpts } from "@/lib/query-opts";
+import { showActionFailed } from "@/lib/toast-helpers";
+import { apiFailure } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { nullableString } from "../helpers/fixtures";
 import { simpleAlbum } from "../helpers/music";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
-const showActionFailedMock = vi.fn();
-
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
-vi.mock("@/lib/toast-helpers", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/toast-helpers")>(
-    "@/lib/toast-helpers",
-  )),
-  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: vi.fn(),
 }));
 
 describe("AlbumCard", () => {
   it("reports an album that fails to load instead of doing nothing on Play", async () => {
     const user = userEvent.setup();
     const queryClient = createTestQueryClient();
-    const failure = { error: true as const, message: "album query failed", status: 500 };
+    const failure = apiFailure("album query failed", 500);
     queryClient.setQueryData(albumDetailsQueryOpts(42).queryKey, failure);
 
     renderWithQueryClient(
@@ -44,7 +42,7 @@ describe("AlbumCard", () => {
     );
 
     await waitFor(() => {
-      expect(showActionFailedMock).toHaveBeenCalledWith("play album", failure);
+      expect(showActionFailed).toHaveBeenCalledWith("play album", failure);
     });
     expect(audioPlayerActionsMock.playTracks).not.toHaveBeenCalled();
   });

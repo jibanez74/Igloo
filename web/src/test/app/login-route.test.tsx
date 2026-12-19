@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MOVIES_IN_THEATERS_KEY, MOVIES_PER_PAGE } from "@/lib/constants";
 import { authUserData } from "../helpers/fixtures";
-import { jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiFailure, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { scanStatuses } from "../helpers/scan-status";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
@@ -19,10 +19,7 @@ vi.mock("@/components/app/AppShell", () => ({
   ),
 }));
 
-vi.mock("@/lib/toast-helpers", () => ({
-  showError: toastMocks.showError,
-  showSuccess: toastMocks.showSuccess,
-}));
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 function adminUser() {
   return authUserData({
@@ -228,7 +225,7 @@ describe("login route redirects", () => {
   it("submits an oversized password intact and words the credential error itself", async () => {
     const user = userEvent.setup();
     const { fetchMock } = await renderLoginRouteTree("/login", {
-      loginResponse: { body: { error: true, message: "invalid email or password provided" }, status: 401 },
+      loginResponse: { body: apiFailure("invalid email or password provided"), status: 401 },
     });
     await screen.findByRole("button", { name: "Sign in" });
     const input = screen.getByLabelText("Password", { exact: true });
@@ -246,7 +243,7 @@ describe("login route redirects", () => {
   it("words a rate limit by its wait, never the server's text", async () => {
     await renderLoginRouteTree("/login", {
       loginResponse: {
-        body: { error: true, message: "too many attempts, please try again later" },
+        body: apiFailure("too many attempts, please try again later"),
         status: 429,
         headers: { "Retry-After": "240" },
       },
@@ -297,10 +294,7 @@ describe("login route redirects", () => {
   it("reenables login controls after an API error response", async () => {
     const { router } = await renderLoginRouteTree("/login", {
       loginResponse: {
-        body: {
-          error: true,
-          message: "Invalid credentials",
-        },
+        body: apiFailure("Invalid credentials"),
       },
     });
 
@@ -347,10 +341,7 @@ describe("login route redirects", () => {
     const { fetchMock, queryClient, router } = await renderLoginRoute(
       "/login?redirect=/",
     );
-    queryClient.setQueryData([MOVIES_IN_THEATERS_KEY], {
-      error: true,
-      message: "not authorized",
-    });
+    queryClient.setQueryData([MOVIES_IN_THEATERS_KEY], apiFailure("not authorized"));
 
     await signIn();
 

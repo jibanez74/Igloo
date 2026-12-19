@@ -9,7 +9,7 @@ import { apiRequest } from "@/lib/api";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import type { AudioPlayerActions } from "@/types/audio-player";
-import { deferredResponse, jsonResponse, requestURL } from "../helpers/api";
+import { apiFailure, apiSuccess, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import { authUser } from "../helpers/fixtures";
 import { homeShellResponse } from "../helpers/home";
@@ -27,11 +27,9 @@ const { AudioPlayerProvider } = await vi.importActual<
   typeof import("@/context/AudioPlayerContext")
 >("@/context/AudioPlayerContext");
 
-vi.mock("@/lib/toast-helpers", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/toast-helpers")>(
-    "@/lib/toast-helpers",
-  )),
-  showInfo: toastMocks.showInfo,
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  ...toastMocks,
 }));
 
 type AuthAnswer = "user" | "unauthorized" | "server-error" | "offline";
@@ -176,9 +174,8 @@ describe("a pending Shuffle all when the session ends", () => {
     });
 
     shuffle.resolve(
-      jsonResponse({
-        error: false,
-        data: {
+      jsonResponse(
+        apiSuccess({
           tracks: [
             {
               id: 1,
@@ -193,8 +190,8 @@ describe("a pending Shuffle all when the session ends", () => {
               musician_name: { String: "The Band", Valid: true },
             },
           ],
-        },
-      }),
+        }),
+      ),
     );
     await act(async () => {
       await started;
@@ -340,10 +337,7 @@ describe("the shell's guard once someone is signed in", () => {
     const { router, queryClient } = await renderShell().view;
     await screen.findByRole("button", { name: /^Account: / });
 
-    queryClient.setQueryData(authUserQueryOpts().queryKey, {
-      error: true,
-      message: "500 - internal error",
-    });
+    queryClient.setQueryData(authUserQueryOpts().queryKey, apiFailure("500 - internal error"));
     await act(async () => {
       await router.invalidate();
     });

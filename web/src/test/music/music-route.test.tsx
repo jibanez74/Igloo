@@ -10,7 +10,7 @@ import {
   MUSICIANS_PER_PAGE,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
-import { jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, jsonResponse, stubApi } from "../helpers/api";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { playlistSummary, trackListItem } from "../helpers/music";
@@ -105,10 +105,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
           },
       [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&offset=0`]: () => {
         if (options.tracksFailing?.current) {
-          return jsonResponse({
-            error: true,
-            message: "The tracks library is temporarily unavailable.",
-          });
+          return jsonResponse(apiFailure("The tracks library is temporarily unavailable."));
         }
 
         const tracks = options.emptyTracks
@@ -128,10 +125,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
           nextTracksPageRequestCount += 1;
 
           if (nextTracksPageRequestCount === 1) {
-            return jsonResponse(
-              { error: true, message: "tracks page query failed" },
-              503,
-            );
+            return jsonResponse(apiFailure("tracks page query failed"), 503);
           }
 
           return {
@@ -146,10 +140,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
         likedTracksRequestCount += 1;
 
         if (options.failFirstLikedTracksRequest && likedTracksRequestCount === 1) {
-          return jsonResponse({
-            error: true,
-            message: "Liked tracks are temporarily unavailable.",
-          });
+          return jsonResponse(apiFailure("Liked tracks are temporarily unavailable."));
         }
 
         const tracks = options.emptyLikedTracks ? [] : [track(2, "Borrowed Light")];
@@ -167,10 +158,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
         playlistsRequestCount += 1;
 
         if (options.failFirstPlaylistsRequest && playlistsRequestCount === 1) {
-          return jsonResponse({
-            error: true,
-            message: "Playlists are temporarily unavailable.",
-          });
+          return jsonResponse(apiFailure("Playlists are temporarily unavailable."));
         }
 
         if (options.emptyPlaylists) {

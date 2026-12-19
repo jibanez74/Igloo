@@ -20,7 +20,7 @@ import {
   seasonEpisodes,
 } from "../helpers/show-details";
 
-const showActionFailedMock = vi.fn();
+const showActionFailedMock = vi.hoisted(() => vi.fn());
 
 // The rows link into the episode player; the component is rendered without a
 // router here, so Link becomes a plain anchor that keeps the resolved href.
@@ -28,17 +28,10 @@ vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
 );
 
-vi.mock("@/lib/toast-helpers", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/toast-helpers")>(
-      "@/lib/toast-helpers",
-    );
-
-  return {
-    ...actual,
-    showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
-  };
-});
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: showActionFailedMock,
+}));
 
 function seasonWithProgress() {
   const season = seasonEpisodes(1);

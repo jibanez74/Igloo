@@ -6,7 +6,9 @@ import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import type { PlayableTrackData } from "@/types/audio-player";
+import { apiSuccess } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
+import { queueTrack } from "../helpers/music";
 
 const albumDetails = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async importOriginal => {
@@ -17,39 +19,6 @@ vi.mock("@/lib/api", async importOriginal => {
     "/api/music/albums/details/2": albumDetails,
   });
 });
-
-function rawTrack({
-  id,
-  title,
-  albumTitle,
-  musician,
-  cover,
-}: {
-  id: number;
-  title: string;
-  albumTitle: string | null;
-  musician: string;
-  cover: string | null;
-}): PlayableTrackData {
-  return {
-    id,
-    title,
-    duration: 100,
-    codec: "flac",
-    mime_type: "audio/flac",
-    bit_rate: 900000,
-    album_id: { Int64: id, Valid: true },
-    musician_id: { Int64: id, Valid: true },
-    album_cover: cover
-      ? { String: cover, Valid: true }
-      : { String: "", Valid: false },
-    musician_name: { String: musician, Valid: true },
-    album_title:
-      albumTitle !== null
-        ? { String: albumTitle, Valid: true }
-        : { String: "", Valid: false },
-  };
-}
 
 function QueueHarness({
   rawTracks,
@@ -87,22 +56,17 @@ let chalk: PlayableTrackData;
 
 beforeEach(() => {
   stubMediaElement();
-  alabaster = rawTrack({
-    id: 1,
+  alabaster = queueTrack(1, {
     title: "Alabaster",
     albumTitle: "Stone Record",
-    musician: "The Band",
     cover: "/covers/stone.jpg",
   });
-  basalt = rawTrack({
-    id: 2,
+  basalt = queueTrack(2, {
     title: "Basalt",
     albumTitle: "Dark Record",
     musician: "Other Band",
-    cover: null,
   });
-  chalk = rawTrack({
-    id: 3,
+  chalk = queueTrack(3, {
     title: "Chalk",
     albumTitle: "White Record",
     musician: "Third Band",
@@ -391,13 +355,7 @@ describe("extendQueue", () => {
   }
 
   function song(id: number): PlayableTrackData {
-    return rawTrack({
-      id,
-      title: `Song ${id}`,
-      albumTitle: `Record ${id}`,
-      musician: `Band ${id}`,
-      cover: null,
-    });
+    return queueTrack(id, { albumTitle: `Record ${id}`, musician: `Band ${id}` });
   }
 
   function ExtendHarness({
@@ -613,8 +571,7 @@ describe("volume", () => {
 // asks this between requests, so it has to turn false for every way the
 // queue can end.
 describe("isQueueLive", () => {
-  const track = (id: number) =>
-    rawTrack({ id, title: `Song ${id}`, albumTitle: null, musician: "Band", cover: null });
+  const track = (id: number) => queueTrack(id, { musician: "Band" });
 
   function renderActions() {
     let actions: ReturnType<typeof useAudioPlayerActions> | undefined;
@@ -655,26 +612,22 @@ describe("artwork reset", () => {
   // Turning image downloads off removes the server's copies, which the queue
   // holds the URLs of outside the query cache.
   it("replaces the queue's downloaded covers without stopping playback", async () => {
-    albumDetails.mockImplementation((endpoint: string) => ({
-      error: false,
-      data: {
+    albumDetails.mockImplementation((endpoint: string) =>
+      apiSuccess({
         album: {
           cover: {
             String: `https://i.scdn.co/image/album-${endpoint.split("/").pop()}`,
             Valid: true,
           },
         },
-      },
-    }));
-    const stone = rawTrack({
-      id: 1,
+      }),
+    );
+    const stone = queueTrack(1, {
       title: "Alabaster",
       albumTitle: "Stone Record",
-      musician: "The Band",
       cover: "/api/static/albums/a1/stone_record_cover.jpg?v=1",
     });
-    const white = rawTrack({
-      id: 2,
+    const white = queueTrack(2, {
       title: "Chalk",
       albumTitle: "White Record",
       musician: "Third Band",

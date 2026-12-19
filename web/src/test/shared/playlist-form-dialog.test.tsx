@@ -9,6 +9,7 @@ import {
   PLAYLIST_NAME_MAX_LENGTH,
   PLAYLISTS_KEY,
 } from "@/lib/constants";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   expectRefetchedBeforeReload,
@@ -28,18 +29,10 @@ const routerMocks = vi.hoisted(() => ({
   invalidate: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("@/lib/api", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-
-  return {
-    ...actual,
-    createPlaylist: (...args: unknown[]) => apiMocks.createPlaylist(...args),
-    updatePlaylist: (...args: unknown[]) => apiMocks.updatePlaylist(...args),
-    updateMoviePlaylist: (...args: unknown[]) =>
-      apiMocks.updateMoviePlaylist(...args),
-  };
-});
+vi.mock("@/lib/api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  ...apiMocks,
+}));
 
 vi.mock("@/lib/toast-helpers", async () => ({
   ...(await vi.importActual<typeof import("@/lib/toast-helpers")>("@/lib/toast-helpers")),
@@ -80,10 +73,7 @@ describe("PlaylistFormDialog", () => {
     const queryClient = createTestQueryClient();
     const refreshOrder = recordRefreshOrder(queryClient, routerMocks.invalidate);
     const onOpenChange = vi.fn();
-    apiMocks.updatePlaylist.mockResolvedValue({
-      error: false,
-      data: { playlist: { id: 7 } },
-    });
+    apiMocks.updatePlaylist.mockResolvedValue(apiSuccess({ playlist: { id: 7 } }));
 
     renderWithQueryClient(
       <PlaylistFormDialog
@@ -127,10 +117,7 @@ describe("PlaylistFormDialog", () => {
     const queryClient = createTestQueryClient();
     const refreshOrder = recordRefreshOrder(queryClient, routerMocks.invalidate);
     const onOpenChange = vi.fn();
-    apiMocks.updateMoviePlaylist.mockResolvedValue({
-      error: false,
-      data: { playlist: { id: 11 } },
-    });
+    apiMocks.updateMoviePlaylist.mockResolvedValue(apiSuccess({ playlist: { id: 11 } }));
 
     renderWithQueryClient(
       <PlaylistFormDialog
@@ -232,11 +219,7 @@ describe("PlaylistFormDialog", () => {
   });
 
   it("keeps the dialog and the name when the server refuses the playlist", async () => {
-    apiMocks.createPlaylist.mockResolvedValue({
-      error: true,
-      message: "playlist name already exists",
-      status: 409,
-    });
+    apiMocks.createPlaylist.mockResolvedValue(apiFailure("playlist name already exists", 409));
     const user = userEvent.setup();
     const { onOpenChange } = renderCreateDialog();
 

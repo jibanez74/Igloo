@@ -12,7 +12,7 @@ import {
   musicianDetailsQueryOpts,
   showDetailsQueryOpts,
 } from "@/lib/query-opts";
-import { deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { apiSuccess, deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { simpleAlbum, simpleMusician } from "../helpers/music";
 import { renderWithQueryClient } from "../helpers/render";
@@ -56,34 +56,28 @@ const cardCases = [
     renderCard: (id: number) => <MovieCard movie={movie(id)} />,
     queryKey: (id: number) => libraryMovieDetailsQueryOpts(id).queryKey,
     url: (id: number) => `/api/movies/details/${id}`,
-    response: (id: number) => ({ error: false, data: { movie: movie(id) } }),
+    response: (id: number) => apiSuccess({ movie: movie(id) }),
   },
   {
     name: "show",
     renderCard: (id: number) => <ShowCard show={show(id)} />,
     queryKey: (id: number) => showDetailsQueryOpts(id).queryKey,
     url: (id: number) => `/api/shows/details/${id}`,
-    response: (id: number) => ({ error: false, data: { show: show(id) } }),
+    response: (id: number) => apiSuccess({ show: show(id) }),
   },
   {
     name: "album",
     renderCard: (id: number) => <AlbumCard album={album(id)} />,
     queryKey: (id: number) => albumDetailsQueryOpts(id).queryKey,
     url: (id: number) => `/api/music/albums/details/${id}`,
-    response: (id: number) => ({
-      error: false,
-      data: { album: album(id), tracks: [] },
-    }),
+    response: (id: number) => apiSuccess({ album: album(id), tracks: [] }),
   },
   {
     name: "musician",
     renderCard: (id: number) => <MusicianCard musician={musician(id)} />,
     queryKey: (id: number) => musicianDetailsQueryOpts(id).queryKey,
     url: (id: number) => `/api/music/musicians/${id}`,
-    response: (id: number) => ({
-      error: false,
-      data: { musician: musician(id), albums: [], tracks: [] },
-    }),
+    response: (id: number) => apiSuccess({ musician: musician(id), albums: [], tracks: [] }),
   },
 ];
 

@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -18,6 +16,7 @@ import {
   MOTION_PLAYER_CHROME_BUTTON_CLASS,
   MOTION_PROGRESS_THUMB_REVEAL_CLASS,
 } from "@/lib/constants";
+import { appSourceFiles, readWebFile } from "../helpers/public-files";
 import * as constants from "@/lib/constants";
 import { THEME_SWITCH_CLASS } from "@/lib/theme";
 
@@ -167,7 +166,7 @@ describe("motion contracts", () => {
   });
 
   it("cross-fades a theme switch for as long as theme.ts waits", () => {
-    const css = readFileSync(resolve(process.cwd(), "src/assets/styles.css"), "utf8");
+    const css = readWebFile("src/assets/styles.css");
     const rule = new RegExp(`html\\.${THEME_SWITCH_CLASS} \\*::after \\{([^}]*)\\}`);
     const times = css.match(rule)?.[1].match(/\b[\d.]+m?s\b/g) ?? [];
     expect(times).toHaveLength(5);
@@ -263,21 +262,9 @@ describe("motion contracts", () => {
     // same literal, so one escaped declaration can't exempt the rest of the
     // file. Transitions may downgrade to motion-reduce:transition-colors
     // instead of transition-none (color fades aren't motion).
-    const srcDir = resolve(process.cwd(), "src");
-    const sourceFiles = readdirSync(srcDir, {
-      recursive: true,
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-      .map((entry) => resolve(entry.parentPath, entry.name))
-      .filter((path) => !path.startsWith(resolve(srcDir, "test")))
-      .filter((path) => path !== resolve(srcDir, "routeTree.gen.ts"));
-    const violations: string[] = [];
-    for (const path of sourceFiles) {
-      const source = readFileSync(path, "utf8");
-      const name = path.slice(srcDir.length + 1);
-      violations.push(...findInlineMotionViolations(name, source));
-    }
+    const violations = appSourceFiles().flatMap(({ name, source }) =>
+      findInlineMotionViolations(name, source),
+    );
     expect(violations).toEqual([]);
   });
 
@@ -289,21 +276,9 @@ describe("motion contracts", () => {
   });
 
   it("never overrides Button's own transition", () => {
-    const srcDir = resolve(process.cwd(), "src");
-    const sourceFiles = readdirSync(srcDir, {
-      recursive: true,
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
-      .map((entry) => resolve(entry.parentPath, entry.name))
-      .filter((path) => !path.startsWith(resolve(srcDir, "test")));
-    const violations: string[] = [];
-    for (const path of sourceFiles) {
-      const name = path.slice(srcDir.length + 1);
-      violations.push(
-        ...findButtonTransitionOverrides(name, readFileSync(path, "utf8")),
-      );
-    }
+    const violations = appSourceFiles()
+      .filter(({ name }) => name.endsWith(".tsx"))
+      .flatMap(({ name, source }) => findButtonTransitionOverrides(name, source));
     expect(violations).toEqual([]);
   });
 });

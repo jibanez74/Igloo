@@ -6,7 +6,14 @@ import { USER_NAME_MAX_LENGTH } from "@/lib/constants";
 import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import { forgetEndedSession, isSessionEnding } from "@/lib/session";
 import type { AuthUser } from "@/types/user";
-import { deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  deferredResponse,
+  jsonResponse,
+  requestURL,
+  stubApi,
+} from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { passwordCases } from "../helpers/password-cases";
 import { renderRoute } from "../helpers/render-route";
@@ -100,32 +107,20 @@ function setupAccountFetch(
       "/api/auth/user": () =>
         currentUser
           ? { user: currentUser }
-          : jsonResponse({ error: true, message: "not authenticated" }, 401),
+          : jsonResponse(apiFailure("not authenticated"), 401),
       "GET /api/devices": { devices: [] },
       // The shell polls scan progress for administrators.
       "GET /api/settings/scan": scanStatuses(),
       "PUT /api/user/password": () => {
         if (passwordResponse) return passwordResponse;
         if (failPassword) {
-          return jsonResponse(
-            { error: true, message: "internal server error" },
-            500,
-          );
+          return jsonResponse(apiFailure("internal server error"), 500);
         }
         if (rejectNewPassword) {
-          return jsonResponse(
-            {
-              error: true,
-              message: "new password must be at least 9 characters",
-            },
-            400,
-          );
+          return jsonResponse(apiFailure("new password must be at least 9 characters"), 400);
         }
         if (rejectPassword) {
-          return jsonResponse(
-            { error: true, message: "current password is incorrect" },
-            401,
-          );
+          return jsonResponse(apiFailure("current password is incorrect"), 401);
         }
         return jsonResponse({
           error: false,
@@ -140,10 +135,7 @@ function setupAccountFetch(
           currentUser = { ...currentUser, name: body.name };
           return { user: currentUser };
         }
-        return jsonResponse(
-          { error: true, message: "name is already taken" },
-          409,
-        );
+        return jsonResponse(apiFailure("name is already taken"), 409);
       },
       "PUT /api/user/avatar": () => {
         if (avatarResponse) return avatarResponse;
@@ -285,10 +277,7 @@ describe("Account settings", () => {
     // for a fixed time a slow callback could outlast.
     const settled = mutationSettled(queryClient);
     avatarRequest.resolve(
-      jsonResponse({
-        error: false,
-        data: { user: testUser({ avatar: "/api/static/avatars/2-stored.webp" }) },
-      }),
+      jsonResponse(apiSuccess({ user: testUser({ avatar: "/api/static/avatars/2-stored.webp" }) })),
     );
     await settled;
 
@@ -333,10 +322,7 @@ describe("Account settings", () => {
     // handler's continuation after mutateAsync, which act flushes.
     const settled = mutationSettled(queryClient);
     emailRequest.resolve(
-      jsonResponse({
-        error: false,
-        data: { user: testUser({ email: "fox@example.com" }) },
-      }),
+      jsonResponse(apiSuccess({ user: testUser({ email: "fox@example.com" }) })),
     );
     await settled;
     await act(async () => {});
@@ -373,7 +359,7 @@ describe("Account settings", () => {
     });
 
     avatarRequest.resolve(
-      jsonResponse({ error: true, message: "avatar unreachable" }, 422),
+      jsonResponse(apiFailure("avatar unreachable"), 422),
     );
     await waitFor(() => {
       expect(showActionFailedMock).toHaveBeenCalledWith(
@@ -470,10 +456,7 @@ describe("Account settings", () => {
     const name = screen.getByRole("textbox", { name: "Name" });
     name.focus();
     passwordRequest.resolve(
-      jsonResponse(
-        { error: true, message: "current password is incorrect" },
-        401,
-      ),
+      jsonResponse(apiFailure("current password is incorrect"), 401),
     );
 
     const current = screen.getByLabelText("Current password");
@@ -721,7 +704,7 @@ describe("Account settings", () => {
     );
 
     upload.resolve(
-      jsonResponse({ error: false, data: { user: testUser() } }),
+      jsonResponse(apiSuccess({ user: testUser() })),
     );
     await waitFor(() => expect(input).not.toHaveAttribute("aria-disabled"));
     expect(input).toHaveFocus();
@@ -883,10 +866,7 @@ describe("Account settings", () => {
     const user = userEvent.setup();
     const { fetchMock } = await renderAccountRoute(testUser(), {
       acceptName: true,
-      emailResponse: jsonResponse(
-        { error: true, message: "email is already in use" },
-        409,
-      ),
+      emailResponse: jsonResponse(apiFailure("email is already in use"), 409),
     });
 
     const email = screen.getByLabelText("Email");
@@ -939,10 +919,7 @@ describe("Account settings", () => {
 
   it("keeps an upload the server refuses on the upload field", async () => {
     await renderAccountRoute(testUser(), {
-      uploadResponse: jsonResponse(
-        { error: true, message: "image could not be decoded" },
-        400,
-      ),
+      uploadResponse: jsonResponse(apiFailure("image could not be decoded"), 400),
     });
     const upload = screen.getByLabelText("Upload image");
     const file = new File(["image"], "avatar.png", { type: "image/png" });
@@ -963,7 +940,7 @@ describe("Account settings", () => {
   it("stays signed in and closes the dialog when the deletion fails", async () => {
     const user = userEvent.setup();
     const { router } = await renderAccountRoute(testUser(), {
-      deleteResponse: jsonResponse({ error: true, message: "internal error" }, 500),
+      deleteResponse: jsonResponse(apiFailure("internal error"), 500),
     });
 
     await user.click(screen.getByRole("button", { name: "Delete account" }));

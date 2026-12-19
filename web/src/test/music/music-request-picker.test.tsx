@@ -13,11 +13,7 @@ const toastMocks = vi.hoisted(() => ({
   showInfo: vi.fn(),
 }));
 
-vi.mock("@/lib/toast-helpers", () => ({
-  showActionFailed: toastMocks.showActionFailed,
-  showCreated: toastMocks.showCreated,
-  showInfo: toastMocks.showInfo,
-}));
+vi.mock("@/lib/toast-helpers", () => toastMocks);
 
 function albumResult(
   overrides: Partial<AlbumSearchResultType> = {},

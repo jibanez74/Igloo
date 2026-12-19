@@ -1,9 +1,39 @@
-// Builders for the technical-details stream rows (GET
-// /api/movies/{id}/technical-details): a 1080p H.264 video, an English AAC
-// stereo track and an English SubRip subtitle. Override any field per test.
+// Builders for GET /api/movies/{id}/technical-details: the whole payload and
+// its stream rows, a 1080p H.264 video, an English AAC stereo track and an
+// English SubRip subtitle. Override any field per test.
 
-import type { AudioStreamType, SubtitleType, VideoStreamType } from "@/types/movies";
-import { nullableInt64, nullableString } from "./fixtures";
+import type {
+  AudioStreamType,
+  MovieTechnicalDetailsResponse,
+  SubtitleType,
+  VideoStreamType,
+} from "@/types/movies";
+import { nullableFloat64, nullableInt64, nullableString } from "./fixtures";
+
+/** A 116-minute arrival.mp4 with no streams or chapters; `movie` merges field by field. */
+export function movieTechnicalDetails(
+  overrides: Partial<Omit<MovieTechnicalDetailsResponse, "movie">> & {
+    movie?: Partial<MovieTechnicalDetailsResponse["movie"]>;
+  } = {},
+): MovieTechnicalDetailsResponse {
+  const { movie, ...streams } = overrides;
+  return {
+    movie: {
+      file_name: "arrival.mp4",
+      size: 1000,
+      container: "mp4",
+      mime_type: "video/mp4",
+      run_time: nullableInt64(116),
+      duration: nullableFloat64(6960),
+      ...movie,
+    },
+    video_streams: [],
+    audio_streams: [],
+    subtitles: [],
+    chapters: [],
+    ...streams,
+  };
+}
 
 export function videoStream(
   overrides: Partial<VideoStreamType> = {},

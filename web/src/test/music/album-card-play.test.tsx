@@ -4,12 +4,11 @@ import AlbumCard from "@/components/music/AlbumCard";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { albumTracksForQueue } from "@/lib/audio-utils";
+import { showActionFailed } from "@/lib/toast-helpers";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse, albumTrack, simpleAlbum } from "../helpers/music";
 import { renderWithQueryClient } from "../helpers/render";
-
-const showActionFailedMock = vi.fn();
 
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
@@ -25,11 +24,9 @@ vi.mock("@/lib/api", async importOriginal => {
     recordPlayEvent: vi.fn(),
   };
 });
-vi.mock("@/lib/toast-helpers", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/toast-helpers")>(
-    "@/lib/toast-helpers",
-  )),
-  showActionFailed: (...args: unknown[]) => showActionFailedMock(...args),
+vi.mock("@/lib/toast-helpers", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
+  showActionFailed: vi.fn(),
 }));
 
 // An album card's play button awaits the album's tracks before a queue exists,
@@ -125,7 +122,7 @@ describe("an album card's pending play", () => {
     await releaseAlbum({ error: false, data: blueRecord });
 
     expect(nowPlaying()).toHaveTextContent("Alabaster");
-    expect(showActionFailedMock).not.toHaveBeenCalled();
+    expect(showActionFailed).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -138,7 +135,7 @@ describe("an album card's pending play", () => {
 
     expect(nowPlaying()).toBeNull();
     expect(document.querySelector("audio")).toBeNull();
-    expect(showActionFailedMock).not.toHaveBeenCalled();
+    expect(showActionFailed).not.toHaveBeenCalled();
   });
 
   it("keeps a queue started while the album loaded", async () => {
@@ -149,6 +146,6 @@ describe("an album card's pending play", () => {
     await releaseAlbum({ error: false, data: blueRecord });
 
     expect(nowPlaying()).toHaveTextContent("Newer Song");
-    expect(showActionFailedMock).not.toHaveBeenCalled();
+    expect(showActionFailed).not.toHaveBeenCalled();
   });
 });
