@@ -7,8 +7,7 @@ import {
   expectNoOverflowingElements,
   tabTo,
 } from "./e2e-layout";
-import { apiResponse, fulfillJSON } from "./e2e-api";
-import { mockApi } from "./e2e-mock-api";
+import { fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import {
   AURORA_PINES_ID,
   GLACIER_SESSIONS_ID,
@@ -18,30 +17,12 @@ import {
 
 async function mockMusicianDetailsApi(page: Page, musician = auroraPines) {
   await mockApi(page, {
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === `/api/music/musicians/${AURORA_PINES_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(musician));
-        return true;
-      }
-
-      if (url.pathname === `/api/music/albums/details/${GLACIER_SESSIONS_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(glacierSessions));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [101] }));
-        return true;
-      }
-
-      // Play all starts the queue; the audio itself is irrelevant here.
-      if (/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname) && method === "GET") {
-        await route.fulfill({ status: 200, contentType: "audio/flac", body: Buffer.alloc(0) });
-        return true;
-      }
-
-      return false;
+    routes: {
+      [`/api/music/musicians/${AURORA_PINES_ID}`]: musician,
+      [`/api/music/albums/details/${GLACIER_SESSIONS_ID}`]: glacierSessions,
+      "/api/music/tracks/liked-ids": { liked_track_ids: [101] },
     },
+    handle: fulfillEmptyTrackStream,
   });
 }
 

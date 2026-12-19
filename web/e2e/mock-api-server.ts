@@ -17,7 +17,7 @@ import type {
 } from "../src/types/movies";
 import type { MusicStatsType } from "../src/types/music";
 import type { NotificationTitle } from "../src/types/notifications";
-import type { WatchProgressType, TrailerPreferencesData } from "../src/types/playback";
+import type { TrailerPreferencesData } from "../src/types/playback";
 import {
   apiResponse,
   nullableFloat64,
@@ -26,6 +26,7 @@ import {
   SCAN_STATUS_PATH,
 } from "./e2e-api";
 import { scanStatuses } from "../src/test/helpers/scan-status";
+import { audioStream, subtitleStream, videoStream } from "../src/test/helpers/tech-details";
 import {
   episode as showEpisode,
   episodeTmdbCandidates,
@@ -38,6 +39,7 @@ import {
   libraryMovieDetails,
   MOCK_MOVIE_ID,
   moviePlaylist,
+  noWatchProgress,
   prerollTrailers,
 } from "./fixtures/movies";
 import {
@@ -62,11 +64,9 @@ import {
 import type { components } from "../src/types/openapi.gen";
 import { createMockWatchRooms } from "./mock-watch-rooms";
 
-// The stateful API behind the specs that do not call mockApi (settings, auth,
-// devices, notifications, the players, trailer, scan progress, head metadata
-// and motion). It
-// serves only what those specs reach; anything else answers a 404 that the
-// specs' browser-issue checks report.
+// The stateful API behind every spec that does not call mockApi. It serves
+// only what those specs reach; anything else answers a 404 that the specs'
+// browser-issue checks report.
 
 type User = {
   id: number;
@@ -128,13 +128,6 @@ function isHardwareAccelerationDevice(
     (HARDWARE_ACCELERATION_DEVICES as readonly string[]).includes(value)
   );
 }
-
-const NO_PROGRESS = {
-  progress_sec: null,
-  duration_sec: null,
-  watched: false,
-  updated_at: null,
-} satisfies WatchProgressType;
 
 // Everything below that a test can change. `resetState` puts each value
 // back, so every test starts from the same server (POST /api/e2e/reset, sent
@@ -572,63 +565,32 @@ function movieTechnicalDetails(id: number) {
       duration: nullableFloat64(7320),
     },
     video_streams: [
-      {
-        id: 1,
+      videoStream({
         movie_id: id,
-        stream_index: 0,
-        codec: "h264",
         codec_profile: nullableString("High"),
-        codec_level: nullableInt64(41),
         bit_rate: 8_000_000,
-        width: 1920,
-        height: 1080,
-        coded_width: nullableInt64(1920),
-        coded_height: nullableInt64(1080),
-        aspect_ratio: nullableString("16:9"),
         frame_rate: 23.976,
         avg_frame_rate: nullableString("24000/1001"),
-        bit_depth: nullableInt64(8),
-        pixel_format: nullableString("yuv420p"),
         color_range: nullableString("tv"),
         color_space: nullableString("bt709"),
         color_primaries: nullableString("bt709"),
         color_transfer: nullableString("bt709"),
         field_order: nullableString("progressive"),
-        rotation: nullableInt64(),
-        dv_profile: nullableInt64(),
-        dv_bl_signal_compatibility_id: nullableInt64(),
         language: nullableString("eng"),
         title: nullableString("Main"),
-      },
+      }),
     ],
     audio_streams: [
-      {
-        id: 1,
+      audioStream({
         movie_id: id,
-        stream_index: 1,
-        codec: "aac",
-        codec_profile: nullableString("LC"),
         bit_rate: 384_000,
-        sample_rate: nullableInt64(48000),
         channels: 6,
         channel_layout: nullableString("5.1"),
-        language: nullableString("eng"),
         title: nullableString("English"),
         is_default: true,
-      },
+      }),
     ],
-    subtitles: [
-      {
-        id: 1,
-        movie_id: id,
-        stream_index: 2,
-        codec: "subrip",
-        language: nullableString("eng"),
-        title: nullableString("English"),
-        is_forced: false,
-        is_default: false,
-      },
-    ],
+    subtitles: [subtitleStream({ movie_id: id, title: nullableString("English") })],
     chapters: [
       {
         id: 1,
@@ -1259,7 +1221,7 @@ function handleShowsRoutes(
   }
 
   if (episodeMatch[2] === "/watch-progress") {
-    sendSuccess(response, NO_PROGRESS);
+    sendSuccess(response, noWatchProgress);
     return true;
   }
 
@@ -1362,15 +1324,14 @@ function handleMoviesRoutes(
 
   // The mocked player never plays far enough to save progress.
   if (/^\/api\/movies\/\d+\/watch-progress$/.test(url.pathname)) {
-    sendSuccess(response, NO_PROGRESS);
+    sendSuccess(response, noWatchProgress);
     return true;
   }
 
   return false;
 }
 
-// Home is only reached when the trailer spec's Escape returns to `/`; its
-// loader asks for all of these.
+// Home's loader asks for all of these.
 function handleHomeRoutes(
   request: IncomingMessage,
   response: ServerResponse,

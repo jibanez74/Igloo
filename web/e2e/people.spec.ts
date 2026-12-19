@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { personProfile, personTitle } from "../src/test/helpers/people";
 import { seasonEpisodes, showDetails } from "../src/test/helpers/show-details";
 import { playbackSettings } from "../src/test/helpers/fixtures";
-import { apiResponse, fulfillJSON, pagedList, nullableFloat64, nullableInt64, nullableString } from "./e2e-api";
+import { pagedList, nullableFloat64, nullableInt64, nullableString } from "./e2e-api";
 import { mockApi } from "./e2e-mock-api";
 import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
 import type { PersonData } from "../src/types/people";
@@ -16,27 +16,22 @@ const movie: LibraryMovieDetailsResponse = {
 };
 
 async function mockPeople(page: Page, profile: PersonData | (() => PersonData) = personProfile()) {
-  return mockApi(page, { handle: async ({ route, url }) => {
-    const bodies: Record<string, unknown> = {
-      "/api/movies/stats": { total_movies: 0 },
-      "/api/movies/library": pagedList(url, "movies", [], { total: 0, perPage: 24 }),
-      "/api/shows/stats": { total_shows: 0, total_seasons: 0, total_episodes: 0 },
-      "/api/shows/library": pagedList(url, "shows", [], { total: 0, perPage: 24 }),
-      "/api/music/stats": { total_albums: 0, total_tracks: 0, total_musicians: 0, total_duration: 0 },
-      "/api/music/albums": pagedList(url, "albums", [], { total: 0, perPage: 24 }),
-      "/api/people/9001": typeof profile === "function" ? profile() : profile,
-      "/api/shows/details/401": showDetails(),
-      "/api/shows/401/seasons/1/episodes": seasonEpisodes(1),
-      "/api/shows/401/seasons/2/episodes": seasonEpisodes(2),
-      "/api/movies/details/711": movie,
-      "/api/movies/711/technical-details": { movie: { file_name: "movie.mkv", size: 1, container: "mkv", mime_type: "video/x-matroska", run_time: nullableInt64(100), duration: nullableFloat64(6000) }, video_streams: [], audio_streams: [], subtitles: [], chapters: [] },
-      "/api/movies/711/like-status": { is_liked: false },
-      "/api/movies/711/watch-progress": { progress_sec: 0, duration_sec: 6000, watched: false },
-      "/api/settings/playback": { settings: playbackSettings() },
-    };
-    if (!(url.pathname in bodies)) return false;
-    await fulfillJSON(route, apiResponse(bodies[url.pathname]));
-    return true;
+  return mockApi(page, { routes: {
+    "/api/movies/stats": { total_movies: 0 },
+    "/api/movies/library": ({ url }) => pagedList(url, "movies", [], { total: 0, perPage: 24 }),
+    "/api/shows/stats": { total_shows: 0, total_seasons: 0, total_episodes: 0 },
+    "/api/shows/library": ({ url }) => pagedList(url, "shows", [], { total: 0, perPage: 24 }),
+    "/api/music/stats": { total_albums: 0, total_tracks: 0, total_musicians: 0, total_duration: 0 },
+    "/api/music/albums": ({ url }) => pagedList(url, "albums", [], { total: 0, perPage: 24 }),
+    "/api/people/9001": () => (typeof profile === "function" ? profile() : profile),
+    "/api/shows/details/401": showDetails(),
+    "/api/shows/401/seasons/1/episodes": seasonEpisodes(1),
+    "/api/shows/401/seasons/2/episodes": seasonEpisodes(2),
+    "/api/movies/details/711": movie,
+    "/api/movies/711/technical-details": { movie: { file_name: "movie.mkv", size: 1, container: "mkv", mime_type: "video/x-matroska", run_time: nullableInt64(100), duration: nullableFloat64(6000) }, video_streams: [], audio_streams: [], subtitles: [], chapters: [] },
+    "/api/movies/711/like-status": { is_liked: false },
+    "/api/movies/711/watch-progress": { progress_sec: 0, duration_sec: 6000, watched: false },
+    "/api/settings/playback": { settings: playbackSettings() },
   } });
 }
 
@@ -46,7 +41,7 @@ test("movie to person by keyboard, then to a library title", async ({ page }) =>
   const actor = page.getByRole("link", { name: "Alex Vega as Hero" });
   await tabTo(page, actor);
   await expect(actor).toBeFocused();
-  expect(await actor.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe("none");
+  await expect.poll(() => actor.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe("none");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Alex Vega" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back", exact: true })).toHaveAttribute("href", "/movies/711");

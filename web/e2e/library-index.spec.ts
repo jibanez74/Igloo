@@ -53,7 +53,7 @@ type LibraryKind = {
     perPage: number;
   };
   /** The other GET responses (stats, genres, extras) keyed by pathname. */
-  bodies: Record<string, unknown>;
+  bodies: Record<string, object>;
   pages: { library: [unknown[], unknown[]]; genre: [unknown[], unknown[]] };
   /** What pointing at a card can request, or undefined for any other path. */
   cardPreload: (pathname: string) => unknown;
@@ -239,30 +239,22 @@ function tabPath(kind: LibraryKind, tab: string) {
 async function mockLibraryApi(page: Page, kind: LibraryKind) {
   const apiRequests: URL[] = [];
 
+  const list = (pages: [unknown[], unknown[]]) => ({ url }: { url: URL }) => {
+    apiRequests.push(url);
+    const items = pages[url.searchParams.get("page") === "2" ? 1 : 0];
+    return pagedList(url, kind.api.listKey, items, { total: TOTAL, perPage: kind.api.perPage });
+  };
+
   await mockApi(page, {
     user: { is_admin: true },
+    routes: {
+      ...kind.bodies,
+      [kind.api.library]: list(kind.pages.library),
+      [kind.api.genreItems]: list(kind.pages.genre),
+    },
     handle: async ({ route, url, method }) => {
       if (method !== "GET") {
         return false;
-      }
-      apiRequests.push(url);
-
-      const pageIndex = url.searchParams.get("page") === "2" ? 1 : 0;
-      const pageItems = {
-        [kind.api.library]: kind.pages.library[pageIndex],
-        [kind.api.genreItems]: kind.pages.genre[pageIndex],
-      }[url.pathname];
-      if (pageItems) {
-        await fulfillJSON(route, apiResponse(pagedList(url, kind.api.listKey, pageItems, {
-          total: TOTAL,
-          perPage: kind.api.perPage,
-        })));
-        return true;
-      }
-
-      if (url.pathname in kind.bodies) {
-        await fulfillJSON(route, apiResponse(kind.bodies[url.pathname]));
-        return true;
       }
 
       const preload = kind.cardPreload(url.pathname);
@@ -277,8 +269,6 @@ async function mockLibraryApi(page: Page, kind: LibraryKind) {
 
   return { apiRequests };
 }
-
-/** Waits for the page to have asked for `pathname` with `params` in its query. */
 
 async function expectTabShown(page: Page, tab: LibraryTab) {
   if (tab.param === DEFAULT_TAB) {

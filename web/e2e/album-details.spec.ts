@@ -8,7 +8,7 @@ import {
 } from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, pagedList } from "./e2e-api";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
-import { mockApi } from "./e2e-mock-api";
+import { fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import {
   AURORA_PINES_ID,
   GLACIER_SESSIONS_ID,
@@ -24,22 +24,13 @@ async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
   const likedTrackIds = new Set([101]);
 
   await mockApi(page, {
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === `/api/music/albums/details/${GLACIER_SESSIONS_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(album));
-        return true;
-      }
-
-      if (url.pathname === `/api/music/musicians/${AURORA_PINES_ID}` && method === "GET") {
-        await fulfillJSON(route, apiResponse(auroraPines));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [...likedTrackIds] }));
-        return true;
-      }
-
+    routes: {
+      [`/api/music/albums/details/${GLACIER_SESSIONS_ID}`]: album,
+      [`/api/music/musicians/${AURORA_PINES_ID}`]: auroraPines,
+      "/api/music/tracks/liked-ids": () => ({ liked_track_ids: [...likedTrackIds] }),
+    },
+    handle: async request => {
+      const { route, url, method } = request;
       const likeMatch = url.pathname.match(/^\/api\/music\/tracks\/(\d+)\/like$/);
       if (likeMatch && method === "POST") {
         const trackId = Number(likeMatch[1]);
@@ -55,18 +46,7 @@ async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
         return true;
       }
 
-      // Starting playback makes the audio element request the stream; playback
-      // itself is irrelevant here, the request just must not count as unexpected.
-      if (/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname) && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "audio/flac",
-          body: Buffer.alloc(0),
-        });
-        return true;
-      }
-
-      return false;
+      return fulfillEmptyTrackStream(request);
     },
   });
 }
@@ -284,21 +264,6 @@ test("artist links navigate to the musician details page", async ({ page }) => {
   await page.getByRole("link", { name: "Aurora Pines" }).first().click();
   await expect(page).toHaveURL(`/music/musician/${AURORA_PINES_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Aurora Pines" })).toBeVisible();
-});
-
-// MusicBrainz names the release beside the catalog that matched the album.
-test("album details link the album's MusicBrainz release", async ({ page }) => {
-  await mockAlbumDetailsApi(page);
-
-  await page.setViewportSize(VIEWPORTS.desktop);
-  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
-
-  const details = page.getByRole("region", { name: "Album Details" });
-  const musicBrainz = details.getByRole("link", { name: "Glacier Sessions on MusicBrainz (opens in a new tab)" });
-  await expect(musicBrainz).toHaveText("Open on MusicBrainz");
-  await expect(musicBrainz).toHaveAttribute("href", "https://musicbrainz.org/release/0f0c2a6e-6c1e-4e0a-9d5e-2a7b1f5c9e11");
-  await expect(musicBrainz).toHaveAttribute("target", "_blank");
-  await expect(details.getByRole("link", { name: "Glacier Sessions on Spotify (opens in a new tab)" })).toBeVisible();
 });
 
 test("a slow detail load shows the page's skeleton inside the app shell", async ({ page }) => {

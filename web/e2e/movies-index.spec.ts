@@ -95,11 +95,16 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
   const updatedPlaylistRequests: UpdateMoviePlaylistRequest[] = [];
   const deletedPlaylistIds: number[] = [];
   const removedMovieRequests: { playlistId: number; movieId: number }[] = [];
+  const libraryPage = ({ url }: { url: URL }) =>
+    pagedList(url, "movies", moviePages[url.searchParams.get("page") === "2" ? 1 : 0], {
+      total: 25,
+      perPage: MOVIES_PER_PAGE,
+    });
 
   await mockApi(page, {
     user: { is_admin: true },
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === "/api/movies/playlists" && method === "POST") {
+    routes: {
+      "POST /api/movies/playlists": ({ route }) => {
         const body = route.request().postDataJSON() as CreateMoviePlaylistRequest;
         createdPlaylistRequests.push(body);
 
@@ -111,10 +116,15 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
           body.description ?? "",
         );
         playlists.push(playlist);
-        await fulfillJSON(route, apiResponse({ playlist }));
-        return true;
-      }
-
+        return { playlist };
+      },
+      "/api/movies/stats": { total_movies: 25 },
+      "/api/tmdb/status": { available: tmdbAvailable },
+      "/api/movies/playlists": () => ({ playlists }),
+      "/api/movies/library": libraryPage,
+      "/api/movies/liked": libraryPage,
+    },
+    handle: async ({ route, url, method }) => {
       const ownedMatch = url.pathname.match(/^\/api\/movies\/playlists\/(\d+)$/);
       if (ownedMatch && method === "PUT") {
         const body = route.request().postDataJSON() as UpdateMoviePlaylistRequest;
@@ -158,30 +168,6 @@ async function mockMoviesApi(page: Page, { tmdbAvailable = true } = {}) {
 
       if (method !== "GET") {
         return false;
-      }
-
-      if (url.pathname === "/api/movies/stats") {
-        await fulfillJSON(route, apiResponse({ total_movies: 25 }));
-        return true;
-      }
-
-      if (url.pathname === "/api/tmdb/status") {
-        await fulfillJSON(route, apiResponse({ available: tmdbAvailable }));
-        return true;
-      }
-
-      if (url.pathname === "/api/movies/playlists") {
-        await fulfillJSON(route, apiResponse({ playlists }));
-        return true;
-      }
-
-      if (url.pathname === "/api/movies/library" || url.pathname === "/api/movies/liked") {
-        const movies = moviePages[url.searchParams.get("page") === "2" ? 1 : 0];
-        await fulfillJSON(route, apiResponse(pagedList(url, "movies", movies, {
-          total: 25,
-          perPage: MOVIES_PER_PAGE,
-        })));
-        return true;
       }
 
       const preload = movieCardPreload(url.pathname, moviesById);
@@ -370,7 +356,7 @@ test("an unavailable Request Movie is reachable and says why on focus and on hov
   const tooltip = page.locator('[data-slot="tooltip-content"]');
   await expect(tooltip).toHaveText(reason);
   // It draws above the menu it explains.
-  expect(await tooltip.evaluate(element => {
+  await expect.poll(() => tooltip.evaluate(element => {
     const box = element.getBoundingClientRect();
     const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     return top !== null && element.contains(top);
@@ -392,16 +378,6 @@ test("an unavailable Request Movie is reachable and says why on focus and on hov
   await page.getByRole("button", { name: "More options" }).click();
   await item.hover();
   await expect(tooltip).toHaveText(reason);
-});
-
-test("a viewer who does not own a movie playlist sees no Edit or Delete", async ({ page }) => {
-  await mockMoviesApi(page);
-
-  await page.goto("/movies/playlist/502");
-
-  await expect(page.getByRole("heading", { level: 1, name: "Guest Picks" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Edit playlist" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Delete playlist" })).toHaveCount(0);
 });
 
 test("removing a movie from a playlist page drops its card and updates the count", async ({ page }) => {

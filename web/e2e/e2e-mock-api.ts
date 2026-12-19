@@ -15,9 +15,41 @@ type MockApiRequest = {
   method: string;
 };
 
+/** A body sent as is, with its own status, instead of the success envelope. */
+class MockApiReply {
+  readonly body: unknown;
+  readonly status: number;
+
+  constructor(body: unknown, status: number) {
+    this.body = body;
+    this.status = status;
+  }
+}
+
+export function apiReply(body: unknown, status = 200) {
+  return new MockApiReply(body, status);
+}
+
+/**
+ * A `routes` answer: data for the success envelope, an `apiReply`, or a
+ * function of the request returning either.
+ */
+type MockApiRoute =
+  | ((request: MockApiRequest) => unknown)
+  | object
+  | string
+  | number
+  | boolean
+  | null;
+
 type MockApiOptions = {
   /** Overrides for the signed-in user. Admins also get the scan-status polls. */
   user?: Partial<AuthUser>;
+  /**
+   * Answers by pathname, keyed `"/path"` for a GET or `"METHOD /path"`;
+   * checked before `handle`.
+   */
+  routes?: Record<string, MockApiRoute>;
   /** Answers one request and returns true, or returns false to leave it unexpected. */
   handle?: (request: MockApiRequest) => Promise<boolean>;
 };
@@ -39,7 +71,10 @@ export function takeUnexpectedApiRequests() {
   return unexpectedApiRequests.splice(0);
 }
 
-export async function mockApi(page: Page, { user = {}, handle }: MockApiOptions = {}) {
+export async function mockApi(
+  page: Page,
+  { user = {}, routes = {}, handle }: MockApiOptions = {},
+) {
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -69,6 +104,19 @@ export async function mockApi(page: Page, { user = {}, handle }: MockApiOptions 
       }
     }
 
+    const key = method === "GET" && url.pathname in routes
+      ? url.pathname
+      : `${method} ${url.pathname}`;
+    if (key in routes) {
+      const answer = routes[key];
+      const data: unknown = await (typeof answer === "function"
+        ? answer({ route, url, method })
+        : answer);
+      if (data instanceof MockApiReply) await fulfillJSON(route, data.body, data.status);
+      else await fulfillJSON(route, apiResponse(data));
+      return;
+    }
+
     if (handle && (await handle({ route, url, method }))) {
       return;
     }
@@ -77,4 +125,21 @@ export async function mockApi(page: Page, { user = {}, handle }: MockApiOptions 
     unexpectedApiRequests.push(message);
     await fulfillJSON(route, { error: true, message }, 500);
   });
+}
+
+/**
+ * A `mockApi` handler for the audio stream a started queue requests: playback
+ * itself is not under test, the request just must not count as unexpected.
+ */
+export async function fulfillEmptyTrackStream({
+  route,
+  url,
+  method,
+}: MockApiRequest) {
+  if (method !== "GET" || !/^\/api\/music\/tracks\/\d+\/stream$/.test(url.pathname)) {
+    return false;
+  }
+
+  await route.fulfill({ status: 200, contentType: "audio/flac", body: Buffer.alloc(0) });
+  return true;
 }

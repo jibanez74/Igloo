@@ -6,7 +6,6 @@ import type {
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
 } from "../src/types/movies";
-import type { WatchProgressType } from "../src/types/playback";
 import {
   apiResponse,
   fulfillJSON,
@@ -23,7 +22,13 @@ import {
 import { mockApi } from "./e2e-mock-api";
 import { expectHref, playButton } from "./media-e2e-helpers";
 import { mockYouTubePlayer } from "./mock-youtube-player";
-import { libraryMovie, moviePlaylist } from "./fixtures/movies";
+import { libraryMovie, moviePlaylist, noWatchProgress } from "./fixtures/movies";
+import { playbackSettings } from "../src/test/helpers/fixtures";
+import {
+  audioStream,
+  subtitleStream,
+  videoStream,
+} from "../src/test/helpers/tech-details";
 
 // The details page's sections are unit-tested (src/test/movies/
 // movie-details-route.test.tsx); this covers what needs a browser: keyboard
@@ -95,34 +100,26 @@ const movieDetailsPayload = {
   ],
 } satisfies LibraryMovieDetailsResponse;
 
-function audioStream(id: number, streamIndex: number, language: string, title: string) {
-  return {
+function audio(id: number, streamIndex: number, language: string, title: string) {
+  return audioStream({
     id,
     movie_id: movieId,
     stream_index: streamIndex,
-    codec: "aac",
-    codec_profile: nullableString("LC"),
-    bit_rate: 192000,
-    sample_rate: nullableInt64(48000),
-    channels: 2,
-    channel_layout: nullableString("stereo"),
     language: nullableString(language),
     title: nullableString(title),
     is_default: streamIndex === 1,
-  };
+  });
 }
 
 function subtitle(id: number, streamIndex: number, codec: string, title: string) {
-  return {
+  return subtitleStream({
     id,
     movie_id: movieId,
     stream_index: streamIndex,
     codec,
     language: nullableString("en"),
     title: nullableString(title),
-    is_forced: false,
-    is_default: false,
-  };
+  });
 }
 
 // 1080p H.264 High and AAC LC in MP4: Chromium plays it as-is, so direct play
@@ -138,38 +135,22 @@ const technicalDetailsPayload = {
     duration: nullableFloat64(7560),
   },
   video_streams: [
-    {
+    videoStream({
       id: 40,
       movie_id: movieId,
-      stream_index: 0,
-      codec: "h264",
       codec_profile: nullableString("High"),
-      codec_level: nullableInt64(41),
       bit_rate: 6000000,
-      width: 1920,
-      height: 1080,
-      coded_width: nullableInt64(1920),
-      coded_height: nullableInt64(1080),
-      aspect_ratio: nullableString("16:9"),
-      frame_rate: 24,
-      avg_frame_rate: nullableString("24/1"),
-      bit_depth: nullableInt64(8),
-      pixel_format: nullableString("yuv420p"),
       color_range: nullableString("tv"),
       color_space: nullableString("bt709"),
       color_primaries: nullableString("bt709"),
       color_transfer: nullableString("bt709"),
       field_order: nullableString("progressive"),
-      rotation: nullableInt64(),
-      dv_profile: nullableInt64(),
-      dv_bl_signal_compatibility_id: nullableInt64(),
       language: nullableString("en"),
-      title: nullableString(),
-    },
+    }),
   ],
   audio_streams: [
-    audioStream(41, 1, "en", "English Stereo"),
-    audioStream(42, 2, "es", "Spanish Stereo"),
+    audio(41, 1, "en", "English Stereo"),
+    audio(42, 2, "es", "Spanish Stereo"),
   ],
   subtitles: [
     subtitle(60, 3, "subrip", "English"),
@@ -186,13 +167,6 @@ const technicalDetailsPayload = {
   ],
 } satisfies MovieTechnicalDetailsResponse;
 
-const noWatchProgress: WatchProgressType = {
-  progress_sec: null,
-  duration_sec: null,
-  watched: false,
-  updated_at: null,
-};
-
 async function mockMovieDetailsApi(
   page: Page,
   { admin = false }: { admin?: boolean } = {},
@@ -206,14 +180,40 @@ async function mockMovieDetailsApi(
   await mockApi(page, {
     // Only admins get the Edit action on the details page.
     user: admin ? { is_admin: true } : {},
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === `/api/movies/${movieId}` && method === "PATCH") {
+    routes: {
+      [`PATCH /api/movies/${movieId}`]: ({ route }) => {
         const body = route.request().postDataJSON() as { title?: string };
         if (body.title !== undefined) details.movie.title = body.title;
-        await fulfillJSON(route, apiResponse({}));
-        return true;
-      }
-
+        return {};
+      },
+      [`POST /api/movies/${movieId}/like`]: () => {
+        likeRequests.push(movieId);
+        liked = !liked;
+        return { movie_id: movieId, is_liked: liked };
+      },
+      "/api/movies/stats": { total_movies: 1 },
+      "/api/tmdb/status": { available: false },
+      "/api/movies/playlists": {
+        playlists: [
+          moviePlaylist(501, "Friday Feature", 7, true, "Movies queued for the end of the week"),
+          moviePlaylist(502, "Guest Picks", 3, false, "Shared picks from another account"),
+        ],
+      },
+      "/api/movies/library": ({ url }) => pagedList(url, "movies", [signalFire], {
+        total: 1,
+        perPage: MOVIES_PER_PAGE,
+      }),
+      [`/api/movies/details/${movieId}`]: () => details,
+      [`/api/movies/${movieId}/technical-details`]: technicalDetailsPayload,
+      "/api/movies/liked": ({ url }) => pagedList(url, "movies", liked ? [signalFire] : [], {
+        total: liked ? 1 : 0,
+        perPage: MOVIES_PER_PAGE,
+      }),
+      [`/api/movies/${movieId}/like-status`]: () => ({ is_liked: liked }),
+      [`/api/movies/${movieId}/watch-progress`]: noWatchProgress,
+      "/api/settings/playback": { settings: playbackSettings({ profiles: [] }) },
+    },
+    handle: async ({ route, url, method }) => {
       const playlistAdd = url.pathname.match(/^\/api\/movies\/playlists\/(\d+)\/movies$/);
       if (playlistAdd && method === "POST") {
         const body = route.request().postDataJSON() as AddMoviesToPlaylistRequest;
@@ -221,57 +221,7 @@ async function mockMovieDetailsApi(
         await fulfillJSON(route, apiResponse({ added: body.movie_ids.length, skipped: 0 }));
         return true;
       }
-
-      if (url.pathname === `/api/movies/${movieId}/like` && method === "POST") {
-        likeRequests.push(movieId);
-        liked = !liked;
-        await fulfillJSON(route, apiResponse({ movie_id: movieId, is_liked: liked }));
-        return true;
-      }
-
-      if (method !== "GET") {
-        return false;
-      }
-
-      const bodies: Record<string, unknown> = {
-        "/api/movies/stats": { total_movies: 1 },
-        "/api/tmdb/status": { available: false },
-        "/api/movies/playlists": {
-          playlists: [
-            moviePlaylist(501, "Friday Feature", 7, true, "Movies queued for the end of the week"),
-            moviePlaylist(502, "Guest Picks", 3, false, "Shared picks from another account"),
-          ],
-        },
-        "/api/movies/library": pagedList(url, "movies", [signalFire], {
-          total: 1,
-          perPage: MOVIES_PER_PAGE,
-        }),
-        [`/api/movies/details/${movieId}`]: details,
-        [`/api/movies/${movieId}/technical-details`]: technicalDetailsPayload,
-        "/api/movies/liked": pagedList(url, "movies", liked ? [signalFire] : [], {
-          total: liked ? 1 : 0,
-          perPage: MOVIES_PER_PAGE,
-        }),
-        [`/api/movies/${movieId}/like-status`]: { is_liked: liked },
-        [`/api/movies/${movieId}/watch-progress`]: noWatchProgress,
-        "/api/settings/playback": {
-          settings: {
-            profiles: [],
-            server_upload_mbps: null,
-            hardware_acceleration_device: "cpu",
-            effective_hardware_acceleration_device: "cpu",
-            hardware_fallback_reason: "",
-            max_transcode_height: 1080,
-          },
-        },
-      };
-
-      if (!(url.pathname in bodies)) {
-        return false;
-      }
-
-      await fulfillJSON(route, apiResponse(bodies[url.pathname]));
-      return true;
+      return false;
     },
   });
 
@@ -517,7 +467,7 @@ test("editing the title retitles the tab", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit Movie" });
   await dialog.getByRole("tab", { name: "Manual" }).click();
-  await dialog.locator("#manual-title").fill("Signal Fire: Director's Cut");
+  await dialog.getByLabel("Title", { exact: true }).fill("Signal Fire: Director's Cut");
   await dialog.getByRole("button", { name: "Save Changes" }).click();
 
   await expect(

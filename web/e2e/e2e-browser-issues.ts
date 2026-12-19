@@ -181,8 +181,6 @@ export type TrackBrowserIssuesOptions = {
    * simulates. Returning true drops the request instead of failing.
    */
   ignoreRequestFailure?: (request: Request) => boolean;
-  /** Set false for specs that drive flows React warns about. Defaults to true. */
-  trackConsoleWarnings?: boolean;
 };
 
 export type BrowserIssueTracker = ReturnType<typeof trackBrowserIssues>;
@@ -198,17 +196,13 @@ export function trackBrowserIssues(
   const ignoreConsoleRules = options.ignoreConsole ? [options.ignoreConsole] : [];
   const ignoreResponseRules = options.ignoreResponse ? [options.ignoreResponse] : [];
   const ignoreFailureRules = options.ignoreRequestFailure ? [options.ignoreRequestFailure] : [];
-  let trackConsoleWarnings = options.trackConsoleWarnings ?? true;
   const consoleIssues: string[] = [];
   const pageErrors: string[] = [];
   const failedRequests: string[] = [];
   const responseErrors: string[] = [];
 
   page.on("console", message => {
-    const isTracked =
-      message.type() === "error" ||
-      (trackConsoleWarnings && message.type() === "warning");
-    if (!isTracked) {
+    if (message.type() !== "error" && message.type() !== "warning") {
       return;
     }
 
@@ -250,9 +244,6 @@ export function trackBrowserIssues(
       if (more.ignoreConsole) ignoreConsoleRules.push(more.ignoreConsole);
       if (more.ignoreResponse) ignoreResponseRules.push(more.ignoreResponse);
       if (more.ignoreRequestFailure) ignoreFailureRules.push(more.ignoreRequestFailure);
-      if (more.trackConsoleWarnings !== undefined) {
-        trackConsoleWarnings = more.trackConsoleWarnings;
-      }
     },
     issues() {
       return { consoleIssues, pageErrors, failedRequests, responseErrors };

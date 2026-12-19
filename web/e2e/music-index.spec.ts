@@ -16,7 +16,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
-import { mockApi } from "./e2e-mock-api";
+import { apiReply, mockApi } from "./e2e-mock-api";
 import { libraryMovie } from "./fixtures/movies";
 import {
   playlist as playlistRow,
@@ -170,99 +170,102 @@ async function mockMusicIndexApi(
 
   await mockApi(page, {
     user: { is_admin: true },
-    handle: async ({ route, url, method }) => {
-      if (url.pathname === "/api/music/stats") {
-        await fulfillJSON(route, apiResponse({
-          total_albums: 6,
-          total_tracks: 54,
-          total_musicians: 3,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/spotify/status" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ available: true }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/album-search/status" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ available: true }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/album-search" && method === "POST") {
+    routes: {
+      "/api/music/stats": {
+        total_albums: 6,
+        total_tracks: 54,
+        total_musicians: 3,
+      },
+      "/api/spotify/status": { available: true },
+      "/api/music/album-search/status": { available: true },
+      "POST /api/music/album-search": ({ route }) => {
         albumSearches.push(route.request().postDataJSON() as AlbumSearchRequest);
-        await fulfillJSON(route, apiResponse({ results: albumSearchResults }));
-        return true;
-      }
-
-      if (url.pathname === "/api/notifications" && method === "POST") {
+        return { results: albumSearchResults };
+      },
+      "POST /api/notifications": ({ route }) => {
         notifications.push(route.request().postDataJSON() as CreateNotificationRequest);
-        await fulfillJSON(route, { error: false }, 201);
-        return true;
-      }
-
-      if (url.pathname === "/api/music/albums") {
-        const pageNumber = Number(url.searchParams.get("page") ?? "1");
-        const perPage = Number(
-          url.searchParams.get("per_page") ?? String(ALBUMS_PER_PAGE),
-        );
-
-        await fulfillJSON(route, apiResponse({
-          albums: mockAlbums,
-          total: mockAlbums.length,
-          page: pageNumber,
-          per_page: perPage,
-          total_pages: 1,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/musicians") {
+        return apiReply({ error: false }, 201);
+      },
+      "/api/music/albums": ({ url }) =>
+        pagedList(url, "albums", mockAlbums, { total: mockAlbums.length, perPage: ALBUMS_PER_PAGE }),
+      "/api/music/musicians": ({ url }) => {
         const musicianPage = Number(url.searchParams.get("page") ?? "1");
         const perPage = Number(
           url.searchParams.get("per_page") ?? String(MUSICIANS_PER_PAGE),
         );
         musicianRequests.push(url);
 
-        await fulfillJSON(route, apiResponse({
+        return {
           musicians: musicianPage === 2 ? pageTwoMusicians : pageOneMusicians,
           total: 3,
           page: musicianPage,
           per_page: perPage,
           total_pages: 2,
-        }));
-        return true;
-      }
+        };
+      },
+      ...(preloadTargets
+        ? {
+            "/api/movies/stats": ({ url }: { url: URL }) => {
+              movieRequests.push(url);
+              return { total_movies: 1 };
+            },
+            "/api/movies/library": ({ url }: { url: URL }) => {
+              movieRequests.push(url);
+              return pagedList(
+                url,
+                "movies",
+                [libraryMovie(101, "Signal Fire", 2024)],
+                { total: 1, perPage: MOVIES_PER_PAGE },
+              );
+            },
+            "/api/tmdb/movies/in-theaters": ({ url }: { url: URL }) => {
+              inTheatersRequests.push(url);
+              return { movies: [] };
+            },
+          }
+        : {}),
+      "/api/music/playlists": { playlists },
+      "POST /api/music/playlists": ({ route }) => {
+        const body = route.request().postDataJSON() as CreatePlaylistRequest;
+        createdPlaylists.push(body);
 
-      if (preloadTargets && url.pathname === "/api/movies/stats") {
-        movieRequests.push(url);
-        await fulfillJSON(route, apiResponse({ total_movies: 1 }));
-        return true;
-      }
+        const playlist = playlistSummary({
+          id: 100 + playlists.length,
+          name: body.name,
+          description: nullableString(body.description ?? ""),
+          is_public: body.is_public,
+        });
 
-      if (preloadTargets && url.pathname === "/api/movies/library") {
-        movieRequests.push(url);
-        await fulfillJSON(route, apiResponse(pagedList(
-          url,
-          "movies",
-          [libraryMovie(101, "Signal Fire", 2024)],
-          { total: 1, perPage: MOVIES_PER_PAGE },
-        )));
-        return true;
-      }
+        playlists.push(playlist);
+        return { playlist };
+      },
+      "/api/music/tracks/liked-ids": { liked_track_ids: [2, 40, 41] },
+      "/api/music/tracks/liked": ({ url }) => {
+        const likedTracksPage = Number(url.searchParams.get("page") ?? "1");
+        const perPage = Number(
+          url.searchParams.get("per_page") ?? String(LIKED_TRACKS_PER_PAGE),
+        );
 
-      if (preloadTargets && url.pathname === "/api/tmdb/movies/in-theaters") {
-        inTheatersRequests.push(url);
-        await fulfillJSON(route, apiResponse({ movies: [] }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/playlists" && method === "GET") {
-        await fulfillJSON(route, apiResponse({ playlists }));
-        return true;
-      }
-
+        return {
+          tracks: likedTrackPages[likedTracksPage as keyof typeof likedTrackPages] ?? [],
+          total: 2,
+          page: likedTracksPage,
+          per_page: perPage,
+          total_pages: 2,
+          has_more: likedTracksPage < 2,
+        };
+      },
+      "/api/music/tracks": ({ url }) => ({
+        tracks: mockTracks,
+        total: mockTracks.length,
+        offset: Number(url.searchParams.get("offset") ?? "0"),
+        limit: Number(
+          url.searchParams.get("limit") ?? String(TRACKS_INFINITE_PAGE_SIZE),
+        ),
+        has_more: false,
+      }),
+    },
+    handle: async ({ route, url, method }) => {
       const addTracks = url.pathname.match(/^\/api\/music\/playlists\/(\d+)\/tracks$/);
       if (addTracks && method === "POST") {
         const playlistId = Number(addTracks[1]);
@@ -277,22 +280,6 @@ async function mockMusicIndexApi(
           added: fresh.length,
           skipped: track_ids.length - fresh.length,
         }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/playlists" && method === "POST") {
-        const body = route.request().postDataJSON() as CreatePlaylistRequest;
-        createdPlaylists.push(body);
-
-        const playlist = playlistSummary({
-          id: 100 + playlists.length,
-          name: body.name,
-          description: nullableString(body.description ?? ""),
-          is_public: body.is_public,
-        });
-
-        playlists.push(playlist);
-        await fulfillJSON(route, apiResponse({ playlist }));
         return true;
       }
 
@@ -316,41 +303,6 @@ async function mockMusicIndexApi(
                 }),
           ),
         );
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked-ids") {
-        await fulfillJSON(route, apiResponse({ liked_track_ids: [2, 40, 41] }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks/liked") {
-        const likedTracksPage = Number(url.searchParams.get("page") ?? "1");
-        const perPage = Number(
-          url.searchParams.get("per_page") ?? String(LIKED_TRACKS_PER_PAGE),
-        );
-
-        await fulfillJSON(route, apiResponse({
-          tracks: likedTrackPages[likedTracksPage as keyof typeof likedTrackPages] ?? [],
-          total: 2,
-          page: likedTracksPage,
-          per_page: perPage,
-          total_pages: 2,
-          has_more: likedTracksPage < 2,
-        }));
-        return true;
-      }
-
-      if (url.pathname === "/api/music/tracks") {
-        await fulfillJSON(route, apiResponse({
-          tracks: mockTracks,
-          total: mockTracks.length,
-          offset: Number(url.searchParams.get("offset") ?? "0"),
-          limit: Number(
-            url.searchParams.get("limit") ?? String(TRACKS_INFINITE_PAGE_SIZE),
-          ),
-          has_more: false,
-        }));
         return true;
       }
 
@@ -418,6 +370,7 @@ test("musicians tab shows an inline error with a working retry", async ({ page }
   await expect(page.getByRole("link", { name: "Aurora Pines, 2 albums, 18 tracks" })).toBeVisible();
   await expect(alert).toBeHidden();
 });
+
 
 test("Home sidebar links do not preload in-theaters data from music", async ({ page }) => {
   const { movieRequests, inTheatersRequests } =
