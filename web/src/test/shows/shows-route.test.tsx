@@ -237,6 +237,7 @@ describe("tv shows route library refresh", () => {
   });
 
   it("reports refresh failure when an active show query returns an API error envelope", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
 
     const { queryClient } = await renderShowsRoute("/tv-shows/", {
@@ -263,6 +264,10 @@ describe("tv shows route library refresh", () => {
       error: true,
       message: "Show stats are unavailable.",
     });
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to refresh show library:",
+      expect.objectContaining({ message: "Show stats are unavailable." }),
+    );
   });
 });
 

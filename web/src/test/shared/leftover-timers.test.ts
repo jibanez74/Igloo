@@ -9,6 +9,8 @@ function scope() {
   return {
     setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
   };
 }
 
@@ -55,13 +57,30 @@ describe("trackTimers", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("puts the original setTimeout back", () => {
+  it("cancels an interval the file left running", async () => {
     const timers = scope();
-    const original = timers.setTimeout;
+    const tracker = trackTimers(timers);
+    const tick = vi.fn();
+
+    timers.setInterval(tick, 5, "a");
+    await wait(30);
+    expect(tick).toHaveBeenCalledWith("a");
+
+    expect(tracker.clearLeftovers()).toBe(1);
+    tick.mockClear();
+    await wait(30);
+    expect(tick).not.toHaveBeenCalled();
+  });
+
+  it("puts the original setTimeout and setInterval back", () => {
+    const timers = scope();
+    const { setTimeout: timeout, setInterval: interval } = timers;
     const tracker = trackTimers(timers);
 
-    expect(timers.setTimeout).not.toBe(original);
+    expect(timers.setTimeout).not.toBe(timeout);
+    expect(timers.setInterval).not.toBe(interval);
     tracker.restore();
-    expect(timers.setTimeout).toBe(original);
+    expect(timers.setTimeout).toBe(timeout);
+    expect(timers.setInterval).toBe(interval);
   });
 });

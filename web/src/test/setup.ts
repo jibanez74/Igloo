@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
-import { afterAll, afterEach, vi } from "vitest";
+import { format } from "node:util";
+import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { trackTimers } from "./helpers/leftover-timers";
 
 // Route and dialog tests await React.lazy chunks whose first import pays a cold
@@ -9,6 +10,31 @@ import { trackTimers } from "./helpers/leftover-timers";
 // Mirrors the testTimeout headroom set for the same reason in vite.config.ts.
 configure({ asyncUtilTimeout: 10000 });
 
+// Any console.error or console.warn fails the test: React's act and key
+// warnings, and apiRequest's warning for a request nothing answered, would
+// otherwise only print. A test that expects one silences it with
+// vi.spyOn(console, …).mockImplementation and asserts on that spy.
+const consoleCalls: string[] = [];
+for (const level of ["error", "warn"] as const) {
+  const print = console[level];
+  console[level] = (...args: unknown[]) => {
+    consoleCalls.push(`console.${level}: ${format(...args)}`);
+    print(...args);
+  };
+}
+
+// jsdom's own fetch can reach nothing, so a request no stub answers only shows
+// up as a network-error envelope. Until a test stubs fetch (stubApi), it
+// fails the test instead; vitest unstubs globals before each test.
+const unstubbedRequests: string[] = [];
+beforeEach(() => {
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    unstubbedRequests.push(`${init?.method ?? "GET"} ${url}`);
+    return Promise.reject(new TypeError("fetch is not stubbed in this test"));
+  });
+});
+
 // Runs after each file's own afterEach hooks.
 afterEach(() => {
   vi.useRealTimers();
@@ -16,6 +42,15 @@ afterEach(() => {
   vi.clearAllMocks();
   // The music player keeps its volume here, so a mute must not outlive its test.
   window.localStorage.clear();
+
+  const requests = unstubbedRequests.splice(0);
+  const calls = consoleCalls.splice(0);
+  if (requests.length > 0) {
+    throw new Error(`Requests no fetch stub answered:\n${requests.join("\n")}`);
+  }
+  if (calls.length > 0) {
+    throw new Error(`Unexpected console output:\n${calls.join("\n\n")}`);
+  }
 });
 
 // A timer still pending when a file ends must not fire after vitest has

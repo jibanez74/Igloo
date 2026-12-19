@@ -242,6 +242,7 @@ function removeApiScripts() {
 describe("useYouTubePlayer API script", () => {
   it("marks a replacement script that also timed out, so the next retry replaces it", async () => {
     vi.useFakeTimers();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       function Loader() {
         const { containerRef, error, retry } = useYouTubePlayer({
@@ -263,6 +264,10 @@ describe("useYouTubePlayer API script", () => {
         await vi.advanceTimersByTimeAsync(15_000);
       });
       expect(screen.getByText("Failed to load the YouTube player.")).toBeInTheDocument();
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        "Failed to load YouTube API:",
+        expect.objectContaining({ message: "Timed out loading the YouTube player API." }),
+      );
       const first = document.querySelector(scriptSelector);
 
       fireEvent.click(screen.getByRole("button", { name: "retry" }));
@@ -379,6 +384,7 @@ describe("useYouTubePlayer status", () => {
 
 describe("useYouTubePlayer API script failure", () => {
   it("reports a script that fails to load without waiting for the timeout", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       render(<StatusProbe />);
       const script = await waitFor(() => {
@@ -395,6 +401,10 @@ describe("useYouTubePlayer API script failure", () => {
         await screen.findByText("paused:Failed to load the YouTube player."),
       ).toBeInTheDocument();
       expect(script).toHaveAttribute("data-yt-api-load-error", "true");
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        "Failed to load YouTube API:",
+        expect.objectContaining({ message: "Failed to load the YouTube player API." }),
+      );
     } finally {
       removeApiScripts();
     }

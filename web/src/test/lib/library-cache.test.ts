@@ -101,6 +101,7 @@ describe("invalidateArtworkQueries", () => {
 
 describe("refreshLibraryWithToasts", () => {
   it("reports a refresh whose track page failed instead of toasting success", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     let failTracks = false;
     vi.stubGlobal(
       "fetch",
@@ -128,6 +129,10 @@ describe("refreshLibraryWithToasts", () => {
     expect(showSuccessMock).not.toHaveBeenCalled();
     expect(showActionFailedMock).toHaveBeenCalledWith(
       "refresh the music library",
+    );
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to refresh music library:",
+      expect.objectContaining({ message: "tracks query failed" }),
     );
   });
 });

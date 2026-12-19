@@ -308,6 +308,7 @@ describe("movies route library refresh", () => {
   });
 
   it("reports refresh failure when an active movie query returns an API error envelope", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const user = userEvent.setup();
 
     const { queryClient } = await renderMoviesRoute("/movies/", {
@@ -334,6 +335,10 @@ describe("movies route library refresh", () => {
       error: true,
       message: "Movie stats are unavailable.",
     });
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to refresh movie library:",
+      expect.objectContaining({ message: "Movie stats are unavailable." }),
+    );
   });
 });
 

@@ -70,6 +70,7 @@ describe("session expiry", () => {
 
   // A proxy in front of the server can answer a 401 with an HTML page.
   it("reports a 401 whose body is not JSON", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     answerEveryRequest(() =>
       Promise.resolve(new Response("<h1>401</h1>", { status: 401 })),
     );
@@ -79,6 +80,10 @@ describe("session expiry", () => {
 
     expect(listener).toHaveBeenCalledOnce();
     expect(res.error).toBe(true);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "apiRequest failed: /api/auth/user",
+      expect.any(SyntaxError),
+    );
   });
 
   // Each of these answers a 401 about the request itself: wrong credentials,
@@ -177,10 +182,13 @@ describe("response envelopes", () => {
     ["non-2xx JSON without an error field", () => jsonResponse({ message: "Upstream failed" }, 502), 502],
     ["non-2xx claiming success", () => jsonResponse({ error: false, data: { user: null } }, 503), 503],
     ["an HTML error page", () => htmlResponse(504), 504],
-  ])("fails %s with the real status", async (_name, answer, status) => {
+  ])("fails %s with the real status", async (name, answer, status) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     answerEveryRequest(answer);
 
     const res = await updateTrailerPreferences({ enabled: true, count: 2, source: "both" });
+    // Only a body that is not JSON at all is worth a warning.
+    expect(warn).toHaveBeenCalledTimes(name === "an HTML error page" ? 1 : 0);
 
     expect(res).toEqual({
       error: true,
@@ -190,12 +198,17 @@ describe("response envelopes", () => {
   });
 
   it("keeps the real status of an HTML 401", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     answerEveryRequest(() => htmlResponse(401));
     listenForExpiry();
 
     const res = await apiRequest("/api/notifications");
 
     expect(res).toMatchObject({ error: true, status: 401 });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "apiRequest failed: /api/notifications",
+      expect.any(SyntaxError),
+    );
   });
 
   it("keeps the server's own failure and stamps its status", async () => {
@@ -261,11 +274,16 @@ describe("response envelopes", () => {
     });
 
     it("stamps the wait on a 429 whose body is not an envelope", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       answerEveryRequest(() => tooManyAttempts("30", "<html>Slow down</html>"));
 
       const res = await login("a@example.com", "wrong");
 
       expect(res).toMatchObject({ error: true, status: 429, retryAfterSec: 30 });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "apiRequest failed: /api/auth/login",
+        expect.any(SyntaxError),
+      );
     });
 
     it.each([

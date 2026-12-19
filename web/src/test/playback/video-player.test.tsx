@@ -2233,9 +2233,10 @@ describe("VideoPlayer held seek and its stream window", () => {
     rerender({
       windowKey: "movie:1:1080p_8mbps:0:uuid:990",
       src: sessionSrc.replace("1080p_8mbps", "1080p_8mbps&quality=1"),
+      // Not fireEvent: its own act, nested in the render's, warns.
       duringCommit: () => {
         setPlayhead(video, 3010, true);
-        fireEvent(video, new Event("seeking"));
+        video.dispatchEvent(new Event("seeking"));
       },
     });
     await advance(HLS_SEEK_SETTLE_MS);

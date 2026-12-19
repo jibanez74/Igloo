@@ -213,6 +213,10 @@ describe("the shell's auth check", () => {
   ] as const)(
     "shows a load error with Try again, not the login page, when %s",
     async (_name, failure) => {
+      // React logs the guard's failure as its error boundary catches it; the
+      // router (and apiRequest, offline) warn about the same failure.
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
       const server = mockServer(failure);
       const user = userEvent.setup();
       const { view } = renderShell();
@@ -220,6 +224,9 @@ describe("the shell's auth check", () => {
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "Couldn’t load Igloo.",
+      );
+      expect(error.mock.calls.flat()).toContainEqual(
+        expect.objectContaining({ name: "ApiFailureError" }),
       );
       expect(screen.getByRole("heading", { level: 1, name: "Igloo" })).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/");
