@@ -86,6 +86,7 @@ describe("stubApi", () => {
 
   // Without onUnhandled the same request fails the test when it finishes;
   // the body does nothing else that could fail.
+  // eslint-disable-next-line vitest/expect-expect -- the end-of-test check asserts
   it.fails("fails the test on a request no route answers", async () => {
     stubApi({}, { user: null });
 

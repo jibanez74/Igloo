@@ -125,6 +125,9 @@ export default defineConfig(({ mode }) => {
           "src/main.tsx",
           "src/**/*.d.ts",
         ],
+        // Just under the suite's numbers on 2026-12-19, so a change that
+        // drops coverage fails CI instead of slipping in.
+        thresholds: { lines: 96, statements: 96, functions: 88, branches: 86 },
       },
     },
 
