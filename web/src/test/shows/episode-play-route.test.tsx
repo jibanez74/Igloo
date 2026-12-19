@@ -7,6 +7,7 @@ import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtu
 import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { SHOW_ID, seasonEpisodes, showDetails } from "../helpers/show-details";
+import { audioStream, videoStream } from "../helpers/tech-details";
 
 // The player pauses the app-wide audio player on mount, so the route needs
 // its provider; the direct stream is never fetched in jsdom, so no media
@@ -57,6 +58,10 @@ const episodePayload = {
   next_episode: nextEpisode(),
 };
 
+// The episode file's streams are the movie rows, keyed by the file instead;
+// an undefined movie_id is left out of the JSON.
+const onFile = (row: object) => ({ ...row, movie_id: undefined, file_id: 5 });
+
 const technicalDetails = {
   file: {
     file_name: "Frost.Harbor.S01E03.mp4",
@@ -65,52 +70,8 @@ const technicalDetails = {
     mime_type: "video/mp4",
     duration: nullableFloat64(2700),
   },
-  video_streams: [
-    {
-      id: 1,
-      file_id: 5,
-      stream_index: 0,
-      codec: "h264",
-      codec_profile: nullableString("High"),
-      codec_level: nullableInt64(41),
-      bit_rate: 6_000_000,
-      width: 1920,
-      height: 1080,
-      coded_width: nullableInt64(1920),
-      coded_height: nullableInt64(1080),
-      aspect_ratio: nullableString("16:9"),
-      frame_rate: 23.976,
-      avg_frame_rate: nullableString("24000/1001"),
-      bit_depth: nullableInt64(8),
-      pixel_format: nullableString("yuv420p"),
-      color_range: nullableString("tv"),
-      color_space: nullableString("bt709"),
-      color_primaries: nullableString("bt709"),
-      color_transfer: nullableString("bt709"),
-      field_order: nullableString("progressive"),
-      rotation: nullableInt64(null),
-      dv_profile: nullableInt64(null),
-      dv_bl_signal_compatibility_id: nullableInt64(null),
-      language: nullableString("eng"),
-      title: nullableString(""),
-    },
-  ],
-  audio_streams: [
-    {
-      id: 2,
-      file_id: 5,
-      stream_index: 1,
-      codec: "aac",
-      codec_profile: nullableString("LC"),
-      bit_rate: 192_000,
-      sample_rate: nullableInt64(48_000),
-      channels: 2,
-      channel_layout: nullableString("stereo"),
-      language: nullableString("eng"),
-      title: nullableString(""),
-      is_default: true,
-    },
-  ],
+  video_streams: [onFile(videoStream({ field_order: nullableString("progressive") }))],
+  audio_streams: [onFile(audioStream({ id: 2, is_default: true }))],
   subtitles: [],
   chapters: [],
 };
@@ -173,6 +134,22 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
   });
 }
 
+const playPath = (id: number | string) => `/tv-shows/${SHOW_ID}/episodes/${id}/play`;
+const FRESH_SEARCH = "?mode=direct&audio_track=0&subtitle_track=off&start=0";
+const FRESH_URL = `${playPath(EPISODE_ID)}${FRESH_SEARCH}`;
+
+const searchOf = (router: { state: { location: { search: unknown } } }) =>
+  router.state.location.search as Record<string, unknown>;
+
+const upNext = () => screen.queryByRole("region", { name: "Up next" });
+
+/** Opens the episode's direct play from the start, once its player is up. */
+async function openPlayer() {
+  const route = await renderEpisodeRoute(FRESH_URL);
+  const player = await screen.findByRole("region", { name: /Video player for/ });
+  return { ...route, player, video: player.querySelector("video")! };
+}
+
 describe("episode play route", () => {
   // The up-next hand-off is the one flow that actually drives the media
   // element, so the transport methods jsdom lacks have to be stubs the tests
@@ -184,9 +161,7 @@ describe("episode play route", () => {
   it("titles the player after the show, episode code, and episode name", async () => {
     mockEpisodeApi();
 
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
+    const { router } = await renderEpisodeRoute(FRESH_URL);
 
     expect(
       await screen.findByRole("region", {
@@ -201,9 +176,7 @@ describe("episode play route", () => {
       "poster",
       "/api/tmdb/images/w500/still.jpg",
     );
-    expect(router.state.location.pathname).toBe(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play`,
-    );
+    expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
     // A URL that already names a mode starts without waiting on the episode,
     // so a cold load titles the tab generically.
     expect(readDocumentHead().title).toBe("Playing Episode - Igloo");
@@ -212,12 +185,10 @@ describe("episode play route", () => {
   it("canonicalizes a link without a mode into the episode's default settings", async () => {
     mockEpisodeApi();
 
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?start=0`,
-    );
+    const { router } = await renderEpisodeRoute(`${playPath(EPISODE_ID)}?start=0`);
 
     await screen.findByRole("region", { name: /Video player for/ });
-    const search = router.state.location.search as Record<string, unknown>;
+    const search = searchOf(router);
     expect(search.mode).toBe("direct");
     expect(search.audio_track).toBe(0);
     expect(search.subtitle_track).toBe("off");
@@ -232,9 +203,7 @@ describe("episode play route", () => {
   it("offers to resume an episode with a saved position", async () => {
     mockEpisodeApi({ progress: { progress_sec: 600, duration_sec: 2700 } });
 
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
+    await renderEpisodeRoute(FRESH_URL);
 
     const dialog = await screen.findByRole("dialog", { name: "Resume playback?" });
     expect(dialog).toHaveTextContent("Resume from 10:00");
@@ -245,9 +214,7 @@ describe("episode play route", () => {
   it("dates earlier episodes' up-next when the episode starts over, keeping its own entry", async () => {
     mockEpisodeApi({ progress: { progress_sec: 600, duration_sec: 2700 } });
 
-    const { queryClient } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
+    const { queryClient } = await renderEpisodeRoute(FRESH_URL);
     const previousEpisodeKey = [EPISODE_KEY, EPISODE_ID - 1];
     queryClient.setQueryData(previousEpisodeKey, apiSuccess({}));
 
@@ -265,11 +232,7 @@ describe("episode play route", () => {
 
   it("falls back to the episode's season on the show page when there is no history", async () => {
     mockEpisodeApi();
-
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    await screen.findByRole("region", { name: /Video player for/ });
+    const { router } = await openPlayer();
 
     fireEvent.click(screen.getByRole("button", { name: "Back to previous page" }));
 
@@ -281,35 +244,26 @@ describe("episode play route", () => {
 
   it("offers the next episode when playback ends and hands off with autoplay", async () => {
     mockEpisodeApi();
+    const { router, video } = await openPlayer();
+    expect(upNext()).not.toBeInTheDocument();
 
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
-
-    fireEvent.ended(player.querySelector("video")!);
+    fireEvent.ended(video);
 
     const card = await screen.findByRole("region", { name: "Up next" });
     expect(card).toHaveTextContent("S1 E4 · The Long Night");
     fireEvent.click(screen.getByRole("button", { name: "Play now" }));
 
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/tv-shows/${SHOW_ID}/episodes/${NEXT_EPISODE_ID}/play`,
-      ),
+      expect(router.state.location.pathname).toBe(playPath(NEXT_EPISODE_ID)),
     );
-    const search = router.state.location.search as Record<string, unknown>;
-    expect(search.autoplay).toBe(true);
-    expect(search.start).toBe(0);
+    expect(searchOf(router).autoplay).toBe(true);
+    expect(searchOf(router).start).toBe(0);
     // The loader resolved the new file's defaults and kept the flag.
-    await waitFor(() =>
-      expect((router.state.location.search as Record<string, unknown>).mode).toBe("direct"),
-    );
+    await waitFor(() => expect(searchOf(router).mode).toBe("direct"));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Frost Harbor · S1 E4 · The Long Night" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
+    expect(upNext()).not.toBeInTheDocument();
 
     // The point of the flag: the next episode starts on its own, and the
     // spent flag is dropped so a later reload does not replay it.
@@ -318,81 +272,55 @@ describe("episode play route", () => {
     await waitFor(() =>
       expect(HTMLMediaElement.prototype.play).toHaveBeenCalled(),
     );
-    await waitFor(() =>
-      expect(
-        (router.state.location.search as Record<string, unknown>).autoplay,
-      ).toBeUndefined(),
-    );
+    await waitFor(() => expect(searchOf(router).autoplay).toBeUndefined());
   });
 
   it("does not start playing on its own without the autoplay flag", async () => {
     mockEpisodeApi();
+    const { video } = await openPlayer();
 
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-
-    fireEvent.canPlay(player.querySelector("video")!);
+    fireEvent.canPlay(video);
 
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
   });
 
   it("resumes a partly watched next episode from its saved position", async () => {
     mockEpisodeApi({ nextEpisode: nextEpisode({ progress_sec: 600, duration_sec: 2700 }) });
+    const { router, video } = await openPlayer();
 
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-
-    fireEvent.ended(player.querySelector("video")!);
+    fireEvent.ended(video);
 
     fireEvent.click(await screen.findByRole("button", { name: "Resume now" }));
 
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        `/tv-shows/${SHOW_ID}/episodes/${NEXT_EPISODE_ID}/play`,
-      ),
+      expect(router.state.location.pathname).toBe(playPath(NEXT_EPISODE_ID)),
     );
-    expect((router.state.location.search as Record<string, unknown>).start).toBe(600);
+    expect(searchOf(router).start).toBe(600);
   });
 
   // Play rewinds a finished episode and queues `play`; a Pause handled before
   // that event still leaves the Play's intent: the countdown must not run on.
   it("dismisses up next on a play event that a Pause overtook", async () => {
     mockEpisodeApi();
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    const video = player.querySelector("video")!;
+    const { router, video } = await openPlayer();
     fireEvent.ended(video);
     await screen.findByRole("region", { name: "Up next" });
 
     // jsdom's element reports paused, as after the Pause.
     fireEvent.play(video);
 
-    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play`,
-    );
+    expect(upNext()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
   });
 
   it("keeps the finished player when the up-next card is cancelled", async () => {
     mockEpisodeApi();
-
-    const { router } = await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    fireEvent.ended(player.querySelector("video")!);
+    const { router, player, video } = await openPlayer();
+    fireEvent.ended(video);
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
-    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play`,
-    );
+    expect(upNext()).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
     // The focused Cancel button is gone, so focus returns to the player
     // rather than falling to the document.
     await waitFor(() => expect(player).toHaveFocus());
@@ -406,10 +334,7 @@ describe("episode play route", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
     try {
-      await renderEpisodeRoute(
-        `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-      );
-      const player = await screen.findByRole("region", { name: /Video player for/ });
+      const { player, video } = await openPlayer();
 
       Object.defineProperty(document, "fullscreenElement", {
         configurable: true,
@@ -420,7 +345,7 @@ describe("episode play route", () => {
       const controls = player.querySelector("footer")!;
       expect(controls.className).toContain("opacity-100");
 
-      fireEvent.ended(player.querySelector("video")!);
+      fireEvent.ended(video);
       await screen.findByRole("region", { name: "Up next" });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(MOVIE_CONTROLS_IDLE_MS);
@@ -430,7 +355,7 @@ describe("episode play route", () => {
       // sends: nothing else is left to revive the chrome.
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
+      expect(upNext()).not.toBeInTheDocument();
       expect(controls.className).toContain("opacity-100");
     } finally {
       delete (document as unknown as Record<string, unknown>).fullscreenElement;
@@ -441,10 +366,7 @@ describe("episode play route", () => {
   // fullscreen target and the browser left fullscreen.
   it("keeps the fullscreen target across the up-next hand-off", async () => {
     mockEpisodeApi();
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
+    const { player, video } = await openPlayer();
     const frame = player.parentElement!;
     Object.defineProperty(document, "fullscreenElement", {
       configurable: true,
@@ -453,7 +375,7 @@ describe("episode play route", () => {
 
     try {
       fireEvent(document, new Event("fullscreenchange"));
-      fireEvent.ended(player.querySelector("video")!);
+      fireEvent.ended(video);
       await screen.findByRole("region", { name: "Up next" });
       fireEvent.click(screen.getByRole("button", { name: "Play now" }));
 
@@ -478,24 +400,16 @@ describe("episode play route", () => {
 
   it("offers nothing after the show's last episode", async () => {
     mockEpisodeApi({ nextEpisode: null });
+    const { video } = await openPlayer();
 
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    fireEvent.ended(player.querySelector("video")!);
+    fireEvent.ended(video);
 
-    expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
+    expect(upNext()).not.toBeInTheDocument();
   });
 
   it("retracts the offer when the viewer seeks back into the episode", async () => {
     mockEpisodeApi();
-
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
-    const player = await screen.findByRole("region", { name: /Video player for/ });
-    const video = player.querySelector("video")!;
+    const { video } = await openPlayer();
     fireEvent.durationChange(video);
     fireEvent.ended(video);
     await screen.findByRole("region", { name: "Up next" });
@@ -504,17 +418,13 @@ describe("episode play route", () => {
     // then navigate away underneath them.
     fireEvent.click(screen.getByRole("button", { name: /Seek backward/ }));
 
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(upNext()).not.toBeInTheDocument());
   });
 
   it("reports a malformed episode id as not found without asking for the episode", async () => {
     const fetchMock = mockEpisodeApi();
 
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/abc/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
+    await renderEpisodeRoute(`${playPath("abc")}${FRESH_SEARCH}`);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Episode not found",
@@ -528,9 +438,7 @@ describe("episode play route", () => {
   it("reports an unknown episode in the player's not-found copy", async () => {
     mockEpisodeApi({ episodeStatus: 404 });
 
-    await renderEpisodeRoute(
-      `/tv-shows/${SHOW_ID}/episodes/${EPISODE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
-    );
+    await renderEpisodeRoute(FRESH_URL);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Episode not found",

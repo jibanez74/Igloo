@@ -2,19 +2,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CONTENT_FADE_TRANSITION_MS,
-  MOTION_SECTION_ENTER_CLASS,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   SHOW_DETAILS_KEY,
   SHOWS_PER_PAGE,
   SHOWS_STATS_KEY,
 } from "@/lib/constants";
 import { apiFailure, apiSuccess, countFetchRequests, jsonResponse, stubApi } from "../helpers/api";
-import {
-  restoreMatchMedia,
-  setReducedMotionPreference,
-} from "../helpers/dom";
+import { restoreMatchMedia } from "../helpers/dom";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
+import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { renderRoute } from "../helpers/render-route";
 
 const toastMocks = vi.hoisted(() => ({
@@ -132,56 +127,15 @@ describe("tv shows route cards", () => {
   });
 });
 
-describe("tv shows route tab transitions", () => {
-  it("switches tabs without waiting when reduced motion is enabled", async () => {
-    setReducedMotionPreference(true);
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderShowsRoute("/tv-shows/");
-
-    expect(screen.getByText("Frost Harbor")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Genres" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Drama/i })).toBeInTheDocument();
-    });
-    expect(
-      setTimeoutSpy.mock.calls.some(([, delay]) => delay === CONTENT_FADE_TRANSITION_MS),
-    ).toBe(false);
-  });
-});
-
-describe("tv shows route section motion", () => {
-  it("applies section entrance contracts without changing tab panel fade behavior", async () => {
-    await renderShowsRoute("/tv-shows/");
-
-    const heading = await screen.findByRole("heading", {
-      name: "TV Show Library",
-    });
-    const stats = screen.getByRole("region", {
-      name: "Library statistics: 3 shows",
-    });
-    const tabsRoot = screen.getByRole("tablist").closest('[data-slot="tabs"]');
-
-    expect(heading.closest("header")?.className).toContain(
-      MOTION_SECTION_ENTER_CLASS,
-    );
-    // The counts and the More menu sit in the header's own row, so they
-    // arrive with the title and not as a row of their own after it.
-    expect(stats.closest("header")).toBe(heading.closest("header"));
-    expect(
-      within(heading.closest("header")!).getByRole("button", {
-        name: "More options",
-      }),
-    ).toBeInTheDocument();
-    expect(tabsRoot?.className).toContain(MOTION_SECTION_ENTER_DELAYED_CLASS);
-    expect(
-      screen.getByRole("tabpanel", { name: "All Shows" }).firstElementChild
-        ?.className,
-    ).toContain(MOTION_SECTION_ENTER_CLASS);
-  });
+describeLibraryRouteMotion({
+  name: "tv shows",
+  render: () => renderShowsRoute("/tv-shows/"),
+  heading: "TV Show Library",
+  stats: "Library statistics: 3 shows",
+  firstTab: "All Shows",
+  firstTabText: "Frost Harbor",
+  otherTab: "Genres",
+  otherTabContent: () => screen.getByRole("button", { name: /Drama/i }),
 });
 
 describe("tv shows route library refresh", () => {

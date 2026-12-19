@@ -3,16 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALBUMS_PER_PAGE,
-  CONTENT_FADE_TRANSITION_MS,
   LIKED_TRACKS_PER_PAGE,
-  MOTION_SECTION_ENTER_CLASS,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   MUSICIANS_PER_PAGE,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
 import { apiFailure, jsonResponse, stubApi } from "../helpers/api";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
+import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { playlistSummary, trackListItem } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
@@ -198,25 +196,15 @@ afterEach(() => {
   restoreMatchMedia();
 });
 
-describe("music route tab transitions", () => {
-  it("switches tabs without waiting when reduced motion is enabled", async () => {
-    setReducedMotionPreference(true);
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderMusicRoute("/music/");
-
-    await user.click(screen.getByRole("tab", { name: "Musicians" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Nina Simone")).toBeInTheDocument();
-    });
-    expect(
-      setTimeoutSpy.mock.calls.some(
-        ([, delay]) => delay === CONTENT_FADE_TRANSITION_MS,
-      ),
-    ).toBe(false);
-  });
+describeLibraryRouteMotion({
+  name: "music",
+  render: () => renderMusicRoute("/music/"),
+  heading: "Music Library",
+  stats: "Library statistics: 1 album, 5 tracks, 1 musician",
+  firstTab: "Albums",
+  firstTabText: "Blue Record",
+  otherTab: "Musicians",
+  otherTabContent: () => screen.getByText("Nina Simone"),
 });
 
 describe("musicians tab empty state", () => {
@@ -237,37 +225,6 @@ describe("musicians tab empty state", () => {
         ),
       ).toBe(true);
     });
-  });
-});
-
-describe("music route section motion", () => {
-  it("applies section entrance contracts without changing tab panel fade behavior", async () => {
-    await renderMusicRoute("/music/");
-
-    const heading = await screen.findByRole("heading", {
-      name: "Music Library",
-    });
-    const stats = screen.getByRole("region", {
-      name: "Library statistics: 1 album, 5 tracks, 1 musician",
-    });
-    const tabsRoot = screen.getByRole("tablist").closest('[data-slot="tabs"]');
-
-    expect(heading.closest("header")?.className).toContain(
-      MOTION_SECTION_ENTER_CLASS,
-    );
-    // The counts and the More menu sit in the header's own row, so they
-    // arrive with the title and not as a row of their own after it.
-    expect(stats.closest("header")).toBe(heading.closest("header"));
-    expect(
-      within(heading.closest("header")!).getByRole("button", {
-        name: "More options",
-      }),
-    ).toBeInTheDocument();
-    expect(tabsRoot?.className).toContain(MOTION_SECTION_ENTER_DELAYED_CLASS);
-    expect(
-      screen.getByRole("tabpanel", { name: "Albums" }).firstElementChild
-        ?.className,
-    ).toContain(MOTION_SECTION_ENTER_CLASS);
   });
 });
 
