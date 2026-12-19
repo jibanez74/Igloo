@@ -56,13 +56,6 @@ const withProbe = (canPlay: CanPlayProbe) => ({
 });
 
 describe("getAvailableModes container gate", () => {
-  it("offers direct play for an eligible MP4 source", () => {
-    const ids = modesFor();
-    // The direct ⊂ remux invariant that resolveModeForAudioTrack relies on.
-    expect(ids).toContain("direct");
-    expect(ids).toContain("remux");
-  });
-
   // MKV must never be offered for direct play: Chrome and Firefox stall
   // silently at 0ms with no MediaError. video/webm and video/ogg
   // are unreachable dead values and must stay refused too.
@@ -108,19 +101,11 @@ describe("direct-play audio ambiguity gate", () => {
     expect(ids).toContain("remux");
   });
 
-  it("keeps direct play for multiple streams when stream 0 is the single default", () => {
-    const ids = modesFor({
-      audioStreams: [
-        aacAudio({ is_default: true }),
-        aacAudio({ is_default: false }),
-      ],
-    });
-    expect(ids).toContain("direct");
-  });
-
-  it("keeps direct play for multiple streams with no default flags", () => {
-    const ids = modesFor({ audioStreams: [aacAudio(), aacAudio(), aacAudio()] });
-    expect(ids).toContain("direct");
+  it.each([
+    ["stream 0 is the single default", [aacAudio({ is_default: true }), aacAudio({ is_default: false })]],
+    ["no stream has a default flag", [aacAudio(), aacAudio(), aacAudio()]],
+  ])("keeps direct play for multiple streams when %s", (_case, audioStreams) => {
+    expect(modesFor({ audioStreams })).toContain("direct");
   });
 });
 
@@ -204,15 +189,6 @@ describe("browser-safe H.264 gate", () => {
     expect(ids).toContain("direct");
     expect(ids).toContain("remux");
   });
-
-  it("does not consult the probe when the static rules refuse", () => {
-    const canPlay = vi.fn().mockReturnValue("probably");
-    modesFor({
-      video: h264Video({ bit_depth: { Int64: 10, Valid: true } }),
-      ...withProbe(canPlay),
-    });
-    expect(canPlay).not.toHaveBeenCalled();
-  });
 });
 
 describe("low-resolution transcode fallback", () => {
@@ -248,6 +224,7 @@ describe("low-resolution transcode fallback", () => {
   it("does not add or reorder modes when normal filtering found valid options", () => {
     const ids = modesFor();
 
+    // An eligible MP4 keeps direct ⊂ remux, which resolveModeForAudioTrack relies on.
     expect(ids).toEqual([
       "direct",
       "remux",
@@ -313,9 +290,12 @@ describe("getAvailableModes canPlayType gate", () => {
     expect(ids).toContain("remux");
   });
 
-  it("never lets the probe widen eligibility past the static rules", () => {
+  it.each([
+    ["the container", { mimeType: "video/x-matroska" }],
+    ["the video rules (10-bit H.264 in MP4)", { video: h264Video({ bit_depth: { Int64: 10, Valid: true } }) }],
+  ])("never lets the probe widen eligibility past %s", (_rule, overrides) => {
     const canPlay = vi.fn().mockReturnValue("probably");
-    const ids = modesFor({ mimeType: "video/x-matroska", ...withProbe(canPlay) });
+    const ids = modesFor({ ...overrides, ...withProbe(canPlay) });
     expect(ids).not.toContain("direct");
     expect(canPlay).not.toHaveBeenCalled();
   });

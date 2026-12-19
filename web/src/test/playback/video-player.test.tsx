@@ -22,6 +22,7 @@ import {
   HLS_SEGMENT_NOT_READY_MAX_RETRIES,
   MOVIE_BUFFERING_SPINNER_DELAY_MS,
 } from "@/lib/constants";
+import { deferredResponse } from "../helpers/api";
 import { fireMediaError, stubMediaError } from "../helpers/dom";
 
 type FakeHlsListener = (event: string, data: unknown) => void;
@@ -224,6 +225,9 @@ function setPaused(video: HTMLVideoElement, paused: boolean | (() => boolean)) {
   });
 }
 
+const spyOnPlay = () =>
+  vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+
 const subtitle = (id: number, label: string, srclang: string) => ({
   url: `/api/movies/1/subtitles/${id}/web.vtt`,
   label,
@@ -231,16 +235,13 @@ const subtitle = (id: number, label: string, srclang: string) => ({
 });
 
 describe("VideoPlayer poster", () => {
-  it("shows the artwork in the frame until the first frame paints", () => {
-    const { video } = renderPlayer({ posterUrl: "/api/tmdb/images/w1280/backdrop.jpg" });
+  it.each([
+    ["shows the artwork in the frame until the first frame paints", "/api/tmdb/images/w1280/backdrop.jpg"],
+    ["sets no poster when there is no artwork", ""],
+  ])("%s", (_name, posterUrl) => {
+    const { video } = renderPlayer({ posterUrl });
 
-    expect(video).toHaveAttribute("poster", "/api/tmdb/images/w1280/backdrop.jpg");
-  });
-
-  it("sets no poster when there is no artwork", () => {
-    const { video } = renderPlayer({ posterUrl: "" });
-
-    expect(video).not.toHaveAttribute("poster");
+    expect(video.getAttribute("poster")).toBe(posterUrl || null);
   });
 });
 
@@ -257,35 +258,25 @@ describe("VideoPlayer subtitle track", () => {
     expect(track?.track.mode).toBe("showing");
   });
 
-  it("swaps the track element when the subtitle URL changes", () => {
+  it.each([
+    ["swaps the track element when the subtitle URL changes", subtitle(3, "Spanish", "es")],
+    ["removes the track element when subtitles are turned off", null],
+  ])("%s", (_name, subtitleTrack) => {
     const { video, rerender } = renderPlayer({
       subtitleTrack: subtitle(2, "English", "en"),
     });
 
     // A parent re-rendering also hands over a new ref and callback.
     rerender({
-      subtitleTrack: subtitle(3, "Spanish", "es"),
+      subtitleTrack,
       videoRef: createRef<HTMLVideoElement>(),
       onError: vi.fn(),
     });
 
     const tracks = video.querySelectorAll("track[data-subtitle]");
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0]).toHaveAttribute("src", "/api/movies/1/subtitles/3/web.vtt");
-  });
-
-  it("removes the track element when subtitles are turned off", () => {
-    const { video, rerender } = renderPlayer({
-      subtitleTrack: subtitle(2, "English", "en"),
-    });
-
-    rerender({
-      subtitleTrack: null,
-      videoRef: createRef<HTMLVideoElement>(),
-      onError: vi.fn(),
-    });
-
-    expect(video.querySelector("track[data-subtitle]")).toBeNull();
+    expect([...tracks].map((track) => track.getAttribute("src"))).toEqual(
+      subtitleTrack ? [subtitleTrack.url] : [],
+    );
   });
 });
 
@@ -376,12 +367,6 @@ describe("VideoPlayer source lifecycle on start changes", () => {
 describe("VideoPlayer play request across a source swap", () => {
   const hlsSrc =
     "/api/movies/1/hls/remux/playlist.m3u8?playback_session=uuid&start=590";
-
-  function spyOnPlay() {
-    return vi
-      .spyOn(window.HTMLMediaElement.prototype, "play")
-      .mockResolvedValue(undefined);
-  }
 
   async function renderHlsRebuild({
     carriedPlayRef,
@@ -476,8 +461,11 @@ describe("VideoPlayer play request across a source swap", () => {
 describe("VideoPlayer buffering indicator", () => {
   const spinner = () => screen.queryByRole("status", { name: "Buffering" });
 
-  it("shows the spinner after the delay and clears it when playback resumes", async () => {
+  beforeEach(() => {
     vi.useFakeTimers();
+  });
+
+  it("shows the spinner after the delay and clears it when playback resumes", async () => {
     const { video } = renderPlayer();
 
     fireEvent(video, new Event("waiting"));
@@ -491,7 +479,6 @@ describe("VideoPlayer buffering indicator", () => {
   });
 
   it("never shows the spinner for a stall shorter than the delay", async () => {
-    vi.useFakeTimers();
     const { video } = renderPlayer();
 
     fireEvent(video, new Event("waiting"));
@@ -503,7 +490,6 @@ describe("VideoPlayer buffering indicator", () => {
   });
 
   it("treats a stalled event as buffering and clears on pause", async () => {
-    vi.useFakeTimers();
     const { video } = renderPlayer({ onPause: vi.fn() });
 
     fireEvent(video, new Event("stalled"));
@@ -515,7 +501,6 @@ describe("VideoPlayer buffering indicator", () => {
   });
 
   it("does not block pointer events over the video surface", async () => {
-    vi.useFakeTimers();
     const { video } = renderPlayer();
 
     fireEvent(video, new Event("seeking"));
@@ -676,9 +661,7 @@ describe("VideoPlayer hls.js error routing", () => {
     }
 
     async function renderRecovering(paused = false) {
-      const play = vi
-        .spyOn(window.HTMLMediaElement.prototype, "play")
-        .mockResolvedValue(undefined);
+      const play = spyOnPlay();
       const carriedPlayRef = { current: false };
       const { rerender } = renderPlayer({
         src: hlsSrc,
@@ -803,41 +786,36 @@ describe("VideoPlayer hls.js error routing", () => {
     expect(hls.startLoadCalls).toBe(2);
   });
 
+  // `delaySec: null` is an error left to hls.js.
   it.each([
     [
       "reports 503 manifest errors as capacity-busy with the Retry-After delay",
-      "manifestLoadError",
-      {
-        getResponseHeader: (name: string) =>
-          name === "Retry-After" ? "7" : null,
-      },
+      networkError("manifestLoadError", true, 503, {
+        networkDetails: {
+          getResponseHeader: (name: string) =>
+            name === "Retry-After" ? "7" : null,
+        },
+      }),
       7,
     ],
     [
       "falls back to the default delay when Retry-After is missing",
-      "levelLoadError",
-      null,
+      networkError("levelLoadError", true, 503, { networkDetails: null }),
       HLS_CAPACITY_RETRY_FALLBACK_SEC,
     ],
-  ])("%s", async (_name, details, networkDetails, delaySec) => {
+    [
+      "leaves nonfatal level-load 503 errors with hls.js",
+      networkError("levelLoadError", false, 503),
+      null,
+    ],
+  ])("%s", async (_name, error, delaySec) => {
     const onCapacityBusy = vi.fn();
     const onError = vi.fn();
     const hls = await renderHlsPlayer({ onCapacityBusy, onError });
 
-    fail(hls, networkError(details, true, 503, { networkDetails }));
+    fail(hls, error);
 
-    expect(onCapacityBusy).toHaveBeenCalledWith(delaySec);
-    expect(onError).not.toHaveBeenCalled();
-  });
-
-  it("leaves nonfatal level-load 503 errors with hls.js", async () => {
-    const onCapacityBusy = vi.fn();
-    const onError = vi.fn();
-    const hls = await renderHlsPlayer({ onCapacityBusy, onError });
-
-    fail(hls, networkError("levelLoadError", false, 503));
-
-    expect(onCapacityBusy).not.toHaveBeenCalled();
+    expect(onCapacityBusy.mock.calls).toEqual(delaySec === null ? [] : [[delaySec]]);
     expect(onError).not.toHaveBeenCalled();
   });
 
@@ -850,15 +828,26 @@ describe("VideoPlayer hls.js error routing", () => {
     expect(onError).toHaveBeenCalledOnce();
   });
 
-  it("still routes fragment 404s to onSessionLost", async () => {
+  // The server 404s the playlist as well as the segments of a session that
+  // is gone, and hls.js reports those as manifest/level errors. A segment 500
+  // is FFmpeg dying partway through: the server replaces the failed session
+  // on the next manifest request, so a rebase keeps the film playing.
+  it.each([
+    ["a fragment 404", networkError("fragLoadError", false, 404)],
+    ["a manifestLoadError 404", networkError("manifestLoadError", true, 404)],
+    ["a levelLoadError 404", networkError("levelLoadError", true, 404)],
+    ["a fatal segment 500", networkError("fragLoadError", true, 500)],
+  ])("routes %s to onSessionLost", async (_name, error) => {
     const onSessionLost = vi.fn();
     const onCapacityBusy = vi.fn();
-    const hls = await renderHlsPlayer({ onSessionLost, onCapacityBusy });
+    const onError = vi.fn();
+    const hls = await renderHlsPlayer({ onSessionLost, onCapacityBusy, onError });
 
-    fail(hls, networkError("fragLoadError", false, 404));
+    fail(hls, error);
 
     expect(onSessionLost).toHaveBeenCalledOnce();
     expect(onCapacityBusy).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
   });
 
   const pastEnd = (sn: number) =>
@@ -933,22 +922,6 @@ describe("VideoPlayer hls.js error routing", () => {
     },
   );
 
-  // The server 404s the playlist as well as the segments of a session that
-  // is gone, and hls.js reports those as manifest/level errors.
-  it.each(["manifestLoadError", "levelLoadError"])(
-    "routes a %s 404 to onSessionLost",
-    async (details) => {
-      const onSessionLost = vi.fn();
-      const onError = vi.fn();
-      const hls = await renderHlsPlayer({ onSessionLost, onError });
-
-      fail(hls, networkError(details, true, 404));
-
-      expect(onSessionLost).toHaveBeenCalledOnce();
-      expect(onError).not.toHaveBeenCalled();
-    },
-  );
-
   // The player owns these retries: an hls.js retry of a segment 503 is another
   // 120 s long-poll, and of a manifest 503 a 15 s wait that ignores the
   // server's Retry-After.
@@ -975,9 +948,7 @@ describe("VideoPlayer hls.js error routing", () => {
       "playlistLoadPolicy",
     ]) {
       const { shouldRetry } = config[policy].default.errorRetry;
-      expect(shouldRetry(null, 0, false, { code: 503 }, true), policy).toBe(
-        false,
-      );
+      expect(shouldRetry(null, 0, false, { code: 503 }, true), policy).toBe(false);
       // A segment 500 is FFmpeg dying, which only the rebase replaces; a
       // manifest or level 500 keeps hls.js's retries, because the server
       // replaces a failed session on the next manifest request.
@@ -985,14 +956,10 @@ describe("VideoPlayer hls.js error routing", () => {
         policy !== "fragLoadPolicy",
       );
       // A reverse proxy's 502 or 504 is no answer from Igloo at all.
-      expect(shouldRetry(null, 0, false, { code: 502 }, true), policy).toBe(
-        true,
-      );
+      expect(shouldRetry(null, 0, false, { code: 502 }, true), policy).toBe(true);
       expect(shouldRetry(null, 0, true, undefined, true), policy).toBe(true);
       // Never past hls.js's own verdict, such as an exhausted budget.
-      expect(shouldRetry(null, 4, false, { code: 502 }, false), policy).toBe(
-        false,
-      );
+      expect(shouldRetry(null, 4, false, { code: 502 }, false), policy).toBe(false);
     }
   });
 
@@ -1138,19 +1105,6 @@ describe("VideoPlayer hls.js error routing", () => {
     expect(hls.startLoadCalls).toBe(0);
   });
 
-  // FFmpeg died partway through. The server replaces the failed session on
-  // the next manifest request, so a rebase keeps the film playing.
-  it("routes a fatal segment 500 to onSessionLost", async () => {
-    const onSessionLost = vi.fn();
-    const onError = vi.fn();
-    const hls = await renderHlsPlayer({ onSessionLost, onError });
-
-    fail(hls, networkError("fragLoadError", true, 500));
-
-    expect(onSessionLost).toHaveBeenCalledOnce();
-    expect(onError).not.toHaveBeenCalled();
-  });
-
   // A lost session fails every request still in flight; each must not spend
   // one attempt of the recovery budget on the same failure.
   it("reports a lost session once per hls.js instance", async () => {
@@ -1168,27 +1122,21 @@ describe("VideoPlayer hls.js error routing", () => {
 
   // Before anything buffers, currentTime reads 0, the new session's start.
   // Reporting that sent every recovery ten seconds (the resume rewind)
-  // before its target, so a recurring 404 walked the film backwards.
-  it("reports the source's start position until a fragment buffers", async () => {
-    const onSessionLost = vi.fn();
-    const hls = await renderHlsPlayer({ onSessionLost, startSec: 30 });
-
-    fail(hls, networkError("manifestLoadError", true, 404));
-
-    expect(onSessionLost).toHaveBeenCalledWith(30);
-  });
-
-  it("reports the playhead once a fragment has buffered", async () => {
+  // before its target, so a recurring 404 walked the film backwards. Once a
+  // fragment buffers it is the playhead, which jsdom never advances from 0.
+  it.each([
+    ["the source's start position until a fragment buffers", [], "manifestLoadError", true, 30],
+    ["the playhead once a fragment has buffered", ["hlsFragBuffered"], "fragLoadError", false, 0],
+  ])("reports %s", async (_name, before: string[], details, fatal, timeSec) => {
     const onSessionLost = vi.fn();
     const hls = await renderHlsPlayer({ onSessionLost, startSec: 30 });
 
     act(() => {
-      hls.trigger("hlsFragBuffered", {});
-      hls.trigger("hlsError", networkError("fragLoadError", false, 404));
+      for (const event of before) hls.trigger(event, {});
+      hls.trigger("hlsError", networkError(details, fatal, 404));
     });
 
-    // jsdom never advances the playhead, so it still reads 0.
-    expect(onSessionLost).toHaveBeenCalledWith(0);
+    expect(onSessionLost).toHaveBeenCalledWith(timeSec);
   });
 });
 
@@ -1200,6 +1148,15 @@ function manifestHeaders(headers: Record<string, string | null>) {
   };
 }
 
+function loadWithHeaders(
+  hls: FakeHlsInstance,
+  headers: Record<string, string | null>,
+) {
+  act(() => {
+    hls.trigger("hlsManifestLoaded", manifestHeaders(headers));
+  });
+}
+
 describe("VideoPlayer HLS capability and effective profile", () => {
   const hlsSrc = "/api/movies/1/hls/remux/playlist.m3u8";
 
@@ -1207,15 +1164,6 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     const result = renderPlayer({ src: hlsSrc, isHlsSource: true, ...props });
     await act(async () => {});
     return result;
-  }
-
-  function loadWithHeaders(
-    hls: FakeHlsInstance,
-    headers: Record<string, string | null>,
-  ) {
-    act(() => {
-      hls.trigger("hlsManifestLoaded", manifestHeaders(headers));
-    });
   }
 
   // A browser without Media Source Extensions must see an error, not a blank
@@ -1234,24 +1182,16 @@ describe("VideoPlayer HLS capability and effective profile", () => {
   // A remux request that fails the server's safety gate is still served from
   // the /hls/remux/ path, so only the response header can report what
   // actually ran.
-  it("reports the effective profile from the manifest response header", async () => {
+  it.each([
+    ["reports the effective profile from the manifest response header", "2160p_16mbps"],
+    ["stays quiet when the manifest response has no effective-profile header", null],
+  ])("%s", async (_name, profile) => {
     const onEffectiveProfile = vi.fn();
     await renderHls({ onEffectiveProfile });
 
-    loadWithHeaders(fakeHlsInstances[0], {
-      "X-Igloo-Effective-Profile": "2160p_16mbps",
-    });
+    loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Effective-Profile": profile });
 
-    expect(onEffectiveProfile).toHaveBeenCalledWith("2160p_16mbps");
-  });
-
-  it("stays quiet when the manifest response has no effective-profile header", async () => {
-    const onEffectiveProfile = vi.fn();
-    await renderHls({ onEffectiveProfile });
-
-    loadWithHeaders(fakeHlsInstances[0], {});
-
-    expect(onEffectiveProfile).not.toHaveBeenCalled();
+    expect(onEffectiveProfile.mock.calls).toEqual(profile === null ? [] : [[profile]]);
   });
 
   it.each([
@@ -1362,13 +1302,7 @@ describe("VideoPlayer HLS capability and effective profile", () => {
         );
       const parsed = () => hls.trigger("hlsManifestParsed", {});
       act(() => {
-        if (parsedFirst) {
-          parsed();
-          loaded();
-        } else {
-          loaded();
-          parsed();
-        }
+        for (const step of parsedFirst ? [parsed, loaded] : [loaded, parsed]) step();
       });
       await act(async () => {});
 
@@ -1452,31 +1386,18 @@ describe("VideoPlayer native HLS network error", () => {
   }
 
   // The native engine reports an evicted session's segment 404 only as a
-  // network error.
-  it("rebases at the playhead instead of failing", async () => {
+  // network error. `rebaseAt: null` is an error report instead.
+  it.each([
+    ["rebases at the playhead instead of failing", 2, { readyState: 4, currentTime: 95 }, 95],
+    ["rebases at the source start when nothing has loaded", 2, { readyState: 0, currentTime: 0 }, 30],
+    ["still reports a decode error", 3, { readyState: 4, currentTime: 95 }, null],
+  ])("%s", async (_name, code, state, rebaseAt) => {
     const { video, onError, onSessionLost } = await renderNativeHls();
 
-    failMedia(video, 2, { readyState: 4, currentTime: 95 });
+    failMedia(video, code, state);
 
-    expect(onSessionLost).toHaveBeenCalledExactlyOnceWith(95);
-    expect(onError).not.toHaveBeenCalled();
-  });
-
-  it("rebases at the source start when nothing has loaded", async () => {
-    const { video, onSessionLost } = await renderNativeHls();
-
-    failMedia(video, 2, { readyState: 0, currentTime: 0 });
-
-    expect(onSessionLost).toHaveBeenCalledExactlyOnceWith(30);
-  });
-
-  it("still reports a decode error", async () => {
-    const { video, onError, onSessionLost } = await renderNativeHls();
-
-    failMedia(video, 3, { readyState: 4, currentTime: 95 });
-
-    expect(onError).toHaveBeenCalledOnce();
-    expect(onSessionLost).not.toHaveBeenCalled();
+    expect(onSessionLost.mock.calls).toEqual(rebaseAt === null ? [] : [[rebaseAt]]);
+    expect(onError).toHaveBeenCalledTimes(rebaseAt === null ? 1 : 0);
   });
 
   it("leaves a direct-play network error to the error report", () => {
@@ -1565,21 +1486,10 @@ describe("VideoPlayer native HLS manifest preflight", () => {
   });
 
   it("aborts a stale preflight and never assigns its obsolete source", async () => {
-    let resolveFirst!: (response: Response) => void;
-    let resolveSecond!: (response: Response) => void;
+    const first = deferredResponse();
+    const second = deferredResponse();
     const fetchMock = stubNativeFetch(
-      vi
-        .fn()
-        .mockReturnValueOnce(
-          new Promise<Response>((resolve) => {
-            resolveFirst = resolve;
-          }),
-        )
-        .mockReturnValueOnce(
-          new Promise<Response>((resolve) => {
-            resolveSecond = resolve;
-          }),
-        ),
+      vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
     );
     const { videoRef, rerender } = renderPlayer({
       ...nativeHls,
@@ -1598,8 +1508,8 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     expect(firstSignal.aborted).toBe(true);
 
     await act(async () => {
-      resolveFirst(nativeManifestResponse(200).response);
-      resolveSecond(nativeManifestResponse(200).response);
+      first.resolve(nativeManifestResponse(200).response);
+      second.resolve(nativeManifestResponse(200).response);
     });
     await waitFor(() => {
       expect(videoRef.current).toHaveAttribute("src", secondSrc);
@@ -1763,12 +1673,7 @@ describe("VideoPlayer title time", () => {
     const onTimeUpdate = vi.fn();
     const { video } = await renderSessionPlayer({ onTimeUpdate });
 
-    act(() => {
-      fakeHlsInstances[0].trigger(
-        "hlsManifestLoaded",
-        manifestHeaders({ "X-Igloo-Actual-Start": "981" }),
-      );
-    });
+    loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Actual-Start": "981" });
     playTo(video, 19);
 
     expect(onTimeUpdate).toHaveBeenLastCalledWith(1000, true);
@@ -1795,24 +1700,7 @@ describe("VideoPlayer title time", () => {
       hls.trigger("hlsFragBuffered", {});
     });
     setPlayhead(video, 50);
-    act(() => {
-      hls.trigger("hlsError", {
-        type: "mediaError",
-        details: "bufferAppendError",
-        fatal: true,
-      });
-      hls.trigger("hlsError", {
-        type: "mediaError",
-        details: "bufferAppendError",
-        fatal: true,
-      });
-      hls.trigger("hlsError", {
-        type: "networkError",
-        details: "fragLoadError",
-        fatal: false,
-        response: { code: 404 },
-      });
-    });
+    fail(hls, MEDIA_ERROR, MEDIA_ERROR, networkError("fragLoadError", false, 404));
 
     expect(onDecodeFailure).toHaveBeenCalledWith({ timeSec: 1040, playing: false });
     expect(onSessionLost).toHaveBeenCalledWith(1040);
@@ -1820,12 +1708,7 @@ describe("VideoPlayer title time", () => {
 
   it("judges a seek before the session against the measured start", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
-    act(() => {
-      fakeHlsInstances[0].trigger(
-        "hlsManifestLoaded",
-        manifestHeaders({ "X-Igloo-Actual-Start": "981" }),
-      );
-    });
+    loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Actual-Start": "981" });
 
     seek(985);
     expect(video.currentTime).toBe(4);
@@ -2178,17 +2061,7 @@ describe("VideoPlayer held seek and its stream window", () => {
   it("drops a seek held when the stream switches mode", async () => {
     const { decisions, rerender, hold } = await renderHarness();
     hold(4000);
-    const hls = fakeHlsInstances[0];
-    const mediaError = {
-      type: "mediaError",
-      details: "bufferAppendError",
-      fatal: true,
-    };
-
-    act(() => {
-      hls.trigger("hlsError", mediaError);
-      hls.trigger("hlsError", mediaError);
-    });
+    fail(fakeHlsInstances[0], MEDIA_ERROR, MEDIA_ERROR);
     rerender({
       windowKey: "movie:1:1080p_8mbps:0:uuid:990",
       src: sessionSrc.replace("1080p_8mbps", "1080p_8mbps&switched=1"),

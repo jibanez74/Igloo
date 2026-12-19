@@ -2,10 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CONTENT_FADE_TRANSITION_MS,
   LIBRARY_MOVIE_DETAILS_KEY,
-  MOTION_SECTION_ENTER_CLASS,
-  MOTION_SECTION_ENTER_DELAYED_CLASS,
   MOVIES_PER_PAGE,
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
@@ -19,8 +16,9 @@ import {
   type StubApiRoute,
 } from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
-import { restoreMatchMedia, setReducedMotionPreference, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
+import { restoreMatchMedia, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
+import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { renderRoute } from "../helpers/render-route";
 
 const toastMocks = vi.hoisted(() => ({
@@ -209,56 +207,17 @@ describe("movies route tab transitions", () => {
       expect(screen.getByRole("button", { name: "Liked movies" })).toBeInTheDocument();
     });
   });
-
-  it("switches tabs without waiting when reduced motion is enabled", async () => {
-    setReducedMotionPreference(true);
-    const user = userEvent.setup();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
-
-    await renderMoviesRoute("/movies/");
-
-    expect(screen.getByText("Arrival")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Genres" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Action/i })).toBeInTheDocument();
-    });
-    expect(
-      setTimeoutSpy.mock.calls.some(([, delay]) => delay === CONTENT_FADE_TRANSITION_MS),
-    ).toBe(false);
-  });
 });
 
-describe("movies route section motion", () => {
-  it("applies section entrance contracts without changing tab panel fade behavior", async () => {
-    await renderMoviesRoute("/movies/");
-
-    const heading = await screen.findByRole("heading", {
-      name: "Movie Library",
-    });
-    const stats = screen.getByRole("region", {
-      name: "Library statistics: 42 movies",
-    });
-    const tabsRoot = screen.getByRole("tablist").closest('[data-slot="tabs"]');
-
-    expect(heading.closest("header")?.className).toContain(
-      MOTION_SECTION_ENTER_CLASS,
-    );
-    // The counts and the More menu sit in the header's own row, so they
-    // arrive with the title and not as a row of their own after it.
-    expect(stats.closest("header")).toBe(heading.closest("header"));
-    expect(
-      within(heading.closest("header")!).getByRole("button", {
-        name: "More options",
-      }),
-    ).toBeInTheDocument();
-    expect(tabsRoot?.className).toContain(MOTION_SECTION_ENTER_DELAYED_CLASS);
-    expect(
-      screen.getByRole("tabpanel", { name: "All Movies" }).firstElementChild
-        ?.className,
-    ).toContain(MOTION_SECTION_ENTER_CLASS);
-  });
+describeLibraryRouteMotion({
+  name: "movies",
+  render: () => renderMoviesRoute("/movies/"),
+  heading: "Movie Library",
+  stats: "Library statistics: 42 movies",
+  firstTab: "All Movies",
+  firstTabText: "Arrival",
+  otherTab: "Genres",
+  otherTabContent: () => screen.getByRole("button", { name: /Action/i }),
 });
 
 describe("movies route library refresh", () => {

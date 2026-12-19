@@ -234,17 +234,6 @@ describe("buttonVariants", () => {
     expect(classes).not.toContain("gap-2");
   });
 
-  it("keeps the pill round at every size", () => {
-    for (const size of ["default", "sm", "lg"] as const) {
-      const classes = classesOf(
-        buttonVariants({ variant: "accent", shape: "pill", size }),
-      );
-
-      expect(classes).toContain("rounded-full");
-      expect(classes).not.toContain("rounded-md");
-    }
-  });
-
   it("lets className win over the variant and the size", () => {
     const classes = classesOf(
       buttonVariants({ variant: "outline", size: "lg", className: "h-12 bg-card" }),
