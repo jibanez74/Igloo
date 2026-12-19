@@ -329,7 +329,7 @@ export default defineConfig([
 
   // Unit tests: the promise rules catch an assertion that never runs; the
   // rest of the type-checked preset mostly flags vi mocks. expect-expect
-  // also counts the expect* helpers, which assert inside.
+  // also counts the tests' own assertion helpers, by exact name.
   {
     files: ["src/test/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks, vitest },
@@ -349,16 +349,27 @@ export default defineConfig([
       ],
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
       "react-hooks/rules-of-hooks": "error",
-      "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expect*", "assert*"] }],
+      "vitest/expect-expect": [
+        "error",
+        {
+          assertFunctionNames: [
+            "expect",
+            "expectTypeOf",
+            "expectButtonTransition",
+            "expectChromeButtons",
+            "expectCounterAt",
+            "expectNoAnnouncement",
+            "expectNoClass",
+            "expectNoPlayer",
+            "expectRefetchedBeforeReload",
+            "expectStaggerReplay",
+            "expectThreeStageStagger",
+            "expectTokens",
+          ],
+        },
+      ],
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
     },
-  },
-
-  // Each probe is an it.fails whose failure is the setup file's own
-  // end-of-test check, so the body asserts nothing.
-  {
-    files: ["src/test/shared/setup-guards.test.ts"],
-    rules: { "vitest/expect-expect": "off" },
   },
 
   {
