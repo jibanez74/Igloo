@@ -451,7 +451,7 @@ describe("movie play route trailer pre-roll", () => {
     focusManager.setFocused(undefined);
 
     // A refetch would draw a new random queue under the trailer playing.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await act(async () => {});
     expect(
       requestsTo(fetchMock, `/api/movies/${MOVIE_ID}/preroll`),
     ).toHaveLength(1);
@@ -1164,7 +1164,7 @@ describe("movie play route Try again after a playback failure", () => {
     });
 
     // Let a late navigation land if there were one.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => {});
     expect(router.state.location.pathname).toBe("/movies");
     expect(searchOf(router).start).toBeUndefined();
   });
@@ -1194,7 +1194,7 @@ describe("movie play route Try again after a playback failure", () => {
       await moved;
     });
 
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    await act(async () => {});
     expect(searchOf(router).start).toBe(1200);
   });
 
