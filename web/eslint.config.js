@@ -353,6 +353,8 @@ export default defineConfig([
         "error",
         {
           assertFunctionNames: [
+            "assert",
+            "assertType",
             "expect",
             "expectTypeOf",
             "expectButtonTransition",
