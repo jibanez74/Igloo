@@ -415,18 +415,20 @@ describe("extend", () => {
     expect(title()).toBe("Song 1");
   });
 
-  // With the first track playing, [2, 3, 4] rotates to [3, 4, 2] when asked.
+  // One track is appended to a queue of `queued`; with the reshuffle asked
+  // for, [2, 3, 4] rotates to [3, 4, 2].
   it.each([
-    ["reshuffles everything after the first track", true, [3, 4, 2]],
-    ["appends in order when no reshuffle was asked for", false, [2, 3, 4]],
-  ])("%s while the first is playing", (_how, reshuffleTail, ahead) => {
+    ["appends to the queue it was given", 2, undefined, [2, 3]],
+    ["reshuffles everything after the first track", 3, { reshuffleTail: true }, [3, 4, 2]],
+    ["appends in order when no reshuffle was asked for", 3, undefined, [2, 3, 4]],
+  ])("%s while the first is playing", (_how, queued, options, ahead) => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { queue, titlesAhead } = makeQueue();
-    const queueId = opened(queue.start(songs(1, 3)));
+    const queueId = opened(queue.start(songs(1, queued)));
 
-    queue.extend(queueId, songs(4, 1), { reshuffleTail });
+    queue.extend(queueId, songs(queued + 1, 1), options);
 
-    expect(queue.getView()).toMatchObject({ position: 1, total: 4 });
+    expect(queue.getView()).toMatchObject({ position: 1, total: queued + 1 });
     expect(titlesAhead()).toEqual(ahead.map(id => `Song ${id}`));
   });
 });
@@ -666,10 +668,10 @@ describe("an endless shuffle queue", () => {
   // to the append is tried, so the test does not depend on how many there are.
   describe.each([0, 1, 2, 3, 4])("%d turns after a refill is answered", turns => {
     it.each([
-      ["a new start", (queue: Queue) => void queue.start(songs(201, 1)), 1],
-      ["Stop", (queue: Queue) => queue.stop(), 0],
-    ])("%s does not receive its tracks", async (_label, replace, total) => {
-      const { queue, getShuffleTracks, settle } = makeQueue();
+      ["a new start", (queue: Queue) => void queue.start(songs(201, 3)), { position: 1, total: 3 }, "Song 201"],
+      ["Stop", (queue: Queue) => queue.stop(), { position: 0, total: 0 }, null],
+    ])("%s does not receive its tracks", async (_label, replace, view, current) => {
+      const { queue, title, getShuffleTracks, settle } = makeQueue();
       getShuffleTracks.mockResolvedValueOnce(shufflePage(range(1, BATCH_SIZE)));
       const held = holdEveryCall(getShuffleTracks);
 
@@ -683,7 +685,10 @@ describe("an endless shuffle queue", () => {
       if (!appended) replace(queue);
       await settle();
 
-      expect(queue.getView().total).toBe(appended ? 2 * BATCH_SIZE : total);
+      expect(queue.getView()).toMatchObject(
+        appended ? { position: 2, total: 2 * BATCH_SIZE } : view,
+      );
+      expect(title()).toBe(appended ? "Song 2" : current);
     });
   });
 
@@ -969,28 +974,39 @@ describe("a queue started from a row of the library's track list", () => {
 // must not bring the player back, announce anything or reach the caller's
 // catch.
 describe("a pending Shuffle all / Play all", () => {
+  // Holds the mode's own endpoint; `land` answers its first call.
+  type QueueMocks = ReturnType<typeof makeQueue>;
+  const holdShuffle =
+    (page: Awaited<ReturnType<MusicQueueDeps["getShuffleTracks"]>>) => (mocks: QueueMocks) => {
+      const held = holdEveryCall(mocks.getShuffleTracks);
+      return { held, land: () => held[0].resolve(page) };
+    };
+  const holdPlayAll =
+    (page: Awaited<ReturnType<MusicQueueDeps["getTracksPaginated"]>>) => (mocks: QueueMocks) => {
+      const held = holdEveryCall(mocks.getTracksPaginated);
+      return { held, land: () => held[0].resolve(page) };
+    };
+
   it.each([
-    ["shuffle", "success", shufflePage(range(1, BATCH_SIZE))],
-    ["shuffle", "empty", shufflePage([])],
-    ["shuffle", "error", apiFailure("Shuffle failed", 500)],
-    ["playAll", "success", playAllPage(range(1, BATCH_SIZE), BATCH_SIZE)],
-    ["playAll", "empty", playAllPage([], 0)],
-    ["playAll", "error", apiFailure("Tracks failed", 500)],
-  ] as const)("drops a %s %s that lands after Stop", async (mode, _label, response) => {
-    const { queue, getShuffleTracks, getTracksPaginated, onStart, onEmptyLibrary } = makeQueue();
-    let land = () => {};
-    const firstPage = new Promise(resolve => {
-      land = () => resolve(response);
-    });
-    getShuffleTracks.mockReturnValue(firstPage as ReturnType<typeof getShuffleTracks>);
-    getTracksPaginated.mockReturnValue(firstPage as ReturnType<typeof getTracksPaginated>);
+    ["shuffle", "success", holdShuffle(shufflePage(range(1, BATCH_SIZE)))],
+    ["shuffle", "empty", holdShuffle(shufflePage([]))],
+    ["shuffle", "error", holdShuffle(apiFailure("Shuffle failed", 500))],
+    ["playAll", "success", holdPlayAll(playAllPage(range(1, BATCH_SIZE), BATCH_SIZE))],
+    ["playAll", "empty", holdPlayAll(playAllPage([], 0))],
+    ["playAll", "error", holdPlayAll(apiFailure("Tracks failed", 500))],
+  ] as const)("drops a %s %s that lands after Stop", async (mode, _label, hold) => {
+    const mocks = makeQueue();
+    const { queue, getShuffleTracks, getTracksPaginated, onStart, onEmptyLibrary } = mocks;
+    const { held, land } = hold(mocks);
 
     const start = queue.startEndless(mode);
+    // The first page is already asked for when the listener presses Stop.
+    expect(held).toHaveLength(1);
     queue.stop();
     land();
 
     await expect(start).resolves.toBeUndefined();
-    expect(mode === "shuffle" ? getShuffleTracks : getTracksPaginated).toHaveBeenCalledOnce();
+    expect(getShuffleTracks.mock.calls.length + getTracksPaginated.mock.calls.length).toBe(1);
     expect(queue.getView().current).toBeNull();
     expect(onStart).not.toHaveBeenCalled();
     expect(onEmptyLibrary).not.toHaveBeenCalled();
@@ -1223,16 +1239,16 @@ describe("refreshArtwork", () => {
 describe("a queue whose last track ended", () => {
   // A reshuffled tail [3, 4] rotates to [4, 3].
   it.each([
-    ["the appended tracks", false, "Song 3"],
-    ["a reshuffled tail", true, "Song 4"],
-  ])("plays on into %s, from its first track", (_tail, reshuffleTail, next) => {
+    ["the appended tracks", undefined, "Song 3"],
+    ["a reshuffled tail", { reshuffleTail: true }, "Song 4"],
+  ])("plays on into %s, from its first track", (_tail, options, next) => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { queue, title } = makeQueue();
     const queueId = opened(queue.start(songs(1, 2)));
     queue.step(1);
 
     queue.waitForNext();
-    queue.extend(queueId, songs(3, 2), { reshuffleTail });
+    queue.extend(queueId, songs(3, 2), options);
 
     expect(title()).toBe(next);
     expect(queue.getView()).toMatchObject({ position: 3, total: 4 });

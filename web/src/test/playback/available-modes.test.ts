@@ -101,14 +101,11 @@ describe("direct-play audio ambiguity gate", () => {
     expect(ids).toContain("remux");
   });
 
-  it("keeps direct play for multiple streams when stream 0 is the single default", () => {
-    const ids = modesFor({
-      audioStreams: [
-        aacAudio({ is_default: true }),
-        aacAudio({ is_default: false }),
-      ],
-    });
-    expect(ids).toContain("direct");
+  it.each([
+    ["stream 0 is the single default", [aacAudio({ is_default: true }), aacAudio({ is_default: false })]],
+    ["no stream has a default flag", [aacAudio(), aacAudio(), aacAudio()]],
+  ])("keeps direct play for multiple streams when %s", (_case, audioStreams) => {
+    expect(modesFor({ audioStreams })).toContain("direct");
   });
 });
 
@@ -293,9 +290,12 @@ describe("getAvailableModes canPlayType gate", () => {
     expect(ids).toContain("remux");
   });
 
-  it("never lets the probe widen eligibility past the static rules", () => {
+  it.each([
+    ["the container", { mimeType: "video/x-matroska" }],
+    ["the video rules (10-bit H.264 in MP4)", { video: h264Video({ bit_depth: { Int64: 10, Valid: true } }) }],
+  ])("never lets the probe widen eligibility past %s", (_rule, overrides) => {
     const canPlay = vi.fn().mockReturnValue("probably");
-    const ids = modesFor({ mimeType: "video/x-matroska", ...withProbe(canPlay) });
+    const ids = modesFor({ ...overrides, ...withProbe(canPlay) });
     expect(ids).not.toContain("direct");
     expect(canPlay).not.toHaveBeenCalled();
   });

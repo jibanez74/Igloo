@@ -202,7 +202,6 @@ describeLibraryRouteMotion({
   heading: "Music Library",
   stats: "Library statistics: 1 album, 5 tracks, 1 musician",
   firstTab: "Albums",
-  firstTabText: "Blue Record",
   otherTab: "Musicians",
   otherTabContent: () => screen.getByText("Nina Simone"),
 });

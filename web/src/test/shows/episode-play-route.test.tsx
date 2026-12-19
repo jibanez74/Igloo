@@ -70,7 +70,22 @@ const technicalDetails = {
     mime_type: "video/mp4",
     duration: nullableFloat64(2700),
   },
-  video_streams: [onFile(videoStream({ field_order: nullableString("progressive") }))],
+  video_streams: [
+    onFile(
+      videoStream({
+        codec_profile: nullableString("High"),
+        bit_rate: 6_000_000,
+        frame_rate: 23.976,
+        avg_frame_rate: nullableString("24000/1001"),
+        color_range: nullableString("tv"),
+        color_space: nullableString("bt709"),
+        color_primaries: nullableString("bt709"),
+        color_transfer: nullableString("bt709"),
+        field_order: nullableString("progressive"),
+        language: nullableString("eng"),
+      }),
+    ),
+  ],
   audio_streams: [onFile(audioStream({ id: 2, is_default: true }))],
   subtitles: [],
   chapters: [],

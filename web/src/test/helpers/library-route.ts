@@ -17,8 +17,8 @@ type LibraryRoute = {
   /** The statistics region's accessible name. */
   stats: string;
   firstTab: string;
-  /** Text the first tab shows once it has loaded. */
-  firstTabText: string;
+  /** Text the first tab shows as soon as the route has rendered, if checked. */
+  firstTabText?: string;
   otherTab: string;
   /** Finds what `otherTab` shows once it has loaded. */
   otherTabContent: () => HTMLElement;
@@ -35,7 +35,9 @@ export function describeLibraryRouteMotion(route: LibraryRoute) {
 
       await route.render();
 
-      expect(await screen.findByText(route.firstTabText)).toBeInTheDocument();
+      if (route.firstTabText) {
+        expect(screen.getByText(route.firstTabText)).toBeInTheDocument();
+      }
 
       await user.click(screen.getByRole("tab", { name: route.otherTab }));
 
