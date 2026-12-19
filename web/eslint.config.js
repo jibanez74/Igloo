@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import vitest from "@vitest/eslint-plugin";
 import { plugin as shadcn } from "@shadcn/lint";
 import betterTailwindcss from "eslint-plugin-better-tailwindcss";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -327,10 +328,11 @@ export default defineConfig([
   },
 
   // Unit tests: the promise rules catch an assertion that never runs; the
-  // rest of the type-checked preset mostly flags vi mocks.
+  // rest of the type-checked preset mostly flags vi mocks. expect-expect
+  // also counts the expect* helpers, which assert inside.
   {
     files: ["src/test/**/*.{ts,tsx}"],
-    plugins: { "react-hooks": reactHooks },
+    plugins: { "react-hooks": reactHooks, vitest },
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -347,7 +349,16 @@ export default defineConfig([
       ],
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
       "react-hooks/rules-of-hooks": "error",
+      "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expect*", "assert*"] }],
+      "vitest/valid-expect": ["error", { maxArgs: 2 }],
     },
+  },
+
+  // Each probe is an it.fails whose failure is the setup file's own
+  // end-of-test check, so the body asserts nothing.
+  {
+    files: ["src/test/shared/setup-guards.test.ts"],
+    rules: { "vitest/expect-expect": "off" },
   },
 
   {
