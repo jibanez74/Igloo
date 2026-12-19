@@ -208,15 +208,15 @@ describe("a pending Shuffle all when the session ends", () => {
 
 describe("the shell's auth check", () => {
   it.each([
-    ["the server is unreachable", "offline"],
-    ["the server fails", "server-error"],
+    ["the server is unreachable", "offline", ["apiRequest failed: /api/auth/user"]],
+    ["the server fails", "server-error", []],
   ] as const)(
     "shows a load error with Try again, not the login page, when %s",
-    async (_name, failure) => {
-      // React logs the guard's failure as its error boundary catches it; the
-      // router (and apiRequest, offline) warn about the same failure.
+    async (_name, failure, apiWarnings) => {
+      // React logs the guard's failure once as its error boundary catches it,
+      // and the router warns about the same failure.
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const server = mockServer(failure);
       const user = userEvent.setup();
       const { view } = renderShell();
@@ -225,12 +225,20 @@ describe("the shell's auth check", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "Couldn’t load Igloo.",
       );
-      expect(error.mock.calls.flat()).toContainEqual(
+      expect(error).toHaveBeenCalledOnce();
+      expect(error.mock.calls[0]).toContainEqual(
         expect.objectContaining({ name: "ApiFailureError" }),
       );
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        ...apiWarnings,
+        "Warning: Error in route match: /_auth/",
+      ]);
       expect(screen.getByRole("heading", { level: 1, name: "Igloo" })).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/");
 
+      // The retry must succeed without logging anything.
+      error.mockRestore();
+      warn.mockRestore();
       server.auth = "user";
       await user.click(screen.getByRole("button", { name: "Try again" }));
 

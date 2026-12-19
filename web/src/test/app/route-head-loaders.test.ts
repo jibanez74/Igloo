@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   movieDetailsQueryOpts,
   playlistDetailsQueryOpts,
@@ -85,17 +85,6 @@ async function headAfterLoad(
 }
 
 describe("route loaders feed their head", () => {
-  beforeEach(() => {
-    // The music playlist loader starts these without waiting on them.
-    stubApi(
-      {
-        "GET /api/music/playlists/7/tracks": () => new Promise(() => {}),
-        "GET /api/music/tracks/liked-ids": () => new Promise(() => {}),
-      },
-      { user: null },
-    );
-  });
-
   const playlistKey = playlistDetailsQueryOpts(7).queryKey;
   const playlist = {
     error: false,
@@ -106,7 +95,18 @@ describe("route loaders feed their head", () => {
     },
   };
 
+  // The music playlist loader starts these without waiting on them.
+  const holdPlaylistPrefetches = () =>
+    stubApi(
+      {
+        "GET /api/music/playlists/7/tracks": () => new Promise(() => {}),
+        "GET /api/music/tracks/liked-ids": () => new Promise(() => {}),
+      },
+      { user: null },
+    );
+
   it("titles and describes a music playlist from its details", async () => {
+    holdPlaylistPrefetches();
     expect(
       await headAfterLoad(MusicPlaylistRoute, [[playlistKey, playlist]], {
         params: { id: "7" },
@@ -124,6 +124,7 @@ describe("route loaders feed their head", () => {
   });
 
   it("titles a music playlist generically when its details failed", async () => {
+    holdPlaylistPrefetches();
     expect(
       await headAfterLoad(MusicPlaylistRoute, [[playlistKey, FAILURE]], {
         params: { id: "7" },

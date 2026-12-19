@@ -14,25 +14,31 @@ configure({ asyncUtilTimeout: 10000 });
 // warnings, and apiRequest's warning for a request nothing answered, would
 // otherwise only print. A test that expects one silences it with
 // vi.spyOn(console, …).mockImplementation and asserts on that spy.
-const consoleCalls: string[] = [];
+const violations: string[] = [];
 for (const level of ["error", "warn"] as const) {
-  const print = console[level];
   console[level] = (...args: unknown[]) => {
-    consoleCalls.push(`console.${level}: ${format(...args)}`);
-    print(...args);
+    violations.push(`console.${level}: ${format(...args)}`);
   };
 }
 
-// jsdom's own fetch can reach nothing, so a request no stub answers only shows
-// up as a network-error envelope. Until a test stubs fetch (stubApi), it
-// fails the test instead; vitest unstubs globals before each test.
-const unstubbedRequests: string[] = [];
+// jsdom's own fetch can reach nothing, so a request no stub answers would only
+// show up as a network-error envelope; it fails the test instead. Assigned,
+// not stubbed: vitest's unstub after each test restores this baseline.
+globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = input instanceof Request ? input.url : String(input);
+  violations.push(`request no fetch stub answered: ${init?.method ?? "GET"} ${url}`);
+  return Promise.reject(new TypeError("fetch is not stubbed in this test"));
+};
+
+function failOnViolations(when: string) {
+  const found = violations.splice(0);
+  if (found.length > 0) throw new Error(`${when}:\n${found.join("\n\n")}`);
+}
+
+// Output that lands after a test's own check (an onTestFinished callback, a
+// late promise) fails the next test, saying where it came from.
 beforeEach(() => {
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    unstubbedRequests.push(`${init?.method ?? "GET"} ${url}`);
-    return Promise.reject(new TypeError("fetch is not stubbed in this test"));
-  });
+  failOnViolations("After the previous test finished");
 });
 
 // Runs after each file's own afterEach hooks.
@@ -42,15 +48,7 @@ afterEach(() => {
   vi.clearAllMocks();
   // The music player keeps its volume here, so a mute must not outlive its test.
   window.localStorage.clear();
-
-  const requests = unstubbedRequests.splice(0);
-  const calls = consoleCalls.splice(0);
-  if (requests.length > 0) {
-    throw new Error(`Requests no fetch stub answered:\n${requests.join("\n")}`);
-  }
-  if (calls.length > 0) {
-    throw new Error(`Unexpected console output:\n${calls.join("\n\n")}`);
-  }
+  failOnViolations("During this test");
 });
 
 // A timer still pending when a file ends must not fire after vitest has
@@ -58,6 +56,7 @@ afterEach(() => {
 const timers = trackTimers();
 afterAll(() => {
   timers.clearLeftovers();
+  failOnViolations("After the file's last test finished");
 });
 
 // jsdom implements none of the following, so each is a stub rather than a
