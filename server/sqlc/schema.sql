@@ -296,7 +296,7 @@ CREATE TABLE IF NOT EXISTS music_genre_identity (
 );
 
 -- mb_recording_id, isrc and label are written but not read yet: kept for
--- recording-level lookups (docs/known-issues.md). path_dependent: the name or
+-- recording-level lookups (issue #393). path_dependent: the name or
 -- folders can give the title, album, artist or track number, or gave the disc
 -- number; a move resolves the file again (ForgetTrackFingerprintHash).
 CREATE TABLE IF NOT EXISTS music_track_metadata (
