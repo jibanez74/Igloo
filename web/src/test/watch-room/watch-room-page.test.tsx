@@ -990,19 +990,26 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("closes the socket intentionally on unmount without scheduling a reconnect", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { unmount } = renderRoomPage(guestRoom());
     const socket = await waitForSocket();
+    // Only the timers the socket's close handlers start: unmounting also
+    // starts React Query's cache timers.
+    const closeSocket = socket.close.bind(socket);
+    let reconnectSchedules: unknown[] = [];
+    socket.close = () => {
+      const setTimeoutSpy = vi.spyOn(window, "setTimeout");
+      closeSocket();
+      reconnectSchedules = setTimeoutSpy.mock.calls.filter(
+        ([, timeout]) => typeof timeout === "number" && timeout >= 1000,
+      );
+      setTimeoutSpy.mockRestore();
+    };
 
     unmount();
-    expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
 
-    // Past the longest reconnect backoff (16 s).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(20_000);
-    });
+    expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(reconnectSchedules).toHaveLength(0);
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(joinWatchRoomMock).toHaveBeenCalledOnce();
   });
 
   it("redirects invited members gracefully when the room_deleted event arrives", async () => {
@@ -1023,10 +1030,6 @@ describe("WatchRoomPageContent", () => {
 
   it("drops the closed room from this viewer's cache when room_deleted arrives", async () => {
     const { queryClient } = renderRoomPage(guestRoom());
-    queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
-      error: false,
-      data: { room: guestRoom() },
-    });
     queryClient.setQueryData([WATCH_ROOMS_KEY], {
       error: false,
       data: { rooms: [{ id: 7 }, { id: 8 }] },
@@ -1083,13 +1086,23 @@ describe("WatchRoomPageContent", () => {
   it("keeps reconnecting when joining the room throws", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     joinWatchRoomMock.mockRejectedValueOnce(new Error("Network offline"));
-    renderRoomPage(guestRoom());
+    const { queryClient } = renderRoomPage(guestRoom());
 
     expect(
       await screen.findByText(/reconnecting: your changes won't reach the room/i),
     ).toBeInTheDocument();
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // A refetched room during the wait must not cut the backoff short.
+    act(() => {
+      queryClient.setQueryData(
+        [WATCH_ROOM_KEY, 7],
+        roomEnvelope(buildRoom({ is_owner: false, movie_title: "Arrival (Remastered)" })),
+      );
+    });
+    await screen.findByText(/arrival \(remastered\)/i);
+    expect(joinWatchRoomMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
@@ -1399,7 +1412,7 @@ describe("WatchRoomPageContent", () => {
   it("hands the player the room's subtitle track once the movie's streams load", async () => {
     const details = deferred<Response>();
     stubApi({ "/api/movies/22/technical-details": () => details.promise }, { user: null });
-    renderRoomPage(buildRoom({ is_owner: false, subtitle_track: 0 }));
+    renderRoomPage(buildRoom({ is_owner: false, subtitle_track: 1 }));
     await waitForSocketAndVideo();
     expect(lastVideoPlayerProps.current?.subtitleTrack).toBeNull();
 
@@ -1417,7 +1430,10 @@ describe("WatchRoomPageContent", () => {
           },
           video_streams: [videoStream()],
           audio_streams: [audioStream()],
-          subtitles: [subtitleStream({ language: nullableString("spa") })],
+          subtitles: [
+            subtitleStream(),
+            subtitleStream({ id: 2, stream_index: 3, language: nullableString("spa") }),
+          ],
           chapters: [],
         },
       }),
@@ -1425,7 +1441,7 @@ describe("WatchRoomPageContent", () => {
 
     await waitFor(() => {
       expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({
-        url: "/api/movies/22/subtitles/0/web.vtt",
+        url: "/api/movies/22/subtitles/1/web.vtt",
         srclang: "es",
       });
     });
@@ -2024,10 +2040,6 @@ describe("WatchRoomPageContent", () => {
 
     it("writes members_changed into the room and the rooms list", async () => {
       const { queryClient, socket } = await openRoom();
-      queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
-        error: false,
-        data: { room: guestRoom() },
-      });
       queryClient.setQueryData([WATCH_ROOMS_KEY], {
         error: false,
         data: { rooms: [{ id: 7, members: [] }, { id: 8, members: [] }] },
@@ -2054,10 +2066,6 @@ describe("WatchRoomPageContent", () => {
 
     it("leaves and forgets the room when room_access_revoked arrives", async () => {
       const { queryClient, socket } = await openRoom();
-      queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
-        error: false,
-        data: { room: guestRoom() },
-      });
 
       await act(async () => {
         socket.emitMessage({ type: "room_access_revoked", room_id: 7 });
@@ -2136,10 +2144,6 @@ describe("WatchRoomPageContent", () => {
         data: { room: buildRoom({ is_owner: false, members }) },
       });
       const { queryClient, socket } = await openRoom();
-      queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
-        error: false,
-        data: { room: guestRoom() },
-      });
       expect(getWatchRoomMock).not.toHaveBeenCalled();
 
       await dropAndReconnect(socket);
