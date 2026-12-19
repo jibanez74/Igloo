@@ -159,7 +159,8 @@ type ApiRequestOptions = Parameters<ApiModule["apiRequest"]>[1];
 
 /**
  * A `vi.mock("@/lib/api")` module whose `apiRequest` answers each endpoint in
- * `routes` from its route and hands any other endpoint to the real one. Only
+ * `routes` from its route and hands any other endpoint to the real one, which
+ * fails the test unless a fetch stub (stubApi) answers it. Only
  * direct `apiRequest` callers (the query factories) are routed: getPage,
  * getOffsetPage, getTracksPaginated and getWatchRoom call api.ts's own
  * binding, which routes never see.

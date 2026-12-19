@@ -1,5 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlaybackSettingsDialog from "@/components/movies/PlaybackSettingsDialog";
 import {
   AUDIO_TRACK_MODE_NOTE,
@@ -9,7 +9,13 @@ import {
 } from "@/lib/constants";
 import type { ApiResponseType } from "@/types/api";
 import type { MovieTechnicalDetailsResponse, SubtitleType } from "@/types/movies";
-import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
+import { stubApi } from "../helpers/api";
+import {
+  nullableFloat64,
+  nullableInt64,
+  nullableString,
+  playbackSettings,
+} from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   audioStream,
@@ -21,6 +27,17 @@ const prefersCoarse = vi.hoisted(() => ({ value: false }));
 vi.mock("@/hooks/use-coarse-pointer", () => ({
   usePrefersCoarsePointer: () => prefersCoarse.value,
 }));
+
+beforeEach(() => {
+  stubApi(
+    {
+      "GET /api/settings/playback": playbackSettings(),
+      // Held open: tests that do not seed the details see them loading.
+      "GET /api/movies/22/technical-details": () => new Promise(() => {}),
+    },
+    { user: null },
+  );
+});
 
 afterEach(() => {
   prefersCoarse.value = false;

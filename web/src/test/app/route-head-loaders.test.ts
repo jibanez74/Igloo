@@ -15,6 +15,7 @@ import { Route as TrailerRoute } from "@/routes/_auth/trailer";
 import { Route as ShowDetailsRoute } from "@/routes/_auth/tv-shows/$id/index";
 import { Route as PlayEpisodeRoute } from "@/routes/_auth/tv-shows/$id/episodes/$episodeId/play";
 import { Route as WatchRoomRoute } from "@/routes/_auth/watch-rooms/$id";
+import { stubApi } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 
 // Route loaders may be a function or a config object; these routes all use
@@ -94,7 +95,18 @@ describe("route loaders feed their head", () => {
     },
   };
 
+  // The music playlist loader starts these without waiting on them.
+  const holdPlaylistPrefetches = () =>
+    stubApi(
+      {
+        "GET /api/music/playlists/7/tracks": () => new Promise(() => {}),
+        "GET /api/music/tracks/liked-ids": () => new Promise(() => {}),
+      },
+      { user: null },
+    );
+
   it("titles and describes a music playlist from its details", async () => {
+    holdPlaylistPrefetches();
     expect(
       await headAfterLoad(MusicPlaylistRoute, [[playlistKey, playlist]], {
         params: { id: "7" },
@@ -112,6 +124,7 @@ describe("route loaders feed their head", () => {
   });
 
   it("titles a music playlist generically when its details failed", async () => {
+    holdPlaylistPrefetches();
     expect(
       await headAfterLoad(MusicPlaylistRoute, [[playlistKey, FAILURE]], {
         params: { id: "7" },

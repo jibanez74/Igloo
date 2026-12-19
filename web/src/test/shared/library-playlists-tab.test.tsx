@@ -15,8 +15,11 @@ import { renderWithQueryClient } from "@/test/helpers/render";
 import { deferred } from "../helpers/api";
 import { nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 
+// The New playlist dialog reads the router to refresh the page after an edit.
 vi.mock("@tanstack/react-router", async () =>
-  (await import("../helpers/router-link-mock")).routerWithAnchorLinks(),
+  (await import("../helpers/router-link-mock")).routerWithAnchorLinks({
+    useRouter: () => ({ invalidate: vi.fn() }),
+  }),
 );
 
 type Response = ApiResponseType<PlaylistsListResponseType>;

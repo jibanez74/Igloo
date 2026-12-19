@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
-import { afterAll, afterEach, vi } from "vitest";
+import { format } from "node:util";
+import { afterAll, afterEach, beforeEach, onTestFinished, vi } from "vitest";
 import { trackTimers } from "./helpers/leftover-timers";
 
 // Route and dialog tests await React.lazy chunks whose first import pays a cold
@@ -8,6 +9,42 @@ import { trackTimers } from "./helpers/leftover-timers";
 // default for findBy*/waitFor, and on a heavily loaded machine outlasted 5s.
 // Mirrors the testTimeout headroom set for the same reason in vite.config.ts.
 configure({ asyncUtilTimeout: 10000 });
+
+// Any console.error or console.warn fails the test: React's act and key
+// warnings, and apiRequest's warning for a request nothing answered, would
+// otherwise only print. A test that expects one silences it with
+// vi.spyOn(console, …).mockImplementation and asserts on that spy.
+const violations: string[] = [];
+for (const level of ["error", "warn"] as const) {
+  console[level] = (...args: unknown[]) => {
+    violations.push(`console.${level}: ${format(...args)}`);
+  };
+}
+
+// jsdom's own fetch can reach nothing, so a request no stub answers would only
+// show up as a network-error envelope; it fails the test instead. Assigned,
+// not stubbed: vitest's unstub after each test restores this baseline.
+globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = input instanceof Request ? input.url : String(input);
+  violations.push(`request no fetch stub answered: ${init?.method ?? "GET"} ${url}`);
+  return Promise.reject(new TypeError("fetch is not stubbed in this test"));
+};
+
+function failOnViolations(when: string) {
+  const found = violations.splice(0);
+  if (found.length > 0) throw new Error(`${when}:\n${found.join("\n\n")}`);
+}
+
+// Output that lands between tests (a late promise) belongs to no test; the
+// file fails for it once its tests are done.
+const betweenTests: string[] = [];
+beforeEach(() => {
+  betweenTests.push(...violations.splice(0));
+  // Registered first, so it runs after the test's own onTestFinished callbacks.
+  onTestFinished(() => {
+    failOnViolations("During this test");
+  });
+});
 
 // Runs after each file's own afterEach hooks.
 afterEach(() => {
@@ -23,6 +60,10 @@ afterEach(() => {
 const timers = trackTimers();
 afterAll(() => {
   timers.clearLeftovers();
+  betweenTests.push(...violations.splice(0));
+  if (betweenTests.length > 0) {
+    throw new Error(`Between this file's tests:\n${betweenTests.join("\n\n")}`);
+  }
 });
 
 // jsdom implements none of the following, so each is a stub rather than a

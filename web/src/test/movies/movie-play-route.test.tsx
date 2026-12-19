@@ -1307,6 +1307,7 @@ describe("movie play route Try again after a playback failure", () => {
   // and the cached session stale replaced the player with the app's error
   // screen. The retry goes ahead from the URL start, as offline.
   it("retries from the URL start when the session check cannot reach the server", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     let reachable = true;
     mockMovieApi({
       authUser: () =>
@@ -1324,6 +1325,10 @@ describe("movie play route Try again after a playback failure", () => {
 
     await failAndRetry(MEDIA_ERR_NETWORK);
     expect(searchOf(router).start).toBe(900);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "apiRequest failed: /api/auth/user",
+      expect.any(TypeError),
+    );
 
     // The failed check is asked again, not taken from the cache.
     reachable = true;

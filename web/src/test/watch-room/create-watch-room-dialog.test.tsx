@@ -66,9 +66,11 @@ vi.mock("@tanstack/react-router", async () =>
 
 vi.mock("@/lib/api", async importOriginal => {
   const { mockApiRequest } = await import("../helpers/api");
+  const { playbackSettings } = await import("../helpers/fixtures");
   return {
     ...(await mockApiRequest(importOriginal, {
       "/api/movies/22/technical-details": () => getMovieTechnicalDetailsMock(),
+      "/api/settings/playback": () => ({ error: false, data: playbackSettings() }),
     })),
     createWatchRoom: (...args: unknown[]) => createWatchRoomMock(...args),
   };
