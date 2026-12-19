@@ -19,12 +19,20 @@ import {
   AUTH_USER_KEY,
 } from "@/lib/constants";
 import type { WatchRoomDetailType } from "@/types/watch-rooms";
-import { renderWithQueryClient } from "@/test/helpers/render";
+import type { QueryClient } from "@tanstack/react-query";
+import { deferred, jsonResponse, stubApi } from "@/test/helpers/api";
+import {
+  authUser,
+  nullableFloat64,
+  nullableInt64,
+  nullableString,
+} from "@/test/helpers/fixtures";
+import { audioStream, subtitleStream, videoStream } from "@/test/helpers/tech-details";
+import { createTestQueryClient, renderWithQueryClient } from "@/test/helpers/render";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 
 const navigateMock = vi.fn();
 let routeParamId: number | null = 7;
-const useQueryMock = vi.fn();
 const joinWatchRoomMock = vi.fn();
 const deleteWatchRoomMock = vi.fn();
 const getWatchRoomMock = vi.fn();
@@ -44,6 +52,7 @@ type MockVideoPlayerProps = {
   onDurationChange?: (duration: number) => void;
   onSessionLost?: (currentTime: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
+  subtitleTrack?: { url: string; label: string; srclang: string } | null;
 };
 
 // Records what the room actually hands the player, so the recovery wiring can
@@ -170,18 +179,6 @@ vi.mock("@tanstack/react-router", async () => {
     createFileRoute,
     useNavigate: () => navigateMock,
   });
-});
-
-vi.mock("@tanstack/react-query", async () => {
-  const actual =
-    await vi.importActual<typeof import("@tanstack/react-query")>(
-      "@tanstack/react-query",
-    );
-
-  return {
-    ...actual,
-    useQuery: (...args: unknown[]) => useQueryMock(...args),
-  };
 });
 
 vi.mock("@/lib/api", async () => ({
@@ -340,21 +337,31 @@ function buildRoom(overrides: Partial<WatchRoomDetailType> = {}): WatchRoomDetai
 
 const guestRoom = () => buildRoom({ is_owner: false });
 
-const loaded = (data: unknown) => ({ data, isPending: false, isError: false });
+const roomEnvelope = (room: WatchRoomDetailType) => ({ error: false, data: { room } });
 
+// The owner is user 1 and the invited guest user 2, as buildRoom's members.
+function seedSelf(queryClient: QueryClient, room: WatchRoomDetailType) {
+  queryClient.setQueryData(
+    [AUTH_USER_KEY],
+    authUser(room.is_owner ? { id: 1, name: "Room Owner" } : { id: 2, name: "Invited Guest" }),
+  );
+}
+
+/** Renders the page with the room and the signed-in member already cached. */
 function renderRoomPage(room: WatchRoomDetailType) {
-  // The same data until a refetch replaces it, in a new result object on
-  // every read, as React Query hands them out.
-  const roomEnvelope = { error: false, data: { room } };
-  useQueryMock.mockImplementation(() => loaded(roomEnvelope));
-  return renderWithQueryClient(<WatchRoomPageContent roomId={room.id} />);
+  const queryClient = createTestQueryClient();
+  seedSelf(queryClient, room);
+  queryClient.setQueryData([WATCH_ROOM_KEY, room.id], roomEnvelope(room));
+  return renderWithQueryClient(<WatchRoomPageContent roomId={room.id} />, {
+    queryClient,
+  });
 }
 
 function renderRoomQueryError(status: number, message: string) {
-  useQueryMock.mockImplementation(() =>
-    loaded({ error: true, message, status }),
-  );
-  renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+  const queryClient = createTestQueryClient();
+  seedSelf(queryClient, guestRoom());
+  queryClient.setQueryData([WATCH_ROOM_KEY, 7], { error: true, message, status });
+  renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
 }
 
 async function waitForSocket(count = 1) {
@@ -474,7 +481,6 @@ describe("WatchRoomPageContent", () => {
     mockVideoController.reset();
     lastVideoPlayerProps.current = null;
     navigateMock.mockReset();
-    useQueryMock.mockReset();
     joinWatchRoomMock.mockReset();
     joinWatchRoomMock.mockImplementation(async (id: number) => ({
       error: false,
@@ -500,13 +506,14 @@ describe("WatchRoomPageContent", () => {
 
   // The video page and trailers pause music, so the room must too.
   it("pauses music and takes its keyboard shortcuts from the moment it mounts", () => {
-    useQueryMock.mockImplementation(() => ({
-      data: undefined,
-      isPending: true,
-      isError: false,
-    }));
+    // The room is still loading.
+    getWatchRoomMock.mockReturnValue(new Promise(() => {}));
+    const queryClient = createTestQueryClient();
+    seedSelf(queryClient, guestRoom());
 
-    const { unmount } = renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+    const { unmount } = renderWithQueryClient(<WatchRoomPageContent roomId={7} />, {
+      queryClient,
+    });
 
     expect(audioPlayerActionsMock.pause).toHaveBeenCalledOnce();
     expect(audioPlayerActionsMock.suspendKeyboard).toHaveBeenCalledOnce();
@@ -547,7 +554,7 @@ describe("WatchRoomPageContent", () => {
     expect(backHome).toHaveAttribute("data-size", "xl");
     expect(backHome).toHaveAttribute("data-shape", "pill");
     expect(backHome).toHaveClass("shadow-glow");
-    expect(useQueryMock).not.toHaveBeenCalled();
+    expect(getWatchRoomMock).not.toHaveBeenCalled();
   });
 
   it("waits for the media to be ready before applying synced playback", async () => {
@@ -983,18 +990,19 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("closes the socket intentionally on unmount without scheduling a reconnect", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { unmount } = renderRoomPage(guestRoom());
     const socket = await waitForSocket();
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
 
     unmount();
-
     expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
-    const reconnectSchedules = setTimeoutSpy.mock.calls.filter(
-      ([, timeout]) => typeof timeout === "number" && timeout >= 1000,
-    );
-    expect(reconnectSchedules).toHaveLength(0);
+
+    // Past the longest reconnect backoff (16 s).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
     expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(joinWatchRoomMock).toHaveBeenCalledOnce();
   });
 
   it("redirects invited members gracefully when the room_deleted event arrives", async () => {
@@ -1075,11 +1083,7 @@ describe("WatchRoomPageContent", () => {
   it("keeps reconnecting when joining the room throws", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     joinWatchRoomMock.mockRejectedValueOnce(new Error("Network offline"));
-    // A new but equal room on every read: the retry must not hang on identity.
-    useQueryMock.mockImplementation(() =>
-      loaded({ error: false, data: { room: guestRoom() } }),
-    );
-    renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+    renderRoomPage(guestRoom());
 
     expect(
       await screen.findByText(/reconnecting: your changes won't reach the room/i),
@@ -1279,12 +1283,12 @@ describe("WatchRoomPageContent", () => {
       data: { deleted: true },
     });
 
+    // A real navigation unmounts the page; this mock leaves it mounted, so
+    // the refetch that removing its entry starts must never answer.
+    getWatchRoomMock.mockReturnValue(new Promise(() => {}));
+
     const user = userEvent.setup();
     const { queryClient } = renderRoomPage(buildRoom({ is_owner: true }));
-    queryClient.setQueryData([WATCH_ROOM_KEY, 7], {
-      error: false,
-      data: { room: buildRoom({ is_owner: true }) },
-    });
     // The page still observes the room's entry until it has navigated away,
     // so the entry must outlive the navigation and only then go.
     let roomCachedWhenLeaving: unknown;
@@ -1326,13 +1330,14 @@ describe("WatchRoomPageContent", () => {
 
   it("rejoins and replaces the realtime connection when the mounted page switches rooms", async () => {
     let currentRoom = guestRoom();
-    useQueryMock.mockImplementation(() =>
-      loaded({ error: false, data: { room: currentRoom } }),
-    );
+    const queryClient = createTestQueryClient();
+    seedSelf(queryClient, currentRoom);
+    queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(currentRoom));
 
     // The route keys the page on the room id, as here.
     const view = renderWithQueryClient(
       <WatchRoomPageContent key={currentRoom.id} roomId={currentRoom.id} />,
+      { queryClient },
     );
 
     await waitFor(() => {
@@ -1347,6 +1352,7 @@ describe("WatchRoomPageContent", () => {
       movie_title: "Blade Runner 2049",
       is_owner: false,
     });
+    queryClient.setQueryData([WATCH_ROOM_KEY, 8], roomEnvelope(currentRoom));
 
     view.rerender(
       <WatchRoomPageContent key={currentRoom.id} roomId={currentRoom.id} />,
@@ -1364,24 +1370,18 @@ describe("WatchRoomPageContent", () => {
   });
 
   it("does not rejoin or recreate the socket when the same room gets a new object reference", async () => {
-    let currentRoom = guestRoom();
-    useQueryMock.mockImplementation(() =>
-      loaded({ error: false, data: { room: currentRoom } }),
-    );
-
-    const view = renderWithQueryClient(
-      <WatchRoomPageContent roomId={currentRoom.id} />,
-    );
+    const { queryClient } = renderRoomPage(guestRoom());
 
     await waitForJoin();
     const firstSocket = await waitForSocket();
 
-    currentRoom = buildRoom({
-      is_owner: false,
-      movie_title: "Arrival: Director's Cut",
+    // A refetch hands the page a new room object for the same room.
+    act(() => {
+      queryClient.setQueryData(
+        [WATCH_ROOM_KEY, 7],
+        roomEnvelope(buildRoom({ is_owner: false, movie_title: "Arrival: Director's Cut" })),
+      );
     });
-
-    view.rerender(<WatchRoomPageContent roomId={currentRoom.id} />);
 
     await waitFor(() => {
       expect(screen.getByText(/arrival: director's cut/i)).toBeInTheDocument();
@@ -1396,6 +1396,41 @@ describe("WatchRoomPageContent", () => {
 
   // Without recovery props a fragment 404 or a capacity 503 goes straight to
   // a dead "Stream error".
+  it("hands the player the room's subtitle track once the movie's streams load", async () => {
+    const details = deferred<Response>();
+    stubApi({ "/api/movies/22/technical-details": () => details.promise }, { user: null });
+    renderRoomPage(buildRoom({ is_owner: false, subtitle_track: 0 }));
+    await waitForSocketAndVideo();
+    expect(lastVideoPlayerProps.current?.subtitleTrack).toBeNull();
+
+    details.resolve(
+      await jsonResponse({
+        error: false,
+        data: {
+          movie: {
+            file_name: "arrival.mkv",
+            size: 1000,
+            container: "matroska",
+            mime_type: "video/x-matroska",
+            run_time: nullableInt64(116),
+            duration: nullableFloat64(6960),
+          },
+          video_streams: [videoStream()],
+          audio_streams: [audioStream()],
+          subtitles: [subtitleStream({ language: nullableString("spa") })],
+          chapters: [],
+        },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({
+        url: "/api/movies/22/subtitles/0/web.vtt",
+        srclang: "es",
+      });
+    });
+  });
+
   it("wires HLS recovery for a transcoding room", async () => {
     renderRoomPage(buildRoom({ playback_mode: "720p_3mbps" }));
 
@@ -1792,14 +1827,7 @@ describe("WatchRoomPageContent", () => {
     // reconnects; returns the second socket.
     async function rejoinAsGuest() {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      useQueryMock.mockImplementation((options: { queryKey: unknown[] }) =>
-        loaded(
-          options.queryKey[0] === AUTH_USER_KEY
-            ? { error: false, data: { user: { id: 2, name: "Invited Guest" } } }
-            : { error: false, data: { room: guestRoom() } },
-        ),
-      );
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />);
+      renderRoomPage(guestRoom());
       const first = await waitForSocket();
       await act(async () => {
         first.emitMessage(
