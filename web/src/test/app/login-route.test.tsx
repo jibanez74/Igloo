@@ -74,6 +74,8 @@ function mockLoginFetch({
       total_pages: 0,
     },
     "/api/tmdb/status": { available: true },
+    // A redirect to /settings/account lists the signed-in devices.
+    "/api/devices": { devices: [] },
     "/api/watch-rooms": { rooms: [] },
     "/api/continue-watching": { items: [] },
     "/api/settings/scan": scanStatuses(),

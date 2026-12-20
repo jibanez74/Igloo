@@ -1165,6 +1165,7 @@ describe("movie play route Try again after a playback failure", () => {
 
     // Let a late navigation land if there were one.
     await act(async () => {});
+    await waitFor(() => expect(router.state.status).toBe("idle"));
     expect(router.state.location.pathname).toBe("/movies");
     expect(searchOf(router).start).toBeUndefined();
   });

@@ -255,6 +255,10 @@ describe("episode play route", () => {
       expect(router.state.location.pathname).toBe(`/tv-shows/${SHOW_ID}`),
     );
     expect(router.state.location.search).toEqual({ season: 1 });
+    // The location moves before the show route has loaded.
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Frost Harbor (2024)" }),
+    ).toBeInTheDocument();
   });
 
   it("offers the next episode when playback ends and hands off with autoplay", async () => {
