@@ -771,6 +771,44 @@ func TestWatchRoomHub_ShutdownClosesConnectionsAndClearsSessions(t *testing.T) {
 	}
 }
 
+// Shutdown stops HLS before it closes the hub and waits on app.Wait, which a
+// hijacked socket is outside of: one that upgrades in between must close
+// rather than join a wait group shutdown may already be waiting on.
+func TestWatchRoomWebSocketClosesOnceShutdownBegins(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	app.stopHLSSessions()
+	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer conn.Close()
+
+	err := conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	must.NoErr(t, err, "set read deadline")
+	_, message, err := conn.ReadMessage()
+	if err == nil {
+		t.Fatalf("a socket opened during shutdown was served %s", message)
+	}
+	netErr, ok := err.(net.Error)
+	timedOut := ok && netErr.Timeout()
+	if timedOut {
+		t.Fatal("a socket opened during shutdown stayed open")
+	}
+
+	released := make(chan struct{})
+	go func() {
+		app.Wait.Wait()
+		close(released)
+	}()
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a socket opened during shutdown is counted in app.Wait")
+	}
+}
+
 func TestWatchRoomClient_EnqueueEvictsStalledClientWithoutBlocking(t *testing.T) {
 	client := newWatchRoomClient(nil, 1, userSummary{ID: 1})
 

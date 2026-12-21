@@ -619,7 +619,13 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 	}
 	conn.SetReadLimit(watchRoomReadLimit)
 
-	app.Wait.Add(1)
+	// A hijacked connection is not part of the HTTP server's shutdown, which
+	// may already be waiting on app.Wait, so the socket is counted only before
+	// shutdown begins; after that it closes, as the hub would close it.
+	if !app.HLS.addWorkUnlessShuttingDown() {
+		_ = conn.Close()
+		return
+	}
 
 	client := newWatchRoomClient(conn, row.ID, member)
 	client.auth = app.watchRoomClientAuth(r)
