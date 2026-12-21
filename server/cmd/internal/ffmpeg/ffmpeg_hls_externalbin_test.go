@@ -1216,3 +1216,69 @@ func firstPacketSeconds(t *testing.T, binary string, playlist string) map[int]fl
 	}
 	return first
 }
+
+// The tone follows a hole in the packet stream. The later timestamps remain
+// intact, so closing the hole would move the tone early by its full duration.
+func TestExternalFFmpegDolbyTimestampGaps(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
+	for _, gap := range []int{1, 2} {
+		for _, start := range []float64{0, 3} {
+			t.Run(fmt.Sprintf("gap_%d_start_%g", gap, start), func(t *testing.T) {
+				source := filepath.Join(t.TempDir(), "gap.mkv")
+				delay := 0
+				if start > 0 {
+					delay = 5
+				}
+				args := lavfiSampleArgs(source, "testsrc2=size=160x90:rate=24:duration=14",
+					`aevalsrc=0.1*sin(440*2*PI*t)*gte(t\,6):s=48000:d=9`,
+					"-g", "96", "-c:a", "ac3", "-bsf:a", fmt.Sprintf("noise=drop='between(pts*tb,%d,%d)'", delay+3, delay+3+gap))
+				args = slices.Insert(args, 7, "-itsoffset", strconv.Itoa(delay))
+				runExternalFFmpegCommand(t, binary, args...)
+				params := basicHLSParams(t.TempDir())
+				params.SourcePath = source
+				params.Profile = helpers.HLS_PROFILE_REMUX
+				params.StartSec = start
+				if start > 0 {
+					streams := measureSeekLandingWithAudio(t, f, source, start)
+					must.Eq(t, "late audio", streams.ShouldPadAudio(start), true)
+					params.SeekLandingSec = &streams.VideoSec
+				}
+				params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 2, 1, "mono")
+				runExternalHLSAndWait(t, f, params)
+				tone := firstSoundSeconds(t, binary, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+				want := float64(delay + 6)
+				if math.Abs(tone-want) > 0.05 {
+					t.Fatalf("tone starts at %.3f, want %.3f", tone, want)
+				}
+			})
+		}
+	}
+}
+
+func TestExternalFFmpegDolbyContinuousAudio(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
+	for _, tc := range []struct{ name, filter string }{
+		{"150 ms jump settling over 300 ms", "setts=ts='TS+if(between(TS*TB,3,3.3),(3.3/TB-TS)/2,0)'"},
+		{"one percent drift", "setts=ts=TS*1.01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "continuous.mkv")
+			generateLavfiSample(t, binary, source, "testsrc2=size=160x90:rate=24:duration=16", "sine=frequency=440:sample_rate=48000:duration=16", "-g", "96", "-c:a", "ac3", "-bsf:a", tc.filter)
+			params := basicHLSParams(t.TempDir())
+			params.SourcePath = source
+			params.Profile = helpers.HLS_PROFILE_REMUX
+			params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecAC3, 2, 1, "mono")
+			runExternalHLSAndWait(t, f, params)
+			playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, binary, "-hide_banner", "-nostats", "-i", playlist, "-map", "0:a", "-af", "silencedetect=n=-40dB:d=0.04", "-f", "null", "-").CombinedOutput()
+			must.NoErr(t, err)
+			if bytes.Contains(out, []byte("silence_start:")) {
+				t.Fatalf("artificial silence in continuous tone: %s", out)
+			}
+		})
+	}
+}

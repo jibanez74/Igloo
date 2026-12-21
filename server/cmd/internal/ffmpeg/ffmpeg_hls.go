@@ -343,11 +343,10 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// async=1 fills and trims without stretching, first_pts is where audio begins,
-// and the huge min_hard_comp stops any later compensation: timestamp jitter is
-// not turned into silence, and a later gap is closed, not filled.
+// At 48 kHz allow 2% soft correction for clock drift. Ignore timestamp
+// noise below 5 ms and insert or trim samples for gaps of 250 ms or more.
 func hlsAudioStartPad(firstPTS int64) string {
-	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
+	return fmt.Sprintf("async=960:first_pts=%d:min_hard_comp=0.25:min_comp=0.005", firstPTS)
 }
 
 // The muxer closes the first segment by decode time, normally a segment after
