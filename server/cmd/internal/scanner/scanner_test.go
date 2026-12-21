@@ -103,6 +103,23 @@ func TestLauncherSurvivesARunThatPanics(t *testing.T) {
 	must.Eq(t, "status after the panic", result.Status, StartStarted)
 }
 
+// A scan whose begin panics on Start is refused, so the watcher keeps its
+// changes, and the launcher is free for the next request.
+func TestLauncherStartWhoseBeginPanicsIsRefused(t *testing.T) {
+	var scans sync.WaitGroup
+	launcher := Launcher{Wait: &scans, Logger: &scannertest.Logger{}}
+	directory := fixedDirectory(sql.NullString{String: "/library", Valid: true})
+	ran := false
+	result := launcher.Start(directory, &Changes{Paths: []string{"a.mkv"}}, func(ScanScope) { panic("begin exploded") }, func(string, *Changes) { ran = true })
+	scans.Wait()
+	if result.Status != StartAlreadyRunning || ran {
+		t.Fatalf("status=%d ran=%t, want refused and nothing run", result.Status, ran)
+	}
+	result = launcher.Start(directory, nil, func(ScanScope) {}, func(string, *Changes) {})
+	scans.Wait()
+	must.Eq(t, "status after the panic", result.Status, StartStarted)
+}
+
 // A queued scan whose directory read or begin panics starts nothing and frees
 // the launcher for the next request.
 func TestLauncherHandoffThatPanicsFreesTheLauncher(t *testing.T) {

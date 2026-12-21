@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"igloo/cmd/internal/must"
 )
 
 func TestRunWorkersDeliversEveryResultOnTheCaller(t *testing.T) {
@@ -129,23 +131,38 @@ func TestRunWorkersRaisesAWorkerPanicOnTheCaller(t *testing.T) {
 	}
 }
 
+// The panic leaves only once the job still in flight has ended, so no worker
+// outlives the scan.
 func TestRunWorkersEndsItsWorkersWhenOnResultPanics(t *testing.T) {
-	jobs := make([]int, 20)
-	var running atomic.Int32
-	value := runUntilPanic(t, func() {
-		RunWorkers(context.Background(), 3, jobs, func() bool { return true },
+	jobs := []int{0, 1}
+	holding := make(chan struct{})
+	release := make(chan struct{})
+	recovered := make(chan any, 1)
+	go func() {
+		defer func() { recovered <- recover() }()
+		RunWorkers(context.Background(), 2, jobs, func() bool { return true },
 			func(_ context.Context, job int) int {
-				running.Add(1)
-				defer running.Add(-1)
+				if job == 1 {
+					close(holding)
+					<-release
+					return job
+				}
+				<-holding
 				return job
 			},
 			func(int) {},
 			func(int) { panic("result exploded") })
-	})
-	if value != "result exploded" {
-		t.Fatalf("panic = %v, want the onResult panic", value)
+	}()
+	select {
+	case value := <-recovered:
+		t.Fatalf("RunWorkers returned (%v) while a job was in flight", value)
+	case <-time.After(100 * time.Millisecond):
 	}
-	if running.Load() != 0 {
-		t.Fatalf("%d workers still running after RunWorkers returned", running.Load())
+	close(release)
+	select {
+	case value := <-recovered:
+		must.Eq(t, "panic", value, any("result exploded"))
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunWorkers hung after a panic")
 	}
 }

@@ -132,7 +132,12 @@ func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begi
 		return result
 	}
 	l.running, l.changes = true, scoped
-	l.launch(request, configured.String)
+	// A begin that panicked started nothing; as refused, the watcher keeps
+	// its changes and retries them.
+	launched := l.launch(request, configured.String)
+	if !launched {
+		result.Status = StartAlreadyRunning
+	}
 	return result
 }
 
@@ -153,9 +158,9 @@ func (l *Launcher) queue(request *launchRequest) {
 	}
 }
 
-// Runs with l.mu held. A begin that panics starts nothing and frees the
-// launcher.
-func (l *Launcher) launch(request *launchRequest, directory string) {
+// Runs with l.mu held. A begin that panics starts nothing, frees the launcher
+// and returns false.
+func (l *Launcher) launch(request *launchRequest, directory string) bool {
 	began := false
 	l.guard(func() {
 		request.begin(request.changes.Scope())
@@ -163,7 +168,7 @@ func (l *Launcher) launch(request *launchRequest, directory string) {
 	})
 	if !began {
 		l.running, l.changes = false, false
-		return
+		return false
 	}
 	scoped := request.changes.Scoped()
 	l.Wait.Go(func() {
@@ -173,6 +178,7 @@ func (l *Launcher) launch(request *launchRequest, directory string) {
 			l.guard(func() { l.Finished(scoped) })
 		}
 	})
+	return true
 }
 
 // A run recovers its own panics and reports itself failed; guard catches the
