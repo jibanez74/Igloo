@@ -1259,13 +1259,22 @@ func TestExternalFFmpegDolbyTimestampGaps(t *testing.T) {
 func TestExternalFFmpegDolbyContinuousAudio(t *testing.T) {
 	binary := externalFFmpegPath(t)
 	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
-	for _, tc := range []struct{ name, filter string }{
-		{"150 ms jump settling over 300 ms", "setts=ts='TS+if(between(TS*TB,3,3.3),(3.3/TB-TS)/2,0)'"},
-		{"one percent drift", "setts=ts=TS*1.01"},
+	for _, tc := range []struct {
+		name, filter, codec string
+		rate, duration      int
+	}{
+		{"150 ms jump settling over 300 ms", "setts=ts='TS+if(between(TS*TB,3,3.3),(3.3/TB-TS)/2,0)'", "ac3", 48000, 16},
+		{"one percent drift", "setts=ts=TS*1.01", "ac3", 48000, 16},
+		// A fixed 960 samples/s limit at 192 kHz inserts 250 ms of
+		// silence after 50 seconds of 1% drift.
+		{"high rate drift", "setts=ts=TS*1.01", "pcm_s16le", 192000, 56},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "continuous.mkv")
-			generateLavfiSample(t, binary, source, "testsrc2=size=160x90:rate=24:duration=16", "sine=frequency=440:sample_rate=48000:duration=16", "-g", "96", "-c:a", "ac3", "-bsf:a", tc.filter)
+			generateLavfiSample(t, binary, source,
+				fmt.Sprintf("testsrc2=size=160x90:rate=24:duration=%d", tc.duration),
+				fmt.Sprintf("sine=frequency=440:sample_rate=%d:duration=%d", tc.rate, tc.duration),
+				"-g", "96", "-c:a", tc.codec, "-bsf:a", tc.filter)
 			params := basicHLSParams(t.TempDir())
 			params.SourcePath = source
 			params.Profile = helpers.HLS_PROFILE_REMUX
