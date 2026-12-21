@@ -23,7 +23,7 @@ func sourceStreamFingerprintBase(source playbackSource, streamIndex int64) strin
 
 // Bump whenever the remux FFmpeg arguments or ValidateRemuxSafety change, so
 // older verdicts are discarded.
-const remuxVerdictProducerRevision = 9
+const remuxVerdictProducerRevision = 12
 
 // Includes the stream properties the safety decision reads, so a rescan that
 // changes stream rows without touching the file invalidates the verdict. The

@@ -759,3 +759,35 @@ func TestDolbyInitRetryStopsWithRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestDolbyFallbackRemeasuresAfterTimeout(t *testing.T) {
+	previousWait := hlsActualStartWait
+	hlsActualStartWait = 50 * time.Millisecond
+	t.Cleanup(func() { hlsActualStartWait = previousWait })
+	app := setupTestApp(t)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	attempts := 0
+	fake := &fakeFFmpeg{
+		plans: []fakeFFmpegRunPlan{
+			hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 1}),
+			hlsRunPlan(transcodeFixture),
+		},
+		seekLandingWithAudioFunc: func(ctx context.Context, _ ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+			attempts++
+			if attempts == 1 {
+				<-ctx.Done()
+				return ffmpeg.SeekLandingStreams{}, ctx.Err()
+			}
+			return ffmpeg.SeekLandingStreams{VideoSec: 1789, AudioSec: 1798, HasAudio: true}, nil
+		},
+	}
+	app.FFmpeg = fake
+	session, err := createExplicitAudioResume(app, t.Context(), movieID)
+	must.NoErr(t, err)
+	defer cleanupHLSSession(session)
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
+	must.Eq(t, "measurement attempts", attempts, 2)
+	must.Eq(t, "initial pad", calls[0].SeekLandingSec, nil)
+	must.Eq(t, "fallback skips pad", calls[1].SkipStartPad, false)
+	must.Eq(t, "fallback start", session.actualStartSec(), 1790)
+}

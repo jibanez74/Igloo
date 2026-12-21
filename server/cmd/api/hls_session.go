@@ -362,7 +362,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	startSec := float64(params.StartSec)
 	videoStreamIndex := int(primaryVideo.StreamIndex)
 
-	// Measure once per plan, including exact starts. A fallback must not
+	// Reuse a successful measurement across attempts. A fallback must not
 	// allocate the entire gap that exceeded the remux silence budget.
 	explicit := decision.ResolvedAudioProfile != nil
 	if explicit && !params.audioMeasured {
@@ -1004,6 +1004,10 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 			plan.params.retryWithPad = true
 			continue
 		}
+		// A failed measurement may be transient. Give the accurate fallback
+		// one fresh chance to establish a bounded pad. A capacity retry reuses
+		// that result, including failure.
+		plan.params.audioMeasured = plan.params.landing != nil
 		plan.params.Decision = decision.fallback()
 	}
 }
