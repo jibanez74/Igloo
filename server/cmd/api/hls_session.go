@@ -379,8 +379,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 			measuredBeforeStart = true
 			// Capped as measureHLSActualStart caps it.
 			actualStartSec = min(streams.VideoSec, startSec)
-			audioStartsLate := streams.AudioStartsLate()
-			if audioStartsLate {
+			padAudio := streams.ShouldPadAudio(startSec)
+			if padAudio {
 				padToLanding = &streams.VideoSec
 			}
 		}
@@ -1012,7 +1012,8 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		// without a fragment is the missing pad's doing, which the next
 		// measurement can supply, not the file's.
 		unmeasuredAudio := session.actualStartReady != nil && plan.params.Decision.ResolvedAudioProfile != nil
-		missingPad := unmeasuredAudio && errors.Is(err, ffmpeg.ErrRemuxSegmentWithoutFragment)
+		missingPad := unmeasuredAudio && validationSummary.CheckedSegments == 0 &&
+			errors.Is(err, ffmpeg.ErrRemuxSegmentWithoutFragment)
 		if !missingPad {
 			app.setRemuxSafetyVerdict(plan.params.Source, streamIndex, plan.fingerprint, false, fallbackReason)
 		}

@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -185,6 +184,16 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 			wantActualStart: 1780.195,
 		},
 		{
+			name:            "a 90 second delay keeps the measured start without padding",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1870.195, HasAudio: true},
+			wantActualStart: 1780.195,
+		},
+		{
+			name:            "a landing past the start counts silence from the start",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808.02, HasAudio: true},
+			wantActualStart: 1790,
+		},
+		{
 			name:            "audio with no packet left is not padded",
 			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195},
 			wantActualStart: 1780.195,
@@ -317,23 +326,19 @@ func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *
 
 // An explicit-audio resume that could not be measured before FFmpeg runs
 // unpadded, and late audio then leaves the first segment without a fragment.
-// The request still falls back, but that rejection is the missing pad's, not
-// the file's, and is not stored: a later resume, measured, earns its own
-// verdict. Unsafe video is stored whether or not the resume was measured.
-func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheAMissingFragment(t *testing.T) {
-	withoutFragment := fakeFFmpegRunPlan{WriteFiles: func(outDir string) error {
-		err := fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
-		if err != nil {
-			return err
-		}
-		segments, err := filepath.Glob(filepath.Join(outDir, helpers.HLS_SEGMENT_FILENAME_PREFIX+"*"+helpers.HLS_SEGMENT_FILENAME_SUFFIX))
-		if err != nil || len(segments) == 0 {
-			return fmt.Errorf("fixture segments: %v, %w", segments, err)
-		}
-		slices.Sort(segments)
-		freeBox := []byte{0, 0, 0, 16, 'f', 'r', 'e', 'e', 0, 0, 0, 0, 0, 0, 0, 0}
-		return os.WriteFile(segments[0], freeBox, 0o644)
-	}}
+// Only this first-segment failure can be explained by the missing pad.
+// Later missing fragments and unsafe video still earn an unsafe verdict.
+func TestStartHLSSession_ExplicitAudioResumeRemuxVerdicts(t *testing.T) {
+	withoutFragment := func(index int) fakeFFmpegRunPlan {
+		return fakeFFmpegRunPlan{WriteFiles: func(outDir string) error {
+			err := fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
+			if err != nil {
+				return err
+			}
+			name := fmt.Sprintf("%s%d%s", helpers.HLS_SEGMENT_FILENAME_PREFIX, index, helpers.HLS_SEGMENT_FILENAME_SUFFIX)
+			return os.WriteFile(filepath.Join(outDir, name), fmp4testutil.Box("free"), 0o644)
+		}}
+	}
 	measured := func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
 		return ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}, nil
 	}
@@ -343,9 +348,10 @@ func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheAMissingFragme
 		beforeStart func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error)
 		wantVerdict bool
 	}{
-		{name: "unmeasured, no fragment: no verdict", remux: withoutFragment},
+		{name: "unmeasured, first fragment missing: no verdict", remux: withoutFragment(0)},
+		{name: "unmeasured, second fragment missing: stored", remux: withoutFragment(1), wantVerdict: true},
 		{name: "unmeasured, unsafe video: stored", remux: hlsRunPlan(unsafeRemuxFixture), wantVerdict: true},
-		{name: "measured, no fragment: stored", remux: withoutFragment, beforeStart: measured, wantVerdict: true},
+		{name: "measured, first fragment missing: stored", remux: withoutFragment(0), beforeStart: measured, wantVerdict: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

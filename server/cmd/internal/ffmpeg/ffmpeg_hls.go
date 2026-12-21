@@ -355,14 +355,17 @@ func hlsAudioStartPad(firstPTS int64) string {
 // decoded further ahead of its display time than the landing one is.
 const hlsLateAudioSec = float64(helpers.HLS_SEGMENT_TIME_SEC - 1)
 
-// Reports whether a copy-video session past zero needs its audio padded back
-// to the keyframe: the audio begins too late for the first segment. Audio that
-// starts with the video is left to the plain filter, which neither trims it
-// nor rewrites its timestamps, and so is a stream with no packet left: the pad
-// has no first frame to work from.
-func (s SeekLandingStreams) AudioStartsLate() bool {
+// FFmpeg can interleave 10 s of video plus the first segment (8 s with
+// sparse keyframes). Bound the silence aresample allocates for longer gaps.
+const hlsMaxAudioPadSec = 18
+
+// ShouldPadAudio checks lateness against decode time, but counts silence
+// from the landing or, for a seek that lands past the start, output zero.
+func (s SeekLandingStreams) ShouldPadAudio(startSec float64) bool {
 	videoDecodeSec := s.VideoSec - s.VideoDecodeLeadSec
-	return s.HasAudio && s.AudioSec-videoDecodeSec > hlsLateAudioSec
+	padStartSec := min(s.VideoSec, startSec)
+	return s.HasAudio && s.AudioSec-videoDecodeSec > hlsLateAudioSec &&
+		s.AudioSec <= padStartSec+hlsMaxAudioPadSec
 }
 
 // A source whose audio starts over a segment after its video otherwise has no

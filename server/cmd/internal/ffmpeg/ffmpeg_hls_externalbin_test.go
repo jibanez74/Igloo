@@ -886,7 +886,7 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 					if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
 						t.Fatalf("seek to %g measured %+v, want the keyframe at 0 and audio at %g", start.sec, streams, audioDelay)
 					}
-					if !streams.AudioStartsLate() {
+					if !streams.ShouldPadAudio(params.StartSec) {
 						t.Fatalf("audio %g s after the keyframe was not found late: %+v", audioDelay, streams)
 					}
 					videoStart = streams.VideoSec
@@ -960,7 +960,7 @@ func TestExternalFFmpegLateAudioResumePadKeepsSync(t *testing.T) {
 			if math.Abs(landing-4) > 0.1 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
 				t.Fatalf("seek to 6 measured %+v, want the keyframe near 4 and audio at %g", streams, audioDelay)
 			}
-			if !streams.AudioStartsLate() {
+			if !streams.ShouldPadAudio(params.StartSec) {
 				t.Fatalf("audio %.3f s after the keyframe was not found late", streams.AudioSec-landing)
 			}
 			params.SeekLandingSec = &landing
@@ -1045,7 +1045,7 @@ func TestExternalFFmpegLateAudioIsJudgedByDecodeTime(t *testing.T) {
 			if streams.VideoSec != 4 || math.Abs(streams.VideoDecodeLeadSec-2) > 0.001 || math.Abs(streams.AudioSec-6.93) > 0.05 {
 				t.Fatalf("measured %+v, want the keyframe at 4 decoded 2 s early and audio at 6.93", streams)
 			}
-			if !streams.AudioStartsLate() {
+			if !streams.ShouldPadAudio(params.StartSec) {
 				t.Fatalf("audio %.3f s after the keyframe's decode time was not found late", streams.AudioSec-2)
 			}
 			params.SeekLandingSec = &streams.VideoSec
@@ -1087,7 +1087,7 @@ func TestExternalFFmpegLateAudioPadReachesFurtherWithSparseKeyframes(t *testing.
 	if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-15) > 0.05 {
 		t.Fatalf("measured %+v, want the keyframe at 0 and audio at 15", streams)
 	}
-	if !streams.AudioStartsLate() {
+	if !streams.ShouldPadAudio(params.StartSec) {
 		t.Fatal("audio 15 s after the keyframe was not found late")
 	}
 	params.SeekLandingSec = &streams.VideoSec

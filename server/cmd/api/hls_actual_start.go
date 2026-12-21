@@ -53,7 +53,7 @@ func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source pl
 		"landing_sec", streams.VideoSec,
 		"audio_sec", streams.AudioSec,
 		"has_audio", streams.HasAudio,
-		"pad_audio", streams.AudioStartsLate(),
+		"pad_audio", streams.ShouldPadAudio(startSec),
 	)
 	return &streams, nil
 }

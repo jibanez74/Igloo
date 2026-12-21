@@ -536,7 +536,8 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 // the earliest. Audio that starts with the video, or ahead of it as MP4
 // interleaves it, keeps the plain filter, and so does a stream with no packet
 // left, which a pad cannot help.
-func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
+func TestSeekLandingStreams_ShouldPadAudio(t *testing.T) {
+	const startSec = 1790
 	tests := []struct {
 		name    string
 		streams SeekLandingStreams
@@ -546,17 +547,18 @@ func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
 		{name: "MP4 audio ahead of the keyframe", streams: SeekLandingStreams{VideoSec: 1787.746, AudioSec: 1787.691, HasAudio: true}},
 		{name: "a second short of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103, HasAudio: true}},
 		{name: "within a second of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103.5, HasAudio: true}, want: true},
-		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 10, HasAudio: true}, want: true},
+		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 12, HasAudio: true}, want: true},
+		{name: "exactly 18 seconds from display time", streams: SeekLandingStreams{VideoSec: 100, VideoDecodeLeadSec: 2, AudioSec: 118, HasAudio: true}, want: true},
+		{name: "just over 18 seconds", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 118.001, HasAudio: true}},
+		{name: "exactly 18 seconds from the start before a late landing", streams: SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808, HasAudio: true}, want: true},
+		{name: "over 18 seconds from the start before a late landing", streams: SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808.02, HasAudio: true}},
 		{name: "a reorder delay closes the segment sooner", streams: SeekLandingStreams{VideoSec: 4, VideoDecodeLeadSec: 2, AudioSec: 6.93, HasAudio: true}, want: true},
 		{name: "a two-frame reorder delay", streams: SeekLandingStreams{VideoSec: 100, VideoDecodeLeadSec: 0.083, AudioSec: 102.9, HasAudio: true}},
 		{name: "no audio packet left", streams: SeekLandingStreams{VideoSec: 100}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.streams.AudioStartsLate()
-			if got != tt.want {
-				t.Fatalf("AudioStartsLate() = %t, want %t", got, tt.want)
-			}
+			must.Eq(t, "ShouldPadAudio", tt.streams.ShouldPadAudio(startSec), tt.want)
 		})
 	}
 }
