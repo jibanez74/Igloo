@@ -3,7 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { format } from "node:util";
 import { afterAll, afterEach, beforeEach, onTestFinished, vi } from "vitest";
 import { trackTimers } from "./helpers/leftover-timers";
-import { settleRouters } from "./helpers/settle-routers";
+import { settleRouters, trackedRouters } from "./helpers/settle-routers";
 
 // Route and dialog tests await React.lazy chunks whose first import pays a cold
 // Vite transform, which on CI runners routinely outlasts testing-library's 1s
@@ -47,13 +47,13 @@ beforeEach(() => {
   });
 });
 
-// Runs after each file's own afterEach hooks. Real timers come first: the wait
-// for the routers polls on a timer, and a paused fake clock would stall it.
+// Runs after each file's own afterEach hooks. A test with no router cleans up
+// without a wait, in the same tick as before.
 afterEach(async () => {
-  vi.useRealTimers();
   try {
-    await settleRouters();
+    if (trackedRouters.size > 0) await settleRouters();
   } finally {
+    vi.useRealTimers();
     cleanup();
     vi.clearAllMocks();
     // The music player keeps its volume here, so a mute must not outlive its test.

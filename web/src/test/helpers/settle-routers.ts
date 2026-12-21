@@ -5,40 +5,44 @@
  * route still loads. Left running, that load can land after the file's jsdom
  * is torn down, an unhandled error that only shows on a loaded machine.
  *
- * `renderRoute` tracks each router it creates, and the test setup calls
- * `settleRouters` after each test, before it unmounts the tree, so the load
- * can still commit and the strict harness sees the destination's requests. A
- * router is settled when it is idle and no match reloads in the background:
- * a cached route goes idle first and reruns its loader afterwards.
+ * `renderRoute` adds each router it creates to `trackedRouters`, and the test
+ * setup calls `settleRouters` after each test, before it unmounts the tree, so
+ * the load can still commit and the strict harness sees the destination's
+ * requests. A router is settled when it is idle and no match reloads in the
+ * background: a cached route goes idle first and reruns its loader afterwards.
  *
  * Kept apart from render-route.tsx so the setup can import it without
  * evaluating the route tree.
  */
 import type { AnyRouter } from "@tanstack/react-router";
-import { waitFor } from "@testing-library/react";
-import { expect } from "vitest";
+import { act, waitFor } from "@testing-library/react";
+import { expect, vi } from "vitest";
 
-const routers = new Set<AnyRouter>();
+export const trackedRouters = new Set<AnyRouter>();
 
-export function trackRouter(router: AnyRouter) {
-  routers.add(router);
+function isSettled({ state }: AnyRouter) {
+  return state.status === "idle" && !state.matches.some((match) => match.isFetching);
 }
 
+/** Waits for every tracked router to settle. Leaves real timers on. */
 export async function settleRouters() {
-  if (routers.size === 0) return;
-  const pending = [...routers];
-  routers.clear();
-  await waitFor(
-    () => {
-      for (const { state } of pending) {
-        const at = state.location.pathname;
-        expect(state.status, `the router still loads ${at}`).toBe("idle");
-        expect(
-          state.matches.some((match) => match.isFetching),
-          `a route at ${at} still reloads in the background`,
-        ).toBe(false);
-      }
-    },
-    { timeout: 5000 },
-  );
+  const routers = [...trackedRouters];
+  trackedRouters.clear();
+
+  if (vi.isFakeTimers()) {
+    // A load may wait on a timer the fake clock holds. Restoring real timers
+    // drops that timer, and waitFor stalls on a paused clock, so the clock
+    // runs first.
+    for (let ms = 0; ms < 5000 && !routers.every(isSettled); ms += 50) {
+      await act(() => vi.advanceTimersByTimeAsync(50));
+    }
+    vi.useRealTimers();
+  }
+
+  await waitFor(() => {
+    for (const router of routers) {
+      const at = router.state.location.pathname;
+      expect(isSettled(router), `the route at ${at} still loads`).toBe(true);
+    }
+  });
 }

@@ -13,7 +13,7 @@ import {
 import { act, render } from "@testing-library/react";
 import { routeTree } from "@/routeTree.gen";
 import { createTestQueryClient } from "./render";
-import { trackRouter } from "./settle-routers";
+import { trackedRouters } from "./settle-routers";
 
 /**
  * Boots the real route tree at `initialEntry` and renders it. Loaders run
@@ -40,7 +40,7 @@ export async function renderRoute(
     },
     history,
   });
-  trackRouter(router);
+  trackedRouters.add(router);
 
   await act(async () => {
     await router.load();
