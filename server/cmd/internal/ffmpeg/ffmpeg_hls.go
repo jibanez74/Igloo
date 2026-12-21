@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	"igloo/cmd/internal/helpers"
 )
@@ -32,6 +31,9 @@ const (
 	// reds and greens shift.
 	hlsBT601ToBT709Matrix = "in_color_matrix=bt601:out_color_matrix=bt709"
 )
+
+// The pinned resampler logs a failed injection but can still exit successfully.
+var ErrHLSAudioCompensation = errors.New("HLS audio timestamp compensation failed")
 
 func isExpectedHLSStderrClose(err error) bool {
 	return errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe)
@@ -165,6 +167,11 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	// stderr tail would grow one huge line, overflow the scanner and lose the
 	// real error. -nostdin keeps the process from reading the terminal.
 	args := []string{"-nostdin", "-nostats", "-y"}
+	if p.padsAudio() {
+		// Bound swresample's growing silence buffer even after startup. This
+		// limits individual FFmpeg allocations, including those for video.
+		args = append(args, "-max_alloc", strconv.Itoa(64<<20))
+	}
 	args = append(args, hlsProbeArgs()...)
 
 	hwLower := p.Device
@@ -343,11 +350,10 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// async=1 fills and trims without stretching, first_pts is where audio begins,
-// and the huge min_hard_comp stops any later compensation: timestamp jitter is
-// not turned into silence, and a later gap is closed, not filled.
+// Use a ratio so the 2% limit holds at any input rate. Ignore timestamp
+// noise below 5 ms and insert or trim samples for gaps of 250 ms or more.
 func hlsAudioStartPad(firstPTS int64) string {
-	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
+	return fmt.Sprintf("max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005", firstPTS)
 }
 
 // The muxer closes the first segment by decode time, normally a segment after
@@ -372,6 +378,11 @@ func (s SeekLandingStreams) ShouldPadAudio(startSec float64) bool {
 	return s.AudioSec-videoDecodeSec > hlsLateAudioSec && s.CanPadFrom(padStartSec)
 }
 
+func (p HLSParams) padsAudio() bool {
+	return p.AudioProfile != nil && p.AudioStreamIndex >= 0 && !p.SkipStartPad &&
+		(p.StartSec <= 0 || !hlsCopiesVideo(p) || p.SeekLandingSec != nil)
+}
+
 // A source whose audio starts over a segment after its video otherwise has no
 // Dolby packet when the first segment closes, so init.mp4 lacks dec3/mvex and
 // Media3 cannot play it. Audio is padded with silence back to where the video
@@ -380,20 +391,17 @@ func (s SeekLandingStreams) ShouldPadAudio(startSec float64) bool {
 // past the start pads to zero, the start the session reports.
 func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
 	mix := "out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
-	switch {
-	case p.SkipStartPad:
-		return "aresample=" + mix
-	case p.StartSec <= 0 || !copyVideo:
-		return "aresample=" + mix + ":" + hlsAudioStartPad(0)
-	case p.SeekLandingSec != nil:
-		// first_pts counts samples at its filter's input rate, so the source is
-		// brought to the output rate first and the pad runs in a second filter.
-		rate := p.AudioProfile.SampleRate
-		firstPTS := min(int64(math.Round((*p.SeekLandingSec-p.StartSec)*float64(rate))), 0)
-		return fmt.Sprintf("aresample=out_sample_rate=%d:%s,aresample=%s", rate, mix, hlsAudioStartPad(firstPTS))
-	default:
+	if !p.padsAudio() {
 		return "aresample=" + mix
 	}
+	// Bound the cost per second of silence even for high-rate, wide inputs.
+	// Use the encoder's planar float format to avoid intermediate quantization.
+	rate := p.AudioProfile.SampleRate
+	var firstPTS int64
+	if copyVideo && p.StartSec > 0 {
+		firstPTS = min(int64(math.Round((*p.SeekLandingSec-p.StartSec)*float64(rate))), 0)
+	}
+	return fmt.Sprintf("aresample=%s:out_sample_rate=%d:osf=fltp,aresample=%s", mix, rate, hlsAudioStartPad(firstPTS))
 }
 
 // Rejects fields that did not come from the server-owned tables, so raw query
@@ -605,32 +613,41 @@ func (f *ffmpeg) RunHLS(
 		ringIdx++
 	}
 
-	var stderrWg sync.WaitGroup
-	stderrWg.Go(func() {
-		scanner := bufio.NewScanner(stderrPipe)
-		scanner.Buffer(make([]byte, hlsStderrScannerBufferSize), hlsStderrScannerMaxToken)
-		for scanner.Scan() {
-			appendTail(scanner.Text())
-		}
-		scanErr := scanner.Err()
-		if scanErr != nil {
-			if isExpectedHLSStderrClose(scanErr) {
-				return
-			}
-			appendTail(fmt.Sprintf("stderr scan error: %v", scanErr))
-			_, _ = io.Copy(io.Discard, stderrPipe)
-		}
-	})
-
 	startErr := cmd.Start()
 	if startErr != nil {
-		stderrWg.Wait()
 		return nil, startErr
 	}
 
 	go func() {
-		stderrWg.Wait()
+		guardAudio := params.padsAudio()
+		var audioErr error
+		scanner := bufio.NewScanner(stderrPipe)
+		scanner.Buffer(make([]byte, hlsStderrScannerBufferSize), hlsStderrScannerMaxToken)
+		for scanner.Scan() {
+			line := scanner.Text()
+			appendTail(line)
+			if guardAudio && strings.Contains(line, "] Failed to compensate for timestamp delta of ") {
+				audioErr = ErrHLSAudioCompensation
+				break
+			}
+		}
+		scanErr := scanner.Err()
+		if scanErr != nil && !isExpectedHLSStderrClose(scanErr) {
+			appendTail(fmt.Sprintf("stderr scan error: %v", scanErr))
+			if guardAudio {
+				audioErr = fmt.Errorf("%w: lost stderr: %v", ErrHLSAudioCompensation, scanErr)
+			}
+		}
+		if audioErr != nil {
+			_ = cmd.Process.Kill()
+		}
+		if scanErr != nil || audioErr != nil {
+			_, _ = io.Copy(io.Discard, stderrPipe)
+		}
 		exitErr := cmd.Wait()
+		if audioErr != nil {
+			exitErr = audioErr
+		}
 		if onExit != nil {
 			n := min(ringIdx, hlsStderrTailLines)
 			tail := make([]string, 0, n)

@@ -55,7 +55,7 @@ func TestSeekLandingArgsRepeatTheSessionSeek(t *testing.T) {
 }
 
 // The measurement run before FFmpeg opens and seeks the same way and lists
-// each stream's first packet on its own pipe.
+// both streams in decode order so video progress bounds the measurement.
 func TestSeekLandingWithAudioArgsRepeatTheSessionSeek(t *testing.T) {
 	params := SeekLandingParams{SourcePath: "/media/movie.mkv", VideoStreamIndex: 2, StartSec: 1790}
 	videoOnly := seekLandingArgs(params)
@@ -66,8 +66,7 @@ func TestSeekLandingWithAudioArgsRepeatTheSessionSeek(t *testing.T) {
 		"-i", "/media/movie.mkv",
 		"-copyts",
 		"-start_at_zero",
-		"-map", "0:2", "-c", "copy", "-frames:v", "1", "-f", "framecrc", "pipe:1",
-		"-map", "0:4", "-c", "copy", "-frames:a", "1", "-f", "framecrc", "pipe:3",
+		"-map", "0:2", "-map", "0:4", "-c", "copy", "-max_interleave_delta", "1", "-flush_packets", "1", "-f", "framecrc", "pipe:1",
 	)
 	if !slices.Equal(withAudio, wantArgs) {
 		t.Fatalf("measurement args %v, want %v", withAudio, wantArgs)
