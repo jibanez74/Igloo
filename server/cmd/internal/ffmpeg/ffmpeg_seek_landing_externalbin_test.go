@@ -207,3 +207,15 @@ func firstHLSSegmentDuration(t *testing.T, outDir string) float64 {
 	must.NoErr(t, err)
 	return duration
 }
+
+func TestExternalSeekLandingStopsBeforeDistantAudio(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "distant.mkv")
+	runExternalFFmpegCommand(t, binary, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=8:duration=96",
+		"-itsoffset", "90", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=5.1:d=6",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "32", "-c:a", "ac3", source)
+	streams := measureSeekLandingWithAudio(t, f, source, 3)
+	must.Eq(t, "landing", streams.VideoSec, 0)
+	must.Eq(t, "read through to audio at 90 s", streams.HasAudio, false)
+}

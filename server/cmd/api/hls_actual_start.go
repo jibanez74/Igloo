@@ -13,7 +13,7 @@ const hlsActualStartTimeout = 15 * time.Second
 // variable so tests can shorten it.
 var hlsActualStartWait = 5 * time.Second
 
-// Measures, before FFmpeg starts, where a copy-video session's video and
+// Measures, before FFmpeg starts, where an explicit profile's video and
 // audio begin: its audio arguments depend on it. Nil streams without an error
 // mean the measurement failed or outlasted hlsActualStartWait, and the session
 // starts as it would have without one. Like a start parked for a permit, the

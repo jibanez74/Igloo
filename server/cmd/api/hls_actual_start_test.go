@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
@@ -631,5 +632,130 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 	handler.ServeHTTP(second, copyVideoManifestRequest(movieID))
 	if got := second.Header().Get(hlsActualStartHeader); got != "1780.195" {
 		t.Fatalf("later actual start header = %q, want 1780.195", got)
+	}
+}
+
+func TestExplicitAudioResumeRetry(t *testing.T) {
+	invalid := hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 4})
+	for _, tc := range []struct {
+		name            string
+		audio           float64
+		retry, fallback bool
+	}{
+		{"valid retry", 1782, true, false},
+		{"invalid retry", 1782, true, true},
+		{"already padded", 1785, false, true},
+		{"over budget", 1870, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{invalid}, seekLandingWithAudioFunc: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+				return ffmpeg.SeekLandingStreams{VideoSec: 1780, AudioSec: tc.audio, HasAudio: true}, nil
+			}}
+			app.FFmpeg = fake
+			if tc.retry {
+				next := hlsRunPlan(safeRemuxFixture)
+				if tc.fallback {
+					next = invalid
+				}
+				fake.plans = append(fake.plans, next)
+			}
+			if tc.fallback {
+				fake.plans = append(fake.plans, hlsRunPlan(transcodeFixture))
+			}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			session, err := createExplicitAudioResume(app, t.Context(), movieID)
+			must.NoErr(t, err)
+			defer cleanupHLSSession(session)
+			must.Eq(t, "copy video", session.CopyVideo, !tc.fallback)
+			must.Eq(t, "measurements", len(fake.SeekLandingWithAudioCalls()), 1)
+			calls := fake.Calls()
+			must.Eq(t, "attempts", len(calls), len(fake.plans))
+			if tc.retry {
+				if calls[0].SeekLandingSec != nil || calls[1].SeekLandingSec == nil {
+					t.Fatal("expected one plain and one padded attempt")
+				}
+				must.Eq(t, "retry landing", *calls[1].SeekLandingSec, 1780)
+				must.Eq(t, "retry profile", calls[1].Profile, helpers.HLS_PROFILE_REMUX)
+			}
+			for _, call := range calls[:len(calls)-1] {
+				_, err := os.Stat(call.OutDir)
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("provisional directory remains: %v", err)
+				}
+			}
+			verdict, err := app.Queries.GetRemuxSafetyVerdict(t.Context(), database.GetRemuxSafetyVerdictParams{MovieID: movieID, StreamIndex: 0})
+			if tc.fallback {
+				must.Eq(t, "fallback skips excessive silence", calls[len(calls)-1].SkipStartPad, tc.audio > 1808)
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("stored a provisional verdict: %+v, %v", verdict, err)
+				}
+			} else {
+				must.NoErr(t, err)
+				must.Eq(t, "safe verdict", verdict.Safe, true)
+			}
+		})
+	}
+}
+
+func TestDolbyInitRetryStopsWithRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		{"client left", context.Canceled},
+		{"new seek", errHLSWindowSuperseded},
+		{"shutdown", errHLSShuttingDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			started := make(chan struct{}, 1)
+			fake := &fakeFFmpeg{
+				plans: []fakeFFmpegRunPlan{
+					hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 1}),
+					{Started: started, RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30")},
+				},
+				seekLandingWithAudioFunc: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+					return ffmpeg.SeekLandingStreams{VideoSec: 1780, AudioSec: 1782, HasAudio: true}, nil
+				},
+			}
+			app.FFmpeg = fake
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			result := make(chan error, 1)
+			go func() {
+				session, err := createExplicitAudioResume(app, ctx, movieID)
+				cleanupHLSSession(session)
+				result <- err
+			}()
+			select {
+			case <-started:
+			case err := <-result:
+				t.Fatalf("no retry: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("retry did not start")
+			}
+			if tc.cause == errHLSShuttingDown {
+				app.HLS.beginShutdown()
+			} else {
+				cancel(tc.cause)
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, tc.cause) {
+					t.Fatalf("retry returned %v, want %v", err, tc.cause)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("retry did not stop")
+			}
+			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_REMUX)
+			for _, call := range calls {
+				_, err := os.Stat(call.OutDir)
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("stopped attempt left output: %v", err)
+				}
+			}
+		})
 	}
 }

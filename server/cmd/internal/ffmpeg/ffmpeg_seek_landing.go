@@ -1,13 +1,12 @@
 package ffmpeg
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -75,15 +74,12 @@ type SeekLandingStreams struct {
 	// stream's reorder delay, two frames with two B-frames.
 	VideoDecodeLeadSec float64
 	AudioSec           float64
-	// False when the demuxer returns no audio packet after the seek: Matroska
-	// past the end of the track. MP4 returns the track's last sample instead.
+	// False when no audio was seen before EOF or the measurement cutoff.
 	HasAudio bool
 }
 
-// SeekLanding that also reports the first packet of the session's audio
-// stream after the same seek. FFmpeg reads the source until that packet turns
-// up, however far on it is, so the caller's deadline is what bounds a
-// measurement of late audio.
+// SeekLandingWithAudio stops after both first packets or when video has
+// passed the latest audio a fallback could pad to the requested start.
 func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingParams, audioStreamIndex int) (SeekLandingStreams, error) {
 	var streams SeekLandingStreams
 	if strings.TrimSpace(params.SourcePath) == "" {
@@ -97,63 +93,76 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 	}
 
 	const action = "ffmpeg seek measurement failed"
-	audioRead, audioWrite, err := os.Pipe()
+	readCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(readCtx, f.bin, seekLandingWithAudioArgs(params, audioStreamIndex)...)
+	cmd.SysProcAttr = childProcessAttributes()
+	var stderr subtitleStderr
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return streams, fmt.Errorf("%s: %w", action, err)
 	}
-	defer audioRead.Close()
-
-	cmd := exec.CommandContext(ctx, f.bin, seekLandingWithAudioArgs(params, audioStreamIndex)...)
-	cmd.SysProcAttr = childProcessAttributes()
-	cmd.ExtraFiles = []*os.File{audioWrite}
-	var videoListing bytes.Buffer
-	var stderr subtitleStderr
-	cmd.Stdout = &videoListing
-	cmd.Stderr = &stderr
 	err = cmd.Start()
-	_ = audioWrite.Close()
 	if err != nil {
 		return streams, commandError(action, ctx, err, "")
 	}
-	audioListing, readErr := io.ReadAll(audioRead)
-	err = cmd.Wait()
-	if err != nil {
-		return streams, commandError(action, ctx, err, stderr.String())
-	}
-	if readErr != nil {
-		return streams, fmt.Errorf("%s: %w", action, readErr)
-	}
 
-	landing, found := framecrcFirstPackets(videoListing.Bytes())[0]
-	if !found {
-		return streams, errors.New("ffmpeg seek measurement copied no video packet")
+	scanner := bufio.NewScanner(stdout)
+	timeBases := framecrcTimeBases{}
+	haveVideo, done := false, false
+	for scanner.Scan() {
+		stream, packet, ok := timeBases.parse(scanner.Text())
+		if !ok {
+			continue
+		}
+		switch stream {
+		case 0:
+			if !haveVideo {
+				streams.VideoSec = packet.presentSec
+				streams.VideoDecodeLeadSec = packet.presentSec - packet.decodeSec
+				haveVideo = true
+			}
+			done = packet.decodeSec > params.StartSec+hlsMaxAudioPadSec
+		case 1:
+			if !streams.HasAudio {
+				streams.AudioSec = packet.presentSec
+				streams.HasAudio = true
+			}
+		}
+		done = done || (haveVideo && streams.HasAudio)
+		if done {
+			break
+		}
 	}
-	streams.VideoSec = landing.presentSec
-	streams.VideoDecodeLeadSec = landing.presentSec - landing.decodeSec
-	audio, hasAudio := framecrcFirstPackets(audioListing)[0]
-	streams.AudioSec = audio.presentSec
-	streams.HasAudio = hasAudio
+	// A deliberate early stop has a nonzero exit status. Always reap it and
+	// give parent cancellation precedence, even if the last packet just arrived.
+	readErr := scanner.Err()
+	if done || readErr != nil {
+		stop()
+	}
+	err = cmd.Wait()
+	if readErr != nil {
+		return SeekLandingStreams{}, commandError(action, ctx, readErr, stderr.String())
+	}
+	if ctx.Err() != nil || (!done && err != nil) {
+		return SeekLandingStreams{}, commandError(action, ctx, err, stderr.String())
+	}
+	if !haveVideo {
+		return SeekLandingStreams{}, errors.New("ffmpeg seek measurement copied no video packet")
+	}
 	return streams, nil
 }
 
-// One listing per stream, the audio's on descriptor 3 (the first of
-// cmd.ExtraFiles): a single listing of both streams ends with whichever stream
-// reaches its frame limit first.
+// A single interleaved listing preserves packet order. Flush immediately and
+// keep the muxer from buffering seconds of video while waiting for audio.
 func seekLandingWithAudioArgs(params SeekLandingParams, audioStreamIndex int) []string {
 	return append(seekLandingInputArgs(params),
-		"-i", params.SourcePath,
-		"-copyts",
-		"-start_at_zero",
+		"-i", params.SourcePath, "-copyts", "-start_at_zero",
 		"-map", fmt.Sprintf("0:%d", params.VideoStreamIndex),
-		"-c", "copy",
-		"-frames:v", "1",
-		"-f", "framecrc",
-		"pipe:1",
 		"-map", fmt.Sprintf("0:%d", audioStreamIndex),
-		"-c", "copy",
-		"-frames:a", "1",
-		"-f", "framecrc",
-		"pipe:3",
+		"-c", "copy", "-max_interleave_delta", "1", "-flush_packets", "1",
+		"-f", "framecrc", "pipe:1",
 	)
 }
 
@@ -165,60 +174,70 @@ type framecrcTimes struct {
 }
 
 func framecrcFirstPackets(listing []byte) map[int]framecrcTimes {
-	timeBases := map[int]float64{}
+	timeBases := framecrcTimeBases{}
 	first := map[int]framecrcTimes{}
 	for line := range strings.Lines(string(listing)) {
-		line = strings.TrimSpace(line)
-
-		// "#tb 0: 1/1000"
-		timeBaseLine, isTimeBase := strings.CutPrefix(line, "#tb ")
-		if isTimeBase {
-			index, fraction, _ := strings.Cut(timeBaseLine, ": ")
-			num, den, _ := strings.Cut(fraction, "/")
-			stream, indexErr := strconv.Atoi(index)
-			numerator, numErr := strconv.ParseFloat(num, 64)
-			denominator, denErr := strconv.ParseFloat(den, 64)
-			valid := indexErr == nil && numErr == nil && denErr == nil && denominator > 0
-			if valid {
-				timeBases[stream] = numerator / denominator
-			}
-			continue
-		}
-
-		isPacket := line != "" && !strings.HasPrefix(line, "#")
-		if !isPacket {
-			continue
-		}
-
-		// "stream, dts, pts, duration, size, crc[, flags...]"
-		fields := strings.Split(line, ",")
-		if len(fields) < 3 {
-			continue
-		}
-		stream, err := strconv.Atoi(strings.TrimSpace(fields[0]))
-		if err != nil {
-			continue
-		}
+		stream, packet, ok := timeBases.parse(line)
 		_, seen := first[stream]
-		timeBase, known := timeBases[stream]
-		if seen || !known {
-			continue
+		if ok && !seen {
+			first[stream] = packet
 		}
-
-		dts, dtsErr := strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64)
-		pts, ptsErr := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
-		hasDTS := dtsErr == nil && dts != math.MinInt64
-		hasPTS := ptsErr == nil && pts != math.MinInt64
-		if !hasDTS && !hasPTS {
-			continue
-		}
-		if !hasPTS {
-			pts = dts
-		}
-		if !hasDTS {
-			dts = pts
-		}
-		first[stream] = framecrcTimes{decodeSec: float64(dts) * timeBase, presentSec: float64(pts) * timeBase}
 	}
 	return first
+}
+
+type framecrcTimeBases map[int]float64
+
+func (timeBases framecrcTimeBases) parse(line string) (int, framecrcTimes, bool) {
+	line = strings.TrimSpace(line)
+
+	// "#tb 0: 1/1000"
+	timeBaseLine, isTimeBase := strings.CutPrefix(line, "#tb ")
+	if isTimeBase {
+		index, fraction, _ := strings.Cut(timeBaseLine, ": ")
+		num, den, _ := strings.Cut(fraction, "/")
+		stream, indexErr := strconv.Atoi(index)
+		numerator, numErr := strconv.ParseFloat(num, 64)
+		denominator, denErr := strconv.ParseFloat(den, 64)
+		valid := indexErr == nil && numErr == nil && denErr == nil && denominator > 0
+		if valid {
+			timeBases[stream] = numerator / denominator
+		}
+		return 0, framecrcTimes{}, false
+	}
+
+	isPacket := line != "" && !strings.HasPrefix(line, "#")
+	if !isPacket {
+		return 0, framecrcTimes{}, false
+	}
+
+	// "stream, dts, pts, duration, size, crc[, flags...]"
+	fields := strings.Split(line, ",")
+	if len(fields) < 3 {
+		return 0, framecrcTimes{}, false
+	}
+	stream, err := strconv.Atoi(strings.TrimSpace(fields[0]))
+	if err != nil {
+		return 0, framecrcTimes{}, false
+	}
+
+	timeBase, known := timeBases[stream]
+	if !known {
+		return 0, framecrcTimes{}, false
+	}
+
+	dts, dtsErr := strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64)
+	pts, ptsErr := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+	hasDTS := dtsErr == nil && dts != math.MinInt64
+	hasPTS := ptsErr == nil && pts != math.MinInt64
+	if !hasDTS && !hasPTS {
+		return 0, framecrcTimes{}, false
+	}
+	if !hasPTS {
+		pts = dts
+	}
+	if !hasDTS {
+		dts = pts
+	}
+	return stream, framecrcTimes{decodeSec: float64(dts) * timeBase, presentSec: float64(pts) * timeBase}, true
 }

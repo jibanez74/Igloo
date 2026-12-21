@@ -170,6 +170,7 @@ type hlsSessionStartParams struct {
 	AcquireWait   time.Duration
 	audioMeasured bool
 	landing       *ffmpeg.SeekLandingStreams
+	retryWithPad  bool
 }
 
 // The lower of nominal and average rates: Matroska muxers inflate r_frame_rate
@@ -378,7 +379,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	var padToLanding *float64
 	if measureStart && streams != nil {
 		actualStartSec = min(streams.VideoSec, startSec)
-		if streams.ShouldPadAudio(startSec) {
+		if params.retryWithPad || streams.ShouldPadAudio(startSec) {
 			padToLanding = &streams.VideoSec
 		}
 	}
@@ -968,10 +969,18 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		}
 
 		deadline := time.Now().Add(hlsRemuxPrevalidateTimeout)
+		retryWithPad := false
 		if decision.ResolvedAudioProfile != nil {
 			err = waitForDolbyInit(waitCtx, session, decision.ResolvedAudioProfile.Codec, deadline)
 			if err != nil {
-				app.Logger.Warn("Dolby initialization failed", "media", session.Media.String(), "profile", session.EffectiveProfile, "error", err)
+				// Only a failed, unpadded copy can benefit. A VFR closing
+				// keyframe can decode much earlier than the landing predicts.
+				streams := plan.params.landing
+				start := session.StartSec
+				retryWithPad = errors.Is(err, errHLSSessionFailed) && decision.CopyVideo && start > 0 &&
+					!plan.params.retryWithPad && streams != nil && !streams.ShouldPadAudio(start) &&
+					streams.AudioSec > min(start, streams.VideoSec) && streams.CanPadFrom(min(start, streams.VideoSec))
+				app.Logger.Warn("Dolby initialization failed", "retry_with_pad", retryWithPad, "media", session.Media.String(), "profile", session.EffectiveProfile, "error", err)
 			}
 		}
 		if err == nil && decision.NeedsRemuxPreflight {
@@ -990,6 +999,10 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		cleanupHLSSession(session)
 		if !decision.CopyVideo {
 			return nil, err
+		}
+		if retryWithPad {
+			plan.params.retryWithPad = true
+			continue
 		}
 		plan.params.Decision = decision.fallback()
 	}
