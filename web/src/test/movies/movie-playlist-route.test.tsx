@@ -30,8 +30,9 @@ function mockPlaylistsFetch(playlists: Record<number, MockPlaylist>) {
   const routes: Record<string, StubApiRoute> = {
     "/api/movies/playlists": { playlists: [] },
     // Deleting a playlist returns to the movies page, whose header counts the
-    // library.
+    // library and checks TMDB for the Request action.
     "/api/movies/stats": { total_movies: 0 },
+    "/api/tmdb/status": { available: true },
   };
 
   for (const [key, initial] of Object.entries(playlists)) {
