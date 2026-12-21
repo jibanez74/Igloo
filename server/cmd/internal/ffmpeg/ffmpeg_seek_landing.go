@@ -10,12 +10,15 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"igloo/cmd/internal/helpers"
 )
 
 type SeekLandingParams struct {
 	SourcePath       string
 	VideoStreamIndex int
 	StartSec         float64
+	AccurateSeek     bool // Measure decoded audio after the transcode input trim.
 }
 
 // Returns the first copied video packet's time in seconds from the container
@@ -50,7 +53,7 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 func seekLandingInputArgs(params SeekLandingParams) []string {
 	args := []string{"-v", "error", "-nostdin"}
 	args = append(args, hlsProbeArgs()...)
-	return append(args, hlsSeekArgs(params.StartSec, true)...)
+	return append(args, hlsSeekArgs(params.StartSec, !params.AccurateSeek)...)
 }
 
 func seekLandingArgs(params SeekLandingParams) []string {
@@ -66,7 +69,7 @@ func seekLandingArgs(params SeekLandingParams) []string {
 	)
 }
 
-// Where a copy-video session's streams begin after its seek, in seconds from
+// Where the selected streams begin after a seek, in seconds from
 // the container start.
 type SeekLandingStreams struct {
 	VideoSec float64
@@ -78,8 +81,8 @@ type SeekLandingStreams struct {
 	HasAudio bool
 }
 
-// SeekLandingWithAudio stops after both first packets or when video has
-// passed the latest audio a fallback could pad to the requested start.
+// Stop at the first usable audio and video timestamps or when video passes
+// the latest audio we could pad to the requested start.
 func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingParams, audioStreamIndex int) (SeekLandingStreams, error) {
 	var streams SeekLandingStreams
 	if strings.TrimSpace(params.SourcePath) == "" {
@@ -112,7 +115,16 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 	timeBases := framecrcTimeBases{}
 	haveVideo, done := false, false
 	for scanner.Scan() {
-		stream, packet, ok := timeBases.parse(scanner.Text())
+		line := scanner.Text()
+		stream, packet, ok := timeBases.parse(line)
+		if params.AccurateSeek && strings.HasPrefix(line, "audio ") {
+			pts, parseErr := strconv.ParseInt(strings.TrimPrefix(line, "audio "), 10, 64)
+			if parseErr != nil || pts == math.MinInt64 {
+				continue
+			}
+			stream, ok = 1, true
+			packet.presentSec = float64(pts) / helpers.HLS_EXPLICIT_AUDIO_SAMPLE_RATE
+		}
 		if !ok {
 			continue
 		}
@@ -154,13 +166,21 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 	return streams, nil
 }
 
-// A single interleaved listing preserves packet order. Flush immediately and
-// keep the muxer from buffering seconds of video while waiting for audio.
 func seekLandingWithAudioArgs(params SeekLandingParams, audioStreamIndex int) []string {
-	return append(seekLandingInputArgs(params),
+	args := append(seekLandingInputArgs(params),
 		"-i", params.SourcePath, "-copyts", "-start_at_zero",
-		"-map", fmt.Sprintf("0:%d", params.VideoStreamIndex),
-		"-map", fmt.Sprintf("0:%d", audioStreamIndex),
+		"-map", fmt.Sprintf("0:%d", params.VideoStreamIndex))
+	audio := fmt.Sprintf("0:%d", audioStreamIndex)
+	if params.AccurateSeek {
+		// A copied packet may be entirely trimmed away. Report the first surviving
+		// frame before encoding. Use separate muxers so waiting for the audio
+		// encoder to open cannot buffer video past the measurement horizon.
+		return append(args, "-c:v", "copy", "-flush_packets", "1", "-f", "framecrc", "pipe:1",
+			"-map", audio, "-c:a", "pcm_s16le", "-ar", strconv.Itoa(helpers.HLS_EXPLICIT_AUDIO_SAMPLE_RATE),
+			"-frames:a", "1", "-stats_enc_pre", "pipe:1", "-stats_enc_pre_fmt", "audio {pts}", "-f", "null", "-")
+	}
+	// Copy-video uses one interleaved listing to preserve packet order.
+	return append(args, "-map", audio,
 		"-c", "copy", "-max_interleave_delta", "1", "-flush_packets", "1",
 		"-f", "framecrc", "pipe:1",
 	)

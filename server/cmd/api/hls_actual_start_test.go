@@ -148,6 +148,9 @@ func TestStartHLSSession_ExactStartsOnlyMeasureExplicitAudio(t *testing.T) {
 				wantBefore = 1
 			}
 			must.Eq(t, "measurements before FFmpeg", len(before), wantBefore)
+			if tt.audio != nil {
+				must.Eq(t, "accurate seek", before[0].AccurateSeek, tt.startSec > 0)
+			}
 			must.Eq(t, "measurements alongside", len(alongside), 0)
 			must.Eq(t, "unmeasured exact start skips pad", fake.Calls()[0].SkipStartPad, tt.audio != nil)
 		})
@@ -668,7 +671,14 @@ func TestExplicitAudioResumeRetry(t *testing.T) {
 			must.NoErr(t, err)
 			defer cleanupHLSSession(session)
 			must.Eq(t, "copy video", session.CopyVideo, !tc.fallback)
-			must.Eq(t, "measurements", len(fake.SeekLandingWithAudioCalls()), 1)
+			probes := fake.SeekLandingWithAudioCalls()
+			if tc.fallback {
+				must.Eq(t, "measurements", len(probes), 2)
+				must.Eq(t, "accurate fallback measurement", probes[1].AccurateSeek, true)
+			} else {
+				must.Eq(t, "measurements", len(probes), 1)
+			}
+			must.Eq(t, "copy measurement", probes[0].AccurateSeek, false)
 			calls := fake.Calls()
 			must.Eq(t, "attempts", len(calls), len(fake.plans))
 			if tc.retry {
@@ -790,4 +800,22 @@ func TestDolbyFallbackRemeasuresAfterTimeout(t *testing.T) {
 	must.Eq(t, "initial pad", calls[0].SeekLandingSec, nil)
 	must.Eq(t, "fallback skips pad", calls[1].SkipStartPad, false)
 	must.Eq(t, "fallback start", session.actualStartSec(), 1790)
+}
+
+func TestDolbyFallbackCannotPadFromDiscardedAudio(t *testing.T) {
+	app := setupTestApp(t)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	fake := &fakeFFmpeg{
+		plans: []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+		seekLandingWithAudioFunc: func(_ context.Context, p ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+			// Copy starts before the hole. At 1790 the next audio is past the horizon.
+			return ffmpeg.SeekLandingStreams{VideoSec: 1788, AudioSec: 1788, HasAudio: !p.AccurateSeek}, nil
+		},
+	}
+	app.FFmpeg = fake
+	session, err := createExplicitAudioResume(app, t.Context(), movieID)
+	must.NoErr(t, err)
+	defer cleanupHLSSession(session)
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
+	must.Eq(t, "fallback skips pad", calls[1].SkipStartPad, true)
 }

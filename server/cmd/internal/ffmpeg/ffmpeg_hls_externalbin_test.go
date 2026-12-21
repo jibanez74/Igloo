@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -1287,5 +1288,25 @@ func TestExternalFFmpegDolbyContinuousAudio(t *testing.T) {
 				t.Fatalf("artificial silence in continuous tone: %s", out)
 			}
 		})
+	}
+}
+
+func TestExternalFFmpegDolbyStopsOnExcessiveGap(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "gap.mkv")
+	// Keep the fixture short. Only audio timestamps jump beyond the read-rate burst.
+	generateLavfiSample(t, binary, source, "testsrc2=size=160x90:rate=24:duration=12", "anullsrc=r=48000:cl=5.1:d=8",
+		"-g", "96", "-c:a", "ac3", "-bsf:a", "setts=ts='TS+gte(TS*TB,3)*97/TB'")
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.Profile = helpers.HLS_PROFILE_REMUX
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)")
+	ctx, cancel := context.WithTimeout(t.Context(), externalFFmpegIntegrationTimeout)
+	defer cancel()
+	results, _ := startHLS(t, ctx, f, params)
+	result := waitForHLSExit(t, results)
+	if !errors.Is(result.exitErr, ErrHLSAudioCompensation) {
+		t.Fatalf("expected failed audio compensation, got %v: %v", result.exitErr, result.stderrTail)
 	}
 }

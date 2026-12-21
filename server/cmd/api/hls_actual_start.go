@@ -18,7 +18,7 @@ var hlsActualStartWait = 5 * time.Second
 // mean the measurement failed or outlasted hlsActualStartWait, and the session
 // starts as it would have without one. Like a start parked for a permit, the
 // measurement gives up when shutdown begins.
-func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source playbackSource, videoStreamIndex int, audioStreamIndex int, startSec float64) (*ffmpeg.SeekLandingStreams, error) {
+func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source playbackSource, videoStreamIndex int, audioStreamIndex int, startSec float64, accurateSeek bool) (*ffmpeg.SeekLandingStreams, error) {
 	measureCtx, cancelMeasure := context.WithTimeout(ctx, hlsActualStartWait)
 	defer cancelMeasure()
 	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelMeasure)
@@ -28,6 +28,7 @@ func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source pl
 		SourcePath:       source.FilePath,
 		VideoStreamIndex: videoStreamIndex,
 		StartSec:         startSec,
+		AccurateSeek:     accurateSeek,
 	}, audioStreamIndex)
 
 	requestErr := context.Cause(ctx)

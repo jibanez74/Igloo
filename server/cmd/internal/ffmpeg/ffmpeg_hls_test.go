@@ -522,6 +522,11 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			}
 			args := hlsArgs(t, params)
 
+			if strings.Contains(tt.wantFilter, "first_pts") {
+				requireArgumentValue(t, args, "-max_alloc", "67108864")
+			} else {
+				must.Eq(t, "unaffected allocation limit", slices.Contains(args, "-max_alloc"), false)
+			}
 			if tt.wantFilter == "" {
 				requireArgSubstrings(t, args, nil, []string{"aresample", "first_pts"}, nil)
 				return
