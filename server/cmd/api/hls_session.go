@@ -360,22 +360,29 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	videoStreamIndex := int(primaryVideo.StreamIndex)
 
 	// Stream copy starts on the keyframe FFmpeg's input seek lands on, possibly
-	// a GOP before the requested start. Explicit audio is padded back to that
-	// keyframe, so FFmpeg waits for the measurement; one that fails or outlasts
-	// the wait leaves the audio unpadded and is repeated alongside the session,
-	// as it is for every other copy-video session.
+	// a GOP before the requested start. Explicit audio that begins well after
+	// that keyframe is padded back to it, which FFmpeg's arguments must say, so
+	// such a session is measured before FFmpeg starts. A measurement that fails
+	// or outlasts its wait leaves the audio unpadded and is repeated alongside
+	// the session, as it is for every other copy-video session.
 	measureStart := copyVideo && startSec > 0
+	measureBeforeStart := measureStart && decision.ResolvedAudioProfile != nil
+	measuredBeforeStart := false
 	actualStartSec := startSec
-	var seekLanding *float64
-	padToLanding := measureStart && decision.ResolvedAudioProfile != nil
-	if padToLanding {
-		landing, landingErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, startSec)
-		if landingErr != nil {
-			return nil, landingErr
+	var padToLanding *float64
+	if measureBeforeStart {
+		streams, measureErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, audioStreamIndex, startSec)
+		if measureErr != nil {
+			return nil, measureErr
 		}
-		if landing != nil {
-			seekLanding = landing
-			actualStartSec = hlsActualStartOf(*landing, startSec)
+		if streams != nil {
+			measuredBeforeStart = true
+			// Capped as measureHLSActualStart caps it.
+			actualStartSec = min(streams.VideoSec, startSec)
+			audioStartsLate := streams.AudioStartsLate()
+			if audioStartsLate {
+				padToLanding = &streams.VideoSec
+			}
 		}
 	}
 
@@ -413,7 +420,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		CopyAudio:        decision.CopyAudio,
 		AudioProfile:     decision.ResolvedAudioProfile,
 		StartSec:         startSec,
-		SeekLandingSec:   seekLanding,
+		SeekLandingSec:   padToLanding,
 		TonemapHDR:       decision.TonemapHDR,
 		Deinterlace:      decision.Deinterlace,
 		SourceFrameRate:  primaryVideo.FrameRate,
@@ -591,7 +598,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to start ffmpeg: %w", err)
 	}
 
-	measureAlongside := measureStart && seekLanding == nil
+	measureAlongside := measureStart && !measuredBeforeStart
 	if measureAlongside {
 		session.setActualStartSec(hlsUnknownActualStart)
 		session.actualStartReady = make(chan struct{})

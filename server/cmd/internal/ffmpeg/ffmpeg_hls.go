@@ -54,8 +54,8 @@ type HLSParams struct {
 	// Nil keeps the legacy CopyAudio/AAC-stereo arguments.
 	AudioProfile *helpers.HLSResolvedAudioProfile
 	StartSec     float64
-	// Where a copy-video seek lands, as SeekLanding reports it; explicit audio
-	// is padded back to it. Nil leaves that audio unpadded.
+	// Where a copy-video seek lands, as SeekLanding reports it, when explicit
+	// audio is to be padded back to it. Nil leaves that audio unpadded.
 	SeekLandingSec  *float64
 	TonemapHDR      bool // true when source is HDR and the profile requires SDR output
 	Deinterlace     bool // true when the scanned field_order marks the source interlaced
@@ -341,12 +341,22 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// async=1 fills and trims without stretching and first_pts is where audio
-// begins. A later gap is filled too, which keeps its length: a min_hard_comp
-// too large to fill it closes the gap instead and pulls the audio after it
-// ahead of the video.
+// async=1 fills and trims without stretching, first_pts is where audio begins,
+// and the huge min_hard_comp stops any later compensation: timestamp jitter is
+// not turned into silence, and a later gap is closed, not filled.
 func hlsAudioStartPad(firstPTS int64) string {
-	return fmt.Sprintf("async=1:first_pts=%d", firstPTS)
+	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
+}
+
+// The first segment closes a segment after the copied keyframe, so audio that
+// begins within half of one is muxed in time and needs no pad.
+const hlsLateAudioSec = float64(helpers.HLS_SEGMENT_TIME_SEC) / 2
+
+// Reports whether a copy-video session past zero needs its audio padded back
+// to the keyframe. Audio that starts with the video is left to the plain
+// filter, which neither trims it nor rewrites its timestamps.
+func (s SeekLandingStreams) AudioStartsLate() bool {
+	return s.HasAudio && s.AudioSec-s.VideoSec > hlsLateAudioSec
 }
 
 // A source whose audio starts over a segment after its video otherwise has no

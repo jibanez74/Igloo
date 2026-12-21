@@ -475,16 +475,16 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 // Explicit Dolby audio is padded back to where the video starts, so a source
 // whose audio starts late still has a packet when the first segment closes.
 // That is output time zero, except after a copy-video seek, whose video starts
-// at the keyframe it lands on: there the pad runs to the measured landing, in
-// a second filter fed at the output rate, and without a measurement the filter
-// stays plain rather than trim audio the video needs. A landing past the start
+// at the keyframe it lands on: there the pad runs to the landing the session
+// was given, in a second filter fed at the output rate, and without one the
+// filter stays plain rather than trim audio the video needs. A landing past the start
 // pads to zero, the start the session reports. Legacy AAC output never gets an
 // aresample filter.
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
 	const plain = "aresample=" + mix
-	const padded = plain + ":async=1:first_pts=0"
-	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d"
+	const padded = plain + ":async=1:first_pts=0:min_hard_comp=1000000"
+	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d:min_hard_comp=1000000"
 	tests := []struct {
 		name       string
 		startSec   float64
@@ -527,6 +527,32 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 				return
 			}
 			requireArgumentValue(t, args, "-af", tt.wantFilter)
+		})
+	}
+}
+
+// A copy-video seek pads only audio that begins well after the keyframe: the
+// first segment closes a segment (4 s) after it, and audio that starts with
+// the video, or ahead of it as MP4 interleaves it, keeps the plain filter.
+func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
+	tests := []struct {
+		name    string
+		streams SeekLandingStreams
+		want    bool
+	}{
+		{name: "Matroska audio just after the keyframe", streams: SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}},
+		{name: "MP4 audio ahead of the keyframe", streams: SeekLandingStreams{VideoSec: 1787.746, AudioSec: 1787.691, HasAudio: true}},
+		{name: "half a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 102, HasAudio: true}},
+		{name: "past half a segment", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 102.5, HasAudio: true}, want: true},
+		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 10, HasAudio: true}, want: true},
+		{name: "no audio packet in the window", streams: SeekLandingStreams{VideoSec: 100}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.streams.AudioStartsLate()
+			if got != tt.want {
+				t.Fatalf("AudioStartsLate() = %t, want %t", got, tt.want)
+			}
 		})
 	}
 }

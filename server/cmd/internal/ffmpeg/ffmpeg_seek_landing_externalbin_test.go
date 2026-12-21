@@ -175,6 +175,19 @@ func measureSeekLanding(t *testing.T, f *ffmpeg, source string, startSec float64
 	return landing
 }
 
+// measureSeekLandingWithAudio measures a source whose video is stream 0 and
+// audio stream 1, as the lavfi fixtures are laid out.
+func measureSeekLandingWithAudio(t *testing.T, f *ffmpeg, source string, startSec float64) SeekLandingStreams {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+	defer cancel()
+	streams, err := f.SeekLandingWithAudio(ctx, SeekLandingParams{SourcePath: source, StartSec: startSec}, 1)
+	if err != nil {
+		t.Fatalf("SeekLandingWithAudio(%v): %v", startSec, err)
+	}
+	return streams
+}
+
 var firstExtinfPattern = regexp.MustCompile(`(?m)^#EXTINF:([0-9.]+),`)
 
 func firstHLSSegmentDuration(t *testing.T, outDir string) float64 {

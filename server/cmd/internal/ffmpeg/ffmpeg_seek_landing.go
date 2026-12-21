@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -46,11 +49,14 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 	return landing, nil
 }
 
-func seekLandingArgs(params SeekLandingParams) []string {
+func seekLandingInputArgs(params SeekLandingParams) []string {
 	args := []string{"-v", "error", "-nostdin"}
 	args = append(args, hlsProbeArgs()...)
-	args = append(args, hlsSeekArgs(params.StartSec, true)...)
-	return append(args,
+	return append(args, hlsSeekArgs(params.StartSec, true)...)
+}
+
+func seekLandingArgs(params SeekLandingParams) []string {
+	return append(seekLandingInputArgs(params),
 		"-i", params.SourcePath,
 		"-map", fmt.Sprintf("0:%d", params.VideoStreamIndex),
 		"-c", "copy",
@@ -59,6 +65,92 @@ func seekLandingArgs(params SeekLandingParams) []string {
 		"-frames:v", "1",
 		"-f", "framecrc",
 		"pipe:1",
+	)
+}
+
+// How far past the start the audio's first packet is looked for; a pad cannot
+// reach audio that begins later still.
+const seekLandingAudioWindowSec = 12
+
+// Where a copy-video session's streams begin after its seek, in seconds from
+// the container start.
+type SeekLandingStreams struct {
+	VideoSec float64
+	AudioSec float64
+	// False when the audio stream has no packet within the window read.
+	HasAudio bool
+}
+
+// SeekLanding that also reports the first packet of the session's audio
+// stream after the same seek.
+func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingParams, audioStreamIndex int) (SeekLandingStreams, error) {
+	var streams SeekLandingStreams
+	if strings.TrimSpace(params.SourcePath) == "" {
+		return streams, fmt.Errorf("source path is required")
+	}
+	if params.VideoStreamIndex < 0 || audioStreamIndex < 0 {
+		return streams, fmt.Errorf("stream indices must be non-negative")
+	}
+	if params.StartSec <= 0 {
+		return streams, fmt.Errorf("start must be greater than zero")
+	}
+
+	const action = "ffmpeg seek measurement failed"
+	audioRead, audioWrite, err := os.Pipe()
+	if err != nil {
+		return streams, fmt.Errorf("%s: %w", action, err)
+	}
+	defer audioRead.Close()
+
+	cmd := exec.CommandContext(ctx, f.bin, seekLandingWithAudioArgs(params, audioStreamIndex)...)
+	cmd.SysProcAttr = childProcessAttributes()
+	cmd.ExtraFiles = []*os.File{audioWrite}
+	var videoListing bytes.Buffer
+	var stderr subtitleStderr
+	cmd.Stdout = &videoListing
+	cmd.Stderr = &stderr
+	err = cmd.Start()
+	_ = audioWrite.Close()
+	if err != nil {
+		return streams, commandError(action, ctx, err, "")
+	}
+	audioListing, readErr := io.ReadAll(audioRead)
+	err = cmd.Wait()
+	if err != nil {
+		return streams, commandError(action, ctx, err, stderr.String())
+	}
+	if readErr != nil {
+		return streams, fmt.Errorf("%s: %w", action, readErr)
+	}
+
+	landing, found := framecrcFirstPTS(videoListing.Bytes())[0]
+	if !found {
+		return streams, errors.New("ffmpeg seek measurement copied no video packet")
+	}
+	streams.VideoSec = landing
+	streams.AudioSec, streams.HasAudio = framecrcFirstPTS(audioListing)[0]
+	return streams, nil
+}
+
+// One listing per stream, the audio's on descriptor 3 (the first of
+// cmd.ExtraFiles): a single listing of both streams ends with whichever stream
+// reaches its frame limit first.
+func seekLandingWithAudioArgs(params SeekLandingParams, audioStreamIndex int) []string {
+	return append(seekLandingInputArgs(params),
+		"-t", strconv.Itoa(seekLandingAudioWindowSec),
+		"-i", params.SourcePath,
+		"-copyts",
+		"-start_at_zero",
+		"-map", fmt.Sprintf("0:%d", params.VideoStreamIndex),
+		"-c", "copy",
+		"-frames:v", "1",
+		"-f", "framecrc",
+		"pipe:1",
+		"-map", fmt.Sprintf("0:%d", audioStreamIndex),
+		"-c", "copy",
+		"-frames:a", "1",
+		"-f", "framecrc",
+		"pipe:3",
 	)
 }
 
