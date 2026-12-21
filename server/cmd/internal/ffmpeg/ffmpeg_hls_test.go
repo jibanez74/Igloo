@@ -483,8 +483,8 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
 	const plain = "aresample=" + mix
-	const padded = plain + ":max_soft_comp=0.02:first_pts=0:min_hard_comp=0.25:min_comp=0.005"
-	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005"
+	const paddedTo = plain + ":out_sample_rate=48000:osf=fltp,aresample=max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005"
+	padded := fmt.Sprintf(paddedTo, 0)
 	tests := []struct {
 		name       string
 		startSec   float64

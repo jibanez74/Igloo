@@ -394,14 +394,14 @@ func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
 	if !p.padsAudio() {
 		return "aresample=" + mix
 	}
-	if p.StartSec <= 0 || !copyVideo {
-		return "aresample=" + mix + ":" + hlsAudioStartPad(0)
-	}
-	// first_pts counts samples at its filter's input rate, so the source is
-	// brought to the output rate first and the pad runs in a second filter.
+	// Bound the cost per second of silence even for high-rate, wide inputs.
+	// Use the encoder's planar float format to avoid intermediate quantization.
 	rate := p.AudioProfile.SampleRate
-	firstPTS := min(int64(math.Round((*p.SeekLandingSec-p.StartSec)*float64(rate))), 0)
-	return fmt.Sprintf("aresample=out_sample_rate=%d:%s,aresample=%s", rate, mix, hlsAudioStartPad(firstPTS))
+	var firstPTS int64
+	if copyVideo && p.StartSec > 0 {
+		firstPTS = min(int64(math.Round((*p.SeekLandingSec-p.StartSec)*float64(rate))), 0)
+	}
+	return fmt.Sprintf("aresample=%s:out_sample_rate=%d:osf=fltp,aresample=%s", mix, rate, hlsAudioStartPad(firstPTS))
 }
 
 // Rejects fields that did not come from the server-owned tables, so raw query
