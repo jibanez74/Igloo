@@ -477,13 +477,14 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 // That is output time zero, except after a copy-video seek, whose video starts
 // at the keyframe it lands on: there the pad runs to the measured landing, in
 // a second filter fed at the output rate, and without a measurement the filter
-// stays plain rather than trim audio the video needs. Legacy AAC output never
-// gets an aresample filter.
+// stays plain rather than trim audio the video needs. A landing past the start
+// pads to zero, the start the session reports. Legacy AAC output never gets an
+// aresample filter.
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
 	const plain = "aresample=" + mix
-	const padded = plain + ":async=1:first_pts=0:min_hard_comp=1000000"
-	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d:min_hard_comp=1000000"
+	const padded = plain + ":async=1:first_pts=0"
+	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d"
 	tests := []struct {
 		name       string
 		startSec   float64
@@ -499,7 +500,7 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 		{name: "copy video seek", startSec: 1790, copyVideo: true, wantFilter: plain},
 		// 9.805 s before the start, in 48 kHz samples.
 		{name: "copy video seek landing a cue early", startSec: 1790, landingSec: 1780.195, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, -470640)},
-		{name: "copy video seek landing past the start", startSec: 1790, landingSec: 1790.04, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, 1920)},
+		{name: "copy video seek landing past the start", startSec: 1790, landingSec: 1790.04, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, 0)},
 		{name: "a landing never moves a transcode's pad", startSec: 1790, landingSec: 1780.195, wantFilter: padded},
 		{name: "legacy AAC encode", legacy: true},
 		{name: "legacy AAC copy", legacy: true, copyAudio: true},

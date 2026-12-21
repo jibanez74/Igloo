@@ -49,6 +49,31 @@ func hlsActualStartOf(landing float64, startSec float64) float64 {
 	return min(landing, startSec)
 }
 
+// Measures the landing FFmpeg's arguments need, so nothing has started yet. A
+// nil landing without an error leaves the session to start unpadded. Like a
+// start parked for a permit, the measurement gives up when shutdown begins.
+func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source playbackSource, videoStreamIndex int, startSec float64) (*float64, error) {
+	measureCtx, cancelMeasure := context.WithCancel(ctx)
+	defer cancelMeasure()
+	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelMeasure)
+	defer stopOnShutdown()
+
+	landing, measured := app.hlsSeekLanding(measureCtx, hlsActualStartWait, source.Ref, source.FilePath, videoStreamIndex, startSec)
+
+	requestErr := context.Cause(ctx)
+	if requestErr != nil {
+		return nil, requestErr
+	}
+	shuttingDown := app.HLS.shuttingDown()
+	if shuttingDown {
+		return nil, errHLSShuttingDown
+	}
+	if !measured {
+		return nil, nil
+	}
+	return &landing, nil
+}
+
 // The session's context bounds it.
 func (app *Application) measureHLSActualStart(ctx context.Context, session *HLSSession, sourcePath string, videoStreamIndex int) {
 	defer close(session.actualStartReady)

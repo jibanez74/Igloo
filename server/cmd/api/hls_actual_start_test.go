@@ -153,7 +153,7 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 		wantActualStart float64
 	}{
 		{name: "a landing a cue early", landing: 1780.195, wantActualStart: 1780.195},
-		// The pad still runs to the real landing; only the header is capped.
+		// FFmpeg is told the real landing; it caps the pad as the header is.
 		{name: "a landing past the start", landing: 1790.04, wantActualStart: 1790},
 	}
 	for _, tt := range tests {
@@ -241,6 +241,36 @@ func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *
 				t.Fatalf("SeekLanding calls = %d, want 2", len(calls))
 			}
 		})
+	}
+}
+
+// Shutdown ends the measurement instead of waiting it out, and no FFmpeg is
+// started once admission has closed.
+func TestStartHLSSession_ShutdownDuringTheMeasurementStartsNothing(t *testing.T) {
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+	fake.seekLandingFunc = func(measureCtx context.Context, _ ffmpeg.SeekLandingParams) (float64, error) {
+		go app.HLS.shutdown()
+		select {
+		case <-measureCtx.Done():
+			return 0, measureCtx.Err()
+		case <-time.After(5 * time.Second):
+			return 1780.195, nil
+		}
+	}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createExplicitAudioResume(app, context.Background(), movieID)
+	if !errors.Is(err, errHLSShuttingDown) {
+		cleanupHLSSession(session)
+		t.Fatalf("createHLSSession error = %v, want errHLSShuttingDown", err)
+	}
+	if runs := fake.Calls(); len(runs) != 0 {
+		t.Fatalf("RunHLS calls = %d, want 0", len(runs))
+	}
+	if calls := fake.SeekLandingCalls(); len(calls) != 1 {
+		t.Fatalf("SeekLanding calls = %d, want 1", len(calls))
 	}
 }
 

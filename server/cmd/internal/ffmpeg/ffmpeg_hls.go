@@ -341,17 +341,20 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// async=1 fills and trims without stretching, first_pts is where audio begins,
-// and the huge min_hard_comp keeps later gaps as they are.
+// async=1 fills and trims without stretching and first_pts is where audio
+// begins. A later gap is filled too, which keeps its length: a min_hard_comp
+// too large to fill it closes the gap instead and pulls the audio after it
+// ahead of the video.
 func hlsAudioStartPad(firstPTS int64) string {
-	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
+	return fmt.Sprintf("async=1:first_pts=%d", firstPTS)
 }
 
 // A source whose audio starts over a segment after its video otherwise has no
 // Dolby packet when the first segment closes, so init.mp4 lacks dec3/mvex and
 // Media3 cannot play it. Audio is padded with silence back to where the video
 // starts: output time zero, or below it the keyframe a copy-video seek lands
-// on, where first_pts=0 would trim audio the video needs.
+// on, where first_pts=0 would trim audio the video needs. A seek that lands
+// past the start pads to zero, the start the session reports.
 func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
 	mix := "out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
 	switch {
@@ -361,7 +364,7 @@ func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
 		// first_pts counts samples at its filter's input rate, so the source is
 		// brought to the output rate first and the pad runs in a second filter.
 		rate := p.AudioProfile.SampleRate
-		firstPTS := int64(math.Round((*p.SeekLandingSec - p.StartSec) * float64(rate)))
+		firstPTS := min(int64(math.Round((*p.SeekLandingSec-p.StartSec)*float64(rate))), 0)
 		return fmt.Sprintf("aresample=out_sample_rate=%d:%s,aresample=%s", rate, mix, hlsAudioStartPad(firstPTS))
 	default:
 		return "aresample=" + mix

@@ -369,13 +369,13 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	var seekLanding *float64
 	padToLanding := measureStart && decision.ResolvedAudioProfile != nil
 	if padToLanding {
-		landing, measured := app.hlsSeekLanding(ctx, hlsActualStartWait, params.Source.Ref, params.Source.FilePath, videoStreamIndex, startSec)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		landing, landingErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, startSec)
+		if landingErr != nil {
+			return nil, landingErr
 		}
-		if measured {
-			seekLanding = &landing
-			actualStartSec = hlsActualStartOf(landing, startSec)
+		if landing != nil {
+			seekLanding = landing
+			actualStartSec = hlsActualStartOf(*landing, startSec)
 		}
 	}
 
