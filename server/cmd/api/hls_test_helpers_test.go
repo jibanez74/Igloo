@@ -64,6 +64,10 @@ type fakeFFmpeg struct {
 	// the session's start stays unknown. Calls are recorded.
 	seekLandingFunc  func(ctx context.Context, params ffmpeg.SeekLandingParams) (float64, error)
 	seekLandingCalls []ffmpeg.SeekLandingParams
+	// seekLandingWithAudioFunc answers SeekLandingWithAudio, the measurement
+	// run before FFmpeg; unset, it fails and the session starts without it.
+	seekLandingWithAudioFunc  func(ctx context.Context, params ffmpeg.SeekLandingParams, audioStreamIndex int) (ffmpeg.SeekLandingStreams, error)
+	seekLandingWithAudioCalls []ffmpeg.SeekLandingParams
 }
 
 func (f *fakeFFmpeg) RunHLS(
@@ -131,6 +135,23 @@ func (f *fakeFFmpeg) SeekLanding(ctx context.Context, params ffmpeg.SeekLandingP
 		return 0, errors.New("seek landing is not stubbed")
 	}
 	return seekLanding(ctx, params)
+}
+
+func (f *fakeFFmpeg) SeekLandingWithAudio(ctx context.Context, params ffmpeg.SeekLandingParams, audioStreamIndex int) (ffmpeg.SeekLandingStreams, error) {
+	f.mu.Lock()
+	f.seekLandingWithAudioCalls = append(f.seekLandingWithAudioCalls, params)
+	seekLanding := f.seekLandingWithAudioFunc
+	f.mu.Unlock()
+	if seekLanding == nil {
+		return ffmpeg.SeekLandingStreams{}, errors.New("seek landing with audio is not stubbed")
+	}
+	return seekLanding(ctx, params, audioStreamIndex)
+}
+
+func (f *fakeFFmpeg) SeekLandingWithAudioCalls() []ffmpeg.SeekLandingParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]ffmpeg.SeekLandingParams(nil), f.seekLandingWithAudioCalls...)
 }
 
 func (f *fakeFFmpeg) ExtractAttachedPicture(context.Context, string, int, string) error {
@@ -327,9 +348,9 @@ func holdHLSTranscodePermit(t *testing.T, app *Application, pool hlsTranscodePoo
 // HLS_REMUX_PREVALIDATE_SEGMENTS segments, so a remux verdict needs all of
 // them; a transcode session is only ever asked whether it started.
 var (
-	safeRemuxFixture   = fmp4testutil.Fixture{SafeVideo: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
-	unsafeRemuxFixture = fmp4testutil.Fixture{SafeVideo: false, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
-	transcodeFixture   = fmp4testutil.Fixture{SafeVideo: true, Segments: 1}
+	safeRemuxFixture   = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
+	unsafeRemuxFixture = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: false, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
+	transcodeFixture   = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: true, Segments: 1}
 )
 
 func hlsRunPlan(fixture fmp4testutil.Fixture) fakeFFmpegRunPlan {

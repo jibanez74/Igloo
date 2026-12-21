@@ -2,15 +2,21 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/ffmpeg"
+	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 )
@@ -86,6 +92,10 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatalf("SeekLanding calls = %d, want 1", len(calls))
 			}
+			// Without explicit audio nothing holds FFmpeg back for a measurement.
+			if before := fake.SeekLandingWithAudioCalls(); len(before) != 0 {
+				t.Fatalf("measurements before FFmpeg = %d, want 0", len(before))
+			}
 			runs := fake.Calls()
 			want := ffmpeg.SeekLandingParams{
 				SourcePath:       runs[0].SourcePath,
@@ -100,16 +110,20 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 }
 
 // Only stream copy can land away from the requested start: a transcode seeks
-// accurately and a start of 0 is exact, so neither spends a measurement.
-func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
+// accurately and a start of 0 is exact. Explicit audio still checks the pad budget.
+func TestStartHLSSession_ExactStartsOnlyMeasureExplicitAudio(t *testing.T) {
+	explicitAudio := explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6)
 	tests := []struct {
 		name     string
 		profile  string
+		audio    *helpers.HLSAudioProfileRequest
 		plan     fakeFFmpegRunPlan
 		startSec int
 	}{
 		{name: "copy video from zero", profile: helpers.HLS_PROFILE_REMUX, plan: hlsRunPlan(safeRemuxFixture), startSec: 0},
 		{name: "transcode", profile: helpers.HLS_PROFILE_720P_3MBPS, plan: hlsRunPlan(transcodeFixture), startSec: 1790},
+		{name: "explicit audio, copy video from zero", profile: helpers.HLS_PROFILE_REMUX, audio: explicitAudio, plan: hlsRunPlan(safeRemuxFixture), startSec: 0},
+		{name: "explicit audio, transcode", profile: helpers.HLS_PROFILE_720P_3MBPS, audio: explicitAudio, plan: hlsRunPlan(transcodeFixture), startSec: 1790},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,7 +132,7 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			app.FFmpeg = fake
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
+			session, err := createTestHLSSessionWithAudio(app, context.Background(), movieID, tt.profile, testIntPtr(0), tt.audio, testPlaybackSessionID, tt.startSec, false)
 			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
@@ -128,10 +142,337 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			if got := session.actualStartSec(); got != float64(tt.startSec) {
 				t.Fatalf("actual start = %v, want %d", got, tt.startSec)
 			}
+			alongside, before := fake.SeekLandingCalls(), fake.SeekLandingWithAudioCalls()
+			wantBefore := 0
+			if tt.audio != nil {
+				wantBefore = 1
+			}
+			must.Eq(t, "measurements before FFmpeg", len(before), wantBefore)
+			if tt.audio != nil {
+				must.Eq(t, "accurate seek", before[0].AccurateSeek, tt.startSec > 0)
+			}
+			must.Eq(t, "measurements alongside", len(alongside), 0)
+			must.Eq(t, "unmeasured exact start skips pad", fake.Calls()[0].SkipStartPad, tt.audio != nil)
+		})
+	}
+}
+
+// createExplicitAudioResume starts a copy-video session at 1790 s whose audio
+// is encoded to E-AC-3, the kind IglooTV asks for.
+func createExplicitAudioResume(app *Application, ctx context.Context, movieID int64) (*HLSSession, error) {
+	return createTestHLSSessionWithAudio(app, ctx, movieID, helpers.HLS_PROFILE_REMUX, testIntPtr(0),
+		explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6), testPlaybackSessionID, 1790, false)
+}
+
+// Explicit audio that begins well after the copied keyframe is padded back to
+// it, so FFmpeg needs the landing in its arguments: the measurement runs
+// first, and the session is created knowing its start. Audio that starts with
+// the video gets no pad: an ordinary resume keeps the arguments it always had.
+func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T) {
+	tests := []struct {
+		name            string
+		streams         ffmpeg.SeekLandingStreams
+		wantPadded      bool
+		wantActualStart float64
+	}{
+		{
+			name:            "audio that starts with the video is not padded",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true},
+			wantActualStart: 1780.195,
+		},
+		{
+			name:            "MP4 audio ahead of the keyframe is not padded",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1787.746, AudioSec: 1787.691, HasAudio: true},
+			wantActualStart: 1787.746,
+		},
+		{
+			name:            "late audio is padded to the landing",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1795, HasAudio: true},
+			wantPadded:      true,
+			wantActualStart: 1780.195,
+		},
+		{
+			name:            "a 90 second delay keeps the measured start without padding",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1870.195, HasAudio: true},
+			wantActualStart: 1780.195,
+		},
+		{
+			name:            "a landing past the start counts silence from the start",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808.02, HasAudio: true},
+			wantActualStart: 1790,
+		},
+		{
+			name:            "audio with no packet left is not padded",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195},
+			wantActualStart: 1780.195,
+		},
+		{
+			// FFmpeg is told the real landing; it caps the pad as the header is.
+			name:            "a landing past the start reports the start",
+			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1800, HasAudio: true},
+			wantPadded:      true,
+			wantActualStart: 1790,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			runsAtMeasurement := -1
+			measuredAudioStream := -1
+			fake.seekLandingWithAudioFunc = func(_ context.Context, _ ffmpeg.SeekLandingParams, audioStreamIndex int) (ffmpeg.SeekLandingStreams, error) {
+				runsAtMeasurement = len(fake.Calls())
+				measuredAudioStream = audioStreamIndex
+				return tt.streams, nil
+			}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createExplicitAudioResume(app, context.Background(), movieID)
+			must.NoErr(t, err, "createHLSSession")
+			defer cleanupHLSSession(session)
+
+			if runsAtMeasurement != 0 {
+				t.Fatalf("FFmpeg runs when the landing was measured = %d, want 0", runsAtMeasurement)
+			}
+			runs := fake.Calls()
+			if len(runs) != 1 {
+				t.Fatalf("RunHLS calls = %d, want 1", len(runs))
+			}
+			if measuredAudioStream != runs[0].AudioStreamIndex {
+				t.Fatalf("measured audio stream %d, want the session's stream %d", measuredAudioStream, runs[0].AudioStreamIndex)
+			}
+			padded := runs[0].SeekLandingSec != nil
+			if padded != tt.wantPadded {
+				t.Fatalf("RunHLS SeekLandingSec set = %t, want %t", padded, tt.wantPadded)
+			}
+			if padded && *runs[0].SeekLandingSec != tt.streams.VideoSec {
+				t.Fatalf("RunHLS SeekLandingSec = %v, want the landing %v", *runs[0].SeekLandingSec, tt.streams.VideoSec)
+			}
+			if session.actualStartReady != nil {
+				t.Fatal("a start measured before FFmpeg must not make the manifest wait")
+			}
+			if got := session.actualStartSec(); got != tt.wantActualStart {
+				t.Fatalf("actual start = %v, want %v", got, tt.wantActualStart)
+			}
+			measured := fake.SeekLandingWithAudioCalls()
+			want := ffmpeg.SeekLandingParams{
+				SourcePath:       runs[0].SourcePath,
+				VideoStreamIndex: runs[0].VideoStreamIndex,
+				StartSec:         runs[0].StartSec,
+			}
+			if len(measured) != 1 || measured[0] != want {
+				t.Fatalf("measurements before FFmpeg = %+v, want one of the session's own seek %+v", measured, want)
+			}
 			if calls := fake.SeekLandingCalls(); len(calls) != 0 {
-				t.Fatalf("SeekLanding calls = %d, want 0", len(calls))
+				t.Fatalf("measurements alongside = %d, want 0", len(calls))
 			}
 		})
+	}
+}
+
+// A measurement that fails, or outlasts hlsActualStartWait, must not hold the
+// session back: FFmpeg starts unpadded and the start is measured alongside it,
+// as it is without explicit audio.
+func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *testing.T) {
+	tests := []struct {
+		name          string
+		wait          time.Duration
+		beforeStart   func(ctx context.Context) (ffmpeg.SeekLandingStreams, error)
+		wantEndedWith error
+	}{
+		{name: "a failed measurement", wait: hlsActualStartWait, beforeStart: func(context.Context) (ffmpeg.SeekLandingStreams, error) {
+			return ffmpeg.SeekLandingStreams{}, errors.New("ffmpeg seek measurement failed")
+		}},
+		{name: "a measurement that outlasts the wait", wait: 50 * time.Millisecond, wantEndedWith: context.DeadlineExceeded, beforeStart: func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
+			<-ctx.Done()
+			return ffmpeg.SeekLandingStreams{}, ctx.Err()
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			previousWait := hlsActualStartWait
+			hlsActualStartWait = tt.wait
+			t.Cleanup(func() { hlsActualStartWait = previousWait })
+
+			app := setupTestApp(t)
+			var endedWith error
+			fake := &fakeFFmpeg{
+				plans:           []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)},
+				seekLandingFunc: returnSeekLanding(1780.195),
+				seekLandingWithAudioFunc: func(ctx context.Context, _ ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+					streams, err := tt.beforeStart(ctx)
+					endedWith = ctx.Err()
+					return streams, err
+				},
+			}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createExplicitAudioResume(app, context.Background(), movieID)
+			must.NoErr(t, err, "createHLSSession")
+			defer cleanupHLSSession(session)
+
+			if !errors.Is(endedWith, tt.wantEndedWith) {
+				t.Fatalf("measurement before FFmpeg ended with %v, want %v", endedWith, tt.wantEndedWith)
+			}
+			runs := fake.Calls()
+			if len(runs) != 1 || runs[0].SeekLandingSec != nil {
+				t.Fatalf("RunHLS calls = %+v, want one without a landing", runs)
+			}
+			awaitMeasurement(t, session)
+			if got := session.actualStartSec(); got != 1780.195 {
+				t.Fatalf("actual start = %v, want the landing measured alongside", got)
+			}
+			before, alongside := fake.SeekLandingWithAudioCalls(), fake.SeekLandingCalls()
+			if len(before) != 1 || len(alongside) != 1 {
+				t.Fatalf("measurements before FFmpeg = %d and alongside = %d, want 1 and 1", len(before), len(alongside))
+			}
+		})
+	}
+}
+
+// An explicit-audio resume that could not be measured before FFmpeg runs
+// unpadded, and late audio then leaves the first segment without a fragment.
+// Only this first-segment failure can be explained by the missing pad.
+// Later missing fragments and unsafe video still earn an unsafe verdict.
+func TestStartHLSSession_ExplicitAudioResumeRemuxVerdicts(t *testing.T) {
+	withoutFragment := func(index int) fakeFFmpegRunPlan {
+		return fakeFFmpegRunPlan{WriteFiles: func(outDir string) error {
+			err := fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
+			if err != nil {
+				return err
+			}
+			name := fmt.Sprintf("%s%d%s", helpers.HLS_SEGMENT_FILENAME_PREFIX, index, helpers.HLS_SEGMENT_FILENAME_SUFFIX)
+			return os.WriteFile(filepath.Join(outDir, name), fmp4testutil.Box("free"), 0o644)
+		}}
+	}
+	measured := func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+		return ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}, nil
+	}
+	tests := []struct {
+		name        string
+		remux       fakeFFmpegRunPlan
+		beforeStart func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error)
+		wantVerdict bool
+	}{
+		{name: "unmeasured, first fragment missing: no verdict", remux: withoutFragment(0)},
+		{name: "unmeasured, second fragment missing: stored", remux: withoutFragment(1), wantVerdict: true},
+		{name: "unmeasured, unsafe video: stored", remux: hlsRunPlan(unsafeRemuxFixture), wantVerdict: true},
+		{name: "measured, first fragment missing: stored", remux: withoutFragment(0), beforeStart: measured, wantVerdict: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{
+				plans:                    []fakeFFmpegRunPlan{tt.remux, hlsRunPlan(transcodeFixture)},
+				seekLandingFunc:          returnSeekLanding(1780.195),
+				seekLandingWithAudioFunc: tt.beforeStart,
+			}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createExplicitAudioResume(app, context.Background(), movieID)
+			must.NoErr(t, err, "createHLSSession")
+			defer cleanupHLSSession(session)
+			if session.CopyVideo {
+				t.Fatal("session CopyVideo = true, want the transcode fallback after a rejected preflight")
+			}
+
+			verdict, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !tt.wantVerdict {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("GetRemuxSafetyVerdict = %+v, %v, want no verdict", verdict, err)
+				}
+				return
+			}
+			must.NoErr(t, err, "GetRemuxSafetyVerdict")
+			if verdict.Safe {
+				t.Fatal("stored verdict is safe, want unsafe")
+			}
+		})
+	}
+}
+
+// measurementEnd runs a fake measurement until its context ends and records
+// why, failing the test if nothing ends it: a measurement cut off only by its
+// own deadline would otherwise look the same to the caller.
+func measurementEnd(t *testing.T, ended *error) func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
+	return func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			t.Error("nothing ended the measurement")
+		}
+		*ended = ctx.Err()
+		return ffmpeg.SeekLandingStreams{}, ctx.Err()
+	}
+}
+
+// Shutdown ends the measurement instead of waiting it out, and no FFmpeg is
+// started once admission has closed.
+func TestStartHLSSession_ShutdownDuringTheMeasurementStartsNothing(t *testing.T) {
+	app := setupTestApp(t)
+	var endedWith error
+	waitForEnd := measurementEnd(t, &endedWith)
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+	fake.seekLandingWithAudioFunc = func(ctx context.Context, _ ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+		go app.HLS.shutdown()
+		return waitForEnd(ctx)
+	}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createExplicitAudioResume(app, context.Background(), movieID)
+	if !errors.Is(err, errHLSShuttingDown) {
+		cleanupHLSSession(session)
+		t.Fatalf("createHLSSession error = %v, want errHLSShuttingDown", err)
+	}
+	if !errors.Is(endedWith, context.Canceled) {
+		t.Fatalf("measurement ended with %v, want shutdown to cancel it", endedWith)
+	}
+	if runs := fake.Calls(); len(runs) != 0 {
+		t.Fatalf("RunHLS calls = %d, want 0", len(runs))
+	}
+	if calls := fake.SeekLandingCalls(); len(calls) != 0 {
+		t.Fatalf("measurements alongside = %d, want 0", len(calls))
+	}
+}
+
+// Nobody is left to play a session whose request ended during the
+// measurement, so nothing is started and no session directory is left behind.
+func TestStartHLSSession_RequestEndingDuringTheMeasurementStartsNothing(t *testing.T) {
+	app := setupTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var endedWith error
+	waitForEnd := measurementEnd(t, &endedWith)
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+	fake.seekLandingWithAudioFunc = func(measureCtx context.Context, _ ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+		cancel()
+		return waitForEnd(measureCtx)
+	}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createExplicitAudioResume(app, ctx, movieID)
+	if !errors.Is(err, context.Canceled) {
+		cleanupHLSSession(session)
+		t.Fatalf("createHLSSession error = %v, want context.Canceled", err)
+	}
+	if !errors.Is(endedWith, context.Canceled) {
+		t.Fatalf("measurement ended with %v, want the request's end to cancel it", endedWith)
+	}
+	if runs := fake.Calls(); len(runs) != 0 {
+		t.Fatalf("RunHLS calls = %d, want 0", len(runs))
+	}
+	left, err := filepath.Glob(filepath.Join(app.hlsTranscodeRoot(), "igloo-hls-*"))
+	must.NoErr(t, err)
+	if len(left) != 0 {
+		t.Fatalf("session directories left behind: %v", left)
 	}
 }
 
@@ -295,4 +636,186 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 	if got := second.Header().Get(hlsActualStartHeader); got != "1780.195" {
 		t.Fatalf("later actual start header = %q, want 1780.195", got)
 	}
+}
+
+func TestExplicitAudioResumeRetry(t *testing.T) {
+	invalid := hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 4})
+	for _, tc := range []struct {
+		name            string
+		audio           float64
+		retry, fallback bool
+	}{
+		{"valid retry", 1782, true, false},
+		{"invalid retry", 1782, true, true},
+		{"already padded", 1785, false, true},
+		{"over budget", 1870, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{invalid}, seekLandingWithAudioFunc: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+				return ffmpeg.SeekLandingStreams{VideoSec: 1780, AudioSec: tc.audio, HasAudio: true}, nil
+			}}
+			app.FFmpeg = fake
+			if tc.retry {
+				next := hlsRunPlan(safeRemuxFixture)
+				if tc.fallback {
+					next = invalid
+				}
+				fake.plans = append(fake.plans, next)
+			}
+			if tc.fallback {
+				fake.plans = append(fake.plans, hlsRunPlan(transcodeFixture))
+			}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			session, err := createExplicitAudioResume(app, t.Context(), movieID)
+			must.NoErr(t, err)
+			defer cleanupHLSSession(session)
+			must.Eq(t, "copy video", session.CopyVideo, !tc.fallback)
+			probes := fake.SeekLandingWithAudioCalls()
+			if tc.fallback {
+				must.Eq(t, "measurements", len(probes), 2)
+				must.Eq(t, "accurate fallback measurement", probes[1].AccurateSeek, true)
+			} else {
+				must.Eq(t, "measurements", len(probes), 1)
+			}
+			must.Eq(t, "copy measurement", probes[0].AccurateSeek, false)
+			calls := fake.Calls()
+			must.Eq(t, "attempts", len(calls), len(fake.plans))
+			if tc.retry {
+				if calls[0].SeekLandingSec != nil || calls[1].SeekLandingSec == nil {
+					t.Fatal("expected one plain and one padded attempt")
+				}
+				must.Eq(t, "retry landing", *calls[1].SeekLandingSec, 1780)
+				must.Eq(t, "retry profile", calls[1].Profile, helpers.HLS_PROFILE_REMUX)
+			}
+			for _, call := range calls[:len(calls)-1] {
+				_, err := os.Stat(call.OutDir)
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("provisional directory remains: %v", err)
+				}
+			}
+			verdict, err := app.Queries.GetRemuxSafetyVerdict(t.Context(), database.GetRemuxSafetyVerdictParams{MovieID: movieID, StreamIndex: 0})
+			if tc.fallback {
+				must.Eq(t, "fallback skips excessive silence", calls[len(calls)-1].SkipStartPad, tc.audio > 1808)
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("stored a provisional verdict: %+v, %v", verdict, err)
+				}
+			} else {
+				must.NoErr(t, err)
+				must.Eq(t, "safe verdict", verdict.Safe, true)
+			}
+		})
+	}
+}
+
+func TestDolbyInitRetryStopsWithRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		{"client left", context.Canceled},
+		{"new seek", errHLSWindowSuperseded},
+		{"shutdown", errHLSShuttingDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			started := make(chan struct{}, 1)
+			fake := &fakeFFmpeg{
+				plans: []fakeFFmpegRunPlan{
+					hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 1}),
+					{Started: started, RunBinary: fakebin.Write(t, "ffmpeg", "exec sleep 30")},
+				},
+				seekLandingWithAudioFunc: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+					return ffmpeg.SeekLandingStreams{VideoSec: 1780, AudioSec: 1782, HasAudio: true}, nil
+				},
+			}
+			app.FFmpeg = fake
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			result := make(chan error, 1)
+			go func() {
+				session, err := createExplicitAudioResume(app, ctx, movieID)
+				cleanupHLSSession(session)
+				result <- err
+			}()
+			select {
+			case <-started:
+			case err := <-result:
+				t.Fatalf("no retry: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("retry did not start")
+			}
+			if tc.cause == errHLSShuttingDown {
+				app.HLS.beginShutdown()
+			} else {
+				cancel(tc.cause)
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, tc.cause) {
+					t.Fatalf("retry returned %v, want %v", err, tc.cause)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("retry did not stop")
+			}
+			calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_REMUX)
+			for _, call := range calls {
+				_, err := os.Stat(call.OutDir)
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("stopped attempt left output: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestDolbyFallbackRemeasuresAfterTimeout(t *testing.T) {
+	previousWait := hlsActualStartWait
+	hlsActualStartWait = 50 * time.Millisecond
+	t.Cleanup(func() { hlsActualStartWait = previousWait })
+	app := setupTestApp(t)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	attempts := 0
+	fake := &fakeFFmpeg{
+		plans: []fakeFFmpegRunPlan{
+			hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: 1}),
+			hlsRunPlan(transcodeFixture),
+		},
+		seekLandingWithAudioFunc: func(ctx context.Context, _ ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+			attempts++
+			if attempts == 1 {
+				<-ctx.Done()
+				return ffmpeg.SeekLandingStreams{}, ctx.Err()
+			}
+			return ffmpeg.SeekLandingStreams{VideoSec: 1789, AudioSec: 1798, HasAudio: true}, nil
+		},
+	}
+	app.FFmpeg = fake
+	session, err := createExplicitAudioResume(app, t.Context(), movieID)
+	must.NoErr(t, err)
+	defer cleanupHLSSession(session)
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
+	must.Eq(t, "measurement attempts", attempts, 2)
+	must.Eq(t, "initial pad", calls[0].SeekLandingSec, nil)
+	must.Eq(t, "fallback skips pad", calls[1].SkipStartPad, false)
+	must.Eq(t, "fallback start", session.actualStartSec(), 1790)
+}
+
+func TestDolbyFallbackCannotPadFromDiscardedAudio(t *testing.T) {
+	app := setupTestApp(t)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	fake := &fakeFFmpeg{
+		plans: []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+		seekLandingWithAudioFunc: func(_ context.Context, p ffmpeg.SeekLandingParams, _ int) (ffmpeg.SeekLandingStreams, error) {
+			// Copy starts before the hole. At 1790 the next audio is past the horizon.
+			return ffmpeg.SeekLandingStreams{VideoSec: 1788, AudioSec: 1788, HasAudio: !p.AccurateSeek}, nil
+		},
+	}
+	app.FFmpeg = fake
+	session, err := createExplicitAudioResume(app, t.Context(), movieID)
+	must.NoErr(t, err)
+	defer cleanupHLSSession(session)
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
+	must.Eq(t, "fallback skips pad", calls[1].SkipStartPad, true)
 }

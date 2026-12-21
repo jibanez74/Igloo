@@ -93,6 +93,11 @@ func TestExternalSeekLandingMatroskaBFramesLandsAGOPEarly(t *testing.T) {
 		if math.Abs(landing-tt.want) > 0.001 {
 			t.Fatalf("start %v landed at %.3f s, want %.3f s", tt.startSec, landing, tt.want)
 		}
+		// The measurement that also lists the audio must land where this one does.
+		withAudio := measureSeekLandingWithAudio(t, f, source, tt.startSec)
+		if withAudio.VideoSec != landing {
+			t.Fatalf("start %v landed at %.3f s with the audio listed, %.3f s without", tt.startSec, withAudio.VideoSec, landing)
+		}
 	}
 
 	// The session itself starts where the measurement said: its first segment
@@ -175,6 +180,19 @@ func measureSeekLanding(t *testing.T, f *ffmpeg, source string, startSec float64
 	return landing
 }
 
+// measureSeekLandingWithAudio measures a source whose video is stream 0 and
+// audio stream 1, as the lavfi fixtures are laid out.
+func measureSeekLandingWithAudio(t *testing.T, f *ffmpeg, source string, startSec float64) SeekLandingStreams {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+	defer cancel()
+	streams, err := f.SeekLandingWithAudio(ctx, SeekLandingParams{SourcePath: source, StartSec: startSec}, 1)
+	if err != nil {
+		t.Fatalf("SeekLandingWithAudio(%v): %v", startSec, err)
+	}
+	return streams
+}
+
 var firstExtinfPattern = regexp.MustCompile(`(?m)^#EXTINF:([0-9.]+),`)
 
 func firstHLSSegmentDuration(t *testing.T, outDir string) float64 {
@@ -188,4 +206,41 @@ func firstHLSSegmentDuration(t *testing.T, outDir string) float64 {
 	duration, err := strconv.ParseFloat(string(match[1]), 64)
 	must.NoErr(t, err)
 	return duration
+}
+
+func TestExternalSeekLandingStopsBeforeDistantAudio(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "distant.mkv")
+	runExternalFFmpegCommand(t, binary, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=8:duration=96",
+		"-itsoffset", "90", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=5.1:d=6",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "32", "-c:a", "ac3", source)
+	streams := measureSeekLandingWithAudio(t, f, source, 3)
+	must.Eq(t, "landing", streams.VideoSec, 0)
+	must.Eq(t, "read through to audio at 90 s", streams.HasAudio, false)
+}
+
+func TestExternalAccurateSeekMeasuresSurvivingAudio(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "preroll.mkv")
+	generateLavfiSample(t, binary, source, "testsrc2=size=160x90:rate=24:duration=104", "anullsrc=r=48000:cl=5.1:d=104",
+		"-g", "192", "-sc_threshold", "0", "-c:a", "ac3", "-bsf:a", "noise=drop='between(pts*tb,3,100)'")
+	copied := measureSeekLandingWithAudio(t, f, source, 5)
+	if !copied.HasAudio || copied.AudioSec >= 3 {
+		t.Fatalf("expected audio before the hole, got %+v", copied)
+	}
+	for _, tc := range []struct{ start, want float64 }{
+		{1, 1},    // A frame straddling the target survives only in part.
+		{5, 0},    // Only discarded audio is inside the measurement window.
+		{94, 100}, // The next frame is close enough to pad.
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), externalFFmpegIntegrationTimeout)
+		got, err := f.SeekLandingWithAudio(ctx, SeekLandingParams{SourcePath: source, StartSec: tc.start, AccurateSeek: true}, 1)
+		cancel()
+		must.NoErr(t, err)
+		if got.HasAudio != (tc.want > 0) || math.Abs(got.AudioSec-tc.want) > 0.05 {
+			t.Fatalf("seek %g measured %+v, want first audio at %g (zero for absent)", tc.start, got, tc.want)
+		}
+	}
 }

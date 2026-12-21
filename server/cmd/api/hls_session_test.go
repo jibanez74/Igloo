@@ -388,7 +388,11 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupTestApp(t)
-			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			fixture := safeRemuxFixture
+			if tt.request != nil {
+				fixture.AudioCodec = tt.request.Codec
+			}
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(fixture)}}
 			app.FFmpeg = fake
 			if tt.device != "" {
 				// The fake FFmpeg reports unprobed capabilities, which ResolveHLSDevice
@@ -2170,5 +2174,23 @@ func TestCreateHLSSession_ThrottleFollowsConfig(t *testing.T) {
 				must.Eq(t, "started without a process", started, false)
 			}
 		})
+	}
+}
+
+func TestDolbyCompensationFailureStopsPlan(t *testing.T) {
+	app := setupTestApp(t)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	failed := hlsRunPlan(safeRemuxFixture)
+	failed.ExitErr = ffmpeg.ErrHLSAudioCompensation
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{failed}}
+	app.FFmpeg = fake
+	session, err := createExplicitAudioResume(app, t.Context(), movieID)
+	if session != nil || !errors.Is(err, errHLSSessionFailed) {
+		t.Fatalf("failed compensation returned session %v and error %v", session, err)
+	}
+	calls := assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX)
+	_, err = os.Stat(calls[0].OutDir)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed session left output: %v", err)
 	}
 }

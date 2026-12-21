@@ -472,16 +472,23 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 	}
 }
 
-// Explicit Dolby audio is padded back to output time zero, so a source whose
-// audio starts late still has a packet when the first segment closes. A
-// copy-video seek starts audio below zero, where the pad would trim it, so it
-// keeps the plain filter; legacy AAC output never gets an aresample filter.
+// Explicit Dolby audio is padded back to where the video starts, so a source
+// whose audio starts late still has a packet when the first segment closes.
+// That is output time zero, except after a copy-video seek, whose video starts
+// at the keyframe it lands on: there the pad runs to the landing the session
+// was given, in a second filter fed at the output rate, and without one the
+// filter stays plain rather than trim audio the video needs. A landing past the start
+// pads to zero, the start the session reports. Legacy AAC output never gets an
+// aresample filter.
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
-	const plain = "aresample=out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
-	const padded = plain + ":async=1:first_pts=0:min_hard_comp=1000000"
+	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
+	const plain = "aresample=" + mix
+	const paddedTo = plain + ":out_sample_rate=48000:osf=fltp,aresample=max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005"
+	padded := fmt.Sprintf(paddedTo, 0)
 	tests := []struct {
 		name       string
 		startSec   float64
+		landingSec float64
 		copyVideo  bool
 		legacy     bool
 		copyAudio  bool
@@ -491,6 +498,10 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 		{name: "transcode seek", startSec: 1790, wantFilter: padded},
 		{name: "copy video from zero", copyVideo: true, wantFilter: padded},
 		{name: "copy video seek", startSec: 1790, copyVideo: true, wantFilter: plain},
+		// 9.805 s before the start, in 48 kHz samples.
+		{name: "copy video seek landing a cue early", startSec: 1790, landingSec: 1780.195, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, -470640)},
+		{name: "copy video seek landing past the start", startSec: 1790, landingSec: 1790.04, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, 0)},
+		{name: "a landing never moves a transcode's pad", startSec: 1790, landingSec: 1780.195, wantFilter: padded},
 		{name: "legacy AAC encode", legacy: true},
 		{name: "legacy AAC copy", legacy: true, copyAudio: true},
 	}
@@ -500,6 +511,9 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.StartSec = tt.startSec
 			params.CopyAudio = tt.copyAudio
+			if tt.landingSec > 0 {
+				params.SeekLandingSec = &tt.landingSec
+			}
 			if tt.copyVideo {
 				params.Profile = helpers.HLS_PROFILE_REMUX
 			}
@@ -508,11 +522,48 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			}
 			args := hlsArgs(t, params)
 
+			if strings.Contains(tt.wantFilter, "first_pts") {
+				requireArgumentValue(t, args, "-max_alloc", "83886080")
+			} else {
+				must.Eq(t, "unaffected allocation limit", slices.Contains(args, "-max_alloc"), false)
+			}
 			if tt.wantFilter == "" {
 				requireArgSubstrings(t, args, nil, []string{"aresample", "first_pts"}, nil)
 				return
 			}
 			requireArgumentValue(t, args, "-af", tt.wantFilter)
+		})
+	}
+}
+
+// A copy-video seek pads only audio that begins too late for the first
+// segment, which closes a segment (4 s) after the keyframe's decode time at
+// the earliest. Audio that starts with the video, or ahead of it as MP4
+// interleaves it, keeps the plain filter, and so does a stream with no packet
+// left, which a pad cannot help.
+func TestSeekLandingStreams_ShouldPadAudio(t *testing.T) {
+	const startSec = 1790
+	tests := []struct {
+		name    string
+		streams SeekLandingStreams
+		want    bool
+	}{
+		{name: "Matroska audio just after the keyframe", streams: SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}},
+		{name: "MP4 audio ahead of the keyframe", streams: SeekLandingStreams{VideoSec: 1787.746, AudioSec: 1787.691, HasAudio: true}},
+		{name: "a second short of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103, HasAudio: true}},
+		{name: "within a second of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103.5, HasAudio: true}, want: true},
+		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 12, HasAudio: true}, want: true},
+		{name: "exactly 18 seconds from display time", streams: SeekLandingStreams{VideoSec: 100, VideoDecodeLeadSec: 2, AudioSec: 118, HasAudio: true}, want: true},
+		{name: "just over 18 seconds", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 118.001, HasAudio: true}},
+		{name: "exactly 18 seconds from the start before a late landing", streams: SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808, HasAudio: true}, want: true},
+		{name: "over 18 seconds from the start before a late landing", streams: SeekLandingStreams{VideoSec: 1790.04, AudioSec: 1808.02, HasAudio: true}},
+		{name: "a reorder delay closes the segment sooner", streams: SeekLandingStreams{VideoSec: 4, VideoDecodeLeadSec: 2, AudioSec: 6.93, HasAudio: true}, want: true},
+		{name: "a two-frame reorder delay", streams: SeekLandingStreams{VideoSec: 100, VideoDecodeLeadSec: 0.083, AudioSec: 102.9, HasAudio: true}},
+		{name: "no audio packet left", streams: SeekLandingStreams{VideoSec: 100}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			must.Eq(t, "ShouldPadAudio", tt.streams.ShouldPadAudio(startSec), tt.want)
 		})
 	}
 }
