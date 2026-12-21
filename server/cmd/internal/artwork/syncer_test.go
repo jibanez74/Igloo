@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -260,9 +261,7 @@ func TestRequest_APassThatPanicsLeavesTheSyncerWorking(t *testing.T) {
 
 	h.syncer.Request()
 	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the pass that panics")
-	if h.logger.ErrorCount("artwork pass panicked") != 1 {
-		t.Fatal("the panic was not logged")
-	}
+	must.Eq(t, "logged panics", h.logger.ErrorCount("artwork pass panicked"), 1)
 	h.syncer.Request()
 	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the next pass")
 	if !h.exists("movies/603/the_matrix_poster.png") {

@@ -102,13 +102,14 @@ func runUntilPanic(t *testing.T, work func()) any {
 }
 
 func TestRunWorkersRaisesAWorkerPanicOnTheCaller(t *testing.T) {
-	jobs := make([]int, 100)
+	jobs := make([]int, 10)
 	for i := range jobs {
 		jobs[i] = i
 	}
 	dispatched, delivered := 0, 0
+	// One worker: job 2 is the only one in flight when it panics.
 	value := runUntilPanic(t, func() {
-		RunWorkers(context.Background(), 2, jobs, func() bool { return true },
+		RunWorkers(context.Background(), 1, jobs, func() bool { return true },
 			func(_ context.Context, job int) int {
 				if job == 2 {
 					panic("job 2 exploded")
@@ -123,8 +124,7 @@ func TestRunWorkersRaisesAWorkerPanicOnTheCaller(t *testing.T) {
 	if !raised {
 		t.Fatalf("panic = %v, want the worker's value and stack", value)
 	}
-	// Dispatch stops at the panic, and every other job in flight reports back.
-	if dispatched == len(jobs) || delivered != dispatched-1 {
+	if dispatched != 3 || delivered != 2 {
 		t.Fatalf("dispatched=%d delivered=%d", dispatched, delivered)
 	}
 }

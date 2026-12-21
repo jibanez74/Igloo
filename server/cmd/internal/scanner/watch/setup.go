@@ -27,11 +27,11 @@ type setupResult struct {
 
 // collectWatches watches every directory the scanner walks, each before it is
 // listed so no entry created meanwhile is missed. It touches no session
-// state, so a setup can run it off the session goroutine, and returns the
-// watches added even on failure.
-func collectWatches(n notifier, log logger.LoggerInterface, name, root, directory string, allow func(root, path string) bool, extensions map[string]bool, files *[]string, mounts map[string]bool) ([]setupWatch, error) {
-	var watches []setupWatch
-	err := walkLibraryDirs(root, directory, allow, extensions, files, func(path string, _ os.FileInfo, mount bool) error {
+// state, so a setup can run it off the session goroutine. Each watch is added
+// to watches as it is made, so the caller holds them even after a failure or
+// a panic.
+func collectWatches(n notifier, log logger.LoggerInterface, name, root, directory string, allow func(root, path string) bool, extensions map[string]bool, files *[]string, mounts map[string]bool, watches *[]setupWatch) error {
+	return walkLibraryDirs(root, directory, allow, extensions, files, func(path string, _ os.FileInfo, mount bool) error {
 		if mount {
 			fsName, err := networkFilesystem(path)
 			if err == nil && fsName != "" {
@@ -53,10 +53,9 @@ func collectWatches(n notifier, log logger.LoggerInterface, name, root, director
 		if err != nil {
 			return err
 		}
-		watches = append(watches, setupWatch{path: path, wd: wd})
+		*watches = append(*watches, setupWatch{path: path, wd: wd})
 		return nil
 	})
-	return watches, err
 }
 
 // startSetup walks off the session goroutine: a mount that hangs after the
@@ -79,20 +78,22 @@ func (s *session) startSetup(lib *library) {
 	}()
 }
 
-// A panic is an error, so the library goes offline instead of arming forever.
+// A panic is an error, so the library goes offline instead of arming forever,
+// and the watches made before it are released with the failed setup's.
 func guardedSetUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (recorded layout, watches []setupWatch, err error) {
 	defer scanner.RecoverPanic(log, "library watcher setup of "+name, func() { err = errSetUpPanicked })
-	return setUp(n, log, name, root, allow, extensions, mountPoints)
+	recorded, err = setUp(n, log, name, root, allow, extensions, mountPoints, &watches)
+	return recorded, watches, err
 }
 
-func setUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (layout, []setupWatch, error) {
+func setUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error), watches *[]setupWatch) (layout, error) {
 	recorded, err := recordRoot(root, mountPoints)
 	if err != nil {
-		return recorded, nil, err
+		return recorded, err
 	}
-	watches, err := collectWatches(n, log, name, root, root, allow, extensions, nil, recorded.mounts)
+	err = collectWatches(n, log, name, root, root, allow, extensions, nil, recorded.mounts, watches)
 	recorded.noteWalkedMounts()
-	return recorded, watches, err
+	return recorded, err
 }
 
 // handleSetup drops a stale result (re-armed, polled, paused or cleared) and

@@ -2,11 +2,14 @@ package music
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -327,7 +330,32 @@ func TestLookupPassThatPanicsReturnsNothing(t *testing.T) {
 		t.Fatalf("a pass that panicked left %+v", rest)
 	}
 	logs := s.Logger.(*scannertest.Logger)
-	if logs.ErrorCount("music lookups panicked") != 1 {
-		t.Fatal("the panic was not logged")
+	must.Eq(t, "logged panics", logs.ErrorCount("music lookups panicked"), 1)
+}
+
+type panickingProbe struct{ ffprobe.FfprobeInterface }
+
+func (panickingProbe) GetAudioMetadata(context.Context, string) (*ffprobe.FfprobeResult, error) {
+	panic("probe exploded")
+}
+
+// A music scan that panics ends failed and still resumes the lookups it
+// paused, as the deferred resume runs after the recovery.
+func TestMusicScanThatPanicsFailsAndResumesTheLookups(t *testing.T) {
+	f := newArtFixture(t)
+	f.track(t, "Band/Album/01.flac", "Album")
+	f.s.Ffprobe = panickingProbe{}
+	f.s.lookups.request(lookupRequest{full: true})
+	f.wait(t)
+
+	f.s.scan(f.musicDir)
+	status := f.s.Status()
+	must.Eq(t, "state", status.State, scanner.StateFailed)
+	reported := slices.ContainsFunc(status.Issues, func(issue scanner.Issue) bool { return issue.Reason == scanner.ReasonInternalError })
+	if !reported {
+		t.Errorf("issues = %+v, want the internal error", status.Issues)
 	}
+	must.Eq(t, "logged panics", f.s.Logger.(*scannertest.Logger).ErrorCount("music scan panicked"), 1)
+	f.wait(t)
+	must.Eq(t, "lookups after the scan", f.s.Status().Lookups.State, LookupIdle)
 }

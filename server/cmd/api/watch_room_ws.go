@@ -622,17 +622,18 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 	// A hijacked connection is not part of the HTTP server's shutdown, which
 	// may already be waiting on app.Wait, so the socket is counted only before
 	// shutdown begins; after that it closes, as the hub would close it.
-	if !app.HLS.addWorkUnlessShuttingDown() {
+	admitted := app.HLS.addWorkUnlessShuttingDown()
+	if !admitted {
 		_ = conn.Close()
 		return
 	}
+	defer app.Wait.Done()
 
 	client := newWatchRoomClient(conn, row.ID, member)
 	client.auth = app.watchRoomClientAuth(r)
 	go client.writePump()
 
 	defer func() {
-		app.Wait.Done()
 		app.WatchRoomHub.disconnect(client)
 		client.close()
 	}()

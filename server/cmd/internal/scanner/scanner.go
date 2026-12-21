@@ -154,7 +154,7 @@ func (l *Launcher) queue(request *launchRequest) {
 }
 
 func (l *Launcher) launch(request *launchRequest, directory string) {
-	request.begin(request.changes.Scope())
+	l.guard(func() { request.begin(request.changes.Scope()) })
 	scoped := request.changes.Scoped()
 	l.Wait.Go(func() {
 		defer l.finish()
@@ -201,7 +201,9 @@ func (l *Launcher) finish() {
 		return
 	}
 	l.mu.Unlock()
-	configured := next.directory()
+	// A panic reads as no directory, which frees the launcher.
+	var configured sql.NullString
+	l.guard(func() { configured = next.directory() })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	unset := !configured.Valid || configured.String == ""

@@ -91,8 +91,8 @@ func resolveRoot(root string) (string, error) {
 // bounded runs check off the session goroutine and waits at most timeout: a
 // stat on a hard-mounted share whose server is down never returns. busy keeps
 // one check per library; while it hangs, later calls give up at once. Not in
-// the shutdown wait group. A check that panics frees the library and never
-// answers.
+// the shutdown wait group. A check that panics frees the library and answers
+// at once that it got no answer.
 func bounded[T any](ctx context.Context, log logger.LoggerInterface, busy *atomic.Bool, timeout time.Duration, check func() T) (T, bool) {
 	var zero T
 	if !busy.CompareAndSwap(false, true) {
@@ -100,7 +100,10 @@ func bounded[T any](ctx context.Context, log logger.LoggerInterface, busy *atomi
 	}
 	done := make(chan T, 1)
 	go func() {
-		defer scanner.RecoverPanic(log, "library watcher check", func() { busy.Store(false) })
+		defer scanner.RecoverPanic(log, "library watcher check", func() {
+			busy.Store(false)
+			close(done)
+		})
 		result := check()
 		// Free the library before answering: a caller acting on the answer may
 		// run the next bounded check at once.
@@ -110,8 +113,8 @@ func bounded[T any](ctx context.Context, log logger.LoggerInterface, busy *atomi
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case result := <-done:
-		return result, true
+	case result, answered := <-done:
+		return result, answered
 	case <-timer.C:
 	case <-ctx.Done():
 	}
@@ -359,7 +362,8 @@ func (s *session) rearmChanged() {
 
 func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	var files []string
-	watches, err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts)
+	var watches []setupWatch
+	err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
 	s.register(lib, watches)
 	return files, err
 }
@@ -501,12 +505,18 @@ func (s *session) startPoll(lib *library) {
 	}
 	lib.poller = p
 	// Not in the shutdown wait group: a stat on a dead hard-mounted share can
-	// block forever and shutdown must not wait on it. A panic stops polling
-	// until the library is armed again.
-	log := s.deps.Logger
+	// block forever and shutdown must not wait on it. A panic pauses the
+	// library: a polled library schedules no recheck of its own, so the next
+	// settings save arms it again.
+	log, polls, name, generation := s.deps.Logger, s.polls, lib.Name, lib.generation
 	go func() {
-		defer scanner.RecoverPanic(log, "library watcher poll of "+lib.Name, nil)
-		p.run(ctx, s.polls)
+		defer scanner.RecoverPanic(log, "library watcher poll of "+name, func() {
+			select {
+			case polls <- pollReport{library: lib, generation: generation, offline: true}:
+			case <-ctx.Done():
+			}
+		})
+		p.run(ctx, polls)
 	}()
 }
 
