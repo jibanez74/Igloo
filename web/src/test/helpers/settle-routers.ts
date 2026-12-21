@@ -35,10 +35,13 @@ export async function settleRouters() {
     // A load may wait on a timer the fake clock holds. Restoring real timers
     // drops that timer, and waitFor stalls on a paused clock, so the clock
     // runs first, no faster than real time: a load that waits on real work
-    // must not run the test's other timers far ahead.
+    // must not run the test's other timers far ahead. A clock that advances
+    // on its own has already moved during the real wait.
     for (let ms = 0; ms < 5000 && !routers.every(isSettled); ms += 50) {
-      await act(() => vi.advanceTimersByTimeAsync(50));
+      const before = Date.now();
       await new Promise((resolve) => realSetTimeout(resolve, 50));
+      const behind = 50 - (Date.now() - before);
+      if (behind > 0) await act(() => vi.advanceTimersByTimeAsync(behind));
     }
     vi.useRealTimers();
   }
