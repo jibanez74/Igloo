@@ -635,7 +635,6 @@ func TestValidateDolbyInit(t *testing.T) {
 		{"wrong handler", replace("soun", "vide"), false},
 		{"wrong entry", replace("ec-3", "ac-3"), false},
 		{"decoy", append(replace("dec3", "free"), fmp4testutil.Box("dec3", make([]byte, 5))...), false},
-		{"short config", replace("\x0ddec3", "\x08dec3"), false},
 		{"truncated", valid[:len(valid)-1], false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -644,6 +643,29 @@ func TestValidateDolbyInit(t *testing.T) {
 			err := ValidateDolbyInit(dir, codec)
 			if (err == nil) != tc.valid {
 				t.Fatalf("ValidateDolbyInit returned %v, want valid=%v", err, tc.valid)
+			}
+		})
+	}
+}
+
+func TestValidateDolbyDescriptionRejectsShortConfig(t *testing.T) {
+	for _, tc := range []struct {
+		codec         helpers.HLSAudioCodec
+		entry, config string
+		size          int
+	}{
+		{helpers.HLSAudioCodecAC3, "ac-3", "dac3", 2},
+		{helpers.HLSAudioCodecEAC3, "ec-3", "dec3", 4},
+	} {
+		t.Run(tc.config, func(t *testing.T) {
+			config := fmp4testutil.Box(tc.config, make([]byte, tc.size))
+			entry := fmp4testutil.Box(tc.entry, make([]byte, 28), config)
+			stsd := fmp4testutil.Box("stsd", fmp4testutil.FullBoxPayload(0, fmp4testutil.U32(1)), entry)
+			box, err := boxes.ReadBox(stsd, 0, len(stsd))
+			must.NoErr(t, err)
+			err = validateDolbyDescription(stsd, box, tc.codec)
+			if err == nil || !strings.Contains(err.Error(), "short "+tc.config) {
+				t.Fatalf("expected short config error, got %v", err)
 			}
 		})
 	}
