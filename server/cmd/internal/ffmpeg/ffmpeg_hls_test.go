@@ -533,9 +533,9 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 
 // A copy-video seek pads only audio that begins too late for the first
 // segment, which closes a segment (4 s) after the keyframe's decode time at
-// the earliest, or that has no packet left after the seek. Audio that starts
-// with the video, or ahead of it as MP4 interleaves it, keeps the plain
-// filter.
+// the earliest. Audio that starts with the video, or ahead of it as MP4
+// interleaves it, keeps the plain filter, and so does a stream with no packet
+// left, which a pad cannot help.
 func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -549,7 +549,7 @@ func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
 		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 10, HasAudio: true}, want: true},
 		{name: "a reorder delay closes the segment sooner", streams: SeekLandingStreams{VideoSec: 4, VideoDecodeLeadSec: 2, AudioSec: 6.93, HasAudio: true}, want: true},
 		{name: "a two-frame reorder delay", streams: SeekLandingStreams{VideoSec: 100, VideoDecodeLeadSec: 0.083, AudioSec: 102.9, HasAudio: true}},
-		{name: "no audio packet left", streams: SeekLandingStreams{VideoSec: 100}, want: true},
+		{name: "no audio packet left", streams: SeekLandingStreams{VideoSec: 100}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

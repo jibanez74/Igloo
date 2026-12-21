@@ -2,6 +2,7 @@ package ffmpeg
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -10,6 +11,11 @@ import (
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/isobmff"
 )
+
+// A segment the muxer wrote without a fragment. A stream it had no packet for
+// when the segment closed does this, late audio among them, so it does not
+// show the video unsafe to copy.
+var ErrRemuxSegmentWithoutFragment = errors.New("missing moof box")
 
 type RemuxValidationSummary struct {
 	CheckedSegments    int
@@ -313,7 +319,7 @@ func validateSegmentVideoTrack(data []byte, videoTrackID uint32, format videoSam
 		}
 	}
 	if !moofFound {
-		return 0, fmt.Errorf("missing moof box")
+		return 0, ErrRemuxSegmentWithoutFragment
 	}
 	if len(mdatRanges) == 0 {
 		return 0, fmt.Errorf("missing mdat box")

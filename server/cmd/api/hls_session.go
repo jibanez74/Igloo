@@ -1008,10 +1008,12 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 	if err != nil {
 		fallbackReason := err.Error()
 		// An explicit-audio session still waiting on its start was not measured
-		// before FFmpeg and ran unpadded: what the validator rejects may be the
-		// missing pad, which the next measurement can supply, not the file.
+		// before FFmpeg and ran unpadded. A first segment its late audio left
+		// without a fragment is the missing pad's doing, which the next
+		// measurement can supply, not the file's.
 		unmeasuredAudio := session.actualStartReady != nil && plan.params.Decision.ResolvedAudioProfile != nil
-		if !unmeasuredAudio {
+		missingPad := unmeasuredAudio && errors.Is(err, ffmpeg.ErrRemuxSegmentWithoutFragment)
+		if !missingPad {
 			app.setRemuxSafetyVerdict(plan.params.Source, streamIndex, plan.fingerprint, false, fallbackReason)
 		}
 		app.Logger.Warn("remux safety fallback engaged",

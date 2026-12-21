@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg"
+	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 )
@@ -182,9 +185,8 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 			wantActualStart: 1780.195,
 		},
 		{
-			name:            "audio with no packet left is padded to the landing",
+			name:            "audio with no packet left is not padded",
 			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195},
-			wantPadded:      true,
 			wantActualStart: 1780.195,
 		},
 		{
@@ -256,25 +258,26 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 // session back: FFmpeg starts unpadded and the start is measured alongside it,
 // as it is without explicit audio.
 func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *testing.T) {
-	previousWait := hlsActualStartWait
-	hlsActualStartWait = 50 * time.Millisecond
-	t.Cleanup(func() { hlsActualStartWait = previousWait })
-
 	tests := []struct {
 		name          string
+		wait          time.Duration
 		beforeStart   func(ctx context.Context) (ffmpeg.SeekLandingStreams, error)
 		wantEndedWith error
 	}{
-		{name: "a failed measurement", beforeStart: func(context.Context) (ffmpeg.SeekLandingStreams, error) {
+		{name: "a failed measurement", wait: hlsActualStartWait, beforeStart: func(context.Context) (ffmpeg.SeekLandingStreams, error) {
 			return ffmpeg.SeekLandingStreams{}, errors.New("ffmpeg seek measurement failed")
 		}},
-		{name: "a measurement that outlasts the wait", wantEndedWith: context.DeadlineExceeded, beforeStart: func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
+		{name: "a measurement that outlasts the wait", wait: 50 * time.Millisecond, wantEndedWith: context.DeadlineExceeded, beforeStart: func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
 			<-ctx.Done()
 			return ffmpeg.SeekLandingStreams{}, ctx.Err()
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			previousWait := hlsActualStartWait
+			hlsActualStartWait = tt.wait
+			t.Cleanup(func() { hlsActualStartWait = previousWait })
+
 			app := setupTestApp(t)
 			var endedWith error
 			fake := &fakeFFmpeg{
@@ -313,29 +316,42 @@ func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *
 }
 
 // An explicit-audio resume that could not be measured before FFmpeg runs
-// unpadded, so a preflight that rejects it may be seeing the missing pad. The
-// request still falls back, but the file keeps no unsafe verdict: a later
-// resume, measured, earns its own.
-func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheUnsafe(t *testing.T) {
+// unpadded, and late audio then leaves the first segment without a fragment.
+// The request still falls back, but that rejection is the missing pad's, not
+// the file's, and is not stored: a later resume, measured, earns its own
+// verdict. Unsafe video is stored whether or not the resume was measured.
+func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheAMissingFragment(t *testing.T) {
+	withoutFragment := fakeFFmpegRunPlan{WriteFiles: func(outDir string) error {
+		err := fmp4testutil.WriteHLSFixture(outDir, safeRemuxFixture)
+		if err != nil {
+			return err
+		}
+		segments, err := filepath.Glob(filepath.Join(outDir, helpers.HLS_SEGMENT_FILENAME_PREFIX+"*"+helpers.HLS_SEGMENT_FILENAME_SUFFIX))
+		if err != nil || len(segments) == 0 {
+			return fmt.Errorf("fixture segments: %v, %w", segments, err)
+		}
+		slices.Sort(segments)
+		freeBox := []byte{0, 0, 0, 16, 'f', 'r', 'e', 'e', 0, 0, 0, 0, 0, 0, 0, 0}
+		return os.WriteFile(segments[0], freeBox, 0o644)
+	}}
+	measured := func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+		return ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}, nil
+	}
 	tests := []struct {
 		name        string
+		remux       fakeFFmpegRunPlan
 		beforeStart func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error)
 		wantVerdict bool
 	}{
-		{name: "a failed measurement leaves no verdict"},
-		{
-			name: "a measured resume keeps its verdict",
-			beforeStart: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
-				return ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}, nil
-			},
-			wantVerdict: true,
-		},
+		{name: "unmeasured, no fragment: no verdict", remux: withoutFragment},
+		{name: "unmeasured, unsafe video: stored", remux: hlsRunPlan(unsafeRemuxFixture), wantVerdict: true},
+		{name: "measured, no fragment: stored", remux: withoutFragment, beforeStart: measured, wantVerdict: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupTestApp(t)
 			fake := &fakeFFmpeg{
-				plans:                    []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+				plans:                    []fakeFFmpegRunPlan{tt.remux, hlsRunPlan(transcodeFixture)},
 				seekLandingFunc:          returnSeekLanding(1780.195),
 				seekLandingWithAudioFunc: tt.beforeStart,
 			}
@@ -346,7 +362,7 @@ func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheUnsafe(t *test
 			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 			if session.CopyVideo {
-				t.Fatal("session CopyVideo = true, want the transcode fallback after an unsafe preflight")
+				t.Fatal("session CopyVideo = true, want the transcode fallback after a rejected preflight")
 			}
 
 			verdict, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
@@ -355,13 +371,13 @@ func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheUnsafe(t *test
 			})
 			if !tt.wantVerdict {
 				if !errors.Is(err, sql.ErrNoRows) {
-					t.Fatalf("GetRemuxSafetyVerdict = %+v, %v, want no verdict for an unmeasured resume", verdict, err)
+					t.Fatalf("GetRemuxSafetyVerdict = %+v, %v, want no verdict", verdict, err)
 				}
 				return
 			}
 			must.NoErr(t, err, "GetRemuxSafetyVerdict")
 			if verdict.Safe {
-				t.Fatal("stored verdict is safe, want the unsafe verdict a measured resume earned")
+				t.Fatal("stored verdict is safe, want unsafe")
 			}
 		})
 	}

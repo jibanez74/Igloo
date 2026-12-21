@@ -348,19 +348,21 @@ func hlsAudioStartPad(firstPTS int64) string {
 	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
 }
 
-// The muxer closes the first segment by decode time, a segment after the
-// copied keyframe's at the earliest. Unpadded audio that began 0.1 s short of
-// that was muxed in time and 0.05 s past it was not, so a second short of a
-// segment needs no pad.
+// The muxer closes the first segment by decode time, normally a segment after
+// the copied keyframe's. Unpadded audio that began 0.1 s short of that was
+// muxed in time and 0.05 s past it was not, so a second short of a segment
+// needs no pad. A heuristic: the keyframe that closes the segment can be
+// decoded further ahead of its display time than the landing one is.
 const hlsLateAudioSec = float64(helpers.HLS_SEGMENT_TIME_SEC - 1)
 
 // Reports whether a copy-video session past zero needs its audio padded back
-// to the keyframe: the audio begins too late for the first segment, or has no
-// packet left to measure. Audio that starts with the video is left to
-// the plain filter, which neither trims it nor rewrites its timestamps.
+// to the keyframe: the audio begins too late for the first segment. Audio that
+// starts with the video is left to the plain filter, which neither trims it
+// nor rewrites its timestamps, and so is a stream with no packet left: the pad
+// has no first frame to work from.
 func (s SeekLandingStreams) AudioStartsLate() bool {
 	videoDecodeSec := s.VideoSec - s.VideoDecodeLeadSec
-	return !s.HasAudio || s.AudioSec-videoDecodeSec > hlsLateAudioSec
+	return s.HasAudio && s.AudioSec-videoDecodeSec > hlsLateAudioSec
 }
 
 // A source whose audio starts over a segment after its video otherwise has no

@@ -75,7 +75,8 @@ type SeekLandingStreams struct {
 	// stream's reorder delay, two frames with two B-frames.
 	VideoDecodeLeadSec float64
 	AudioSec           float64
-	// False when the audio stream has no packet left after the seek.
+	// False when the demuxer returns no audio packet after the seek: Matroska
+	// past the end of the track. MP4 returns the track's last sample instead.
 	HasAudio bool
 }
 
