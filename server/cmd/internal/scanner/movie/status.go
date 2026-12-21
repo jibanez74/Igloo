@@ -41,18 +41,18 @@ func (s *Scanner) Status() Status {
 
 func (s *Scanner) beginReport(scope scanner.ScanScope) {
 	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
 	s.status = Status{Progress: scanner.BeginProgress(scanner.PhaseDiscovery, scope)}
 	s.revision.Stamp(&s.status.Progress, s.status.Counts, 0)
-	s.statusMu.Unlock()
 }
 
 func (s *Scanner) publish(report *scanReport) {
 	report.syncCounts()
 	report.Publish(&report.status.Progress)
 	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
 	s.status = report.status
 	s.revision.Stamp(&s.status.Progress, s.status.Counts, report.Moves())
-	s.statusMu.Unlock()
 }
 
 func (s *Scanner) phase(report *scanReport, phase scanner.ScanPhase) {

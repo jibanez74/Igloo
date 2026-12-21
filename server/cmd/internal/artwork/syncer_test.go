@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,27 +244,27 @@ func TestRequest_RunsOnePassForTheRequestsMadeDuringAPass(t *testing.T) {
 	}
 }
 
-// A pass that panics is logged instead of stopping the server, and the next
-// request runs a pass of its own.
-func TestRequest_APassThatPanicsLeavesTheSyncerWorking(t *testing.T) {
+// A pass that panics is logged instead of stopping the server and makes the
+// next pass full, as failed writes do: a pass of changes would not notice a
+// copy lost meanwhile.
+func TestRequest_APassThatPanicsMakesTheNextPassFull(t *testing.T) {
 	h := newHarness(t)
 	h.addMovie(1, 603, "The Matrix", "/matrix-poster.jpg", "")
-	var exploded atomic.Bool
-	h.syncer.staticDir = func() string {
-		first := !exploded.Swap(true)
-		if first {
-			panic("static dir exploded")
-		}
-		return h.static
-	}
+	h.pass()
+	poster := "movies/603/the_matrix_poster.png"
+	err := os.Remove(filepath.Join(h.static, poster))
+	must.NoErr(t, err, "remove the copy")
 
-	h.syncer.Request()
+	h.syncer.staticDir = func() string { panic("static dir exploded") }
+	h.syncer.RequestChanges()
 	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the pass that panics")
 	must.Eq(t, "logged panics", h.logger.ErrorCount("artwork pass panicked"), 1)
-	h.syncer.Request()
+
+	h.syncer.staticDir = func() string { return h.static }
+	h.syncer.RequestChanges()
 	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the next pass")
-	if !h.exists("movies/603/the_matrix_poster.png") {
-		t.Fatal("the pass after the panic did not run")
+	if !h.exists(poster) {
+		t.Fatal("the pass after the panic was not full")
 	}
 }
 

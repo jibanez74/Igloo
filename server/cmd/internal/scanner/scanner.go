@@ -153,8 +153,18 @@ func (l *Launcher) queue(request *launchRequest) {
 	}
 }
 
+// Runs with l.mu held. A begin that panics starts nothing and frees the
+// launcher.
 func (l *Launcher) launch(request *launchRequest, directory string) {
-	l.guard(func() { request.begin(request.changes.Scope()) })
+	began := false
+	l.guard(func() {
+		request.begin(request.changes.Scope())
+		began = true
+	})
+	if !began {
+		l.running, l.changes = false, false
+		return
+	}
 	scoped := request.changes.Scoped()
 	l.Wait.Go(func() {
 		defer l.finish()

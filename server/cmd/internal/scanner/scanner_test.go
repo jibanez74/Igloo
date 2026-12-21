@@ -103,6 +103,45 @@ func TestLauncherSurvivesARunThatPanics(t *testing.T) {
 	must.Eq(t, "status after the panic", result.Status, StartStarted)
 }
 
+// A queued scan whose directory read or begin panics starts nothing and frees
+// the launcher for the next request.
+func TestLauncherHandoffThatPanicsFreesTheLauncher(t *testing.T) {
+	for _, step := range []string{"directory", "begin"} {
+		t.Run(step, func(t *testing.T) {
+			var scans sync.WaitGroup
+			launcher := Launcher{Wait: &scans, Logger: &scannertest.Logger{}}
+			reads := 0
+			directory := func() sql.NullString {
+				reads++
+				if step == "directory" && reads > 1 {
+					panic("directory exploded")
+				}
+				return sql.NullString{String: "/library", Valid: true}
+			}
+			begin := func(ScanScope) {
+				if step == "begin" {
+					panic("begin exploded")
+				}
+			}
+			release := make(chan struct{})
+			result := launcher.Start(fixedDirectory(sql.NullString{String: "/library", Valid: true}), &Changes{Paths: []string{"a.mkv"}}, func(ScanScope) {}, func(string, *Changes) { <-release })
+			must.Eq(t, "changes status", result.Status, StartStarted)
+			queuedRan := false
+			result = launcher.Start(directory, nil, begin, func(string, *Changes) { queuedRan = true })
+			must.Eq(t, "queued status", result.Status, StartQueued)
+			close(release)
+			scans.Wait()
+
+			if queuedRan {
+				t.Fatal("a scan whose handoff panicked ran")
+			}
+			result = launcher.Start(fixedDirectory(sql.NullString{String: "/library", Valid: true}), nil, func(ScanScope) {}, func(string, *Changes) {})
+			scans.Wait()
+			must.Eq(t, "status after the panic", result.Status, StartStarted)
+		})
+	}
+}
+
 // Finished runs once after every run, between a run of changes and the
 // library scan queued behind it, so each can request work that follows a run.
 func TestLauncherFinishedRunsAfterEachRun(t *testing.T) {

@@ -856,8 +856,8 @@ func TestWatcherSetupThatPanicsTakesTheLibraryOffline(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	must.Eq(t, "logged setup panics", logs.ErrorCount("library watcher setup of movies panicked"), 1)
-	if !running(fixture.watcher) {
+	// Offline libraries are rechecked, so the setup may have panicked again.
+	if logs.ErrorCount("library watcher setup of movies panicked") == 0 || !running(fixture.watcher) {
 		t.Fatal("a setup panic stopped the session")
 	}
 	fixture.watcher.Sync(false)
@@ -911,9 +911,11 @@ func TestWatcherPollerThatPanicsPausesTheLibraryUntilTheNextSync(t *testing.T) {
 func TestBoundedCheckThatPanicsFreesTheLibrary(t *testing.T) {
 	var busy atomic.Bool
 	logs := &scannertest.Logger{}
+	started := time.Now()
 	_, answered := bounded(context.Background(), logs, &busy, time.Minute, func() int { panic("check exploded") })
-	if answered || busy.Load() {
-		t.Fatalf("answered=%t busy=%t, want no answer and the library free", answered, busy.Load())
+	elapsed := time.Since(started)
+	if answered || busy.Load() || elapsed > 5*time.Second {
+		t.Fatalf("answered=%t busy=%t after %s, want no answer at once and the library free", answered, busy.Load(), elapsed)
 	}
 	must.Eq(t, "logged panics", logs.ErrorCount("library watcher check panicked"), 1)
 }
