@@ -170,6 +170,7 @@ type hlsSessionStartParams struct {
 	AcquireWait   time.Duration
 	audioMeasured bool
 	landing       *ffmpeg.SeekLandingStreams
+	retryWithPad  bool
 }
 
 // The lower of nominal and average rates: Matroska muxers inflate r_frame_rate
@@ -361,11 +362,11 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	startSec := float64(params.StartSec)
 	videoStreamIndex := int(primaryVideo.StreamIndex)
 
-	// Reuse a successful measurement across attempts. A fallback must not
-	// allocate the entire gap that exceeded the remux silence budget.
+	// Capacity retries and padded retries keep the same seek mode.
 	explicit := decision.ResolvedAudioProfile != nil
 	if explicit && !params.audioMeasured {
-		streams, measureErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, audioStreamIndex, startSec)
+		accurateSeek := !copyVideo && startSec > 0
+		streams, measureErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, audioStreamIndex, startSec, accurateSeek)
 		if measureErr != nil {
 			return nil, measureErr
 		}
@@ -378,7 +379,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	var padToLanding *float64
 	if measureStart && streams != nil {
 		actualStartSec = min(streams.VideoSec, startSec)
-		if streams.ShouldPadAudio(startSec) {
+		if params.retryWithPad || streams.ShouldPadAudio(startSec) {
 			padToLanding = &streams.VideoSec
 		}
 	}
@@ -538,11 +539,10 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 
 	onExit := func(exitErr error, stderrTail []string) {
-		// Published for failed exits too: terminating what FFmpeg wrote with
-		// ENDLIST lets the client play to the failure instead of reloading an
-		// EVENT playlist forever.
+		// Finalize partial output on ordinary failure, but never present a
+		// failed audio correction as a complete, synchronized playlist.
 		raw, readErr := os.ReadFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME))
-		if readErr == nil {
+		if readErr == nil && !errors.Is(exitErr, ffmpeg.ErrHLSAudioCompensation) {
 			session.ExitMu.Lock()
 			session.FinalPlaylist = finalizeEventPlaylist(string(raw))
 			session.ExitMu.Unlock()
@@ -968,10 +968,18 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		}
 
 		deadline := time.Now().Add(hlsRemuxPrevalidateTimeout)
+		retryWithPad := false
 		if decision.ResolvedAudioProfile != nil {
 			err = waitForDolbyInit(waitCtx, session, decision.ResolvedAudioProfile.Codec, deadline)
 			if err != nil {
-				app.Logger.Warn("Dolby initialization failed", "media", session.Media.String(), "profile", session.EffectiveProfile, "error", err)
+				// Only a failed, unpadded copy can benefit. A VFR closing
+				// keyframe can decode much earlier than the landing predicts.
+				streams := plan.params.landing
+				start := session.StartSec
+				retryWithPad = errors.Is(err, errHLSSessionFailed) && decision.CopyVideo && start > 0 &&
+					!plan.params.retryWithPad && streams != nil && !streams.ShouldPadAudio(start) &&
+					streams.AudioSec > min(start, streams.VideoSec) && streams.CanPadFrom(min(start, streams.VideoSec))
+				app.Logger.Warn("Dolby initialization failed", "retry_with_pad", retryWithPad, "media", session.Media.String(), "profile", session.EffectiveProfile, "error", err)
 			}
 		}
 		if err == nil && decision.NeedsRemuxPreflight {
@@ -984,6 +992,11 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 			}
 			return nil, context.Cause(preflightCtx)
 		}
+		_, exitErr := session.exitStatus()
+		if errors.Is(exitErr, ffmpeg.ErrHLSAudioCompensation) {
+			cleanupHLSSession(session)
+			return nil, errHLSSessionFailed
+		}
 		if err == nil {
 			return session, nil
 		}
@@ -991,10 +1004,13 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		if !decision.CopyVideo {
 			return nil, err
 		}
-		// A failed measurement may be transient. Give the accurate fallback
-		// one fresh chance to establish a bounded pad. A capacity retry reuses
-		// that result, including failure.
-		plan.params.audioMeasured = plan.params.landing != nil
+		if retryWithPad {
+			plan.params.retryWithPad = true
+			continue
+		}
+		// An accurate seek trims audio that a copy-video seek kept. Only
+		// at zero can the fallback reuse a successful measurement.
+		plan.params.audioMeasured = plan.params.StartSec == 0 && plan.params.landing != nil
 		plan.params.Decision = decision.fallback()
 	}
 }
@@ -1006,6 +1022,9 @@ func waitForDolbyInit(ctx context.Context, session *HLSSession, codec helpers.HL
 	defer poll.Stop()
 	for {
 		exited, exitErr := session.exitStatus()
+		if errors.Is(exitErr, ffmpeg.ErrHLSAudioCompensation) {
+			return errHLSSessionFailed
+		}
 		if segmentReady(session, helpers.HLS_INIT_FILENAME) {
 			err := ffmpeg.ValidateDolbyInit(session.TempDir, codec)
 			if err != nil {

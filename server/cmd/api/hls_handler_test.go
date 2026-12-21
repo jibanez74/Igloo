@@ -770,6 +770,16 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	// needed for it to serve.
 	session := &HLSSession{TempDir: tempDir}
 
+	t.Run("failed audio compensation blocks even completed segments", func(t *testing.T) {
+		failed := &HLSSession{TempDir: tempDir, Exited: true, ExitErr: ffmpeg.ErrHLSAudioCompensation}
+		w := httptest.NewRecorder()
+		serveReadyHLSSegment(w, httptest.NewRequest(http.MethodGet, "/segment", nil), failed, filename)
+		must.Status(t, w, http.StatusInternalServerError)
+		if strings.Contains(w.Body.String(), failed.ExitErr.Error()) {
+			t.Fatal("internal audio error exposed")
+		}
+	})
+
 	t.Run("serves completed segment with shared headers", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/segment", nil)
 		w := httptest.NewRecorder()
