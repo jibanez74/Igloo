@@ -68,8 +68,8 @@ func seekLandingArgs(params SeekLandingParams) []string {
 	)
 }
 
-// How far past the start the audio's first packet is looked for; a pad cannot
-// reach audio that begins later still.
+// How far past the start the audio's first packet is looked for. Audio with
+// none by then is late wherever it begins.
 const seekLandingAudioWindowSec = 12
 
 // Where a copy-video session's streams begin after its seek, in seconds from

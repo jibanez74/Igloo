@@ -927,26 +927,29 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 	}
 }
 
-// A source whose audio runs alongside its video is not found late, so its
-// resume keeps the plain filter. Were it padded all the same, the pad would
-// only move where audio begins and keep its sync: Matroska starts audio with
-// or just after the keyframe, and MP4 interleaves it up to 0.1 s ahead, which
-// the pad trims to the keyframe. B-frames put the keyframe's display time
-// after its decode time, as real sources do.
-func TestExternalFFmpegCopyVideoResumeLandingPadKeepsSync(t *testing.T) {
+// The pad puts silence between the copied keyframe and a late source's first
+// sample without moving that sample, in both containers: Matroska stores the
+// audio's delay in its timestamps and MP4 in an edit list. B-frames put the
+// keyframe's display time after its decode time, as real sources do.
+func TestExternalFFmpegLateAudioResumePadKeepsSync(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
-	const toneAt = 7.0
+	const audioDelay = 8.5
 	for _, container := range []string{"mkv", "mp4"} {
 		t.Run(container, func(t *testing.T) {
-			// Keyframes every 4 s, so a start at 6 s copies video from 4 s.
-			source := filepath.Join(t.TempDir(), "aligned."+container)
-			runExternalFFmpegCommand(t, ffmpegPath, lavfiSampleArgs(source,
-				"testsrc2=size=160x90:rate=24:duration=16",
-				fmt.Sprintf("aevalsrc=if(gte(t\\,%g)\\,0.3*sin(2*PI*440*t)\\,0):s=44100:d=16", toneAt),
+			// Keyframes every 4 s, so a start at 6 s copies video from 4 s, 4.5 s
+			// before the audio begins.
+			source := filepath.Join(t.TempDir(), "late audio."+container)
+			runExternalFFmpegCommand(t, ffmpegPath,
+				"-y", "-v", "error",
+				"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=16",
+				"-itsoffset", fmt.Sprint(audioDelay),
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=6",
+				"-map", "0:v", "-map", "1:a",
+				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
 				"-bf", "2", "-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
-				"-c:a", "aac", "-shortest")...)
+				"-c:a", "aac", source)
 
 			params := basicHLSParams(t.TempDir())
 			params.SourcePath = source
@@ -954,11 +957,11 @@ func TestExternalFFmpegCopyVideoResumeLandingPadKeepsSync(t *testing.T) {
 			params.StartSec = 6
 			streams := measureSeekLandingWithAudio(t, f, source, params.StartSec)
 			landing := streams.VideoSec
-			if math.Abs(landing-4) > 0.1 {
-				t.Fatalf("seek to 6 landed at %.3f s, want the keyframe near 4", landing)
+			if math.Abs(landing-4) > 0.1 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
+				t.Fatalf("seek to 6 measured %+v, want the keyframe near 4 and audio at %g", streams, audioDelay)
 			}
-			if !streams.HasAudio || math.Abs(streams.AudioSec-landing) > 0.2 || streams.AudioStartsLate() {
-				t.Fatalf("aligned audio measured %+v, want audio with the keyframe and not late", streams)
+			if !streams.AudioStartsLate() {
+				t.Fatalf("audio %.3f s after the keyframe was not found late", streams.AudioSec-landing)
 			}
 			params.SeekLandingSec = &landing
 			params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 1, "mono")
@@ -971,7 +974,7 @@ func TestExternalFFmpegCopyVideoResumeLandingPadKeepsSync(t *testing.T) {
 			if math.Abs(audio-video) > 0.03 {
 				t.Fatalf("audio starts at %.3f s but copied video at %.3f s", audio, video)
 			}
-			wantTone := toneAt - landing
+			wantTone := audioDelay - landing
 			tone := firstSoundSeconds(t, ffmpegPath, playlist)
 			if math.Abs(tone-wantTone) > 0.03 {
 				t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
@@ -980,9 +983,12 @@ func TestExternalFFmpegCopyVideoResumeLandingPadKeepsSync(t *testing.T) {
 	}
 }
 
-// An MP4 seek by decode time can land a frame after the start. The pad then
-// runs to output time zero, the start the session reports, not to the later
-// keyframe: audio begins at zero and the video keeps its offset after it.
+// An MP4 seek by decode time can land a frame after the start. A session given
+// that landing pads to output time zero, the start it reports, not to the
+// later keyframe: audio begins at zero and the video keeps its offset after
+// it. The source's audio is not late, so the landing is handed in: an MP4
+// without an edit list, which is what lands late, folds an audio delay into
+// its first sample and cannot hold audio that is.
 func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
@@ -994,7 +1000,7 @@ func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) 
 	params.SourcePath = source
 	params.Profile = helpers.HLS_PROFILE_REMUX
 	params.StartSec = 10
-	landing := measureSeekLanding(t, f, source, params.StartSec)
+	landing := measureSeekLandingWithAudio(t, f, source, params.StartSec).VideoSec
 	lead := landing - params.StartSec
 	if lead <= 0 || lead > 0.1 {
 		t.Fatalf("seek to 10 landed at %.3f s, want a frame or two past the start", landing)
@@ -1011,9 +1017,11 @@ func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) 
 	}
 }
 
-// The measurement looks for the audio's first packet only within its window:
-// audio that begins later is reported missing, not waited for.
-func TestExternalSeekLandingWithAudioStopsAtItsWindow(t *testing.T) {
+// The measurement looks for the audio's first packet only within its window.
+// Audio that begins later is reported missing, not waited for, and is padded
+// all the same: with a keyframe every 8 s the first segment closes late enough
+// for the pad to reach audio 15 s after the keyframe.
+func TestExternalFFmpegAudioPastTheMeasurementWindowIsPadded(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
@@ -1021,15 +1029,36 @@ func TestExternalSeekLandingWithAudioStopsAtItsWindow(t *testing.T) {
 	runExternalFFmpegCommand(t, ffmpegPath,
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=30",
-		"-itsoffset", "20",
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5",
+		"-itsoffset", "15",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
 		"-map", "0:v", "-map", "1:a",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+		"-g", "192", "-keyint_min", "192", "-sc_threshold", "0",
 		"-c:a", "ac3", source)
 
-	streams := measureSeekLandingWithAudio(t, f, source, 3)
-	if streams.VideoSec != 2 || streams.HasAudio || streams.AudioStartsLate() {
-		t.Fatalf("measured %+v, want the keyframe at 2 and no audio within the window", streams)
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.Profile = helpers.HLS_PROFILE_REMUX
+	params.StartSec = 1
+	streams := measureSeekLandingWithAudio(t, f, source, params.StartSec)
+	if streams.VideoSec != 0 || streams.HasAudio {
+		t.Fatalf("measured %+v, want the keyframe at 0 and no audio within the window", streams)
+	}
+	if !streams.AudioStartsLate() {
+		t.Fatal("audio with no packet in the window was not found late")
+	}
+	params.SeekLandingSec = &streams.VideoSec
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 1, "mono")
+	runExternalHLSAndWait(t, f, params)
+
+	init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
+	must.NoErr(t, err, "read init.mp4")
+	if !mp4HasBoxPath(init, "moov", "mvex") || !bytes.Contains(init, []byte("dec3")) {
+		t.Fatalf("init.mp4 has no moov/mvex or dec3 box (%d bytes)", len(init))
+	}
+	tone := firstSoundSeconds(t, ffmpegPath, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+	if math.Abs(tone-15) > 0.1 {
+		t.Fatalf("tone starts at %.3f s, want 15 s", tone)
 	}
 }
 

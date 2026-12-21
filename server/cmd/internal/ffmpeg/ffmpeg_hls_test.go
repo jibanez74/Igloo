@@ -531,9 +531,10 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 	}
 }
 
-// A copy-video seek pads only audio that begins well after the keyframe: the
-// first segment closes a segment (4 s) after it, and audio that starts with
-// the video, or ahead of it as MP4 interleaves it, keeps the plain filter.
+// A copy-video seek pads only audio that begins too late for the first
+// segment, which closes a segment (4 s) after the keyframe at the earliest, or
+// that has no packet in the window measured. Audio that starts with the video,
+// or ahead of it as MP4 interleaves it, keeps the plain filter.
 func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -542,10 +543,10 @@ func TestSeekLandingStreams_AudioStartsLate(t *testing.T) {
 	}{
 		{name: "Matroska audio just after the keyframe", streams: SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}},
 		{name: "MP4 audio ahead of the keyframe", streams: SeekLandingStreams{VideoSec: 1787.746, AudioSec: 1787.691, HasAudio: true}},
-		{name: "half a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 102, HasAudio: true}},
-		{name: "past half a segment", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 102.5, HasAudio: true}, want: true},
+		{name: "a second short of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103, HasAudio: true}},
+		{name: "within a second of a segment after", streams: SeekLandingStreams{VideoSec: 100, AudioSec: 103.5, HasAudio: true}, want: true},
 		{name: "ten seconds after", streams: SeekLandingStreams{VideoSec: 2, AudioSec: 10, HasAudio: true}, want: true},
-		{name: "no audio packet in the window", streams: SeekLandingStreams{VideoSec: 100}},
+		{name: "no audio packet in the window", streams: SeekLandingStreams{VideoSec: 100}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

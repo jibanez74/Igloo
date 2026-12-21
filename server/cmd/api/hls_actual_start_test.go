@@ -171,8 +171,9 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 			wantActualStart: 1780.195,
 		},
 		{
-			name:            "no audio in the window is not padded",
+			name:            "audio with no packet in the window is padded to the landing",
 			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195},
+			wantPadded:      true,
 			wantActualStart: 1780.195,
 		},
 		{
