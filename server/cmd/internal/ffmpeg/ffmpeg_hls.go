@@ -169,8 +169,8 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 	args := []string{"-nostdin", "-nostats", "-y"}
 	if p.padsAudio() {
 		// Bound swresample's growing silence buffer even after startup. This
-		// limits individual FFmpeg allocations, including those for video.
-		args = append(args, "-max_alloc", strconv.Itoa(64<<20))
+		// allows an 8K 10-bit decoder plane (over 64 MiB) before scaling.
+		args = append(args, "-max_alloc", strconv.Itoa(80<<20))
 	}
 	args = append(args, hlsProbeArgs()...)
 

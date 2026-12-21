@@ -1350,3 +1350,21 @@ func TestExternalFFmpegDolbyAlignedResampling(t *testing.T) {
 		})
 	}
 }
+
+// The decoder allocates the source luma plane before scaling. At 8192x4320
+// and two bytes per sample it exceeds 64 MiB even for a 720p output.
+func TestExternalFFmpegDolbyTranscode8K10Bit(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "8k.mkv")
+	runExternalFFmpegCommand(t, binary, "-v", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=8192x4320:rate=1:duration=2",
+		"-f", "lavfi", "-i", "anullsrc=r=48000:cl=5.1:d=2",
+		"-c:v", "libx264", "-threads:v", "2", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-c:a", "ac3", source)
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)")
+	runExternalHLSAndWait(t, f, params)
+	assertCompleteSequentialHLSOutput(t, params.OutDir)
+	must.NoErr(t, ValidateDolbyInit(params.OutDir, helpers.HLSAudioCodecEAC3))
+}
