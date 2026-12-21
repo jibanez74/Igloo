@@ -300,8 +300,13 @@ func TestWatcherPausesALibraryWhoseRootDisappears(t *testing.T) {
 	// Nothing is dispatched for a library that is gone, not even removals.
 	fixture.scanner.quiet(t, 500*time.Millisecond)
 
-	// When it returns, the watcher arms it again and walks it once.
-	scannertest.WriteFile(t, fixture.path("B (2001)", "b.mkv"), "b")
+	// When it returns, the watcher arms it again and walks it once. It returns
+	// whole, as a mounted disk does: a file written after the root reappeared
+	// could report its own change after the walk.
+	returned := t.TempDir()
+	scannertest.WriteFile(t, filepath.Join(returned, "B (2001)", "b.mkv"), "b")
+	err = os.Rename(returned, fixture.root)
+	must.NoErr(t, err)
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("a library that came back must be walked once")
 	}
