@@ -356,7 +356,7 @@ const hlsLateAudioSec = float64(helpers.HLS_SEGMENT_TIME_SEC - 1)
 
 // Reports whether a copy-video session past zero needs its audio padded back
 // to the keyframe: the audio begins too late for the first segment, or has no
-// packet in the window measured. Audio that starts with the video is left to
+// packet left to measure. Audio that starts with the video is left to
 // the plain filter, which neither trims it nor rewrites its timestamps.
 func (s SeekLandingStreams) AudioStartsLate() bool {
 	videoDecodeSec := s.VideoSec - s.VideoDecodeLeadSec

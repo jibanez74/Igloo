@@ -54,9 +54,8 @@ func TestSeekLandingArgsRepeatTheSessionSeek(t *testing.T) {
 	}
 }
 
-// The measurement run before FFmpeg opens and seeks the same way, reads no
-// further than its window for the audio, and lists each stream's first packet
-// on its own pipe.
+// The measurement run before FFmpeg opens and seeks the same way and lists
+// each stream's first packet on its own pipe.
 func TestSeekLandingWithAudioArgsRepeatTheSessionSeek(t *testing.T) {
 	params := SeekLandingParams{SourcePath: "/media/movie.mkv", VideoStreamIndex: 2, StartSec: 1790}
 	videoOnly := seekLandingArgs(params)
@@ -64,7 +63,6 @@ func TestSeekLandingWithAudioArgsRepeatTheSessionSeek(t *testing.T) {
 
 	videoInput := videoOnly[:slices.Index(videoOnly, "-i")]
 	wantArgs := append(slices.Clone(videoInput),
-		"-t", "12",
 		"-i", "/media/movie.mkv",
 		"-copyts",
 		"-start_at_zero",

@@ -89,6 +89,10 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatalf("SeekLanding calls = %d, want 1", len(calls))
 			}
+			// Without explicit audio nothing holds FFmpeg back for a measurement.
+			if before := fake.SeekLandingWithAudioCalls(); len(before) != 0 {
+				t.Fatalf("measurements before FFmpeg = %d, want 0", len(before))
+			}
 			runs := fake.Calls()
 			want := ffmpeg.SeekLandingParams{
 				SourcePath:       runs[0].SourcePath,
@@ -105,14 +109,18 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 // Only stream copy can land away from the requested start: a transcode seeks
 // accurately and a start of 0 is exact, so neither spends a measurement.
 func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
+	explicitAudio := explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6)
 	tests := []struct {
 		name     string
 		profile  string
+		audio    *helpers.HLSAudioProfileRequest
 		plan     fakeFFmpegRunPlan
 		startSec int
 	}{
 		{name: "copy video from zero", profile: helpers.HLS_PROFILE_REMUX, plan: hlsRunPlan(safeRemuxFixture), startSec: 0},
 		{name: "transcode", profile: helpers.HLS_PROFILE_720P_3MBPS, plan: hlsRunPlan(transcodeFixture), startSec: 1790},
+		{name: "explicit audio, copy video from zero", profile: helpers.HLS_PROFILE_REMUX, audio: explicitAudio, plan: hlsRunPlan(safeRemuxFixture), startSec: 0},
+		{name: "explicit audio, transcode", profile: helpers.HLS_PROFILE_720P_3MBPS, audio: explicitAudio, plan: hlsRunPlan(transcodeFixture), startSec: 1790},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -121,7 +129,7 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			app.FFmpeg = fake
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-			session, err := createTestHLSSession(app, context.Background(), movieID, tt.profile, testIntPtr(0), testPlaybackSessionID, tt.startSec, false)
+			session, err := createTestHLSSessionWithAudio(app, context.Background(), movieID, tt.profile, testIntPtr(0), tt.audio, testPlaybackSessionID, tt.startSec, false)
 			must.NoErr(t, err, "createHLSSession")
 			defer cleanupHLSSession(session)
 
@@ -131,8 +139,9 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 			if got := session.actualStartSec(); got != float64(tt.startSec) {
 				t.Fatalf("actual start = %v, want %d", got, tt.startSec)
 			}
-			if calls := fake.SeekLandingCalls(); len(calls) != 0 {
-				t.Fatalf("SeekLanding calls = %d, want 0", len(calls))
+			alongside, before := fake.SeekLandingCalls(), fake.SeekLandingWithAudioCalls()
+			if len(alongside) != 0 || len(before) != 0 {
+				t.Fatalf("measurements alongside = %d and before FFmpeg = %d, want none", len(alongside), len(before))
 			}
 		})
 	}
@@ -173,7 +182,7 @@ func TestStartHLSSession_ExplicitAudioCopyVideoMeasuresBeforeFFmpeg(t *testing.T
 			wantActualStart: 1780.195,
 		},
 		{
-			name:            "audio with no packet in the window is padded to the landing",
+			name:            "audio with no packet left is padded to the landing",
 			streams:         ffmpeg.SeekLandingStreams{VideoSec: 1780.195},
 			wantPadded:      true,
 			wantActualStart: 1780.195,

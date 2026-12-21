@@ -67,10 +67,6 @@ func seekLandingArgs(params SeekLandingParams) []string {
 	)
 }
 
-// How far past the start the audio's first packet is looked for. Audio with
-// none by then is late wherever it begins.
-const seekLandingAudioWindowSec = 12
-
 // Where a copy-video session's streams begin after its seek, in seconds from
 // the container start.
 type SeekLandingStreams struct {
@@ -79,12 +75,14 @@ type SeekLandingStreams struct {
 	// stream's reorder delay, two frames with two B-frames.
 	VideoDecodeLeadSec float64
 	AudioSec           float64
-	// False when the audio stream has no packet within the window read.
+	// False when the audio stream has no packet left after the seek.
 	HasAudio bool
 }
 
 // SeekLanding that also reports the first packet of the session's audio
-// stream after the same seek.
+// stream after the same seek. FFmpeg reads the source until that packet turns
+// up, however far on it is, so the caller's deadline is what bounds a
+// measurement of late audio.
 func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingParams, audioStreamIndex int) (SeekLandingStreams, error) {
 	var streams SeekLandingStreams
 	if strings.TrimSpace(params.SourcePath) == "" {
@@ -142,7 +140,6 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 // reaches its frame limit first.
 func seekLandingWithAudioArgs(params SeekLandingParams, audioStreamIndex int) []string {
 	return append(seekLandingInputArgs(params),
-		"-t", strconv.Itoa(seekLandingAudioWindowSec),
 		"-i", params.SourcePath,
 		"-copyts",
 		"-start_at_zero",

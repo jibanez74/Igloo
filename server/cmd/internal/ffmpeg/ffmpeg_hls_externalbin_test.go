@@ -1061,15 +1061,14 @@ func TestExternalFFmpegLateAudioIsJudgedByDecodeTime(t *testing.T) {
 	}
 }
 
-// The measurement looks for the audio's first packet only within its window.
-// Audio that begins later is reported missing, not waited for, and is padded
-// all the same: with a keyframe every 8 s the first segment closes late enough
-// for the pad to reach audio 15 s after the keyframe.
-func TestExternalFFmpegAudioPastTheMeasurementWindowIsPadded(t *testing.T) {
+// A pad reaches the muxer's 10 s interleaving window plus the first segment's
+// length: with a keyframe every 8 s that segment closes late enough for audio
+// 15 s after the keyframe, which the measurement reads on to find.
+func TestExternalFFmpegLateAudioPadReachesFurtherWithSparseKeyframes(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
-	source := filepath.Join(t.TempDir(), "audio after the window.mkv")
+	source := filepath.Join(t.TempDir(), "sparse keyframes.mkv")
 	runExternalFFmpegCommand(t, ffmpegPath,
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=30",
@@ -1085,11 +1084,11 @@ func TestExternalFFmpegAudioPastTheMeasurementWindowIsPadded(t *testing.T) {
 	params.Profile = helpers.HLS_PROFILE_REMUX
 	params.StartSec = 1
 	streams := measureSeekLandingWithAudio(t, f, source, params.StartSec)
-	if streams.VideoSec != 0 || streams.HasAudio {
-		t.Fatalf("measured %+v, want the keyframe at 0 and no audio within the window", streams)
+	if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-15) > 0.05 {
+		t.Fatalf("measured %+v, want the keyframe at 0 and audio at 15", streams)
 	}
 	if !streams.AudioStartsLate() {
-		t.Fatal("audio with no packet in the window was not found late")
+		t.Fatal("audio 15 s after the keyframe was not found late")
 	}
 	params.SeekLandingSec = &streams.VideoSec
 	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 1, "mono")
