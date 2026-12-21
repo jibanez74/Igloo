@@ -95,9 +95,6 @@ export default defineConfig(({ mode }) => {
       // took over 15s, so the headroom is generous; it only lengthens failing
       // runs.
       testTimeout: 30000,
-      // The setup's afterEach waits for a test's routes to finish loading,
-      // which under the same load outlasts the 10s default.
-      hookTimeout: 30000,
       // Undo spies and stubbed globals between tests so no suite can leak setup
       // into the next. Individual files therefore need no restore hooks.
       restoreMocks: true,
