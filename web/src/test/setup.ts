@@ -49,8 +49,8 @@ beforeEach(() => {
 
 // Runs after each file's own afterEach hooks. A test with no router cleans up
 // without a wait, in the same tick as before. The hook's own limit has to
-// outlast the 10s the routers are given, or a bare hook timeout would replace
-// the message that names the route.
+// outlast the wait for the routers, up to 15s under a fake clock, or a bare
+// hook timeout would replace the message that names the route.
 afterEach(async () => {
   try {
     if (trackedRouters.size > 0) await settleRouters();

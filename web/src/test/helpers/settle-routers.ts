@@ -21,6 +21,7 @@ import { expect, vi } from "vitest";
 export const trackedRouters = new Set<AnyRouter>();
 
 const realSetTimeout = globalThis.setTimeout;
+const realNow = performance.now.bind(performance);
 
 function isSettled({ state }: AnyRouter) {
   return state.status === "idle" && !state.matches.some((match) => match.isFetching);
@@ -34,14 +35,19 @@ export async function settleRouters() {
   if (vi.isFakeTimers()) {
     // A load may wait on a timer the fake clock holds. Restoring real timers
     // drops that timer, and waitFor stalls on a paused clock, so the clock
-    // runs first, no faster than real time: a load that waits on real work
-    // must not run the test's other timers far ahead. A clock that advances
-    // on its own has already moved during the real wait.
-    for (let ms = 0; ms < 5000 && !routers.every(isSettled); ms += 50) {
-      const before = Date.now();
+    // runs first, for up to 5 s. It is only ever brought level with real
+    // time: a load that waits on real work must not run the test's other
+    // timers ahead, and a clock that advances on its own needs no help.
+    const realStart = realNow();
+    const fakeStart = Date.now();
+    const unsettled = () =>
+      !routers.every(isSettled) && realNow() - realStart < 5000;
+    while (unsettled()) {
       await new Promise((resolve) => realSetTimeout(resolve, 50));
-      const behind = 50 - (Date.now() - before);
-      if (behind > 0) await act(() => vi.advanceTimersByTimeAsync(behind));
+      const behind = realNow() - realStart - (Date.now() - fakeStart);
+      if (unsettled() && behind > 0) {
+        await act(() => vi.advanceTimersByTimeAsync(behind));
+      }
     }
     vi.useRealTimers();
   }
