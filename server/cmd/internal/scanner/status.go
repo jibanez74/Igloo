@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"crypto/rand"
+	"igloo/cmd/internal/logger"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -49,6 +50,7 @@ const (
 	ReasonFileDeferredWatched  = "The file is still changing. The library watcher retries it once it is quiet."
 	ReasonCleanupSkippedEmpty  = "The library looked empty, so nothing was removed. If its files are really gone, run a library scan."
 	ReasonCleanupKeptUnmounted = "This disk or share was not mounted, so its missing files were kept. If they are really gone, run a library scan."
+	ReasonInternalError        = "The scan stopped on an internal error; the server log has the details."
 )
 
 const MaxPublishedIssues = 100
@@ -306,11 +308,12 @@ func (r *Report) Finish(progress *Progress, canceled bool) {
 
 const ProgressLogInterval = 10 * time.Second
 
-func StartProgressLog(interval time.Duration, log func()) func() {
+func StartProgressLog(log logger.LoggerInterface, interval time.Duration, report func()) func() {
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
+		defer RecoverPanic(log, "scan progress log", nil)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -318,7 +321,7 @@ func StartProgressLog(interval time.Duration, log func()) func() {
 			case <-done:
 				return
 			case <-ticker.C:
-				log()
+				report()
 			}
 		}
 	}()

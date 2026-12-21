@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 	"os"
@@ -70,6 +71,36 @@ func TestLauncherAdmitsOneScanAtATime(t *testing.T) {
 	if result.Status != StartStarted {
 		t.Fatalf("a finished scan must let the next one start, got status %d", result.Status)
 	}
+}
+
+// A panic that escapes a run is logged, Finished still runs, and the queued
+// scan and later ones start as after any run.
+func TestLauncherSurvivesARunThatPanics(t *testing.T) {
+	var scans sync.WaitGroup
+	logs := &scannertest.Logger{}
+	var events []string
+	launcher := Launcher{Wait: &scans, Logger: logs, Finished: func(scoped bool) {
+		events = append(events, fmt.Sprintf("finished scoped=%t", scoped))
+	}}
+	directory := fixedDirectory(sql.NullString{String: "/library", Valid: true})
+	release := make(chan struct{})
+
+	result := launcher.Start(directory, &Changes{Paths: []string{"a.mkv"}}, func(ScanScope) {}, func(string, *Changes) {
+		<-release
+		panic("run exploded")
+	})
+	must.Eq(t, "changes status", result.Status, StartStarted)
+	result = launcher.Start(directory, nil, func(ScanScope) {}, func(string, *Changes) { events = append(events, "library") })
+	must.Eq(t, "library scan status", result.Status, StartQueued)
+	close(release)
+	scans.Wait()
+
+	got := strings.Join(events, ",")
+	must.Eq(t, "events", got, "finished scoped=true,library,finished scoped=false")
+	must.Eq(t, "logged panics", logs.ErrorCount("library scan panicked"), 1)
+	result = launcher.Start(directory, nil, func(ScanScope) {}, func(string, *Changes) {})
+	scans.Wait()
+	must.Eq(t, "status after the panic", result.Status, StartStarted)
 }
 
 // Finished runs once after every run, between a run of changes and the

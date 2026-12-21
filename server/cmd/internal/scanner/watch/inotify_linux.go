@@ -3,7 +3,9 @@ package watch
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
+	"runtime/debug"
 	"sync"
 	"syscall"
 )
@@ -93,6 +95,13 @@ func (n *inotify) close() error {
 
 func (n *inotify) read() {
 	defer close(n.out)
+	// The session logs readErr when the events end and polls instead.
+	defer func() {
+		value := recover()
+		if value != nil {
+			n.readErr = fmt.Errorf("reading inotify events panicked: %v\n%s", value, debug.Stack())
+		}
+	}()
 	buffer := make([]byte, readBuffer)
 	for {
 		count, err := n.file.Read(buffer)

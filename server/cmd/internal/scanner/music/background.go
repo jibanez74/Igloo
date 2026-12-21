@@ -228,6 +228,8 @@ func (s *Scanner) lookUpFirst(ids []int64) {
 // A pass that failed returns nothing, so a broken database does not spin the
 // worker; the next scan asks again.
 func (s *Scanner) runLookups(ctx context.Context, request lookupRequest) lookupRequest {
+	// A panic returns nothing, as a failed pass does.
+	defer scanner.RecoverPanic(s.Logger, "music lookups", nil)
 	started := s.Now()
 	// One resolution of the static directory serves the whole pass: a resumed
 	// cursor is checked against, and recorded with, the directory the stage

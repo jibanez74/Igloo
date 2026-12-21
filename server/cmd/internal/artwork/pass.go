@@ -25,6 +25,7 @@ import (
 // A pass of changes keeps copies only in the folders of images that still
 // return their source; removal covers every folder.
 func (s *Syncer) pass(ctx context.Context, full bool) {
+	defer scanner.RecoverPanic(s.logger, "artwork pass", nil)
 	staticDir := s.staticDir()
 	enabled := s.enabled()
 	if enabled {

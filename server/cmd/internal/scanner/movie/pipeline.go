@@ -102,7 +102,7 @@ func (s *Scanner) prepareFile(ctx context.Context, job probeJob) probeResult {
 func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	report := newScanReport(s.Status())
 	ctx := s.ScanContext
-	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
+	stopProgressLog := scanner.StartProgressLog(s.Logger, scanner.ProgressLogInterval, func() {
 		status := s.Status()
 		s.Logger.Info("movie scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
 	})
@@ -121,6 +121,11 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("movie scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "enriched", report.status.Enriched, "pending", report.status.PendingEnrichment)
 	}()
+	// Runs first, so the finalizer above publishes the run as failed.
+	defer scanner.RecoverPanic(s.Logger, "movie scan", func() {
+		report.status.State = scanner.StateFailed
+		report.Issue("", report.status.Phase, scanner.ReasonInternalError)
+	})
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {

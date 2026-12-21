@@ -72,7 +72,7 @@ func New(deps Dependencies) *Scanner {
 	return &Scanner{
 		Dependencies: deps,
 		waitForRetry: helpers.SleepContext,
-		launcher:     scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
+		launcher:     scanner.Launcher{Wait: deps.Wait, Logger: deps.Logger, Finished: deps.ScanFinished},
 		tx:           scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
 		mountPoints:  scanner.MountPoints,
 	}

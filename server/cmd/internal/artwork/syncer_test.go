@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -240,6 +241,32 @@ func TestRequest_RunsOnePassForTheRequestsMadeDuringAPass(t *testing.T) {
 	passes := h.passScopes()["full"]
 	if passes != 2 {
 		t.Fatalf("ran %d passes, want the first and one for the requests made during it", passes)
+	}
+}
+
+// A pass that panics is logged instead of stopping the server, and the next
+// request runs a pass of its own.
+func TestRequest_APassThatPanicsLeavesTheSyncerWorking(t *testing.T) {
+	h := newHarness(t)
+	h.addMovie(1, 603, "The Matrix", "/matrix-poster.jpg", "")
+	var exploded atomic.Bool
+	h.syncer.staticDir = func() string {
+		first := !exploded.Swap(true)
+		if first {
+			panic("static dir exploded")
+		}
+		return h.static
+	}
+
+	h.syncer.Request()
+	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the pass that panics")
+	if h.logger.ErrorCount("artwork pass panicked") != 1 {
+		t.Fatal("the panic was not logged")
+	}
+	h.syncer.Request()
+	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the next pass")
+	if !h.exists("movies/603/the_matrix_poster.png") {
+		t.Fatal("the pass after the panic did not run")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"igloo/cmd/internal/logger"
+	"igloo/cmd/internal/scanner"
 )
 
 const earlyEventCap = 4096
@@ -70,12 +71,18 @@ func (s *session) startSetup(lib *library) {
 	n, log, name, root := s.notifier, s.deps.Logger, lib.Name, lib.resolved
 	allow, extensions, mountPoints := lib.AllowDirectory, lib.Extensions, s.mountPoints
 	go func() {
-		result.layout, result.watches, result.err = setUp(n, log, name, root, allow, extensions, mountPoints)
+		result.layout, result.watches, result.err = guardedSetUp(n, log, name, root, allow, extensions, mountPoints)
 		select {
 		case s.setups <- result:
 		case <-s.ctx.Done():
 		}
 	}()
+}
+
+// A panic is an error, so the library goes offline instead of arming forever.
+func guardedSetUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (recorded layout, watches []setupWatch, err error) {
+	defer scanner.RecoverPanic(log, "library watcher setup of "+name, func() { err = errSetUpPanicked })
+	return setUp(n, log, name, root, allow, extensions, mountPoints)
 }
 
 func setUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (layout, []setupWatch, error) {
