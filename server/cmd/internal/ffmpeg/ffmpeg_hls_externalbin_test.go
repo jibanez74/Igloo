@@ -1054,9 +1054,7 @@ func TestExternalFFmpegLateAudioIsJudgedByDecodeTime(t *testing.T) {
 	}
 }
 
-// A pad reaches the muxer's 10 s interleaving window plus the first segment's
-// length: with a keyframe every 8 s that segment closes late enough for audio
-// 15 s after the keyframe, which the measurement reads on to find.
+// The 15 s delay also fits the silence budget with 8 s keyframes.
 func TestExternalFFmpegLateAudioPadReachesFurtherWithSparseKeyframes(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
