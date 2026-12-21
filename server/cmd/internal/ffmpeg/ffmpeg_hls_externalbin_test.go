@@ -843,7 +843,9 @@ func TestExternalFFmpegCopyVideoResumeStartsEncodedAudioWithVideo(t *testing.T) 
 // A source whose audio starts 10 s after its video had no Dolby packet when
 // the first 4 s segment closed, so the fMP4 muxer wrote init.mp4 without dec3
 // or mvex. Encoded audio is padded with silence back to the video's start,
-// keeping the tone where the source put it.
+// keeping the tone where the source put it. A copy-video seek starts its video
+// at the keyframe it lands on, here 3 s before the start, and the 44.1 kHz
+// source puts a pad counted at the wrong sample rate 0.26 s off.
 func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
@@ -854,9 +856,10 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 		"-y", "-v", "error",
 		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=20",
 		"-itsoffset", fmt.Sprintf("%g", audioDelay),
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=10",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=10",
 		"-map", "0:v", "-map", "1:a",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+		"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
 		"-c:a", "ac3", source)
 
 	for _, codec := range []helpers.HLSAudioCodec{helpers.HLSAudioCodecEAC3, helpers.HLSAudioCodecAC3} {
@@ -867,13 +870,22 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 		}{
 			{name: "remux from zero", copyVideo: true},
 			{name: "transcode seek", sec: 3},
+			{name: "remux seek", sec: 3, copyVideo: true},
 		} {
 			t.Run(string(codec)+" "+start.name, func(t *testing.T) {
 				params := basicHLSParams(t.TempDir())
 				params.SourcePath = source
 				params.StartSec = start.sec
+				videoStart := start.sec
 				if start.copyVideo {
 					params.Profile = helpers.HLS_PROFILE_REMUX
+				}
+				if start.copyVideo && start.sec > 0 {
+					videoStart = measureSeekLanding(t, f, source, start.sec)
+					if videoStart != 0 {
+						t.Fatalf("seek to %g landed at %g, want the keyframe at 0", start.sec, videoStart)
+					}
+					params.SeekLandingSec = &videoStart
 				}
 				params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
 				runExternalHLSAndWait(t, f, params)
@@ -900,13 +912,60 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 				if math.Abs(audio-video) > 0.2 {
 					t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
 				}
-				wantTone := audioDelay - start.sec
+				wantTone := audioDelay - videoStart
 				tone := firstSoundSeconds(t, ffmpegPath, playlist)
 				if math.Abs(tone-wantTone) > 0.1 {
 					t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
 				}
 			})
 		}
+	}
+}
+
+// The landing pad only moves where audio begins: a source whose audio already
+// runs alongside its video keeps its sync. Matroska starts audio with or just
+// after the keyframe; MP4 interleaves it up to 0.1 s ahead, which the pad
+// trims to the keyframe.
+func TestExternalFFmpegCopyVideoResumeLandingPadKeepsSync(t *testing.T) {
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
+
+	const toneAt = 7.0
+	for _, container := range []string{"mkv", "mp4"} {
+		t.Run(container, func(t *testing.T) {
+			// Keyframes every 4 s, so a start at 6 s copies video from 4 s.
+			source := filepath.Join(t.TempDir(), "aligned."+container)
+			runExternalFFmpegCommand(t, ffmpegPath, lavfiSampleArgs(source,
+				"testsrc2=size=160x90:rate=24:duration=16",
+				fmt.Sprintf("aevalsrc=if(gte(t\\,%g)\\,0.3*sin(2*PI*440*t)\\,0):s=44100:d=16", toneAt),
+				"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
+				"-c:a", "aac", "-shortest")...)
+
+			params := basicHLSParams(t.TempDir())
+			params.SourcePath = source
+			params.Profile = helpers.HLS_PROFILE_REMUX
+			params.StartSec = 6
+			landing := measureSeekLanding(t, f, source, params.StartSec)
+			if math.Abs(landing-4) > 0.1 {
+				t.Fatalf("seek to 6 landed at %.3f s, want the keyframe near 4", landing)
+			}
+			params.SeekLandingSec = &landing
+			params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 1, "mono")
+			runExternalHLSAndWait(t, f, params)
+			assertCompleteSequentialHLSOutput(t, params.OutDir)
+
+			playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+			first := firstPacketSeconds(t, ffmpegPath, playlist)
+			video, audio := first[0], first[1]
+			if math.Abs(audio-video) > 0.03 {
+				t.Fatalf("audio starts at %.3f s but copied video at %.3f s", audio, video)
+			}
+			wantTone := toneAt - landing
+			tone := firstSoundSeconds(t, ffmpegPath, playlist)
+			if math.Abs(tone-wantTone) > 0.03 {
+				t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
+			}
+		})
 	}
 }
 
@@ -934,7 +993,7 @@ func TestExternalFFmpegAudioStartPadLeavesAlignedAudio(t *testing.T) {
 			unpadded.OutDir = t.TempDir()
 			args := hlsArgs(t, unpadded)
 			filter := slices.Index(args, "-af") + 1
-			plain, found := strings.CutSuffix(args[filter], ":"+hlsAudioStartPadOptions)
+			plain, found := strings.CutSuffix(args[filter], ":"+hlsAudioStartPad(0))
 			if !found {
 				t.Fatalf("-af %q has no start pad", args[filter])
 			}

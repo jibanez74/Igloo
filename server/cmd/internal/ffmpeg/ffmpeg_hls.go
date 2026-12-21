@@ -52,8 +52,11 @@ type HLSParams struct {
 	CopyVideoTag string
 	CopyAudio    bool
 	// Nil keeps the legacy CopyAudio/AAC-stereo arguments.
-	AudioProfile    *helpers.HLSResolvedAudioProfile
-	StartSec        float64
+	AudioProfile *helpers.HLSResolvedAudioProfile
+	StartSec     float64
+	// Where a copy-video seek lands, as SeekLanding reports it; explicit audio
+	// is padded back to it. Nil leaves that audio unpadded.
+	SeekLandingSec  *float64
 	TonemapHDR      bool // true when source is HDR and the profile requires SDR output
 	Deinterlace     bool // true when the scanned field_order marks the source interlaced
 	SourceFrameRate float64
@@ -269,13 +272,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 			// Pass the layout itself, not -ac: -ac lets the encoder pick its own
 			// layout and drops the LFE of 2.1, 3.1 and 4.1. Stereo downmixes
 			// include LFE and normalize the matrix to avoid clipping.
-			audioFilter := "aresample=out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
-			if hlsPadsAudioStart(p.StartSec, copyVideo) {
-				audioFilter += ":" + hlsAudioStartPadOptions
-			}
 			args = append(args,
 				"-c:a", p.AudioProfile.Encoder,
-				"-af", audioFilter,
+				"-af", hlsExplicitAudioFilter(p, copyVideo),
 				"-ch_layout:a", p.AudioProfile.ChannelLayout,
 				"-b:a", p.AudioProfile.Bitrate,
 				"-ar", fmt.Sprintf("%d", p.AudioProfile.SampleRate),
@@ -342,16 +341,31 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// async=1 fills and trims without stretching, first_pts=0 is where audio begins,
+// async=1 fills and trims without stretching, first_pts is where audio begins,
 // and the huge min_hard_comp keeps later gaps as they are.
-const hlsAudioStartPadOptions = "async=1:first_pts=0:min_hard_comp=1000000"
+func hlsAudioStartPad(firstPTS int64) string {
+	return fmt.Sprintf("async=1:first_pts=%d:min_hard_comp=1000000", firstPTS)
+}
 
 // A source whose audio starts over a segment after its video otherwise has no
 // Dolby packet when the first segment closes, so init.mp4 lacks dec3/mvex and
-// Media3 cannot play it. Copy-video seeks are excluded: their audio starts below
-// zero and first_pts=0 would trim it.
-func hlsPadsAudioStart(startSec float64, copyVideo bool) bool {
-	return startSec <= 0 || !copyVideo
+// Media3 cannot play it. Audio is padded with silence back to where the video
+// starts: output time zero, or below it the keyframe a copy-video seek lands
+// on, where first_pts=0 would trim audio the video needs.
+func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
+	mix := "out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
+	switch {
+	case p.StartSec <= 0 || !copyVideo:
+		return "aresample=" + mix + ":" + hlsAudioStartPad(0)
+	case p.SeekLandingSec != nil:
+		// first_pts counts samples at its filter's input rate, so the source is
+		// brought to the output rate first and the pad runs in a second filter.
+		rate := p.AudioProfile.SampleRate
+		firstPTS := int64(math.Round((*p.SeekLandingSec - p.StartSec) * float64(rate)))
+		return fmt.Sprintf("aresample=out_sample_rate=%d:%s,aresample=%s", rate, mix, hlsAudioStartPad(firstPTS))
+	default:
+		return "aresample=" + mix
+	}
 }
 
 // Rejects fields that did not come from the server-owned tables, so raw query

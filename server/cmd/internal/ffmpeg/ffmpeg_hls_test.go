@@ -472,16 +472,22 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 	}
 }
 
-// Explicit Dolby audio is padded back to output time zero, so a source whose
-// audio starts late still has a packet when the first segment closes. A
-// copy-video seek starts audio below zero, where the pad would trim it, so it
-// keeps the plain filter; legacy AAC output never gets an aresample filter.
+// Explicit Dolby audio is padded back to where the video starts, so a source
+// whose audio starts late still has a packet when the first segment closes.
+// That is output time zero, except after a copy-video seek, whose video starts
+// at the keyframe it lands on: there the pad runs to the measured landing, in
+// a second filter fed at the output rate, and without a measurement the filter
+// stays plain rather than trim audio the video needs. Legacy AAC output never
+// gets an aresample filter.
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
-	const plain = "aresample=out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
+	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
+	const plain = "aresample=" + mix
 	const padded = plain + ":async=1:first_pts=0:min_hard_comp=1000000"
+	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d:min_hard_comp=1000000"
 	tests := []struct {
 		name       string
 		startSec   float64
+		landingSec float64
 		copyVideo  bool
 		legacy     bool
 		copyAudio  bool
@@ -491,6 +497,10 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 		{name: "transcode seek", startSec: 1790, wantFilter: padded},
 		{name: "copy video from zero", copyVideo: true, wantFilter: padded},
 		{name: "copy video seek", startSec: 1790, copyVideo: true, wantFilter: plain},
+		// 9.805 s before the start, in 48 kHz samples.
+		{name: "copy video seek landing a cue early", startSec: 1790, landingSec: 1780.195, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, -470640)},
+		{name: "copy video seek landing past the start", startSec: 1790, landingSec: 1790.04, copyVideo: true, wantFilter: fmt.Sprintf(paddedTo, 1920)},
+		{name: "a landing never moves a transcode's pad", startSec: 1790, landingSec: 1780.195, wantFilter: padded},
 		{name: "legacy AAC encode", legacy: true},
 		{name: "legacy AAC copy", legacy: true, copyAudio: true},
 	}
@@ -500,6 +510,9 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			params := basicHLSParams(testHLSOutDir)
 			params.StartSec = tt.startSec
 			params.CopyAudio = tt.copyAudio
+			if tt.landingSec > 0 {
+				params.SeekLandingSec = &tt.landingSec
+			}
 			if tt.copyVideo {
 				params.Profile = helpers.HLS_PROFILE_REMUX
 			}

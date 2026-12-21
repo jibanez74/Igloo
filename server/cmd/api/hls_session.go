@@ -356,6 +356,29 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, spaceErr
 	}
 
+	startSec := float64(params.StartSec)
+	videoStreamIndex := int(primaryVideo.StreamIndex)
+
+	// Stream copy starts on the keyframe FFmpeg's input seek lands on, possibly
+	// a GOP before the requested start. Explicit audio is padded back to that
+	// keyframe, so FFmpeg waits for the measurement; one that fails or outlasts
+	// the wait leaves the audio unpadded and is repeated alongside the session,
+	// as it is for every other copy-video session.
+	measureStart := copyVideo && startSec > 0
+	actualStartSec := startSec
+	var seekLanding *float64
+	padToLanding := measureStart && decision.ResolvedAudioProfile != nil
+	if padToLanding {
+		landing, measured := app.hlsSeekLanding(ctx, hlsActualStartWait, params.Source.Ref, params.Source.FilePath, videoStreamIndex, startSec)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if measured {
+			seekLanding = &landing
+			actualStartSec = hlsActualStartOf(landing, startSec)
+		}
+	}
+
 	tempDir, err := os.MkdirTemp(transcodeRoot, "igloo-hls-*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
@@ -377,9 +400,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		}
 	}
 
-	startSec := float64(params.StartSec)
 	startSegment := int64(startSec / float64(helpers.HLS_SEGMENT_TIME_SEC))
-	videoStreamIndex := int(primaryVideo.StreamIndex)
 
 	hlsRunParams := ffmpeg.HLSParams{
 		SourcePath:       params.Source.FilePath,
@@ -392,6 +413,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		CopyAudio:        decision.CopyAudio,
 		AudioProfile:     decision.ResolvedAudioProfile,
 		StartSec:         startSec,
+		SeekLandingSec:   seekLanding,
 		TonemapHDR:       decision.TonemapHDR,
 		Deinterlace:      decision.Deinterlace,
 		SourceFrameRate:  primaryVideo.FrameRate,
@@ -418,8 +440,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		EffectiveAudioProfile: effectiveAudio,
 		SourceFrameRate:       hlsPlaylistFrameRate(primaryVideo),
 		// Re-encoding seeks accurately, so a transcode starts exactly where it
-		// was asked to. Copy-video cannot and is measured below.
-		ActualStartSec: startSec,
+		// was asked to. Copy-video cannot and is measured.
+		ActualStartSec: actualStartSec,
 		StartedAt:      startedAt,
 	}
 	// Rooms never rebase a seek into a new session, so a far seek there needs
@@ -569,10 +591,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to start ffmpeg: %w", err)
 	}
 
-	// Stream copy starts on the keyframe FFmpeg's input seek lands on, possibly
-	// a GOP before the requested start; measured alongside the session.
-	measureStart := copyVideo && startSec > 0
-	if measureStart {
+	measureAlongside := measureStart && seekLanding == nil
+	if measureAlongside {
 		session.setActualStartSec(hlsUnknownActualStart)
 		session.actualStartReady = make(chan struct{})
 		app.Wait.Go(func() {
