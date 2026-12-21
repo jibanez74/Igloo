@@ -348,9 +348,9 @@ func holdHLSTranscodePermit(t *testing.T, app *Application, pool hlsTranscodePoo
 // HLS_REMUX_PREVALIDATE_SEGMENTS segments, so a remux verdict needs all of
 // them; a transcode session is only ever asked whether it started.
 var (
-	safeRemuxFixture   = fmp4testutil.Fixture{SafeVideo: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
-	unsafeRemuxFixture = fmp4testutil.Fixture{SafeVideo: false, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
-	transcodeFixture   = fmp4testutil.Fixture{SafeVideo: true, Segments: 1}
+	safeRemuxFixture   = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
+	unsafeRemuxFixture = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: false, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS}
+	transcodeFixture   = fmp4testutil.Fixture{AudioCodec: helpers.HLSAudioCodecEAC3, SafeVideo: true, Segments: 1}
 )
 
 func hlsRunPlan(fixture fmp4testutil.Fixture) fakeFFmpegRunPlan {

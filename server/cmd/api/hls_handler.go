@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
 
 	"github.com/go-chi/chi/v5"
@@ -359,6 +360,11 @@ func serveReadyHLSSegment(w http.ResponseWriter, r *http.Request, session *HLSSe
 
 	deadline := time.Now().Add(hlsSegmentWait)
 	for time.Now().Before(deadline) {
+		_, failure := session.exitStatus()
+		if errors.Is(failure, ffmpeg.ErrHLSAudioCompensation) {
+			helpers.ErrorJSON(w, errors.New("transcoding stopped"), http.StatusInternalServerError)
+			return
+		}
 		if segmentReady(session, filename) {
 			file, openErr := os.Open(filePath)
 			if openErr != nil {

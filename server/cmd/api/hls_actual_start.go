@@ -13,12 +13,12 @@ const hlsActualStartTimeout = 15 * time.Second
 // variable so tests can shorten it.
 var hlsActualStartWait = 5 * time.Second
 
-// Measures, before FFmpeg starts, where a copy-video session's video and
+// Measures, before FFmpeg starts, where an explicit profile's video and
 // audio begin: its audio arguments depend on it. Nil streams without an error
 // mean the measurement failed or outlasted hlsActualStartWait, and the session
 // starts as it would have without one. Like a start parked for a permit, the
 // measurement gives up when shutdown begins.
-func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source playbackSource, videoStreamIndex int, audioStreamIndex int, startSec float64) (*ffmpeg.SeekLandingStreams, error) {
+func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source playbackSource, videoStreamIndex int, audioStreamIndex int, startSec float64, accurateSeek bool) (*ffmpeg.SeekLandingStreams, error) {
 	measureCtx, cancelMeasure := context.WithTimeout(ctx, hlsActualStartWait)
 	defer cancelMeasure()
 	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelMeasure)
@@ -28,6 +28,7 @@ func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source pl
 		SourcePath:       source.FilePath,
 		VideoStreamIndex: videoStreamIndex,
 		StartSec:         startSec,
+		AccurateSeek:     accurateSeek,
 	}, audioStreamIndex)
 
 	requestErr := context.Cause(ctx)
@@ -53,7 +54,6 @@ func (app *Application) hlsSeekLandingBeforeStart(ctx context.Context, source pl
 		"landing_sec", streams.VideoSec,
 		"audio_sec", streams.AudioSec,
 		"has_audio", streams.HasAudio,
-		"pad_audio", streams.ShouldPadAudio(startSec),
 	)
 	return &streams, nil
 }

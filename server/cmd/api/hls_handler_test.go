@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
@@ -768,6 +769,16 @@ func TestServeReadyHLSSegment(t *testing.T) {
 	// A segment is judged by its own final name, so no successor file is
 	// needed for it to serve.
 	session := &HLSSession{TempDir: tempDir}
+
+	t.Run("failed audio compensation blocks even completed segments", func(t *testing.T) {
+		failed := &HLSSession{TempDir: tempDir, Exited: true, ExitErr: ffmpeg.ErrHLSAudioCompensation}
+		w := httptest.NewRecorder()
+		serveReadyHLSSegment(w, httptest.NewRequest(http.MethodGet, "/segment", nil), failed, filename)
+		must.Status(t, w, http.StatusInternalServerError)
+		if strings.Contains(w.Body.String(), failed.ExitErr.Error()) {
+			t.Fatal("internal audio error exposed")
+		}
+	})
 
 	t.Run("serves completed segment with shared headers", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/segment", nil)
@@ -2069,4 +2080,78 @@ func TestHLSSegment_ResumesPausedThrottleBeforeWaiting(t *testing.T) {
 		t.Fatalf("segment served after %v", elapsed)
 	}
 	assertSignals(t, "resumed by the request", signals.got(), syscall.SIGSTOP, syscall.SIGCONT)
+}
+
+func TestHLSManifest_DolbyInitBeforePublication(t *testing.T) {
+	bad := hlsRunPlan(fmp4testutil.Fixture{SafeVideo: true, Segments: helpers.HLS_REMUX_PREVALIDATE_SEGMENTS})
+	for _, tc := range []struct {
+		name                  string
+		cached, validFallback bool
+	}{
+		{"zero start", false, true}, {"cached safe resume", true, true}, {"invalid fallback", true, false}, {"uncached invalid fallback", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+			handler := authenticatedRouter(t, app, 42)
+			fake := &fakeFFmpeg{}
+			app.FFmpeg = fake
+			start := 0
+			plans := []fakeFFmpegRunPlan{}
+			if tc.cached {
+				plans = append(plans, hlsRunPlan(safeRemuxFixture))
+				start = 3
+			}
+			plans = append(plans, bad)
+			fallback := bad
+			if tc.validFallback {
+				fallback = hlsRunPlan(transcodeFixture)
+			}
+			fake.plans = append(plans, fallback)
+			get := func(file string, sec int, status int) *httptest.ResponseRecorder {
+				path := fmt.Sprintf("/api/movies/%d/hls/remux/%s?audio_track=0&audio_codec=eac3&audio_channels=6&playback_session=%s&start=%d", movieID, file, testPlaybackSessionID, sec)
+				op := "hlsSegment"
+				if file == helpers.HLS_PLAYLIST_FILENAME {
+					op = "hlsManifest"
+				}
+				return serveOpenAPIExchange(t, handler, op, httptest.NewRequest(http.MethodGet, path, nil), status)
+			}
+			if tc.cached {
+				get(helpers.HLS_PLAYLIST_FILENAME, 24, http.StatusOK)
+			}
+			if tc.validFallback {
+				resp := get(helpers.HLS_PLAYLIST_FILENAME, start, http.StatusOK)
+				must.Eq(t, "effective profile", resp.Header().Get("X-Igloo-Effective-Profile"), helpers.HLS_PROFILE_1080P_4MBPS)
+				get(helpers.HLS_INIT_FILENAME, start, http.StatusOK)
+			} else {
+				resp := get(helpers.HLS_PLAYLIST_FILENAME, start, http.StatusInternalServerError)
+				if !strings.Contains(resp.Body.String(), "failed to prepare HLS media") || strings.Contains(resp.Body.String(), "stsd") {
+					t.Fatal(resp.Body.String())
+				}
+				get(helpers.HLS_INIT_FILENAME, start, http.StatusNotFound)
+				get(hlsSegmentFilename(0), start, http.StatusNotFound)
+			}
+			calls := fake.Calls()
+			must.Eq(t, "attempts", len(calls), len(fake.plans))
+			for i, call := range calls {
+				if i == len(calls)-1 && tc.validFallback {
+					continue
+				}
+				_, err := os.Stat(call.OutDir)
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("attempt %d directory not removed: %v", i, err)
+				}
+			}
+			release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
+			release()
+			verdict, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{MovieID: movieID, StreamIndex: 0})
+			if tc.cached {
+				must.NoErr(t, err)
+				must.Eq(t, "safe verdict retained", verdict.Safe, true)
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("audio failure stored video verdict: %+v, %v", verdict, err)
+			}
+		})
+	}
 }

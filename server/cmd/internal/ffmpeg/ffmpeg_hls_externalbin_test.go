@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -851,79 +852,72 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
-	const audioDelay = 10.0
-	source := filepath.Join(t.TempDir(), "late-audio.mkv")
-	runExternalFFmpegCommand(t, ffmpegPath,
-		"-y", "-v", "error",
-		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=20",
-		"-itsoffset", fmt.Sprintf("%g", audioDelay),
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=10",
-		"-map", "0:v", "-map", "1:a",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-		"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
-		"-c:a", "ac3", source)
+	for _, fixture := range []struct {
+		delay float64
+		ext   string
+	}{{10, "mkv"}, {10, "mp4"}, {14, "mkv"}, {15, "mkv"}, {18, "mkv"}} {
+		t.Run(fmt.Sprintf("%gs_%s", fixture.delay, fixture.ext), func(t *testing.T) {
+			audioDelay := fixture.delay
+			source := filepath.Join(t.TempDir(), "late-audio."+fixture.ext)
+			runExternalFFmpegCommand(t, ffmpegPath,
+				"-y", "-v", "error",
+				"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=24",
+				"-itsoffset", fmt.Sprintf("%g", audioDelay),
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=5",
+				"-map", "0:v", "-map", "1:a",
+				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+				"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
+				"-c:a", "ac3", source)
 
-	for _, codec := range []helpers.HLSAudioCodec{helpers.HLSAudioCodecEAC3, helpers.HLSAudioCodecAC3} {
-		for _, start := range []struct {
-			name      string
-			sec       float64
-			copyVideo bool
-		}{
-			{name: "remux from zero", copyVideo: true},
-			{name: "transcode seek", sec: 3},
-			{name: "remux seek", sec: 3, copyVideo: true},
-		} {
-			t.Run(string(codec)+" "+start.name, func(t *testing.T) {
-				params := basicHLSParams(t.TempDir())
-				params.SourcePath = source
-				params.StartSec = start.sec
-				videoStart := start.sec
-				if start.copyVideo {
-					params.Profile = helpers.HLS_PROFILE_REMUX
-				}
-				if start.copyVideo && start.sec > 0 {
-					streams := measureSeekLandingWithAudio(t, f, source, start.sec)
-					if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
-						t.Fatalf("seek to %g measured %+v, want the keyframe at 0 and audio at %g", start.sec, streams, audioDelay)
-					}
-					if !streams.ShouldPadAudio(params.StartSec) {
-						t.Fatalf("audio %g s after the keyframe was not found late: %+v", audioDelay, streams)
-					}
-					videoStart = streams.VideoSec
-					params.SeekLandingSec = &videoStart
-				}
-				params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
-				runExternalHLSAndWait(t, f, params)
-				assertCompleteSequentialHLSOutput(t, params.OutDir)
+			for _, codec := range []helpers.HLSAudioCodec{helpers.HLSAudioCodecEAC3, helpers.HLSAudioCodecAC3} {
+				for _, start := range []struct {
+					name      string
+					sec       float64
+					copyVideo bool
+				}{
+					{name: "remux from zero", copyVideo: true},
+					{name: "transcode seek", sec: 3},
+					{name: "remux seek", sec: 3, copyVideo: true},
+				} {
+					t.Run(string(codec)+" "+start.name, func(t *testing.T) {
+						params := basicHLSParams(t.TempDir())
+						params.SourcePath = source
+						params.StartSec = start.sec
+						videoStart := start.sec
+						if start.copyVideo {
+							params.Profile = helpers.HLS_PROFILE_REMUX
+						}
+						if start.copyVideo && start.sec > 0 {
+							streams := measureSeekLandingWithAudio(t, f, source, start.sec)
+							if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
+								t.Fatalf("seek to %g measured %+v, want the keyframe at 0 and audio at %g", start.sec, streams, audioDelay)
+							}
+							if !streams.ShouldPadAudio(params.StartSec) {
+								t.Fatalf("audio %g s after the keyframe was not found late: %+v", audioDelay, streams)
+							}
+							videoStart = streams.VideoSec
+							params.SeekLandingSec = &videoStart
+						}
+						params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
+						runExternalHLSAndWait(t, f, params)
+						assertCompleteSequentialHLSOutput(t, params.OutDir)
 
-				init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
-				must.NoErr(t, err)
-				if !mp4HasBoxPath(init, "moov", "mvex") {
-					t.Fatalf("init.mp4 has no moov/mvex (%d bytes)", len(init))
+						must.NoErr(t, ValidateDolbyInit(params.OutDir, codec))
+						playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+						first := firstPacketSeconds(t, ffmpegPath, playlist)
+						video, audio := first[0], first[1]
+						if math.Abs(audio-video) > 0.2 {
+							t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
+						}
+						wantTone := audioDelay - videoStart
+						tone := firstSoundSeconds(t, ffmpegPath, playlist)
+						if math.Abs(tone-wantTone) > 0.1 {
+							t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
+						}
+					})
 				}
-				// The codec configuration box sits under stsd, a full box
-				// mp4HasBoxPath cannot walk into, so search the bytes.
-				configBox := "dac3"
-				if codec == helpers.HLSAudioCodecEAC3 {
-					configBox = "dec3"
-				}
-				if !bytes.Contains(init, []byte(configBox)) {
-					t.Fatalf("init.mp4 has no %s box (%d bytes)", configBox, len(init))
-				}
-
-				playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
-				first := firstPacketSeconds(t, ffmpegPath, playlist)
-				video, audio := first[0], first[1]
-				if math.Abs(audio-video) > 0.2 {
-					t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
-				}
-				wantTone := audioDelay - videoStart
-				tone := firstSoundSeconds(t, ffmpegPath, playlist)
-				if math.Abs(tone-wantTone) > 0.1 {
-					t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -1061,9 +1055,7 @@ func TestExternalFFmpegLateAudioIsJudgedByDecodeTime(t *testing.T) {
 	}
 }
 
-// A pad reaches the muxer's 10 s interleaving window plus the first segment's
-// length: with a keyframe every 8 s that segment closes late enough for audio
-// 15 s after the keyframe, which the measurement reads on to find.
+// The 15 s delay also fits the silence budget with 8 s keyframes.
 func TestExternalFFmpegLateAudioPadReachesFurtherWithSparseKeyframes(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
@@ -1127,14 +1119,8 @@ func TestExternalFFmpegAudioStartPadLeavesAlignedAudio(t *testing.T) {
 
 			unpadded := params
 			unpadded.OutDir = t.TempDir()
-			args := hlsArgs(t, unpadded)
-			filter := slices.Index(args, "-af") + 1
-			plain, found := strings.CutSuffix(args[filter], ":"+hlsAudioStartPad(0))
-			if !found {
-				t.Fatalf("-af %q has no start pad", args[filter])
-			}
-			args[filter] = plain
-			runExternalFFmpegCommand(t, ffmpegPath, args...)
+			unpadded.SkipStartPad = true
+			runExternalHLSAndWait(t, f, unpadded)
 
 			got := audioFramecrc(t, ffmpegPath, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
 			want := audioFramecrc(t, ffmpegPath, filepath.Join(unpadded.OutDir, helpers.HLS_PLAYLIST_FILENAME))
@@ -1222,4 +1208,163 @@ func firstPacketSeconds(t *testing.T, binary string, playlist string) map[int]fl
 		t.Fatalf("framecrc listed %d streams:\n%s", len(first), out)
 	}
 	return first
+}
+
+// The tone follows a hole in the packet stream. The later timestamps remain
+// intact, so closing the hole would move the tone early by its full duration.
+func TestExternalFFmpegDolbyTimestampGaps(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
+	for _, gap := range []int{1, 2} {
+		for _, start := range []float64{0, 3} {
+			t.Run(fmt.Sprintf("gap_%d_start_%g", gap, start), func(t *testing.T) {
+				source := filepath.Join(t.TempDir(), "gap.mkv")
+				delay := 0
+				if start > 0 {
+					delay = 5
+				}
+				args := lavfiSampleArgs(source, "testsrc2=size=160x90:rate=24:duration=14",
+					`aevalsrc=0.1*sin(440*2*PI*t)*gte(t\,6):s=48000:d=9`,
+					"-g", "96", "-c:a", "ac3", "-bsf:a", fmt.Sprintf("noise=drop='between(pts*tb,%d,%d)'", delay+3, delay+3+gap))
+				args = slices.Insert(args, 7, "-itsoffset", strconv.Itoa(delay))
+				runExternalFFmpegCommand(t, binary, args...)
+				params := basicHLSParams(t.TempDir())
+				params.SourcePath = source
+				params.Profile = helpers.HLS_PROFILE_REMUX
+				params.StartSec = start
+				if start > 0 {
+					streams := measureSeekLandingWithAudio(t, f, source, start)
+					must.Eq(t, "late audio", streams.ShouldPadAudio(start), true)
+					params.SeekLandingSec = &streams.VideoSec
+				}
+				params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 2, 1, "mono")
+				runExternalHLSAndWait(t, f, params)
+				tone := firstSoundSeconds(t, binary, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+				want := float64(delay + 6)
+				if math.Abs(tone-want) > 0.05 {
+					t.Fatalf("tone starts at %.3f, want %.3f", tone, want)
+				}
+			})
+		}
+	}
+}
+
+func TestExternalFFmpegDolbyContinuousAudio(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
+	for _, tc := range []struct {
+		name, filter, codec string
+		rate, duration      int
+	}{
+		{"150 ms jump settling over 300 ms", "setts=ts='TS+if(between(TS*TB,3,3.3),(3.3/TB-TS)/2,0)'", "ac3", 48000, 16},
+		{"one percent drift", "setts=ts=TS*1.01", "ac3", 48000, 16},
+		// A fixed 960 samples/s limit at 192 kHz inserts 250 ms of
+		// silence after 50 seconds of 1% drift.
+		{"high rate drift", "setts=ts=TS*1.01", "pcm_s16le", 192000, 56},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "continuous.mkv")
+			generateLavfiSample(t, binary, source,
+				fmt.Sprintf("testsrc2=size=160x90:rate=24:duration=%d", tc.duration),
+				fmt.Sprintf("sine=frequency=440:sample_rate=%d:duration=%d", tc.rate, tc.duration),
+				"-g", "96", "-c:a", tc.codec, "-bsf:a", tc.filter)
+			params := basicHLSParams(t.TempDir())
+			params.SourcePath = source
+			params.Profile = helpers.HLS_PROFILE_REMUX
+			params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecAC3, 2, 1, "mono")
+			runExternalHLSAndWait(t, f, params)
+			playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+			ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, binary, "-hide_banner", "-nostats", "-i", playlist, "-map", "0:a", "-af", "silencedetect=n=-40dB:d=0.04", "-f", "null", "-").CombinedOutput()
+			must.NoErr(t, err)
+			if bytes.Contains(out, []byte("silence_start:")) {
+				t.Fatalf("artificial silence in continuous tone: %s", out)
+			}
+		})
+	}
+}
+
+func TestExternalFFmpegDolbyStopsOnExcessiveGap(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "gap.mkv")
+	// Keep the fixture short. Only audio timestamps jump beyond the read-rate burst.
+	generateLavfiSample(t, binary, source, "testsrc2=size=160x90:rate=24:duration=12", "anullsrc=r=48000:cl=5.1:d=8",
+		"-g", "96", "-c:a", "ac3", "-bsf:a", "setts=ts='TS+gte(TS*TB,3)*97/TB'")
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.Profile = helpers.HLS_PROFILE_REMUX
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)")
+	ctx, cancel := context.WithTimeout(t.Context(), externalFFmpegIntegrationTimeout)
+	defer cancel()
+	results, _ := startHLS(t, ctx, f, params)
+	result := waitForHLSExit(t, results)
+	if !errors.Is(result.exitErr, ErrHLSAudioCompensation) {
+		t.Fatalf("expected failed audio compensation, got %v: %v", result.exitErr, result.stderrTail)
+	}
+}
+
+func TestExternalFFmpegDolbyHighRateStartPad(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "wide.mkv")
+	args := lavfiSampleArgs(source, "testsrc2=size=160x90:rate=24:duration=22",
+		"aevalsrc=0.1*sin(440*2*PI*t):s=192000:c=7.1:d=4", "-g", "96", "-c:a", "pcm_s16le")
+	args = slices.Insert(args, 7, "-itsoffset", "17")
+	runExternalFFmpegCommand(t, binary, args...)
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.Profile = helpers.HLS_PROFILE_REMUX
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 8, "7.1")
+	runExternalHLSAndWait(t, f, params)
+	must.NoErr(t, ValidateDolbyInit(params.OutDir, helpers.HLSAudioCodecEAC3))
+	tone := firstSoundSeconds(t, binary, filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME))
+	if math.Abs(tone-17) > 0.1 {
+		t.Fatalf("tone starts at %.3f s, want 17 s", tone)
+	}
+}
+
+func TestExternalFFmpegDolbyAlignedResampling(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	params := basicHLSParams(t.TempDir())
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 2, 1, "mono")
+	for _, rate := range []int{44100, 48000, 96000, 192000} {
+		t.Run(strconv.Itoa(rate), func(t *testing.T) {
+			encode := func(skip bool) []byte {
+				p := params
+				p.SkipStartPad = skip
+				filter := hlsExplicitAudioFilter(p, false)
+				ctx, cancel := context.WithTimeout(t.Context(), externalFFmpegIntegrationTimeout)
+				defer cancel()
+				out, err := exec.CommandContext(ctx, binary, "-v", "error", "-f", "lavfi",
+					"-i", fmt.Sprintf("sine=frequency=440:sample_rate=%d:duration=2", rate),
+					"-af", filter, "-c:a", "eac3", "-ar", "48000", "-f", "framecrc", "-").Output()
+				must.NoErr(t, err)
+				return out
+			}
+			padded, plain := encode(false), encode(true)
+			if len(plain) == 0 || !bytes.Equal(padded, plain) {
+				t.Fatal("padding changed aligned audio checksums")
+			}
+		})
+	}
+}
+
+// The decoder allocates the source luma plane before scaling. At 8192x4320
+// and two bytes per sample it exceeds 64 MiB even for a 720p output.
+func TestExternalFFmpegDolbyTranscode8K10Bit(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary}
+	source := filepath.Join(t.TempDir(), "8k.mkv")
+	runExternalFFmpegCommand(t, binary, "-v", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=8192x4320:rate=1:duration=2",
+		"-f", "lavfi", "-i", "anullsrc=r=48000:cl=5.1:d=2",
+		"-c:v", "libx264", "-threads:v", "2", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-c:a", "ac3", source)
+	params := basicHLSParams(t.TempDir())
+	params.SourcePath = source
+	params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 6, "5.1(side)")
+	runExternalHLSAndWait(t, f, params)
+	assertCompleteSequentialHLSOutput(t, params.OutDir)
+	must.NoErr(t, ValidateDolbyInit(params.OutDir, helpers.HLSAudioCodecEAC3))
 }

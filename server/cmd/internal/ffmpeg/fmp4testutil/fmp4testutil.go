@@ -20,6 +20,7 @@ const (
 )
 
 type Fixture struct {
+	AudioCodec helpers.HLSAudioCodec
 	SafeVideo  bool
 	AudioNoise bool
 	Segments   int
@@ -42,7 +43,7 @@ func WriteHLSFixture(outDir string, fixture Fixture) error {
 		return fmt.Errorf("segments must be positive")
 	}
 
-	initData := BuildInitMP4()
+	initData := BuildInitMP4WithAudio(fixture.AudioCodec)
 	videoSample := BuildVideoSample(fixture.SafeVideo)
 	if fixture.HEVC {
 		initData = BuildHEVCInitMP4("hvc1")
@@ -89,7 +90,11 @@ func WriteFragmentFiles(outDir string, initData []byte, segments ...[]byte) erro
 }
 
 func BuildInitMP4() []byte {
-	return buildInitMP4(visualSampleEntry(
+	return BuildInitMP4WithAudio("")
+}
+
+func BuildInitMP4WithAudio(codec helpers.HLSAudioCodec) []byte {
+	return buildInitMP4(codec, visualSampleEntry(
 		"avc1",
 		Box("avcC", []byte{1, 0x64, 0x00, 0x1f, 0xff}),
 	))
@@ -100,7 +105,7 @@ func BuildHEVCInitMP4(sampleEntryType string) []byte {
 }
 
 func BuildHEVCInitMP4WithConfig(sampleEntryType string, hvcCPayload []byte) []byte {
-	return buildInitMP4(visualSampleEntry(sampleEntryType, Box("hvcC", hvcCPayload)))
+	return buildInitMP4("", visualSampleEntry(sampleEntryType, Box("hvcC", hvcCPayload)))
 }
 
 func HEVCConfigPayload(nalLengthSize int) []byte {
@@ -111,7 +116,7 @@ func HEVCConfigPayload(nalLengthSize int) []byte {
 	return payload
 }
 
-func buildInitMP4(videoSampleEntry []byte) []byte {
+func buildInitMP4(codec helpers.HLSAudioCodec, videoSampleEntry []byte) []byte {
 	videoTrack := Box(
 		"trak",
 		tkhd(1),
@@ -128,13 +133,21 @@ func buildInitMP4(videoSampleEntry []byte) []byte {
 		),
 	)
 
+	var audioInfo []byte
+	if codec != "" {
+		entry, config := "ec-3", Box("dec3", make([]byte, 5))
+		if codec == helpers.HLSAudioCodecAC3 {
+			entry, config = "ac-3", Box("dac3", make([]byte, 3))
+		}
+		audioInfo = Box("minf", Box("stbl", stsd(Box(entry, make([]byte, 28), config))))
+	}
 	audioTrack := Box(
 		"trak",
 		tkhd(2),
-		Box("mdia", hdlr("soun")),
+		Box("mdia", hdlr("soun"), audioInfo),
 	)
 
-	moov := Box("moov", mvhd(), videoTrack, audioTrack)
+	moov := Box("moov", mvhd(), videoTrack, audioTrack, Box("mvex"))
 	return append(ftyp(), moov...)
 }
 

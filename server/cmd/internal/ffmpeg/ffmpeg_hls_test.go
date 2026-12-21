@@ -483,8 +483,8 @@ func TestBuildHLSArgs_ExplicitAudioProfiles(t *testing.T) {
 func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 	const mix = "out_chlayout=5.1(side):lfe_mix_level=0.70710678:rematrix_maxval=1"
 	const plain = "aresample=" + mix
-	const padded = plain + ":async=1:first_pts=0:min_hard_comp=1000000"
-	const paddedTo = "aresample=out_sample_rate=48000:" + mix + ",aresample=async=1:first_pts=%d:min_hard_comp=1000000"
+	const paddedTo = plain + ":out_sample_rate=48000:osf=fltp,aresample=max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005"
+	padded := fmt.Sprintf(paddedTo, 0)
 	tests := []struct {
 		name       string
 		startSec   float64
@@ -522,6 +522,11 @@ func TestBuildHLSArgs_ExplicitAudioPadsStart(t *testing.T) {
 			}
 			args := hlsArgs(t, params)
 
+			if strings.Contains(tt.wantFilter, "first_pts") {
+				requireArgumentValue(t, args, "-max_alloc", "83886080")
+			} else {
+				must.Eq(t, "unaffected allocation limit", slices.Contains(args, "-max_alloc"), false)
+			}
 			if tt.wantFilter == "" {
 				requireArgSubstrings(t, args, nil, []string{"aresample", "first_pts"}, nil)
 				return
