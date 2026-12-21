@@ -343,10 +343,10 @@ func hlsSeekArgs(startSec float64, copyVideo bool) []string {
 	return []string{"-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", startSec)}
 }
 
-// At 48 kHz allow 2% soft correction for clock drift. Ignore timestamp
+// Use a ratio so the 2% limit holds at any input rate. Ignore timestamp
 // noise below 5 ms and insert or trim samples for gaps of 250 ms or more.
 func hlsAudioStartPad(firstPTS int64) string {
-	return fmt.Sprintf("async=960:first_pts=%d:min_hard_comp=0.25:min_comp=0.005", firstPTS)
+	return fmt.Sprintf("max_soft_comp=0.02:first_pts=%d:min_hard_comp=0.25:min_comp=0.005", firstPTS)
 }
 
 // The muxer closes the first segment by decode time, normally a segment after
