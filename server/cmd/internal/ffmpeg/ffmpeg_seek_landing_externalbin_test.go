@@ -93,6 +93,11 @@ func TestExternalSeekLandingMatroskaBFramesLandsAGOPEarly(t *testing.T) {
 		if math.Abs(landing-tt.want) > 0.001 {
 			t.Fatalf("start %v landed at %.3f s, want %.3f s", tt.startSec, landing, tt.want)
 		}
+		// The measurement that also lists the audio must land where this one does.
+		withAudio := measureSeekLandingWithAudio(t, f, source, tt.startSec)
+		if withAudio.VideoSec != landing {
+			t.Fatalf("start %v landed at %.3f s with the audio listed, %.3f s without", tt.startSec, withAudio.VideoSec, landing)
+		}
 	}
 
 	// The session itself starts where the measurement said: its first segment

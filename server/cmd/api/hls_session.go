@@ -1007,7 +1007,13 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 	validationSummary, err := ffmpeg.ValidateRemuxSafety(session.TempDir, checked)
 	if err != nil {
 		fallbackReason := err.Error()
-		app.setRemuxSafetyVerdict(plan.params.Source, streamIndex, plan.fingerprint, false, fallbackReason)
+		// An explicit-audio session still waiting on its start was not measured
+		// before FFmpeg and ran unpadded: what the validator rejects may be the
+		// missing pad, which the next measurement can supply, not the file.
+		unmeasuredAudio := session.actualStartReady != nil && plan.params.Decision.ResolvedAudioProfile != nil
+		if !unmeasuredAudio {
+			app.setRemuxSafetyVerdict(plan.params.Source, streamIndex, plan.fingerprint, false, fallbackReason)
+		}
 		app.Logger.Warn("remux safety fallback engaged",
 			"media", media.String(),
 			"requested_profile", requestedProfile,

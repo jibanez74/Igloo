@@ -986,9 +986,8 @@ func TestExternalFFmpegLateAudioResumePadKeepsSync(t *testing.T) {
 // An MP4 seek by decode time can land a frame after the start. A session given
 // that landing pads to output time zero, the start it reports, not to the
 // later keyframe: audio begins at zero and the video keeps its offset after
-// it. The source's audio is not late, so the landing is handed in: an MP4
-// without an edit list, which is what lands late, folds an audio delay into
-// its first sample and cannot hold audio that is.
+// it. This source's audio is not late, so the landing is handed in to check
+// the cap alone.
 func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
@@ -1014,6 +1013,51 @@ func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) 
 	video, audio := first[0], first[1]
 	if audio > 0.01 || math.Abs(video-audio-lead) > 0.02 {
 		t.Fatalf("audio starts at %.3f s and video at %.3f s, want audio at zero and video %.3f s after it", audio, video, lead)
+	}
+}
+
+// The muxer closes the first segment by decode time. At 1 fps two B-frames
+// put the closing keyframe's decode time 2 s before its display time, so audio
+// under 3 s after the landing's display time already misses the segment, and
+// is found late by the landing's decode time.
+func TestExternalFFmpegLateAudioIsJudgedByDecodeTime(t *testing.T) {
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
+
+	for _, container := range []string{"mkv", "mp4"} {
+		t.Run(container, func(t *testing.T) {
+			source := filepath.Join(t.TempDir(), "one frame a second."+container)
+			runExternalFFmpegCommand(t, ffmpegPath,
+				"-y", "-v", "error",
+				"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=1:duration=24",
+				"-itsoffset", "6.93",
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=8",
+				"-map", "0:v", "-map", "1:a",
+				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+				"-bf", "2", "-g", "4", "-keyint_min", "4", "-sc_threshold", "0",
+				"-c:a", "ac3", source)
+
+			params := basicHLSParams(t.TempDir())
+			params.SourcePath = source
+			params.Profile = helpers.HLS_PROFILE_REMUX
+			params.StartSec = 6
+			streams := measureSeekLandingWithAudio(t, f, source, params.StartSec)
+			if streams.VideoSec != 4 || math.Abs(streams.VideoDecodeLeadSec-2) > 0.001 || math.Abs(streams.AudioSec-6.93) > 0.05 {
+				t.Fatalf("measured %+v, want the keyframe at 4 decoded 2 s early and audio at 6.93", streams)
+			}
+			if !streams.AudioStartsLate() {
+				t.Fatalf("audio %.3f s after the keyframe's decode time was not found late", streams.AudioSec-2)
+			}
+			params.SeekLandingSec = &streams.VideoSec
+			params.AudioProfile = resolveTestAudioProfile(helpers.HLSAudioCodecEAC3, 6, 1, "mono")
+			runExternalHLSAndWait(t, f, params)
+
+			init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
+			must.NoErr(t, err, "read init.mp4")
+			if !mp4HasBoxPath(init, "moov", "mvex") || !bytes.Contains(init, []byte("dec3")) {
+				t.Fatalf("init.mp4 has no moov/mvex or dec3 box (%d bytes)", len(init))
+			}
+		})
 	}
 }
 
@@ -1171,7 +1215,10 @@ func firstPacketSeconds(t *testing.T, binary string, playlist string) map[int]fl
 	defer cancel()
 	out, err := exec.CommandContext(ctx, binary, "-v", "error", "-i", playlist, "-map", "0", "-c", "copy", "-f", "framecrc", "-").Output()
 	must.NoErr(t, err, "framecrc")
-	first := framecrcFirstPTS(out)
+	first := map[int]float64{}
+	for stream, packet := range framecrcFirstPackets(out) {
+		first[stream] = packet.presentSec
+	}
 	if len(first) < 2 {
 		t.Fatalf("framecrc listed %d streams:\n%s", len(first), out)
 	}

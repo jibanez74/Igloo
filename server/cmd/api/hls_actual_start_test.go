@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
@@ -296,6 +298,61 @@ func TestStartHLSSession_ExplicitAudioCopyVideoStartsUnpaddedWithoutALanding(t *
 			before, alongside := fake.SeekLandingWithAudioCalls(), fake.SeekLandingCalls()
 			if len(before) != 1 || len(alongside) != 1 {
 				t.Fatalf("measurements before FFmpeg = %d and alongside = %d, want 1 and 1", len(before), len(alongside))
+			}
+		})
+	}
+}
+
+// An explicit-audio resume that could not be measured before FFmpeg runs
+// unpadded, so a preflight that rejects it may be seeing the missing pad. The
+// request still falls back, but the file keeps no unsafe verdict: a later
+// resume, measured, earns its own.
+func TestStartHLSSession_UnmeasuredExplicitAudioResumeDoesNotCacheUnsafe(t *testing.T) {
+	tests := []struct {
+		name        string
+		beforeStart func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error)
+		wantVerdict bool
+	}{
+		{name: "a failed measurement leaves no verdict"},
+		{
+			name: "a measured resume keeps its verdict",
+			beforeStart: func(context.Context, ffmpeg.SeekLandingParams, int) (ffmpeg.SeekLandingStreams, error) {
+				return ffmpeg.SeekLandingStreams{VideoSec: 1780.195, AudioSec: 1780.222, HasAudio: true}, nil
+			},
+			wantVerdict: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{
+				plans:                    []fakeFFmpegRunPlan{hlsRunPlan(unsafeRemuxFixture), hlsRunPlan(transcodeFixture)},
+				seekLandingFunc:          returnSeekLanding(1780.195),
+				seekLandingWithAudioFunc: tt.beforeStart,
+			}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createExplicitAudioResume(app, context.Background(), movieID)
+			must.NoErr(t, err, "createHLSSession")
+			defer cleanupHLSSession(session)
+			if session.CopyVideo {
+				t.Fatal("session CopyVideo = true, want the transcode fallback after an unsafe preflight")
+			}
+
+			verdict, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
+				MovieID:     movieID,
+				StreamIndex: 0,
+			})
+			if !tt.wantVerdict {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("GetRemuxSafetyVerdict = %+v, %v, want no verdict for an unmeasured resume", verdict, err)
+				}
+				return
+			}
+			must.NoErr(t, err, "GetRemuxSafetyVerdict")
+			if verdict.Safe {
+				t.Fatal("stored verdict is safe, want the unsafe verdict a measured resume earned")
 			}
 		})
 	}

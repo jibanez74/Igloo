@@ -41,12 +41,11 @@ func (f *ffmpeg) SeekLanding(ctx context.Context, params SeekLandingParams) (flo
 		return 0, err
 	}
 
-	firstPTS := framecrcFirstPTS(stdout.Bytes())
-	landing, found := firstPTS[0]
+	landing, found := framecrcFirstPackets(stdout.Bytes())[0]
 	if !found {
 		return 0, errors.New("ffmpeg seek measurement copied no video packet")
 	}
-	return landing, nil
+	return landing.presentSec, nil
 }
 
 func seekLandingInputArgs(params SeekLandingParams) []string {
@@ -76,7 +75,10 @@ const seekLandingAudioWindowSec = 12
 // the container start.
 type SeekLandingStreams struct {
 	VideoSec float64
-	AudioSec float64
+	// How long before its display time the copied keyframe is decoded: the
+	// stream's reorder delay, two frames with two B-frames.
+	VideoDecodeLeadSec float64
+	AudioSec           float64
 	// False when the audio stream has no packet within the window read.
 	HasAudio bool
 }
@@ -123,12 +125,15 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 		return streams, fmt.Errorf("%s: %w", action, readErr)
 	}
 
-	landing, found := framecrcFirstPTS(videoListing.Bytes())[0]
+	landing, found := framecrcFirstPackets(videoListing.Bytes())[0]
 	if !found {
 		return streams, errors.New("ffmpeg seek measurement copied no video packet")
 	}
-	streams.VideoSec = landing
-	streams.AudioSec, streams.HasAudio = framecrcFirstPTS(audioListing)[0]
+	streams.VideoSec = landing.presentSec
+	streams.VideoDecodeLeadSec = landing.presentSec - landing.decodeSec
+	audio, hasAudio := framecrcFirstPackets(audioListing)[0]
+	streams.AudioSec = audio.presentSec
+	streams.HasAudio = hasAudio
 	return streams, nil
 }
 
@@ -154,9 +159,16 @@ func seekLandingWithAudioArgs(params SeekLandingParams, audioStreamIndex int) []
 	)
 }
 
-func framecrcFirstPTS(listing []byte) map[int]float64 {
+// A listed packet's times in seconds. Either stands in for the other when
+// FFmpeg lists it as missing.
+type framecrcTimes struct {
+	decodeSec  float64
+	presentSec float64
+}
+
+func framecrcFirstPackets(listing []byte) map[int]framecrcTimes {
 	timeBases := map[int]float64{}
-	first := map[int]float64{}
+	first := map[int]framecrcTimes{}
 	for line := range strings.Lines(string(listing)) {
 		line = strings.TrimSpace(line)
 
@@ -195,15 +207,20 @@ func framecrcFirstPTS(listing []byte) map[int]float64 {
 			continue
 		}
 
-		ts, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
-		noPTS := err != nil || ts == math.MinInt64
-		if noPTS {
-			ts, err = strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64)
-			if err != nil || ts == math.MinInt64 {
-				continue
-			}
+		dts, dtsErr := strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64)
+		pts, ptsErr := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+		hasDTS := dtsErr == nil && dts != math.MinInt64
+		hasPTS := ptsErr == nil && pts != math.MinInt64
+		if !hasDTS && !hasPTS {
+			continue
 		}
-		first[stream] = float64(ts) * timeBase
+		if !hasPTS {
+			pts = dts
+		}
+		if !hasDTS {
+			dts = pts
+		}
+		first[stream] = framecrcTimes{decodeSec: float64(dts) * timeBase, presentSec: float64(pts) * timeBase}
 	}
 	return first
 }
