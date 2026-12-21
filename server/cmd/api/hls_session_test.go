@@ -388,7 +388,11 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupTestApp(t)
-			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			fixture := safeRemuxFixture
+			if tt.request != nil {
+				fixture.AudioCodec = tt.request.Codec
+			}
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(fixture)}}
 			app.FFmpeg = fake
 			if tt.device != "" {
 				// The fake FFmpeg reports unprobed capabilities, which ResolveHLSDevice

@@ -57,6 +57,7 @@ type HLSParams struct {
 	// Where a copy-video seek lands, as SeekLanding reports it, when explicit
 	// audio is to be padded back to it. Nil leaves that audio unpadded.
 	SeekLandingSec  *float64
+	SkipStartPad    bool // No bounded first audio timestamp for an exact start.
 	TonemapHDR      bool // true when source is HDR and the profile requires SDR output
 	Deinterlace     bool // true when the scanned field_order marks the source interlaced
 	SourceFrameRate float64
@@ -273,6 +274,7 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 			// layout and drops the LFE of 2.1, 3.1 and 4.1. Stereo downmixes
 			// include LFE and normalize the matrix to avoid clipping.
 			args = append(args,
+				"-max_interleave_delta", "18000000",
 				"-c:a", p.AudioProfile.Encoder,
 				"-af", hlsExplicitAudioFilter(p, copyVideo),
 				"-ch_layout:a", p.AudioProfile.ChannelLayout,
@@ -355,17 +357,19 @@ func hlsAudioStartPad(firstPTS int64) string {
 // decoded further ahead of its display time than the landing one is.
 const hlsLateAudioSec = float64(helpers.HLS_SEGMENT_TIME_SEC - 1)
 
-// FFmpeg can interleave 10 s of video plus the first segment (8 s with
-// sparse keyframes). Bound the silence aresample allocates for longer gaps.
+// Bound the silence aresample allocates independently of the muxer queue.
 const hlsMaxAudioPadSec = 18
+
+func (s SeekLandingStreams) CanPadFrom(startSec float64) bool {
+	return s.HasAudio && s.AudioSec <= startSec+hlsMaxAudioPadSec
+}
 
 // ShouldPadAudio checks lateness against decode time, but counts silence
 // from the landing or, for a seek that lands past the start, output zero.
 func (s SeekLandingStreams) ShouldPadAudio(startSec float64) bool {
 	videoDecodeSec := s.VideoSec - s.VideoDecodeLeadSec
 	padStartSec := min(s.VideoSec, startSec)
-	return s.HasAudio && s.AudioSec-videoDecodeSec > hlsLateAudioSec &&
-		s.AudioSec <= padStartSec+hlsMaxAudioPadSec
+	return s.AudioSec-videoDecodeSec > hlsLateAudioSec && s.CanPadFrom(padStartSec)
 }
 
 // A source whose audio starts over a segment after its video otherwise has no
@@ -377,6 +381,8 @@ func (s SeekLandingStreams) ShouldPadAudio(startSec float64) bool {
 func hlsExplicitAudioFilter(p HLSParams, copyVideo bool) string {
 	mix := "out_chlayout=" + p.AudioProfile.ChannelLayout + ":lfe_mix_level=0.70710678:rematrix_maxval=1"
 	switch {
+	case p.SkipStartPad:
+		return "aresample=" + mix
 	case p.StartSec <= 0 || !copyVideo:
 		return "aresample=" + mix + ":" + hlsAudioStartPad(0)
 	case p.SeekLandingSec != nil:

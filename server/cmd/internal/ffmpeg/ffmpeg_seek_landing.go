@@ -92,8 +92,8 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 	if params.VideoStreamIndex < 0 || audioStreamIndex < 0 {
 		return streams, fmt.Errorf("stream indices must be non-negative")
 	}
-	if params.StartSec <= 0 {
-		return streams, fmt.Errorf("start must be greater than zero")
+	if params.StartSec < 0 {
+		return streams, fmt.Errorf("start must be nonnegative")
 	}
 
 	const action = "ffmpeg seek measurement failed"

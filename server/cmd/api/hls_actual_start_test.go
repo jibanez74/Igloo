@@ -109,8 +109,8 @@ func TestStartHLSSession_ActualStartOfCopyVideo(t *testing.T) {
 }
 
 // Only stream copy can land away from the requested start: a transcode seeks
-// accurately and a start of 0 is exact, so neither spends a measurement.
-func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
+// accurately and a start of 0 is exact. Explicit audio still checks the pad budget.
+func TestStartHLSSession_ExactStartsOnlyMeasureExplicitAudio(t *testing.T) {
 	explicitAudio := explicitAudioRequest(helpers.HLSAudioCodecEAC3, 6)
 	tests := []struct {
 		name     string
@@ -142,9 +142,13 @@ func TestStartHLSSession_ExactStartsNeedNoMeasurement(t *testing.T) {
 				t.Fatalf("actual start = %v, want %d", got, tt.startSec)
 			}
 			alongside, before := fake.SeekLandingCalls(), fake.SeekLandingWithAudioCalls()
-			if len(alongside) != 0 || len(before) != 0 {
-				t.Fatalf("measurements alongside = %d and before FFmpeg = %d, want none", len(alongside), len(before))
+			wantBefore := 0
+			if tt.audio != nil {
+				wantBefore = 1
 			}
+			must.Eq(t, "measurements before FFmpeg", len(before), wantBefore)
+			must.Eq(t, "measurements alongside", len(alongside), 0)
+			must.Eq(t, "unmeasured exact start skips pad", fake.Calls()[0].SkipStartPad, tt.audio != nil)
 		})
 	}
 }

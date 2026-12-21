@@ -167,7 +167,9 @@ type hlsSessionStartParams struct {
 
 	// AcquireWait rides on the params so the remux-safety fallback inherits the
 	// same budget.
-	AcquireWait time.Duration
+	AcquireWait   time.Duration
+	audioMeasured bool
+	landing       *ffmpeg.SeekLandingStreams
 }
 
 // The lower of nominal and average rates: Matroska muxers inflate r_frame_rate
@@ -359,32 +361,28 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	startSec := float64(params.StartSec)
 	videoStreamIndex := int(primaryVideo.StreamIndex)
 
-	// Stream copy starts on the keyframe FFmpeg's input seek lands on, possibly
-	// a GOP before the requested start. Explicit audio that begins well after
-	// that keyframe is padded back to it, which FFmpeg's arguments must say, so
-	// such a session is measured before FFmpeg starts. A measurement that fails
-	// or outlasts its wait leaves the audio unpadded and is repeated alongside
-	// the session, as it is for every other copy-video session.
-	measureStart := copyVideo && startSec > 0
-	measureBeforeStart := measureStart && decision.ResolvedAudioProfile != nil
-	measuredBeforeStart := false
-	actualStartSec := startSec
-	var padToLanding *float64
-	if measureBeforeStart {
+	// Measure once per plan, including exact starts. A fallback must not
+	// allocate the entire gap that exceeded the remux silence budget.
+	explicit := decision.ResolvedAudioProfile != nil
+	if explicit && !params.audioMeasured {
 		streams, measureErr := app.hlsSeekLandingBeforeStart(ctx, params.Source, videoStreamIndex, audioStreamIndex, startSec)
 		if measureErr != nil {
 			return nil, measureErr
 		}
-		if streams != nil {
-			measuredBeforeStart = true
-			// Capped as measureHLSActualStart caps it.
-			actualStartSec = min(streams.VideoSec, startSec)
-			padAudio := streams.ShouldPadAudio(startSec)
-			if padAudio {
-				padToLanding = &streams.VideoSec
-			}
+		params.audioMeasured = true
+		params.landing = streams
+	}
+	measureStart := copyVideo && startSec > 0
+	actualStartSec := startSec
+	streams := params.landing
+	var padToLanding *float64
+	if measureStart && streams != nil {
+		actualStartSec = min(streams.VideoSec, startSec)
+		if streams.ShouldPadAudio(startSec) {
+			padToLanding = &streams.VideoSec
 		}
 	}
+	skipStartPad := explicit && !measureStart && (streams == nil || !streams.CanPadFrom(startSec))
 
 	tempDir, err := os.MkdirTemp(transcodeRoot, "igloo-hls-*")
 	if err != nil {
@@ -421,6 +419,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		AudioProfile:     decision.ResolvedAudioProfile,
 		StartSec:         startSec,
 		SeekLandingSec:   padToLanding,
+		SkipStartPad:     skipStartPad,
 		TonemapHDR:       decision.TonemapHDR,
 		Deinterlace:      decision.Deinterlace,
 		SourceFrameRate:  primaryVideo.FrameRate,
@@ -506,6 +505,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 	if decision.RequestedAudioProfile != nil {
 		startLogAttrs = append(startLogAttrs,
+			"pad_audio", padToLanding != nil || (!measureStart && !skipStartPad),
 			"requested_audio_codec", string(decision.RequestedAudioProfile.Codec),
 			"requested_audio_max_channels", decision.RequestedAudioProfile.MaxChannels,
 		)
@@ -598,7 +598,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to start ffmpeg: %w", err)
 	}
 
-	measureAlongside := measureStart && !measuredBeforeStart
+	measureAlongside := measureStart && streams == nil
 	if measureAlongside {
 		session.setActualStartSec(hlsUnknownActualStart)
 		session.actualStartReady = make(chan struct{})
@@ -940,55 +940,103 @@ func (app *Application) logHLSDecision(media mediaRef, decision hlsDecision) {
 // preflight.
 func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionPlan, acquireWait time.Duration) (*HLSSession, error) {
 	plan.params.AcquireWait = acquireWait
-	media := plan.params.Source.Ref
-	requestedProfile := plan.params.Decision.RequestedProfile
-	streamIndex := plan.params.Decision.PrimaryVideo.StreamIndex
-
-	session, err := app.startHLSSession(ctx, &plan.params)
-	if err != nil {
-		return nil, err
-	}
-
-	if !plan.params.Decision.NeedsRemuxPreflight {
-		return session, nil
-	}
-
-	// Nobody is left to play the result once the client leaves, a newer
-	// request replaces this one, or shutdown begins: stop rather than wait out
-	// the preflight and then start a fallback. A watch room's session serves
-	// every member, so only shutdown stops its preflight.
+	// A room's shared preflight outlives any one member's request.
 	preflightCtx := ctx
 	if plan.params.IsRoom {
 		preflightCtx = context.WithoutCancel(ctx)
 	}
-
-	startFallback := func() (*HLSSession, error) {
-		cleanupHLSSession(session)
-		plan.params.Decision = plan.params.Decision.fallback()
-		return app.startHLSSession(preflightCtx, &plan.params)
-	}
-
 	waitCtx, cancelWait := context.WithCancel(preflightCtx)
 	defer cancelWait()
 	stopOnShutdown := context.AfterFunc(app.HLS.shutdownContext(), cancelWait)
 	defer stopOnShutdown()
 
-	checked, waitErr := waitForRemuxPreflight(
-		waitCtx,
-		session,
-		helpers.HLS_REMUX_PREVALIDATE_SEGMENTS,
-		hlsRemuxPrevalidateTimeout,
-	)
-	// Checked even when the sample was ready, so a request that ended stores
-	// no verdict and publishes nothing.
-	// Shutdown is checked directly as well: its AfterFunc runs on its own
-	// goroutine and may not have cancelled waitCtx yet.
-	if waitCtx.Err() != nil || app.HLS.shuttingDown() {
-		cleanupHLSSession(session)
+	for {
 		if app.HLS.shuttingDown() {
 			return nil, errHLSShuttingDown
 		}
-		return nil, context.Cause(preflightCtx)
+		requestErr := context.Cause(preflightCtx)
+		if requestErr != nil {
+			return nil, requestErr
+		}
+		session, err := app.startHLSSession(preflightCtx, &plan.params)
+		if err != nil {
+			return nil, err
+		}
+		decision := plan.params.Decision
+		if !decision.NeedsRemuxPreflight && decision.ResolvedAudioProfile == nil {
+			return session, nil
+		}
+
+		deadline := time.Now().Add(hlsRemuxPrevalidateTimeout)
+		if decision.ResolvedAudioProfile != nil {
+			err = waitForDolbyInit(waitCtx, session, decision.ResolvedAudioProfile.Codec, deadline)
+			if err != nil {
+				app.Logger.Warn("Dolby initialization failed", "media", session.Media.String(), "profile", session.EffectiveProfile, "error", err)
+			}
+		}
+		if err == nil && decision.NeedsRemuxPreflight {
+			err = app.preflightRemux(waitCtx, plan, session, time.Until(deadline))
+		}
+		if waitCtx.Err() != nil || app.HLS.shuttingDown() {
+			cleanupHLSSession(session)
+			if app.HLS.shuttingDown() {
+				return nil, errHLSShuttingDown
+			}
+			return nil, context.Cause(preflightCtx)
+		}
+		if err == nil {
+			return session, nil
+		}
+		cleanupHLSSession(session)
+		if !decision.CopyVideo {
+			return nil, err
+		}
+		plan.params.Decision = decision.fallback()
+	}
+}
+
+// Wait for FFmpeg to close init.mp4 before inspecting it. The session is
+// still private, so a failed attempt can never serve a manifest or asset.
+func waitForDolbyInit(ctx context.Context, session *HLSSession, codec helpers.HLSAudioCodec, deadline time.Time) error {
+	poll := time.NewTicker(hlsSegmentPoll)
+	defer poll.Stop()
+	for {
+		exited, exitErr := session.exitStatus()
+		if segmentReady(session, helpers.HLS_INIT_FILENAME) {
+			err := ffmpeg.ValidateDolbyInit(session.TempDir, codec)
+			if err != nil {
+				return fmt.Errorf("%w: invalid Dolby initialization: %v", errHLSSessionFailed, err)
+			}
+			return nil
+		}
+		if exited {
+			if exitErr == nil && session.currentFinalPlaylist() == "" {
+				return errHLSSessionEmpty
+			}
+			return errHLSSessionFailed
+		}
+		if !time.Now().Before(deadline) {
+			return errHLSPlaylistNotReady
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-poll.C:
+		}
+	}
+}
+
+func (app *Application) preflightRemux(ctx context.Context, plan *hlsSessionPlan, session *HLSSession, timeout time.Duration) error {
+	media := plan.params.Source.Ref
+	requestedProfile := plan.params.Decision.RequestedProfile
+	streamIndex := plan.params.Decision.PrimaryVideo.StreamIndex
+	checked, waitErr := waitForRemuxPreflight(ctx, session, helpers.HLS_REMUX_PREVALIDATE_SEGMENTS, timeout)
+	// Shutdown's AfterFunc may not have run yet.
+	if app.HLS.shuttingDown() {
+		return errHLSShuttingDown
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	if waitErr != nil {
 		// Preflight wait failures can be transient (timeout, early exit,
@@ -1001,10 +1049,16 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 			"validation_result", "preflight_failed",
 			"fallback_reason", waitErr.Error(),
 		)
-		return startFallback()
+		return waitErr
 	}
 
 	validationSummary, err := ffmpeg.ValidateRemuxSafety(session.TempDir, checked)
+	if app.HLS.shuttingDown() {
+		return errHLSShuttingDown
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	if err != nil {
 		fallbackReason := err.Error()
 		// An explicit-audio session still waiting on its start was not measured
@@ -1026,7 +1080,7 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 			"checked_sync_samples", validationSummary.CheckedSyncSamples,
 			"fallback_reason", fallbackReason,
 		)
-		return startFallback()
+		return err
 	}
 
 	// A short sample (a clean exit before the full preflight count) clears
@@ -1046,5 +1100,5 @@ func (app *Application) runHLSSessionPlan(ctx context.Context, plan *hlsSessionP
 		"checked_segments", validationSummary.CheckedSegments,
 		"checked_sync_samples", validationSummary.CheckedSyncSamples,
 	)
-	return session, nil
+	return nil
 }

@@ -1,6 +1,7 @@
 package ffmpeg
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -617,4 +618,33 @@ func FuzzRemuxParsers(f *testing.F) {
 		_, _ = validateSegmentVideoTrack(data, 1, videoSampleFormat{nalLengthSize: 4})
 		_, _ = validateSegmentVideoTrack(data, 1, videoSampleFormat{nalLengthSize: 4, hevc: true})
 	})
+}
+
+func TestValidateDolbyInit(t *testing.T) {
+	const codec = helpers.HLSAudioCodecEAC3
+	valid := fmp4testutil.BuildInitMP4WithAudio(codec)
+	replace := func(from, to string) []byte { return bytes.Replace(valid, []byte(from), []byte(to), 1) }
+	for _, tc := range []struct {
+		name  string
+		init  []byte
+		valid bool
+	}{
+		{"valid", valid, true},
+		{"wrong codec", fmp4testutil.BuildInitMP4WithAudio(helpers.HLSAudioCodecAC3), false},
+		{"missing mvex", replace("mvex", "free"), false},
+		{"wrong handler", replace("soun", "vide"), false},
+		{"wrong entry", replace("ec-3", "ac-3"), false},
+		{"decoy", append(replace("dec3", "free"), fmp4testutil.Box("dec3", make([]byte, 5))...), false},
+		{"short config", replace("\x0ddec3", "\x08dec3"), false},
+		{"truncated", valid[:len(valid)-1], false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			must.NoErr(t, fmp4testutil.WriteFragmentFiles(dir, tc.init))
+			err := ValidateDolbyInit(dir, codec)
+			if (err == nil) != tc.valid {
+				t.Fatalf("ValidateDolbyInit returned %v, want valid=%v", err, tc.valid)
+			}
+		})
+	}
 }

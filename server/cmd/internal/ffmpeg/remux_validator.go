@@ -216,37 +216,101 @@ func parseHandlerType(data []byte, mdia isobmff.Box) (string, error) {
 	return string(payload[8:12]), nil
 }
 
+// ValidateDolbyInit checks the selected track in each new output, even when
+// the source's video already has a safe remux verdict.
+func ValidateDolbyInit(outDir string, codec helpers.HLSAudioCodec) error {
+	data, err := os.ReadFile(filepath.Join(outDir, helpers.HLS_INIT_FILENAME))
+	if err != nil {
+		return err
+	}
+	moov, ok, err := boxes.FindChild(data, 0, len(data), "moov")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("missing moov box")
+	}
+	_, ok, err = boxes.FindChild(data, moov.PayloadStart, moov.End, "mvex")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("missing mvex box")
+	}
+	children, err := boxes.ChildBoxes(data, moov.PayloadStart, moov.End)
+	if err != nil {
+		return err
+	}
+	for _, trak := range children {
+		if trak.Type != "trak" {
+			continue
+		}
+		_, handler, err := parseTrackHeader(data, trak)
+		if err != nil {
+			return err
+		}
+		if handler != "soun" {
+			continue
+		}
+		stsd, err := trackSampleDescriptions(data, trak)
+		if err != nil {
+			return err
+		}
+		return validateDolbyDescription(data, stsd, codec)
+	}
+	return errors.New("missing audio track")
+}
+
+func validateDolbyDescription(data []byte, stsd isobmff.Box, codec helpers.HLSAudioCodec) error {
+	entryType, configType, minSize := "ac-3", "dac3", 3
+	switch codec {
+	case helpers.HLSAudioCodecEAC3:
+		entryType, configType, minSize = "ec-3", "dec3", 5
+	case helpers.HLSAudioCodecAC3:
+	default:
+		return fmt.Errorf("unexpected Dolby codec %q", codec)
+	}
+	// FFmpeg writes a single version-zero AudioSampleEntry.
+	const audioHeader = 28
+	payload := data[stsd.PayloadStart:stsd.End]
+	if len(payload) < 8 || binary.BigEndian.Uint32(payload[4:8]) != 1 {
+		return errors.New("invalid audio stsd")
+	}
+	entry, err := boxes.ReadBox(data, stsd.PayloadStart+8, stsd.End)
+	if err != nil {
+		return err
+	}
+	if entry.Type != entryType || entry.End != stsd.End || entry.End-entry.PayloadStart < audioHeader {
+		return fmt.Errorf("invalid %s sample entry", entryType)
+	}
+	config, ok, err := boxes.FindChild(data, entry.PayloadStart+audioHeader, entry.End, configType)
+	if err != nil {
+		return err
+	}
+	if !ok || config.End-config.PayloadStart < minSize {
+		return fmt.Errorf("missing or short %s box", configType)
+	}
+	return nil
+}
+
+func trackSampleDescriptions(data []byte, parent isobmff.Box) (isobmff.Box, error) {
+	for _, name := range []string{"mdia", "minf", "stbl", "stsd"} {
+		child, ok, err := boxes.FindChild(data, parent.PayloadStart, parent.End, name)
+		if err != nil {
+			return isobmff.Box{}, err
+		}
+		if !ok {
+			return isobmff.Box{}, fmt.Errorf("missing %s box", name)
+		}
+		parent = child
+	}
+	return parent, nil
+}
+
 func findVideoConfigBox(data []byte, trak isobmff.Box) (isobmff.Box, bool, error) {
-	mdia, ok, err := boxes.FindChild(data, trak.PayloadStart, trak.End, "mdia")
+	stsd, err := trackSampleDescriptions(data, trak)
 	if err != nil {
 		return isobmff.Box{}, false, err
-	}
-	if !ok {
-		return isobmff.Box{}, false, fmt.Errorf("missing mdia box")
-	}
-
-	minf, ok, err := boxes.FindChild(data, mdia.PayloadStart, mdia.End, "minf")
-	if err != nil {
-		return isobmff.Box{}, false, err
-	}
-	if !ok {
-		return isobmff.Box{}, false, fmt.Errorf("missing minf box")
-	}
-
-	stbl, ok, err := boxes.FindChild(data, minf.PayloadStart, minf.End, "stbl")
-	if err != nil {
-		return isobmff.Box{}, false, err
-	}
-	if !ok {
-		return isobmff.Box{}, false, fmt.Errorf("missing stbl box")
-	}
-
-	stsd, ok, err := boxes.FindChild(data, stbl.PayloadStart, stbl.End, "stsd")
-	if err != nil {
-		return isobmff.Box{}, false, err
-	}
-	if !ok {
-		return isobmff.Box{}, false, fmt.Errorf("missing stsd box")
 	}
 	return findVideoConfigInSampleDescriptions(data, stsd)
 }

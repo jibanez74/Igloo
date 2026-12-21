@@ -851,79 +851,72 @@ func TestExternalFFmpegLateSourceAudioWritesDolbyInit(t *testing.T) {
 	ffmpegPath := externalFFmpegPath(t)
 	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
 
-	const audioDelay = 10.0
-	source := filepath.Join(t.TempDir(), "late-audio.mkv")
-	runExternalFFmpegCommand(t, ffmpegPath,
-		"-y", "-v", "error",
-		"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=20",
-		"-itsoffset", fmt.Sprintf("%g", audioDelay),
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=10",
-		"-map", "0:v", "-map", "1:a",
-		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-		"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
-		"-c:a", "ac3", source)
+	for _, fixture := range []struct {
+		delay float64
+		ext   string
+	}{{10, "mkv"}, {10, "mp4"}, {14, "mkv"}, {15, "mkv"}, {18, "mkv"}} {
+		t.Run(fmt.Sprintf("%gs_%s", fixture.delay, fixture.ext), func(t *testing.T) {
+			audioDelay := fixture.delay
+			source := filepath.Join(t.TempDir(), "late-audio."+fixture.ext)
+			runExternalFFmpegCommand(t, ffmpegPath,
+				"-y", "-v", "error",
+				"-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=24",
+				"-itsoffset", fmt.Sprintf("%g", audioDelay),
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=5",
+				"-map", "0:v", "-map", "1:a",
+				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+				"-g", "96", "-keyint_min", "96", "-sc_threshold", "0",
+				"-c:a", "ac3", source)
 
-	for _, codec := range []helpers.HLSAudioCodec{helpers.HLSAudioCodecEAC3, helpers.HLSAudioCodecAC3} {
-		for _, start := range []struct {
-			name      string
-			sec       float64
-			copyVideo bool
-		}{
-			{name: "remux from zero", copyVideo: true},
-			{name: "transcode seek", sec: 3},
-			{name: "remux seek", sec: 3, copyVideo: true},
-		} {
-			t.Run(string(codec)+" "+start.name, func(t *testing.T) {
-				params := basicHLSParams(t.TempDir())
-				params.SourcePath = source
-				params.StartSec = start.sec
-				videoStart := start.sec
-				if start.copyVideo {
-					params.Profile = helpers.HLS_PROFILE_REMUX
-				}
-				if start.copyVideo && start.sec > 0 {
-					streams := measureSeekLandingWithAudio(t, f, source, start.sec)
-					if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
-						t.Fatalf("seek to %g measured %+v, want the keyframe at 0 and audio at %g", start.sec, streams, audioDelay)
-					}
-					if !streams.ShouldPadAudio(params.StartSec) {
-						t.Fatalf("audio %g s after the keyframe was not found late: %+v", audioDelay, streams)
-					}
-					videoStart = streams.VideoSec
-					params.SeekLandingSec = &videoStart
-				}
-				params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
-				runExternalHLSAndWait(t, f, params)
-				assertCompleteSequentialHLSOutput(t, params.OutDir)
+			for _, codec := range []helpers.HLSAudioCodec{helpers.HLSAudioCodecEAC3, helpers.HLSAudioCodecAC3} {
+				for _, start := range []struct {
+					name      string
+					sec       float64
+					copyVideo bool
+				}{
+					{name: "remux from zero", copyVideo: true},
+					{name: "transcode seek", sec: 3},
+					{name: "remux seek", sec: 3, copyVideo: true},
+				} {
+					t.Run(string(codec)+" "+start.name, func(t *testing.T) {
+						params := basicHLSParams(t.TempDir())
+						params.SourcePath = source
+						params.StartSec = start.sec
+						videoStart := start.sec
+						if start.copyVideo {
+							params.Profile = helpers.HLS_PROFILE_REMUX
+						}
+						if start.copyVideo && start.sec > 0 {
+							streams := measureSeekLandingWithAudio(t, f, source, start.sec)
+							if streams.VideoSec != 0 || !streams.HasAudio || math.Abs(streams.AudioSec-audioDelay) > 0.05 {
+								t.Fatalf("seek to %g measured %+v, want the keyframe at 0 and audio at %g", start.sec, streams, audioDelay)
+							}
+							if !streams.ShouldPadAudio(params.StartSec) {
+								t.Fatalf("audio %g s after the keyframe was not found late: %+v", audioDelay, streams)
+							}
+							videoStart = streams.VideoSec
+							params.SeekLandingSec = &videoStart
+						}
+						params.AudioProfile = resolveTestAudioProfile(codec, 2, 1, "mono")
+						runExternalHLSAndWait(t, f, params)
+						assertCompleteSequentialHLSOutput(t, params.OutDir)
 
-				init, err := os.ReadFile(filepath.Join(params.OutDir, helpers.HLS_INIT_FILENAME))
-				must.NoErr(t, err)
-				if !mp4HasBoxPath(init, "moov", "mvex") {
-					t.Fatalf("init.mp4 has no moov/mvex (%d bytes)", len(init))
+						must.NoErr(t, ValidateDolbyInit(params.OutDir, codec))
+						playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+						first := firstPacketSeconds(t, ffmpegPath, playlist)
+						video, audio := first[0], first[1]
+						if math.Abs(audio-video) > 0.2 {
+							t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
+						}
+						wantTone := audioDelay - videoStart
+						tone := firstSoundSeconds(t, ffmpegPath, playlist)
+						if math.Abs(tone-wantTone) > 0.1 {
+							t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
+						}
+					})
 				}
-				// The codec configuration box sits under stsd, a full box
-				// mp4HasBoxPath cannot walk into, so search the bytes.
-				configBox := "dac3"
-				if codec == helpers.HLSAudioCodecEAC3 {
-					configBox = "dec3"
-				}
-				if !bytes.Contains(init, []byte(configBox)) {
-					t.Fatalf("init.mp4 has no %s box (%d bytes)", configBox, len(init))
-				}
-
-				playlist := filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
-				first := firstPacketSeconds(t, ffmpegPath, playlist)
-				video, audio := first[0], first[1]
-				if math.Abs(audio-video) > 0.2 {
-					t.Fatalf("padded audio starts at %.3f s but video at %.3f s", audio, video)
-				}
-				wantTone := audioDelay - videoStart
-				tone := firstSoundSeconds(t, ffmpegPath, playlist)
-				if math.Abs(tone-wantTone) > 0.1 {
-					t.Fatalf("tone starts at %.3f s, want %.3f s", tone, wantTone)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
