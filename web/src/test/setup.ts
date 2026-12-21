@@ -22,6 +22,22 @@ for (const level of ["error", "warn"] as const) {
   };
 }
 
+// jsdom starts forwarding to the original console before Vitest installs its
+// own. Replace just these forwards and look up each method at call time for spies.
+declare const jsdom: {
+  virtualConsole: {
+    removeAllListeners(event: string): void;
+    forwardTo(target: Pick<Console, "error" | "warn">): void;
+  };
+};
+for (const event of ["error", "warn", "jsdomError"]) {
+  jsdom.virtualConsole.removeAllListeners(event);
+}
+jsdom.virtualConsole.forwardTo({
+  error: (...args: unknown[]) => console.error(...args),
+  warn: (...args: unknown[]) => console.warn(...args),
+});
+
 // jsdom's own fetch can reach nothing, so a request no stub answers would only
 // show up as a network-error envelope; it fails the test instead. Assigned,
 // not stubbed: vitest's unstub after each test restores this baseline.
