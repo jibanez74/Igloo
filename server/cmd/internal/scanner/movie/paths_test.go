@@ -105,6 +105,9 @@ func TestIsExtra(t *testing.T) {
 		"(2014) The Interview/The-Interview.mkv":                  false,
 		"(2014) The Interview/Seth Rogen-interview.mkv":           true,
 		"The Interview (2014) {tmdb-228967}/The-Interview.mkv":    false,
+		"(2014) The Interview {tmdb-228967}/The-Interview.mkv":    false,
+		"[1080p] The Interview (2014)/The-Interview.mkv":          false,
+		"無間道.2002.trailer.mkv":                                    true,
 	} {
 		got := isExtra("/movies", filepath.Join("/movies", path))
 		if got != want {

@@ -46,7 +46,7 @@ func AllowDirectory(root, path string) bool {
 	return !filmExtrasFolders[name] || filmFolder(root, path) == ""
 }
 
-// filmFolder is the name of path's folder when that is a film's own, one below
+// filmFolder is the name of path's folder when that is a film's own: any but
 // root with a year in parentheses.
 func filmFolder(root, path string) string {
 	folder := filepath.Dir(path)
@@ -66,12 +66,13 @@ var (
 		regexp.MustCompile(`^(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
 		regexp.MustCompile(`-\s*(?:trailer|sample|featurette|behindthescenes|deletedscene)[^0-9a-z]?\d{0,2}$`),
 		// "Heat.1995.1080p.sample", but not "(2012) Free Sample".
-		regexp.MustCompile(`[0-9a-z].*[^0-9a-z](?:18|19|20)\d{2}[^0-9a-z](?:.*[^0-9a-z])?(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
+		regexp.MustCompile(`[0-9\p{L}].*[^0-9a-z](?:18|19|20)\d{2}[^0-9a-z](?:.*[^0-9a-z])?(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
 		regexp.MustCompile(`\(\s*\d{4}\s*\)-` + titleWords + `[^0-9a-z]?\d{0,2}$`),
 	}
 	// Extras named for themselves in a film's folder: "Jake's Story-interview".
 	filmFolderExtras = regexp.MustCompile(`(?:-` + titleWords + `|[^0-9a-z](?:trailer|sample))[^0-9a-z]?\d{0,2}$`)
 	theTrailer       = regexp.MustCompile(`^(?:the|an?)-\s*(?:trailer|sample)$`)
+	folderTag        = regexp.MustCompile(`\{[^}]*\}|\[[^\]]*\]`)
 	anyYear          = regexp.MustCompile(`(?:^|[^0-9a-z])(?:18|19|20)\d{2}(?:$|[^0-9a-z])`)
 )
 
@@ -95,9 +96,9 @@ func isExtra(root, path string) bool {
 	return !dated && filmFolderExtras.MatchString(name)
 }
 
-// folderTitle leaves out what follows the year, such as "{tmdb-949}".
+// folderTitle leaves out tags, such as "{tmdb-949}", and what follows the year.
 func folderTitle(folder string) string {
-	parts := parenthesizedYear.Split(folder, 2)
+	parts := parenthesizedYear.Split(folderTag.ReplaceAllString(folder, ""), 2)
 	yearFirst := strings.TrimSpace(parts[0]) == ""
 	if yearFirst {
 		return parts[1]
