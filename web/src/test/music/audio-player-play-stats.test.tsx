@@ -2,29 +2,29 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { recordPlayEvent } from "@/lib/api";
-import { apiSuccess, likedTrackIds } from "@/test/helpers/api";
+import { stubApi } from "@/test/helpers/api";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { stubMediaElement } from "../helpers/dom";
 import { queueTrack } from "../helpers/music";
 
-vi.mock("@/lib/api", async importOriginal => {
-  const { LIKED_TRACK_IDS_URL, mockApiRequest } = await import("../helpers/api");
-  return {
-    ...(await mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds([]) })),
-    recordPlayEvent: vi.fn(),
-  };
-});
-
 const TRACK_ID = 42;
+const TRACK_SECONDS = 200;
 
 function PlayerHarness() {
   const { playTracks } = useAudioPlayerActions();
   return <button onClick={() => playTracks([queueTrack(TRACK_ID)])}>start playback</button>;
 }
 
-/** Starts a track that is `progress` of the way through its 200 seconds. */
+/** Plays a track from `progress` of its length and returns the plays it reports. */
 function startTrack(progress: number) {
+  const plays: unknown[] = [];
+  stubApi({
+    "/api/music/tracks/liked-ids": { liked_track_ids: [] },
+    "POST /api/music/user-stats/play": ({ init }) => {
+      plays.push(JSON.parse(String(init?.body)));
+      return { recorded: true };
+    },
+  });
   const { container } = renderWithQueryClient(
     <AudioPlayerProvider>
       <PlayerHarness />
@@ -32,9 +32,15 @@ function startTrack(progress: number) {
   );
   fireEvent.click(screen.getByRole("button", { name: "start playback" }));
   const audio = container.querySelector("audio")!;
-  Object.defineProperty(audio, "duration", { configurable: true, value: 200 });
-  Object.defineProperty(audio, "currentTime", { configurable: true, value: 200 * progress });
+  Object.defineProperty(audio, "duration", { configurable: true, value: TRACK_SECONDS });
+  const reach = (part: number) =>
+    Object.defineProperty(audio, "currentTime", {
+      configurable: true,
+      value: TRACK_SECONDS * part,
+    });
+  reach(progress);
   fireEvent.play(audio);
+  return { plays, reach };
 }
 
 const playFor = (seconds: number) =>
@@ -44,24 +50,26 @@ describe("recording a play", () => {
   beforeEach(() => {
     stubMediaElement();
     vi.useFakeTimers();
-    vi.mocked(recordPlayEvent).mockResolvedValue(apiSuccess({ recorded: true }));
   });
 
   it("records a track once it has played for 30 seconds, and only once", async () => {
-    startTrack(0.2);
+    const { plays } = startTrack(0.2);
 
     await playFor(25);
-    expect(recordPlayEvent).not.toHaveBeenCalled();
+    expect(plays).toEqual([]);
 
     await playFor(60);
-    expect(recordPlayEvent).toHaveBeenCalledExactlyOnceWith(TRACK_ID, 30);
+    expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 30 }]);
   });
 
-  it("records a short track sooner, at 80% of its length", async () => {
-    startTrack(0.8);
+  it("records a track sooner once it reaches 80% of its length", async () => {
+    const { plays, reach } = startTrack(0.79);
 
     await playFor(5);
+    expect(plays).toEqual([]);
 
-    expect(recordPlayEvent).toHaveBeenCalledExactlyOnceWith(TRACK_ID, 5);
+    reach(0.8);
+    await playFor(5);
+    expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 10 }]);
   });
 });
