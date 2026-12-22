@@ -1921,6 +1921,10 @@ describe("VideoPlayer HLS seek reporting", () => {
   // just before a far click is announced after it.
   it("keeps a held target through the late events of the seeks made before it", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    Object.defineProperty(video, "readyState", {
+      configurable: true,
+      value: HTMLMediaElement.HAVE_METADATA,
+    });
     playTo(video, 42);
 
     seek(1050);
