@@ -25,6 +25,7 @@ import (
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/scanner/scannertest"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -2134,6 +2135,8 @@ func TestHLSManifest_DolbyInitBeforePublication(t *testing.T) {
 			}
 			calls := fake.Calls()
 			must.Eq(t, "attempts", len(calls), len(fake.plans))
+			// A replaced session's output is deleted in the background.
+			scannertest.WaitForGroup(t, app.Wait, 10*time.Second, "the session teardown")
 			for i, call := range calls {
 				if i == len(calls)-1 && tc.validFallback {
 					continue
