@@ -166,7 +166,7 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	}
 	onFile := func(file scanner.ScanFile) error {
 		file.Path = filepath.Clean(file.Path)
-		extra := isExtra(file.Path)
+		extra := isExtra(directory, file.Path)
 		if extra {
 			return nil
 		}

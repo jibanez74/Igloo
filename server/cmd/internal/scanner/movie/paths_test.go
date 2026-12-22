@@ -1,6 +1,7 @@
 package movie
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -19,6 +20,8 @@ func TestAllowDirectorySkipsExtrasFolders(t *testing.T) {
 		"Heat (1995)/Behind The Scenes":      false,
 		"Heat (1995)/behind.the.scenes":      false,
 		"Heat (1995)/Deleted-Scenes":         false,
+		"Heat (1995)/BehindTheScenes":        false,
+		"Heat (1995)/backdrops":              false,
 		"Heat (1995)/Featurettes":            false,
 		"Heat (1995)/Shorts":                 false,
 		"Heat (1995) {tmdb-949}/Other":       false,
@@ -44,39 +47,57 @@ func TestAllowDirectorySkipsExtrasFolders(t *testing.T) {
 }
 
 func TestIsExtra(t *testing.T) {
-	for name, want := range map[string]bool{
+	for path, want := range map[string]bool{
 		"trailer.mkv":                                true,
 		"Sample.mkv":                                 true,
-		"trailer2.mp4":                               true,
+		"trailer-2.mp4":                              true,
 		"Heat-trailer.mkv":                           true,
 		"Heat - Trailer.mkv":                         true,
 		"Heat (1995)-trailer1.mkv":                   true,
 		"Heat (1995) Trailer.mkv":                    true,
 		"Heat.1995.trailer.mkv":                      true,
+		"Le Manoir (1896) Trailer.mkv":               true,
 		"heat.1995.1080p.bluray.x264-grp.sample.mkv": true,
 		"heat.1995.1080p.bluray.x264-grp-sample.mkv": true,
 		"Making Of-featurette.mkv":                   true,
 		"On Set-behindthescenes.mkv":                 true,
+		"Heat (1995)-deletedscene.mkv":               true,
 		"Heat (1995)-deleted.mkv":                    true,
 		"Heat (1995)-short.mkv":                      true,
+		"Avatar (2009)/Bar Fight-deleted.mp4":        true,
+		"Avatar (2009)/Jake's Story-interview.mkv":   true,
+		"Avatar (2009)/Taking Flight-short2.mkv":     true,
+		"Avatar (2009)/Official Trailer.mkv":         true,
+		"Avatar (2009)/Teaser.Trailer.1.mkv":         true,
+
 		"Heat (1995).mkv":                            false,
 		"Heat.1995.1080p.x264-OTHER.mkv":             false,
+		"Heat (1995)/Heat.1995.1080p.x264-OTHER.mkv": false,
 		"The-Big-Short.mkv":                          false,
+		"The Big Short (2015)/The-Big-Short.mkv":     false,
 		"The.Big.Short.2015.mp4":                     false,
 		"The-Interview.mkv":                          false,
-		"The.Interview.2014.mkv":                     false,
+		"The Interview (2014)/The-Interview.mkv":     false,
+		"The-Trailer.mkv":                            false,
+		"The Trailer (2014)/The Trailer.mkv":         false,
 		"Red Trailer.mkv":                            false,
+		"Trailer.2019.mkv":                           false,
 		"Free Sample.mkv":                            false,
-		"Free Samples (2012).mkv":                    false,
+		"(2012) Free Sample.mkv":                     false,
+		"Free Sample (2012)/Free Sample.mkv":         false,
 		"Sample People (2000).mkv":                   false,
+		"Extras (2005)/Extras.mkv":                   false,
 		"Trailer Park Boys The Movie (2006).mkv":     false,
 		"The.Big.Bad.Fox.And.Other.Tails.2017.mkv":   false,
 		"Blade.Runner.2049.2017.mkv":                 false,
 	} {
-		got := isExtra(filepath.Join("/movies", name))
+		got := isExtra("/movies", filepath.Join("/movies", path))
 		if got != want {
-			t.Errorf("isExtra(%q) = %v, want %v", name, got, want)
+			t.Errorf("isExtra(%q) = %v, want %v", path, got, want)
 		}
+	}
+	if isExtra("/media/Films (2020)", "/media/Films (2020)/The-Big-Short.mkv") {
+		t.Error("the library's own folder was read as a film's")
 	}
 }
 
@@ -95,6 +116,7 @@ func TestMovieScansSkipExtras(t *testing.T) {
 		"Heat (1995)/extras/Making Of.mkv",
 		"Heat (1995)/extras/disc 2/Commentary.mkv",
 		"Heat (1995)/Shorts/Opening.mkv",
+		"Heat (1995)/Pacino-interview.mkv",
 	}
 	for _, path := range extras {
 		scannertest.WriteFile(t, filepath.Join(root, path), path)
@@ -120,4 +142,34 @@ func TestMovieScansSkipExtras(t *testing.T) {
 	must.Eq(t, "film folder run total", s.Status().Total, 1)
 	must.Eq(t, "changes run state", s.Status().State, scanner.StateCompleted)
 	wantCatalog("changes runs")
+}
+
+// An extra cataloged before the scanner skipped it stays while its file does.
+func TestMovieScanKeepsACatalogedExtraUntilItsFileGoes(t *testing.T) {
+	fixture := setupMovieScanner(t)
+	s := fixture.scanner
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	root := t.TempDir()
+	film := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995).mkv"), "film")
+	extra := scannertest.WriteFile(t, filepath.Join(root, "Pacino.mkv"), "extra")
+	s.scan(root)
+	skipped := filepath.Join(root, "Heat-trailer.mkv")
+	err := os.Rename(extra, skipped)
+	must.NoErr(t, err)
+	_, err = s.tx.DB.Exec("UPDATE movies SET file_path = ? WHERE file_path = ?", skipped, extra)
+	must.NoErr(t, err)
+
+	s.scan(root)
+	got := catalogPaths(t, s)
+	if !slices.Equal(got, []string{film, skipped}) {
+		t.Fatalf("catalog = %q, want the extra kept", got)
+	}
+
+	err = os.Remove(skipped)
+	must.NoErr(t, err)
+	s.scan(root)
+	got = catalogPaths(t, s)
+	if !slices.Equal(got, []string{film}) {
+		t.Fatalf("catalog = %q, want only the film", got)
+	}
 }
