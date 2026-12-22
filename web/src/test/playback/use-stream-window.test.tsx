@@ -289,7 +289,7 @@ describe("useStreamWindow window change", () => {
     act(() => {
       result.current.seekOutsideSession(4000);
     });
-    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 4000 });
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 4000, sessionLost: false });
   });
 });
 

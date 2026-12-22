@@ -376,10 +376,8 @@ export default function VideoPlayer({
         disownPendingSeek(video);
         return;
       }
-      if (seekRunRef.current?.held) {
-        clearTimeoutRef(seekRunTimerRef);
-        seekRunRef.current = null;
-      }
+      clearTimeoutRef(seekRunTimerRef);
+      seekRunRef.current = null;
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
     },
     seekTargetSec: () => {

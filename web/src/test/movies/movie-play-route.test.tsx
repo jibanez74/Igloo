@@ -13,6 +13,8 @@ import {
   AUTH_USER_KEY,
   HLS_ACTUAL_START_HEADER,
   HLS_EFFECTIVE_PROFILE_HEADER,
+  HLS_KEEPALIVE_QUERY_PARAM,
+  HLS_SESSION_KEEPALIVE_INTERVAL_MS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
@@ -228,6 +230,8 @@ type MovieApiOptions = {
   remuxProfile?: string;
   /** The X-Igloo-Actual-Start the remux manifest answers with. */
   remuxActualStart?: number;
+  /** The remux session is gone when the first keepalive asks for it. */
+  remuxSessionLost?: boolean;
   /** Answers `GET /api/auth/user` in place of the standard test user. */
   authUser?: () => unknown;
   /** Tolerates requests no route answers, for a test that leaves the player. */
@@ -269,18 +273,20 @@ function mockMovieApi(options: MovieApiOptions = {}) {
           updated_at: null,
         },
     // Native HLS preflights the manifest before handing it to the element.
-    [`GET /api/movies/${MOVIE_ID}/hls/remux/playlist.m3u8`]: () =>
-      new Response("#EXTM3U\n", {
-        headers: {
-          "Content-Type": "application/vnd.apple.mpegurl",
-          ...(options.remuxProfile
-            ? { [HLS_EFFECTIVE_PROFILE_HEADER]: options.remuxProfile }
-            : {}),
-          ...(options.remuxActualStart === undefined
-            ? {}
-            : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
-        },
-      }),
+    [`GET /api/movies/${MOVIE_ID}/hls/remux/playlist.m3u8`]: ({ search }) =>
+      options.remuxSessionLost && search.has(HLS_KEEPALIVE_QUERY_PARAM)
+        ? new Response(null, { status: 404 })
+        : new Response("#EXTM3U\n", {
+            headers: {
+              "Content-Type": "application/vnd.apple.mpegurl",
+              ...(options.remuxProfile
+                ? { [HLS_EFFECTIVE_PROFILE_HEADER]: options.remuxProfile }
+                : {}),
+              ...(options.remuxActualStart === undefined
+                ? {}
+                : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
+            },
+          }),
     [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: () =>
       new Response("#EXTM3U\n", {
         headers: { "Content-Type": "application/vnd.apple.mpegurl" },
@@ -1451,12 +1457,13 @@ describe("movie play route HEVC copy", () => {
   // Element times: the session opens at 890, a rewind before the URL start.
   it.each([
     { seek: "still settling", waitedMs: HLS_SESSION_LOST_MIN_INTERVAL_MS - 200, toSec: 2010, start: 2900 },
-    { seek: "that already rebased", waitedMs: 100, toSec: 2010, start: 2900 },
+    { seek: "that already rebased", waitedMs: 100, toSec: 2010, start: 2900, onlyRebase: true },
     { seek: "the dead session cannot finish", waitedMs: 100, toSec: 70, start: 960 },
   ])("keeps a native seek $seek when a waiting session retry comes due", async ({
     waitedMs,
     toSec,
     start,
+    onlyRebase = false,
   }) => {
     const { fetchMock, router, video } = await openCopy();
     fireMediaError(video, 2); // MEDIA_ERR_NETWORK
@@ -1471,6 +1478,49 @@ describe("movie play route HEVC copy", () => {
     await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS + 300));
 
     expect(searchOf(router).start).toBe(start);
+    // A retry that fired after the rebase would open one more window.
+    if (onlyRebase) expect(manifestUrls(fetchMock)).toHaveLength(3);
+  });
+
+  // The rebase replaces the waiting retry, and changes no URL here.
+  it("reopens a lost session once for a seek to the start its window has", async () => {
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxActualStart: 700,
+    });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    video.currentTime = 5;
+    fireEvent(video, new Event("seeked"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 200;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
+
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
+    expect(searchOf(router).start).toBe(900);
+  });
+
+  // Unplayed, the element reads its window's start, a rewind before the URL's.
+  it("reloads at the URL start when a keepalive finds the session lost before a frame", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxSessionLost: true,
+    });
+    fireEvent.timeUpdate(video);
+
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_KEEPALIVE_INTERVAL_MS));
+
+    await waitFor(() =>
+      expect(manifestUrls(fetchMock).some((url) => url.searchParams.has("reload"))).toBe(true),
+    );
+    expect(searchOf(router).start).toBe(900);
   });
 
   it("recovers lost sessions again on coming back to the failed window", async () => {

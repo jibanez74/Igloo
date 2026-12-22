@@ -23,8 +23,11 @@ export type StreamWindowDecision =
     }
   /** Request the stream again; at `atSec` when its session was lost there. */
   | { kind: "reload"; atSec: number | null }
-  /** Open a window at `atSec`: the seek left what this session can serve. */
-  | { kind: "rebase"; atSec: number }
+  /**
+   * Open a window at `atSec`: the seek left what this session can serve. A lost
+   * session needs a new stream even where the window already starts.
+   */
+  | { kind: "rebase"; atSec: number; sessionLost: boolean }
   | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
@@ -278,9 +281,9 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
-    // The new window replaces the lost session too.
+    const sessionLost = recoveryTimer !== null;
     cancelRecoveryRetry();
-    decide({ kind: "rebase", atSec });
+    decide({ kind: "rebase", atSec, sessionLost });
   };
 
   const subscribe = (listener: () => void) => {

@@ -131,7 +131,7 @@ describe("stream window session recovery", () => {
 
     expect(decisions).toEqual([
       { kind: "reload", atSec: 42 },
-      { kind: "rebase", atSec: 4_000 },
+      { kind: "rebase", atSec: 4_000, sessionLost: true },
     ]);
   });
 
@@ -374,7 +374,7 @@ describe("stream window seeks outside the session", () => {
 
     controller.seekOutsideSession(4000);
 
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
   });
 
   it("leaves a watch room's stream where the room put it", () => {

@@ -413,7 +413,9 @@ function VideoPlaybackSession({
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec);
+          navigateToPlaybackPosition(decision.atSec, {
+            forceReload: decision.sessionLost && Math.floor(clampTime(decision.atSec)) === start,
+          });
           return;
         case "give-up":
           setPlaybackError(decision.message);

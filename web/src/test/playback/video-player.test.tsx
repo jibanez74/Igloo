@@ -2165,6 +2165,11 @@ describe("VideoPlayer HLS seek reporting", () => {
     await settleSeeks();
     expect(target()).toBe(1050);
 
+    // A page seek is newer at once, before the element's `seeking` event.
+    seekTo(video, 70);
+    seek(1000);
+    expect(target()).toBe(1000);
+
     // Held: the element is still on its way to the older target.
     seek(4000);
     expect(target()).toBe(4000);
@@ -2315,7 +2320,7 @@ describe("VideoPlayer held seek and its stream window", () => {
 
     rerender({ src: `${sessionSrc}&reload=1` });
 
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
   });
 
   // Passive effects run after paint, so the old source's timer can fire once
