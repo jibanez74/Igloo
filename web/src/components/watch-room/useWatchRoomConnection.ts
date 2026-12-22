@@ -193,7 +193,8 @@ export function useWatchRoomConnection({
 
       if (playback.paused) {
         onCurrentTimeChange(targetTime);
-        if (overtakenByPlay) {
+        // A second reload can have dropped the Play since.
+        if (overtakenByPlay && !video.paused) {
           return true;
         }
         if (!video.paused) {
@@ -245,8 +246,10 @@ export function useWatchRoomConnection({
   });
 
   const followRoom = useEffectEvent(
-    async (playback: WatchRoomPlaybackStateType) => {
-      const snapshot = { state: playback, receivedAt: Date.now() };
+    async (playback: WatchRoomPlaybackStateType, echo = false) => {
+      // The echo of a seek made after a Play that still waits.
+      const overtakenByPlay = echo && pendingPlaybackRef.current?.overtakenByPlay === true;
+      const snapshot = { state: playback, receivedAt: Date.now(), overtakenByPlay };
       pendingPlaybackRef.current = snapshot;
       roomPlaybackRef.current = snapshot;
       await flushPendingPlayback();
@@ -362,7 +365,7 @@ export function useWatchRoomConnection({
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
       }
-      await followRoom(event.playback);
+      await followRoom(event.playback, echo);
       return;
     }
 

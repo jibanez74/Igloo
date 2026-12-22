@@ -1633,11 +1633,12 @@ describe("WatchRoomPageContent", () => {
 
     mockVideoController.paused = true;
     mockVideoController.readyState = 0;
+    mockVideoController.currentTime = 0;
     emptyMedia();
+    act(() => mockVideoController.onTimeUpdate?.(0));
     fireEvent.click(
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
-    mockVideoController.currentTime = 0;
     loadMedia();
 
     await waitFor(() => {
@@ -1647,7 +1648,14 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.currentTime).toBeLessThan(35 + MOVIE_SEEK_STEP_SEC);
   });
 
-  it("keeps a Play pressed before a seek during an in-place media recovery", async () => {
+  it.each([
+    { echo: "before the seek's echo", echoed: false, reloaded: false },
+    { echo: "after the seek's echo", echoed: true, reloaded: false },
+    { echo: "unless another reload drops it", echoed: false, reloaded: true },
+  ])("keeps a Play pressed before a seek during a media recovery, $echo", async ({
+    echoed,
+    reloaded,
+  }) => {
     await openHlsRoom(true);
     const pausesBeforePlay = mockVideoController.pauseCalls;
     mockVideoController.readyState = 0;
@@ -1662,15 +1670,23 @@ describe("WatchRoomPageContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
+    act(() => mockVideoController.onPlay?.());
+    const target = 30 - MOVIE_SEEK_STEP_SEC;
+    if (echoed) {
+      const socket = FakeWebSocket.instances[0];
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+      await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    }
     mockVideoController.currentTime = 0;
+    mockVideoController.paused = reloaded;
     loadMedia();
 
-    await waitFor(() => {
-      expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 - MOVIE_SEEK_STEP_SEC);
-    });
-    expect(mockVideoController.currentTime).toBeLessThan(30);
-    expect(mockVideoController.paused).toBe(false);
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
+    expect(mockVideoController.paused).toBe(reloaded);
     expect(mockVideoController.pauseCalls).toBe(pausesBeforePlay);
+    expect(
+      screen.getByRole("button", { name: reloaded ? "Play playback" : "Pause playback" }),
+    ).toBeInTheDocument();
   });
 
   // The `emptied` event is queued: a Play pressed after the reset runs first.

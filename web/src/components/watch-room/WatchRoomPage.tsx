@@ -383,7 +383,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             isImmersiveViewport={isImmersiveViewport}
             onError={handlePlayerError}
             onPlayingChange={setPlaying}
-            onTimeUpdate={setCurrentTime}
+            onTimeUpdate={(timeSec) => {
+              // An emptied source reads 0, and a seek step would start there.
+              if (videoRef.current?.readyState) setCurrentTime(timeSec);
+            }}
             onDurationChange={setDuration}
             onEnded={() => {
               // `ended` follows a `pause`, which already cleared `playing`.
