@@ -2026,6 +2026,42 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(3000);
   });
 
+  it("lets an element seek back to the start replace a held seek as a later fragment buffers", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    const bufferFragment = () =>
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+      });
+    bufferFragment();
+    playTo(video, 42);
+
+    seek(4000);
+    setPlayhead(video, 10, true);
+    bufferFragment();
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  // A fatal one gave up without moving the playhead.
+  it("lets an element seek pending at a fatal buffer gap replace a held seek", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seek(4000);
+    setPlayhead(video, 60, true);
+    fail(fakeHlsInstances[0], {
+      type: "mediaError",
+      details: "bufferSeekOverHole",
+      fatal: true,
+    });
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
   it("lets an element seek back to a time the element already reached replace a held seek", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
 

@@ -643,7 +643,10 @@ export default function VideoPlayer({
         hls.on(Hls.Events.FRAG_BUFFERED, () => {
           // hls.js seeks to its start position as the first fragment after a
           // load or a media recovery buffers. Browsers round what they store.
-          if (Math.abs(video.currentTime - hls.startPosition) < 0.001) hlsMovedPlayhead(video);
+          const startSeekDue = !fragmentBuffered || mediaRecoveryAttempted;
+          if (startSeekDue && Math.abs(video.currentTime - hls.startPosition) < 0.001) {
+            hlsMovedPlayhead(video);
+          }
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
           mediaRecoverySnapshotRef.current = undefined;
