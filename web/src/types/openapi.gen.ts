@@ -2727,7 +2727,7 @@ export interface paths {
         get?: never;
         /**
          * Reorder tracks in a music playlist
-         * @description Owner or editing collaborator. Each listed track takes its index in track_ids as its position. Send every track in the playlist: ids not in the playlist are ignored, and tracks left out keep their previous position, which can tie with a new one; tied tracks are listed in the order they were added. updated_at always changes.
+         * @description Owner or editing collaborator. Each listed track takes its index in track_ids as its position, and tracks left out follow the listed ones in their previous order. Ids not in the playlist are ignored; a repeated id returns 400. updated_at always changes.
          */
         put: operations["reorderPlaylistTracks"];
         post?: never;
@@ -4832,7 +4832,9 @@ export interface components {
         AddTracksRequest: {
             track_ids: number[];
         };
-        ReorderTracksRequest: components["schemas"]["AddTracksRequest"];
+        ReorderTracksRequest: {
+            track_ids: number[];
+        };
         AddCollaboratorRequest: {
             /** Format: int64 */
             user_id: number;

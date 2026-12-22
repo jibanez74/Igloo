@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"igloo/cmd/internal/database"
@@ -382,6 +383,12 @@ func (app *Application) ReorderPlaylistTracks(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	distinct := slices.Compact(slices.Sorted(slices.Values(req.TrackIds)))
+	if len(distinct) != len(req.TrackIds) {
+		helpers.ErrorJSON(w, errors.New("track ids must not repeat"), http.StatusBadRequest)
+		return
+	}
+
 	// One transaction: a failed update leaves no partial order. An id not in the
 	// playlist updates no row, which is not an error.
 	tx, err := app.DB.BeginTx(r.Context(), nil)
@@ -392,6 +399,16 @@ func (app *Application) ReorderPlaylistTracks(w http.ResponseWriter, r *http.Req
 	defer tx.Rollback()
 
 	qtx := app.Queries.WithTx(tx)
+	// Tracks the request leaves out keep their order, after the listed ones.
+	err = qtx.ShiftPlaylistTrackPositions(r.Context(), database.ShiftPlaylistTrackPositionsParams{
+		Offset:     int64(len(req.TrackIds)),
+		PlaylistID: playlistId,
+	})
+	if err != nil {
+		app.serverError(w, err, "failed to shift track positions", "failed to reorder tracks", "playlist_id", playlistId)
+		return
+	}
+
 	for i, trackId := range req.TrackIds {
 		err := qtx.UpdateTrackPosition(r.Context(), database.UpdateTrackPositionParams{
 			Position:   int64(i),

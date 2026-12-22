@@ -50,7 +50,6 @@ LEFT JOIN albums AS a
 LEFT JOIN musicians AS m
   ON t.musician_id = m.id
 WHERE pt.playlist_id = ?
--- A reorder that leaves tracks out can tie positions; id keeps pages stable.
 ORDER BY pt.position ASC, pt.id ASC
 LIMIT ?
 OFFSET ?;
@@ -97,6 +96,11 @@ FROM playlist_tracks AS pt
 INNER JOIN tracks AS t
   ON pt.track_id = t.id
 WHERE pt.playlist_id = sqlc.arg(playlist_id);
+
+-- name: ShiftPlaylistTrackPositions :exec
+UPDATE playlist_tracks
+SET position = position + sqlc.arg(offset)
+WHERE playlist_id = sqlc.arg(playlist_id);
 
 -- name: UpdateTrackPosition :exec
 UPDATE playlist_tracks

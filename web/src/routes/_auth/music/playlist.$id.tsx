@@ -34,6 +34,7 @@ import { trackRowProps } from "@/lib/track-row-props";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { unwrapString } from "@/lib/nullable";
 import { removeTrackFromPlaylist, reorderPlaylistTracks } from "@/lib/api";
+import { dedupeById } from "@/lib/audio-utils";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import {
@@ -186,7 +187,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
-  const allTracks = tracksData?.pages.flatMap((page) => page.tracks) ?? [];
+  // Pages read around an edit can repeat a track, and a reorder may not.
+  const allTracks = dedupeById(tracksData?.pages.flatMap((page) => page.tracks) ?? []);
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 

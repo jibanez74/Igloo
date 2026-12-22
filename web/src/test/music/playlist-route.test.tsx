@@ -697,6 +697,38 @@ describe("music playlist route", () => {
     expect(showActionFailedMock).not.toHaveBeenCalled();
   });
 
+  // A collaborator's edit between two page reads moves a track onto both, and
+  // the server refuses a reorder that repeats one.
+  it("lists and reorders a track two pages repeat only once", async () => {
+    const [alabaster, borrowed] = roadTrip().tracks;
+    const cinder = playlistTrack({ id: 3, title: "Cinder", position: 3, duration: 200 });
+    const reorderRequests: unknown[] = [];
+    mockPlaylistFetch(roadTrip({}, [alabaster, borrowed, cinder]), {
+      [TRACKS_PAGE_URL(0)]: { tracks: [alabaster, borrowed], total: 3, has_more: true, next_offset: 2 },
+      [TRACKS_PAGE_URL(2)]: { tracks: [borrowed, cinder], total: 3, has_more: false, next_offset: 4 },
+      "/api/music/playlists/21/tracks/reorder": ({ init }) => {
+        reorderRequests.push(JSON.parse(String(init?.body)));
+        return jsonResponse({ error: false, message: "Tracks reordered" });
+      },
+    });
+
+    await renderRoute("/music/playlist/21");
+    const handles = await screen.findAllByRole("button", { name: "Drag to reorder" });
+    expect(handles).toHaveLength(3);
+    layOutTrackRows(["Alabaster", "Borrowed Light", "Cinder"]);
+
+    handles[2].focus();
+    pressKey(handles[2], "Space");
+    await screen.findByText(/^Picked up Cinder/);
+    pressKey(handles[2], "ArrowUp");
+    await screen.findByText("Cinder is over Borrowed Light");
+    pressKey(handles[2], "Space");
+
+    await waitFor(() => {
+      expect(reorderRequests).toEqual([{ track_ids: [1, 3, 2] }]);
+    });
+  });
+
   it("refreshes the header's artwork after a saved reorder", async () => {
     const cover = (name: string) => `/api/static/albums/${name}.jpg`;
     const mock = roadTrip({ artwork: [cover("alabaster"), cover("borrowed")] });

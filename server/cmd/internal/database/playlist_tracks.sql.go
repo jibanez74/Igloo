@@ -166,7 +166,6 @@ type GetPlaylistTracksInfiniteRow struct {
 	MusicianName    sql.NullString `json:"musician_name"`
 }
 
-// A reorder that leaves tracks out can tie positions; id keeps pages stable.
 func (q *Queries) GetPlaylistTracksInfinite(ctx context.Context, arg GetPlaylistTracksInfiniteParams) ([]GetPlaylistTracksInfiniteRow, error) {
 	rows, err := q.query(ctx, q.getPlaylistTracksInfiniteStmt, getPlaylistTracksInfinite, arg.PlaylistID, arg.Limit, arg.Offset)
 	if err != nil {
@@ -219,6 +218,22 @@ type RemoveTrackFromPlaylistParams struct {
 
 func (q *Queries) RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error {
 	_, err := q.exec(ctx, q.removeTrackFromPlaylistStmt, removeTrackFromPlaylist, arg.PlaylistID, arg.TrackID)
+	return err
+}
+
+const shiftPlaylistTrackPositions = `-- name: ShiftPlaylistTrackPositions :exec
+UPDATE playlist_tracks
+SET position = position + ?1
+WHERE playlist_id = ?2
+`
+
+type ShiftPlaylistTrackPositionsParams struct {
+	Offset     int64 `json:"offset"`
+	PlaylistID int64 `json:"playlist_id"`
+}
+
+func (q *Queries) ShiftPlaylistTrackPositions(ctx context.Context, arg ShiftPlaylistTrackPositionsParams) error {
+	_, err := q.exec(ctx, q.shiftPlaylistTrackPositionsStmt, shiftPlaylistTrackPositions, arg.Offset, arg.PlaylistID)
 	return err
 }
 
