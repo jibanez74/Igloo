@@ -729,6 +729,22 @@ describe("music playlist route", () => {
     });
   });
 
+  it("keeps loading past a page that only repeats tracks", async () => {
+    const { tracks } = roadTrip();
+    const cinder = playlistTrack({ id: 3, title: "Cinder", position: 3, duration: 200 });
+    mockPlaylistFetch(roadTrip({}, [...tracks, cinder]), {
+      [TRACKS_PAGE_URL(0)]: { tracks, total: 5, has_more: true, next_offset: 2 },
+      [TRACKS_PAGE_URL(2)]: { tracks, total: 5, has_more: true, next_offset: 4 },
+      [TRACKS_PAGE_URL(4)]: { tracks: [cinder], total: 5, has_more: false, next_offset: 5 },
+    });
+
+    await renderRoute("/music/playlist/21");
+    await screen.findByText("Alabaster");
+
+    expect(await screen.findByText("Cinder")).toBeInTheDocument();
+    expect(screen.getAllByText("Alabaster")).toHaveLength(1);
+  });
+
   it("refreshes the header's artwork after a saved reorder", async () => {
     const cover = (name: string) => `/api/static/albums/${name}.jpg`;
     const mock = roadTrip({ artwork: [cover("alabaster"), cover("borrowed")] });

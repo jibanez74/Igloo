@@ -187,8 +187,10 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
-  // Pages read around an edit can repeat a track, and a reorder may not.
-  const allTracks = dedupeById(tracksData?.pages.flatMap((page) => page.tracks) ?? []);
+  // Pages read around an edit can repeat a track, and a reorder may not. Only a
+  // whole list can be reordered; until then the loader needs each page's rows.
+  const loadedTracks = tracksData?.pages.flatMap((page) => page.tracks) ?? [];
+  const allTracks = hasNextPage ? loadedTracks : dedupeById(loadedTracks);
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 
