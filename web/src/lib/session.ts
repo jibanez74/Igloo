@@ -33,3 +33,17 @@ export function forgetEndedSession() {
   endedSessions += 1;
   endingSession = false;
 }
+
+let shellMounted = false;
+
+/** An effect of the shell, which holds the music player. */
+export function trackShellMounted() {
+  shellMounted = true;
+  return () => {
+    shellMounted = false;
+  };
+}
+
+export function isShellMounted() {
+  return shellMounted;
+}

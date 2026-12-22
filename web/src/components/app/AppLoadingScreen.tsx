@@ -6,6 +6,8 @@ import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { cn } from "@/lib/utils";
 
+const CHECK_FAILED_MESSAGE = "Couldn’t load Igloo.";
+
 export default function AppLoadingScreen() {
   const [hasInitialSplash, setHasInitialSplash] = useState(
     () => document.getElementById("initial-splash") !== null,
@@ -52,15 +54,34 @@ export default function AppLoadingScreen() {
  * the session; Try again re-runs it and the page's loaders.
  */
 export function AppLoadError({ error }: ErrorComponentProps) {
-  const router = useRouter();
-  const message =
-    error instanceof ApiFailureError ? "Couldn’t load Igloo." : "Couldn’t load this page.";
   return (
     <AppScreenCard>
+      <LoadErrorMessage
+        message={error instanceof ApiFailureError ? CHECK_FAILED_MESSAGE : "Couldn’t load this page."}
+      />
+    </AppScreenCard>
+  );
+}
+
+/** The failed auth check in the page's place, with the shell still up. */
+export function ShellLoadError() {
+  return (
+    <div className="flex min-h-[50svh] items-center justify-center">
+      <AppCard>
+        <LoadErrorMessage message={CHECK_FAILED_MESSAGE} />
+      </AppCard>
+    </div>
+  );
+}
+
+function LoadErrorMessage({ message }: { message: string }) {
+  const router = useRouter();
+  return (
+    <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
       <RetryButton onRetry={() => void router.invalidate()} />
-    </AppScreenCard>
+    </>
   );
 }
 
@@ -77,14 +98,20 @@ function AppScreenCard({ children, markClassName, ...liveRegion }: AppScreenCard
     <div className="fixed inset-0 z-modal overflow-hidden bg-card text-foreground" {...liveRegion}>
       <div className="absolute inset-0 bg-background/70" aria-hidden="true" />
       <div className="relative flex min-h-screen items-center justify-center px-4">
-        <div className="w-full max-w-md rounded-xl border border-border bg-card/80 shadow-xl backdrop-blur-sm">
-          <div className="px-6 py-8 text-center">
-            <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-muted">
-              <BrandMark className={cn("size-6 text-primary", markClassName)} />
-            </div>
-            {children}
-          </div>
+        <AppCard markClassName={markClassName}>{children}</AppCard>
+      </div>
+    </div>
+  );
+}
+
+function AppCard({ children, markClassName }: { children: ReactNode; markClassName?: string }) {
+  return (
+    <div className="w-full max-w-md rounded-xl border border-border bg-card/80 shadow-xl backdrop-blur-sm">
+      <div className="px-6 py-8 text-center">
+        <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-muted">
+          <BrandMark className={cn("size-6 text-primary", markClassName)} />
         </div>
+        {children}
       </div>
     </div>
   );

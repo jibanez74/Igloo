@@ -1,18 +1,20 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { redirect, Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { authUserQueryOpts, signedInUser } from "@/lib/query-opts";
 import { ApiFailureError } from "@/lib/is-api-failure";
+import { isShellMounted, trackShellMounted } from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
-import AppLoadingScreen, { AppLoadError } from "@/components/app/AppLoadingScreen";
+import AppLoadingScreen, { AppLoadError, ShellLoadError } from "@/components/app/AppLoadingScreen";
 
 export const Route = createFileRoute("/_auth")({
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, preload }) => {
     const res = await signedInUser(context.queryClient);
 
-    if (!res.error) return;
+    if (!res.error) return { sessionUnchecked: false };
 
     if (res.status === 401) {
       // Like a logout: the login page skips asking and forgets the session's
@@ -25,7 +27,9 @@ export const Route = createFileRoute("/_auth")({
     }
 
     // No answer (offline, server down): a signed-in reader must not log in
-    // again.
+    // again. A shell that is up shows the failure itself: the error component
+    // would replace it, and the music player with it.
+    if (isShellMounted() && !preload) return { sessionUnchecked: true };
     throw new ApiFailureError(res);
   },
   // Boot waits before the shell exists, so this route keeps the splash.
@@ -45,11 +49,13 @@ function AuthLayout() {
 
 function AuthShell() {
   useSignOutOnSessionExpiry();
+  useEffect(trackShellMounted, []);
+  const { sessionUnchecked } = Route.useRouteContext();
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({
     enabled: data?.error === false && data.data.user.is_admin,
     background: !librariesVisible,
   });
-  return <AppShell><Outlet /></AppShell>;
+  return <AppShell>{sessionUnchecked ? <ShellLoadError /> : <Outlet />}</AppShell>;
 }
