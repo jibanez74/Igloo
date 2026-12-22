@@ -1273,6 +1273,15 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	lossy.lose(t, opCreate)
 	lossy.losing.Store(false)
 	lossy.out <- rawEvent{wd: -1, op: opOverflow}
+	// A setup that lands before the overflow is read gets its own catch-up, and
+	// the one after the overflow then covers later.mkv.
+	deadline := time.Now().Add(5 * time.Second)
+	for len(lossy.out) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the session never read the overflow")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	close(gate)
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
