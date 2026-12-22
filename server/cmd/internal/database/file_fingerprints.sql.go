@@ -7,6 +7,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 )
 
 const deleteMovieRemuxSafetyVerdicts = `-- name: DeleteMovieRemuxSafetyVerdicts :exec
@@ -18,29 +19,38 @@ func (q *Queries) DeleteMovieRemuxSafetyVerdicts(ctx context.Context, movieID in
 	return err
 }
 
-const getMovieFileFingerprint = `-- name: GetMovieFileFingerprint :one
-SELECT m.size, f.mtime_ns, f.ctime_ns, f.device, f.inode
-FROM movie_file_fingerprints f JOIN movies m ON m.id = f.movie_id
-WHERE f.movie_id = ?
+const getMovieEnrichmentBaseline = `-- name: GetMovieEnrichmentBaseline :one
+SELECT m.id, m.file_path, m.tmdb_id, m.size, f.mtime_ns, f.ctime_ns, f.device, f.inode,
+ EXISTS (SELECT 1 FROM movie_tmdb_retries AS r WHERE r.movie_id = m.id) AS pending_retry
+FROM movies AS m JOIN movie_file_fingerprints AS f ON f.movie_id = m.id
+WHERE m.file_path = ?
 `
 
-type GetMovieFileFingerprintRow struct {
-	Size    int64  `json:"size"`
-	MtimeNs int64  `json:"mtime_ns"`
-	CtimeNs int64  `json:"ctime_ns"`
-	Device  string `json:"device"`
-	Inode   string `json:"inode"`
+type GetMovieEnrichmentBaselineRow struct {
+	ID           int64         `json:"id"`
+	FilePath     string        `json:"file_path"`
+	TmdbID       sql.NullInt64 `json:"tmdb_id"`
+	Size         int64         `json:"size"`
+	MtimeNs      int64         `json:"mtime_ns"`
+	CtimeNs      int64         `json:"ctime_ns"`
+	Device       string        `json:"device"`
+	Inode        string        `json:"inode"`
+	PendingRetry bool          `json:"pending_retry"`
 }
 
-func (q *Queries) GetMovieFileFingerprint(ctx context.Context, movieID int64) (GetMovieFileFingerprintRow, error) {
-	row := q.queryRow(ctx, q.getMovieFileFingerprintStmt, getMovieFileFingerprint, movieID)
-	var i GetMovieFileFingerprintRow
+func (q *Queries) GetMovieEnrichmentBaseline(ctx context.Context, filePath string) (GetMovieEnrichmentBaselineRow, error) {
+	row := q.queryRow(ctx, q.getMovieEnrichmentBaselineStmt, getMovieEnrichmentBaseline, filePath)
+	var i GetMovieEnrichmentBaselineRow
 	err := row.Scan(
+		&i.ID,
+		&i.FilePath,
+		&i.TmdbID,
 		&i.Size,
 		&i.MtimeNs,
 		&i.CtimeNs,
 		&i.Device,
 		&i.Inode,
+		&i.PendingRetry,
 	)
 	return i, err
 }
