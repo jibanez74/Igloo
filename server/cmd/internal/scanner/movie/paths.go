@@ -39,7 +39,7 @@ var folderSeparators = strings.NewReplacer(" ", "", ".", "", "_", "", "-", "")
 // AllowDirectory: walks and the watcher check every folder between root and a
 // file, so only the last name, and its parent's, is read.
 func AllowDirectory(root, path string) bool {
-	name := strings.ToLower(folderSeparators.Replace(filepath.Base(path)))
+	name := folderSeparators.Replace(cleanName(filepath.Base(path)))
 	if extrasFolders[name] {
 		return false
 	}
@@ -57,7 +57,7 @@ func filmFolderTitle(root, path string) (string, bool) {
 	if folder == filepath.Clean(root) {
 		return "", false
 	}
-	name := nameTag.ReplaceAllString(filepath.Base(folder), "")
+	name := cleanName(filepath.Base(folder))
 	year := parenthesizedYear.FindStringIndex(name)
 	if year == nil {
 		return "", false
@@ -72,7 +72,7 @@ func filmFolderTitle(root, path string) (string, bool) {
 // Film titles end in these words too: "The-Big-Short".
 const titleWords = `(?:clip|deleted|extra|interview|other|scene|short)`
 
-// Matched against a lowercase name without its extension and tags.
+// Matched against a cleanName without its extension.
 var (
 	extraFiles = []*regexp.Regexp{
 		regexp.MustCompile(`^(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
@@ -84,19 +84,25 @@ var (
 	// Extras named for themselves in a film's folder: "Jake's Story-interview".
 	filmFolderExtras = regexp.MustCompile(`(?:-` + titleWords + `|[^0-9a-z](?:trailer|sample))[^0-9a-z]?\d{0,2}$`)
 	theTrailer       = regexp.MustCompile(`^(?:the|an?)-\s*(?:trailer|sample)$`)
+	bracketedYear    = regexp.MustCompile(`\[\s*(\d{4})\s*\]`)
 	// "{tmdb-949}", "[1080p]"
 	nameTag = regexp.MustCompile(`\{[^}]*\}|\[[^\]]*\]`)
 	anyYear = regexp.MustCompile(`(?:^|[^0-9a-z])(?:18|19|20)\d{2}(?:$|[^0-9a-z])`)
 )
 
+// cleanName is lowercase, without tags and with a year in parentheses.
+func cleanName(name string) string {
+	name = bracketedYear.ReplaceAllString(strings.ToLower(name), "($1)")
+	return strings.TrimSpace(nameTag.ReplaceAllString(name, ""))
+}
+
 func isExtra(root, path string) bool {
 	base := filepath.Base(path)
-	name := strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
-	name = strings.TrimSpace(nameTag.ReplaceAllString(name, ""))
+	name := cleanName(strings.TrimSuffix(base, filepath.Ext(base)))
 	title, inFilm := filmFolderTitle(root, path)
 	isFilm := theTrailer.MatchString(name)
 	if inFilm {
-		isFilm = sameTitle(name, title)
+		isFilm = sameTitle(parenthesizedYear.ReplaceAllString(name, " "), title)
 	}
 	if isFilm {
 		return false
@@ -117,7 +123,7 @@ func sameTitle(a, b string) bool {
 }
 
 func titleKey(title string) []string {
-	title = strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(title))
+	title = strings.NewReplacer("'", "", "’", "").Replace(title)
 	words := strings.FieldsFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	words = slices.DeleteFunc(words, func(word string) bool { return word == "the" || word == "a" || word == "an" })
 	slices.Sort(words)
