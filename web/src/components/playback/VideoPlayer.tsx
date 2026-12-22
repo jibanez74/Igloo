@@ -336,7 +336,9 @@ export default function VideoPlayer({
   // by its position.
   const disownPendingSeek = (video: HTMLVideoElement) => {
     const run = seekRunRef.current;
-    if (run?.held && video.seeking) run.staleSeekSec = video.currentTime;
+    // Before metadata a write waits, with `seeking` still false.
+    const pending = video.seeking || video.readyState < HTMLMediaElement.HAVE_METADATA;
+    if (run?.held && pending) run.staleSeekSec = video.currentTime;
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {
@@ -621,6 +623,7 @@ export default function VideoPlayer({
         let networkRecoveryAttempts = 0;
         let segmentNotReadyRetries = 0;
         let fragmentBuffered = false;
+        let startSeekDue = true;
         // Before anything buffered a bare startLoad() joins the live edge, so
         // restart at this source's start.
         const restartLoad = () => {
@@ -643,8 +646,8 @@ export default function VideoPlayer({
         hls.on(Hls.Events.FRAG_BUFFERED, () => {
           // hls.js seeks to its start position as the first fragment after a
           // load or a media recovery buffers. Browsers round what they store.
-          const startSeekDue = !fragmentBuffered || mediaRecoveryAttempted;
           if (startSeekDue && Math.abs(video.currentTime - hls.startPosition) < 0.001) {
+            startSeekDue = false;
             hlsMovedPlayhead(video);
           }
           fragmentBuffered = true;
@@ -732,6 +735,7 @@ export default function VideoPlayer({
             hls.once(Hls.Events.MEDIA_ATTACHED, () => {
               void resumePlayRequest(video);
             });
+            startSeekDue = true;
             hls.recoverMediaError();
             if (loadStarted) {
               hls.startLoad(resumeAt > 0 ? resumeAt : elementStartSec());

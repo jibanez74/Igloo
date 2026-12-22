@@ -1990,6 +1990,37 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
+  // An aborted fragment reports as buffered too, and hls.js waits for the next.
+  it("keeps a held target when hls.js seeks to its start on a later fragment", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    const bufferFragment = () =>
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+      });
+
+    seek(4000);
+    bufferFragment();
+    setPlayhead(video, 10, true);
+    bufferFragment();
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  // The element seeks to a time written before its metadata once that arrives.
+  it("keeps a held target through a seek made before the metadata", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(990.5);
+    expect(video.currentTime).toBe(0.5);
+    seek(4000);
+    seekTo(video, 0.5);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
   it("keeps a held target through hls.js's seek back after a media recovery", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
     const hls = fakeHlsInstances[0];
@@ -2032,6 +2063,7 @@ describe("VideoPlayer HLS seek reporting", () => {
       act(() => {
         fakeHlsInstances[0].trigger("hlsFragBuffered", {});
       });
+    setPlayhead(video, 10, true);
     bufferFragment();
     playTo(video, 42);
 
