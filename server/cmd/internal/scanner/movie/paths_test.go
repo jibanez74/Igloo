@@ -29,6 +29,8 @@ func TestAllowDirectorySkipsExtrasFolders(t *testing.T) {
 		"Heat (1995)":                        true,
 		"Heat (1995)/Disc 1":                 true,
 		"shorts":                             true,
+		"(1995)/Shorts":                      true,
+		"[Heat (1995)]/Shorts":               true,
 		"pixar/Shorts":                       true,
 		"other":                              true,
 		"Extras (2005)":                      true,
@@ -108,6 +110,11 @@ func TestIsExtra(t *testing.T) {
 		"(2014) The Interview {tmdb-228967}/The-Interview.mkv":    false,
 		"[1080p] The Interview (2014)/The-Interview.mkv":          false,
 		"無間道.2002.trailer.mkv":                                    true,
+		"[Heat (1995)]/Heat.mkv":                                  false,
+		"{Heat (1995)}/Heat.mkv":                                  false,
+		"(1995)/Heat.mkv":                                         false,
+		"[1080p] (2012) Free Sample.mkv":                          false,
+		"Heat (1995)-trailer [1080p].mkv":                         true,
 	} {
 		got := isExtra("/movies", filepath.Join("/movies", path))
 		if got != want {
