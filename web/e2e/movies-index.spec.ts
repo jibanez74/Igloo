@@ -380,14 +380,13 @@ test("an unavailable Request Movie is reachable and says why on focus and on hov
   const item = page.getByRole("menuitem", { name: /^Request Movie unavailable/ });
   await expect(item).toHaveAttribute("aria-disabled", "true");
 
-  // Radix moves focus into the menu just after it opens; an arrow key sent
-  // before that is lost.
+  // Radix moves focus just after the menu opens and just after each arrow key;
+  // a key sent before that is lost.
   await expect(page.getByRole("menu")).toBeFocused();
-  for (let step = 0; step < 6; step++) {
-    if (await item.evaluate(element => element === document.activeElement)) break;
+  for (const name of ["Liked movies", "Movie playlists", "Refresh Library", /^Request Movie/]) {
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name })).toBeFocused();
   }
-  await expect(item).toBeFocused();
 
   const tooltip = page.locator('[data-slot="tooltip-content"]');
   await expect(tooltip).toHaveText(reason);
