@@ -463,6 +463,11 @@ func (app *Application) requestPlannerStatsRefresh() {
 }
 
 func (app *Application) refreshPlannerStats() {
+	defer scanner.RecoverPanic(app.Logger, "query planner statistics refresh", func() {
+		app.plannerStatsMu.Lock()
+		defer app.plannerStatsMu.Unlock()
+		app.plannerStatsRunning, app.plannerStatsRerun = false, false
+	})
 	refresh := app.plannerStatsRefresh
 	if refresh == nil {
 		refresh = app.RefreshQueryPlannerStats
