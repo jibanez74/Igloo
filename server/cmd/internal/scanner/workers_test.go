@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"igloo/cmd/internal/must"
@@ -134,35 +135,36 @@ func TestRunWorkersRaisesAWorkerPanicOnTheCaller(t *testing.T) {
 // The panic leaves only once the job still in flight has ended, so no worker
 // outlives the scan.
 func TestRunWorkersEndsItsWorkersWhenOnResultPanics(t *testing.T) {
-	jobs := []int{0, 1}
-	holding := make(chan struct{})
-	release := make(chan struct{})
-	recovered := make(chan any, 1)
-	go func() {
-		defer func() { recovered <- recover() }()
-		RunWorkers(context.Background(), 2, jobs, func() bool { return true },
-			func(_ context.Context, job int) int {
-				if job == 1 {
-					close(holding)
-					<-release
+	synctest.Test(t, func(t *testing.T) {
+		holding := make(chan struct{})
+		release := make(chan struct{})
+		recovered := make(chan any, 1)
+		panicked := false
+		go func() {
+			defer func() { recovered <- recover() }()
+			RunWorkers(context.Background(), 2, []int{0, 1}, func() bool { return true },
+				func(_ context.Context, job int) int {
+					if job == 1 {
+						close(holding)
+						<-release
+						return job
+					}
+					<-holding
 					return job
-				}
-				<-holding
-				return job
-			},
-			func(int) {},
-			func(int) { panic("result exploded") })
-	}()
-	select {
-	case value := <-recovered:
-		t.Fatalf("RunWorkers returned (%v) while a job was in flight", value)
-	case <-time.After(100 * time.Millisecond):
-	}
-	close(release)
-	select {
-	case value := <-recovered:
-		must.Eq(t, "panic", value, any("result exploded"))
-	case <-time.After(5 * time.Second):
-		t.Fatal("RunWorkers hung after a panic")
-	}
+				},
+				func(int) {},
+				func(int) {
+					panicked = true
+					panic("result exploded")
+				})
+		}()
+		// Everything left is blocked: job 1 on release, the panic on job 1.
+		synctest.Wait()
+		must.Eq(t, "onResult panicked", panicked, true)
+		must.Eq(t, "panics raised with a job in flight", len(recovered), 0)
+		close(release)
+		synctest.Wait()
+		must.Eq(t, "panics raised", len(recovered), 1)
+		must.Eq(t, "panic", <-recovered, any("result exploded"))
+	})
 }
