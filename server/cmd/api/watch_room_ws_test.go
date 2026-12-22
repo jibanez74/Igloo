@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -109,17 +110,10 @@ func setupWatchRoomWSTestServer(t *testing.T, app *Application) *httptest.Server
 	return server
 }
 
-func dialWatchRoomSocketWithCookie(
-	t *testing.T,
-	serverURL string,
-	roomID int64,
-	cookie *http.Cookie,
-) (*websocket.Conn, *http.Response) {
+func dialWatchRoomSocketWithHeader(t *testing.T, serverURL string, roomID int64, header http.Header) (*websocket.Conn, *http.Response) {
 	t.Helper()
 
 	wsURL := "ws" + strings.TrimPrefix(serverURL, "http") + fmt.Sprintf("/api/watch-rooms/%d/ws", roomID)
-	header := http.Header{}
-	header.Add("Cookie", cookie.String())
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {
 		if resp != nil {
@@ -128,6 +122,17 @@ func dialWatchRoomSocketWithCookie(
 		t.Fatalf("dial websocket: %v", err)
 	}
 	return conn, resp
+}
+
+func dialWatchRoomSocketWithCookie(
+	t *testing.T,
+	serverURL string,
+	roomID int64,
+	cookie *http.Cookie,
+) (*websocket.Conn, *http.Response) {
+	t.Helper()
+
+	return dialWatchRoomSocketWithHeader(t, serverURL, roomID, http.Header{"Cookie": {cookie.String()}})
 }
 
 func dialWatchRoomSocket(t *testing.T, app *Application, serverURL string, roomID, userID int64) (*websocket.Conn, *http.Response) {
@@ -418,8 +423,58 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			}
 			t.Setenv("VITE_DEV_SERVER", tt.viteDevServer)
 
-			got := isAllowedWatchRoomOrigin(req)
+			got := isAllowedWatchRoomOrigin(req, nil)
 			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
+		})
+	}
+}
+
+// A proxy that rewrites Host (a path-based one, or one with a different
+// upstream port) had every socket refused.
+func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
+	const page = "https://igloo.example"
+	tests := []struct {
+		name          string
+		trusted       string
+		forwardedHost []string
+		origin        string
+		want          int
+	}{
+		{"trusted proxy", "127.0.0.1", []string{"igloo.example"}, page, http.StatusSwitchingProtocols},
+		{"trusted network", "127.0.0.0/8", []string{"IGLOO.example"}, page, http.StatusSwitchingProtocols},
+		{"the first host of a chain", "127.0.0.1", []string{"igloo.example, inner.lan"}, page, http.StatusSwitchingProtocols},
+		{"the first header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, page, http.StatusSwitchingProtocols},
+		{"a later header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, "https://inner.lan", http.StatusForbidden},
+		{"plain http page", "127.0.0.1", []string{"igloo.example:8080"}, "http://igloo.example:8080", http.StatusSwitchingProtocols},
+		{"a Host that already matches", "127.0.0.1", []string{"inner.lan"}, "", http.StatusSwitchingProtocols},
+		{"another host", "127.0.0.1", []string{"igloo.example"}, "https://evil.example", http.StatusForbidden},
+		{"another port", "127.0.0.1", []string{"igloo.example"}, page + ":8443", http.StatusForbidden},
+		{"a later host of a chain", "127.0.0.1", []string{"igloo.example, inner.lan"}, "https://inner.lan", http.StatusForbidden},
+		{"no forwarded host", "127.0.0.1", nil, page, http.StatusForbidden},
+		{"peer not listed", "10.0.0.1", []string{"igloo.example"}, page, http.StatusForbidden},
+		{"no trusted proxies", "", []string{"igloo.example"}, page, http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			prefixes, err := parseTrustedProxies(tt.trusted)
+			must.NoErr(t, err)
+			app.Config.TrustedProxies = prefixes
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			room := createTestRoom(t, app, ownerID, movieID)
+			addMembersToRoom(t, app, room.ID, ownerID)
+			server := setupWatchRoomWSTestServer(t, app)
+
+			// An empty origin stands for the server's own.
+			header := http.Header{"Origin": {cmp.Or(tt.origin, server.URL)}, "Cookie": {newAuthSessionCookie(t, app, ownerID).String()}}
+			header["X-Forwarded-Host"] = tt.forwardedHost
+			// The browser behind the proxy, which is not a listed one itself.
+			header.Set("X-Forwarded-For", "203.0.113.7")
+			conn, response := dialWatchRoomSocketWithHeader(t, server.URL, room.ID, header)
+			if conn != nil {
+				defer conn.Close()
+			}
+			must.Eq(t, "handshake status", response.StatusCode, tt.want)
 		})
 	}
 }
@@ -1342,17 +1397,7 @@ func TestWatchRoomWebSocket_PlaybackStateSurvivesPartialDisconnectAndResetsWhenE
 func dialWatchRoomSocketWithBearer(t *testing.T, serverURL string, roomID int64, token string) (*websocket.Conn, *http.Response) {
 	t.Helper()
 
-	wsURL := "ws" + strings.TrimPrefix(serverURL, "http") + fmt.Sprintf("/api/watch-rooms/%d/ws", roomID)
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+token)
-	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
-	if err != nil {
-		if resp != nil {
-			return nil, resp
-		}
-		t.Fatalf("dial websocket: %v", err)
-	}
-	return conn, resp
+	return dialWatchRoomSocketWithHeader(t, serverURL, roomID, http.Header{"Authorization": {"Bearer " + token}})
 }
 
 // readUntilEventTypes reads until it has seen each type once, in any order.
