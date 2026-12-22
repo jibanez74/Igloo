@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -116,4 +117,14 @@ func remoteAddrIP(remoteAddr string) string {
 		return addr.Unmap().String()
 	}
 	return host
+}
+
+// Forwarded headers are believed only from a listed proxy: any client can send
+// them.
+func fromTrustedProxy(r *http.Request, trustedProxies []netip.Prefix) bool {
+	peer, err := netip.ParseAddr(remoteAddrIP(r.RemoteAddr))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(trustedProxies, func(proxy netip.Prefix) bool { return proxy.Contains(peer) })
 }

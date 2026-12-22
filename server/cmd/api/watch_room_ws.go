@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -551,7 +552,7 @@ func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bo
 		strings.EqualFold(originURL.Hostname(), requestHostName)
 }
 
-func isAllowedWatchRoomOrigin(r *http.Request) bool {
+func isAllowedWatchRoomOrigin(r *http.Request, trustedProxies []netip.Prefix) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
@@ -565,15 +566,22 @@ func isAllowedWatchRoomOrigin(r *http.Request) bool {
 	// Behind a TLS-terminating proxy the page is https while this hop is http, so
 	// match the page's own host, not r.TLS; a cross-site page cannot put this host in
 	// its Origin.
-	if sameWatchRoomOrigin(originURL, "https", r.Host) ||
-		sameWatchRoomOrigin(originURL, "http", r.Host) {
-		return true
+	pageHosts := []string{r.Host}
+	// A trusted proxy that rewrites Host names the page's in X-Forwarded-Host.
+	// Each proxy of a chain may append its own, so the page's is the first.
+	forwardedHost, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+	forwardedHost = strings.TrimSpace(forwardedHost)
+	if forwardedHost != "" && fromTrustedProxy(r, trustedProxies) {
+		pageHosts = append(pageHosts, forwardedHost)
+	}
+	for _, host := range pageHosts {
+		if sameWatchRoomOrigin(originURL, "https", host) || sameWatchRoomOrigin(originURL, "http", host) {
+			return true
+		}
 	}
 	return isAllowedWatchRoomDevOrigin(originURL) ||
 		isAllowedWatchRoomLocalDevOrigin(originURL, r.Host)
 }
-
-var watchRoomUpgrader = websocket.Upgrader{CheckOrigin: isAllowedWatchRoomOrigin}
 
 // The largest valid client event is a few dozen bytes.
 const watchRoomReadLimit = 4 << 10
@@ -612,7 +620,10 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		maxPositionSec = row.MovieDuration.Float64
 	}
 
-	conn, err := watchRoomUpgrader.Upgrade(w, r, nil)
+	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
+		return isAllowedWatchRoomOrigin(r, app.Config.TrustedProxies)
+	}}
+	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		app.Logger.Error("failed to upgrade watch room websocket", "error", err, "room_id", row.ID, "user_id", userID)
 		return
