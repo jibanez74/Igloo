@@ -424,7 +424,8 @@ function VideoPlaybackSession({
       media,
       playbackSessionId,
       videoRef,
-      positionSec: () => currentTimeRef.current,
+      positionSec: () =>
+        playerRef.current?.seekTargetSec() ?? retryPositionRef.current ?? start,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,

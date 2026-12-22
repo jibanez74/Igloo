@@ -26,6 +26,7 @@ const hlsViewer: ViewerStreamInputs = {
   techLoaded: true,
   directAvailable: true,
   hevcCopyFallbackMode: undefined,
+  positionSec: () => 42,
 };
 
 const directViewer: ViewerStreamInputs = {
@@ -98,27 +99,52 @@ describe("stream window session recovery", () => {
 
     controller.sessionLost(42);
     vi.advanceTimersByTime(500);
-    controller.sessionLost(50);
-    controller.sessionLost(51);
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(reloads(decisions)).toHaveLength(2);
+  });
+
+  it("reloads where the viewer is once a waiting retry comes due", () => {
+    let positionSec = 42;
+    const { controller, decisions } = openWindow({ ...hlsViewer, positionSec: () => positionSec });
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    positionSec = 60;
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
     expect(decisions).toEqual([
       { kind: "reload", atSec: 42 },
-      { kind: "reload", atSec: 50 },
+      { kind: "reload", atSec: 60 },
+    ]);
+  });
+
+  it("drops a waiting retry once a seek opens another window", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(4_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions).toEqual([
+      { kind: "reload", atSec: 42 },
+      { kind: "rebase", atSec: 4_000 },
     ]);
   });
 
   it("schedules the next spaced retry after a spaced one has run", () => {
     const { controller, decisions } = openWindow();
 
-    controller.sessionLost(10);
-    controller.sessionLost(20);
+    controller.sessionLost(42);
+    controller.sessionLost(42);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
-    controller.sessionLost(30);
+    controller.sessionLost(42);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
-    expect(decisions.map((decision) => "atSec" in decision && decision.atSec))
-      .toEqual([10, 20, 30]);
+    expect(reloads(decisions)).toHaveLength(3);
   });
 
   // The budget used to reset on every stream-window change, and a recovery

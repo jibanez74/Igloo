@@ -1657,7 +1657,7 @@ async function renderSessionPlayer(props: Partial<PlayerProps> = {}) {
       playerRef.current?.seek(sec);
     });
   };
-  return { ...result, onSeekOutsideSession, seek };
+  return { ...result, onSeekOutsideSession, playerRef, seek };
 }
 
 describe("VideoPlayer title time", () => {
@@ -2154,6 +2154,24 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
     await settleSeeks();
     expect(onSeekOutsideSession).toHaveBeenCalledOnce();
+  });
+
+  it("says where a seek under way ends", async () => {
+    const { video, seek, playerRef } = await renderSessionPlayer();
+    const target = () => playerRef.current?.seekTargetSec();
+    expect(target()).toBeNull();
+
+    seekTo(video, 60);
+    await settleSeeks();
+    expect(target()).toBe(1050);
+
+    // Held: the element is still on its way to the older target.
+    seek(4000);
+    expect(target()).toBe(4000);
+
+    await settleSeeks();
+    settleAt(video, 60);
+    expect(target()).toBeNull();
   });
 
   it("drops a held target on unmount", async () => {

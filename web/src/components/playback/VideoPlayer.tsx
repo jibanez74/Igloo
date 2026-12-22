@@ -43,6 +43,8 @@ export type VideoPlayerHandle = {
    * the element stays put and `onSeekOutsideSession` follows.
    */
   seek: (sec: number) => void;
+  /** Where a seek still under way ends; null without one. */
+  seekTargetSec: () => number | null;
 };
 
 /**
@@ -379,6 +381,12 @@ export default function VideoPlayer({
         seekRunRef.current = null;
       }
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
+    },
+    seekTargetSec: () => {
+      const run = seekRunRef.current;
+      if (run) return run.targetSec;
+      const video = videoRef.current;
+      return video?.seeking ? titleTime(video.currentTime) : null;
     },
   }));
 

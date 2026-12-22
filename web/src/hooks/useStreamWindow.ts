@@ -19,8 +19,6 @@ type ViewerStream = Omit<ViewerStreamInputs, "isHls"> & {
   media: PlaybackMediaRef;
   playbackSessionId: string;
   videoRef: RefObject<HTMLVideoElement | null>;
-  /** Where the viewer is, for a session the keepalive finds lost. */
-  positionSec: () => number;
 };
 
 type StreamWindowOptions = {

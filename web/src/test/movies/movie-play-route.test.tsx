@@ -1448,6 +1448,31 @@ describe("movie play route HEVC copy", () => {
     expect(manifestUrls(fetchMock)).toHaveLength(3);
   });
 
+  // Element times: the session opens at 890, a rewind before the URL start.
+  it.each([
+    { seek: "still settling", waitedMs: HLS_SESSION_LOST_MIN_INTERVAL_MS - 200, toSec: 2010, start: 2900 },
+    { seek: "that already rebased", waitedMs: 100, toSec: 2010, start: 2900 },
+    { seek: "the dead session cannot finish", waitedMs: 100, toSec: 70, start: 960 },
+  ])("keeps a native seek $seek when a waiting session retry comes due", async ({
+    waitedMs,
+    toSec,
+    start,
+  }) => {
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await act(() => vi.advanceTimersByTimeAsync(waitedMs));
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = toSec;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS + 300));
+
+    expect(searchOf(router).start).toBe(start);
+  });
+
   it("recovers lost sessions again on coming back to the failed window", async () => {
     const { fetchMock, router, video } = await openCopy();
     const fail = (code: number) => fireMediaError(video, code);

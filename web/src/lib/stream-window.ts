@@ -35,6 +35,8 @@ export type ViewerStreamInputs = {
   directAvailable: boolean;
   /** Set only for a stream that declared an HEVC copy. */
   hevcCopyFallbackMode: StreamModeId | undefined;
+  /** Where the viewer is, or is seeking to. */
+  positionSec: () => number;
 };
 
 /** The committed render's facts; `enterWindow` moves the window itself. */
@@ -238,7 +240,8 @@ export function createStreamWindowController() {
     if (waitMs > 0) {
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = null;
-        recover(atSec);
+        // The viewer can have moved on during the wait.
+        recover(inputs?.viewer?.positionSec() ?? atSec);
       }, waitMs);
       return;
     }
@@ -275,6 +278,8 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
+    // The new window replaces the lost session too.
+    cancelRecoveryRetry();
     decide({ kind: "rebase", atSec });
   };
 
