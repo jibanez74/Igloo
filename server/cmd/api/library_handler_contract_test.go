@@ -117,7 +117,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 	assertRequest("toggleLikeTrack", httptest.NewRequest(http.MethodPost, "/api/music/tracks/"+trackIDString+"/like", nil), http.StatusOK)
 	assertRequest("toggleLikeMovie", httptest.NewRequest(http.MethodPost, "/api/movies/"+movieIDString+"/like", nil), http.StatusOK)
 
-	playBody := fmt.Sprintf(`{"track_id":%d,"duration_played":120,"completed":true}`, trackID)
+	playBody := fmt.Sprintf(`{"track_id":%d,"duration_played":120}`, trackID)
 	assertRequest("recordPlayEvent", newOpenAPIJSONRequest(http.MethodPost, "/api/music/user-stats/play", playBody), http.StatusOK)
 
 	// One play of 120 s and one liked track (toggled above) must be reflected
@@ -451,7 +451,7 @@ func TestRecordPlayEventDurationBoundaries(t *testing.T) {
 		{"zero duration", trackID, 0, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"track_id":%d,"duration_played":%d,"completed":false}`, tc.trackID, tc.duration)
+			body := fmt.Sprintf(`{"track_id":%d,"duration_played":%d}`, tc.trackID, tc.duration)
 			request := newOpenAPIJSONRequest(http.MethodPost, "/api/music/user-stats/play", body)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
