@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // The folder names Plex, Jellyfin and Kodi keep a film's extras in, without
@@ -45,58 +46,65 @@ func AllowDirectory(root, path string) bool {
 	return !filmExtrasFolders[name] || filmFolder(root, path) == ""
 }
 
-// filmFolder is the lowercase name of path's folder when that is a film's own,
-// one below root with a year in parentheses.
+// filmFolder is the name of path's folder when that is a film's own, one below
+// root with a year in parentheses.
 func filmFolder(root, path string) string {
 	folder := filepath.Dir(path)
 	named := folder != filepath.Clean(root) && parenthesizedYear.MatchString(filepath.Base(folder))
 	if !named {
 		return ""
 	}
-	return strings.ToLower(filepath.Base(folder))
+	return filepath.Base(folder)
 }
+
+// Film titles end in these words too: "The-Big-Short".
+const titleWords = `(?:clip|deleted|extra|interview|other|scene|short)`
 
 // Matched against a lowercase name without its extension.
 var (
 	extraFiles = []*regexp.Regexp{
 		regexp.MustCompile(`^(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
-		regexp.MustCompile(`-\s*(?:trailer|sample|featurette|behindthescenes|deletedscene)\d{0,2}$`),
+		regexp.MustCompile(`-\s*(?:trailer|sample|featurette|behindthescenes|deletedscene)[^0-9a-z]?\d{0,2}$`),
 		// "Heat.1995.1080p.sample", but not "(2012) Free Sample".
 		regexp.MustCompile(`[0-9a-z].*[^0-9a-z](?:18|19|20)\d{2}[^0-9a-z](?:.*[^0-9a-z])?(?:trailer|sample)[^0-9a-z]?\d{0,2}$`),
 		regexp.MustCompile(`\(\s*\d{4}\s*\)-` + titleWords + `\d{0,2}$`),
 	}
 	// Extras named for themselves in a film's folder: "Jake's Story-interview".
-	filmFolderExtras = []*regexp.Regexp{
-		regexp.MustCompile(`-` + titleWords + `\d{0,2}$`),
-		regexp.MustCompile(`[^0-9a-z](trailer|sample)[^0-9a-z]?\d{0,2}$`),
-	}
-	// Film titles end in these words too: "The-Big-Short".
-	titleWords  = `(clip|deleted|extra|interview|other|scene|short)`
-	hyphenTitle = regexp.MustCompile(`^(?:the|an?)-\s*(?:trailer|sample)$`)
-	anyYear     = regexp.MustCompile(`(?:^|[^0-9a-z])(?:18|19|20)\d{2}(?:$|[^0-9a-z])`)
+	filmFolderExtras = regexp.MustCompile(`(?:-` + titleWords + `|[^0-9a-z](?:trailer|sample)[^0-9a-z]?)\d{0,2}$`)
+	theTrailer       = regexp.MustCompile(`^(?:the|an?)-\s*(?:trailer|sample)$`)
+	anyYear          = regexp.MustCompile(`(?:^|[^0-9a-z])(?:18|19|20)\d{2}(?:$|[^0-9a-z])`)
 )
 
 func isExtra(root, path string) bool {
 	base := filepath.Base(path)
 	name := strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
-	if hyphenTitle.MatchString(name) {
+	folder := filmFolder(root, path)
+	isFilm := theTrailer.MatchString(name)
+	if folder != "" {
+		isFilm = sameTitle(name, parenthesizedYear.Split(folder, 2)[0])
+	}
+	if isFilm {
 		return false
 	}
 	matched := slices.ContainsFunc(extraFiles, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
-	if matched {
-		return true
+	if matched || folder == "" {
+		return matched
 	}
-	folder := filmFolder(root, path)
 	// A name with a year is the film's: the word may be its release group.
-	if folder == "" || anyYear.MatchString(name) {
-		return false
-	}
-	for _, pattern := range filmFolderExtras {
-		match := pattern.FindStringSubmatch(name)
-		// "The Big Short (2015)/The-Big-Short" is the film.
-		if match != nil && !strings.Contains(folder, match[1]) {
-			return true
-		}
-	}
-	return false
+	dated := anyYear.MatchString(name)
+	return !dated && filmFolderExtras.MatchString(name)
+}
+
+// sameTitle ignores case, punctuation, articles and word order: "Big Short,
+// The" is "The-Big-Short".
+func sameTitle(a, b string) bool {
+	return slices.Equal(titleKey(a), titleKey(b))
+}
+
+func titleKey(title string) []string {
+	title = strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(title))
+	words := strings.FieldsFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	words = slices.DeleteFunc(words, func(word string) bool { return word == "the" || word == "a" || word == "an" })
+	slices.Sort(words)
+	return words
 }

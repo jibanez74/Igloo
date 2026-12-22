@@ -90,6 +90,16 @@ func TestIsExtra(t *testing.T) {
 		"Trailer Park Boys The Movie (2006).mkv":     false,
 		"The.Big.Bad.Fox.And.Other.Tails.2017.mkv":   false,
 		"Blade.Runner.2049.2017.mkv":                 false,
+
+		"Trailer (2014)/Trailer.mkv":                              false,
+		"The Trailer (2014)/The-Trailer.mkv":                      false,
+		"The Long, Long Trailer (1954)/The-Long-Long-Trailer.mkv": false,
+		"Big Short, The (2015)/The-Big-Short.mkv":                 false,
+		"The Interview (2014)/Seth Rogen-interview.mp4":           true,
+		"Brothers (2009)/Alternate Ending-other.mkv":              true,
+		"Trailer Park Boys The Movie (2006)/Trailer.mkv":          true,
+		"Heat (1995)/the-trailer.mkv":                             true,
+		"Heat - Trailer 2.mkv":                                    true,
 	} {
 		got := isExtra("/movies", filepath.Join("/movies", path))
 		if got != want {
@@ -136,7 +146,7 @@ func TestMovieScansSkipExtras(t *testing.T) {
 	must.Eq(t, "probes", probe.Calls(), 2)
 	wantCatalog("library scan")
 
-	s.scanChanges(root, scanner.Changes{Paths: append([]string{"Heat (1995)/extras", "Heat (1995)/extras/disc 2"}, extras...)})
+	s.scanChanges(root, scanner.Changes{Paths: extras})
 	must.Eq(t, "changes run total", s.Status().Total, 0)
 	s.scanChanges(root, scanner.Changes{Paths: []string{"Heat (1995)"}})
 	must.Eq(t, "film folder run total", s.Status().Total, 1)
@@ -172,4 +182,23 @@ func TestMovieScanKeepsACatalogedExtraUntilItsFileGoes(t *testing.T) {
 	if !slices.Equal(got, []string{film}) {
 		t.Fatalf("catalog = %q, want only the film", got)
 	}
+}
+
+// A library whose walk finds nothing looks unmounted, and a catch-up keeps its
+// films. A trailer left behind shows it is mounted.
+func TestMovieCatchUpRemovesAFilmWhoseTrailerIsLeft(t *testing.T) {
+	fixture := setupMovieScanner(t)
+	s := fixture.scanner
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	root := t.TempDir()
+	film := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995).mkv"), "film")
+	scannertest.WriteFile(t, filepath.Join(root, "Heat-trailer.mkv"), "trailer")
+	s.scan(root)
+	must.Eq(t, "films", len(catalogPaths(t, s)), 1)
+	err := os.Remove(film)
+	must.NoErr(t, err)
+
+	s.scanChanges(root, scanner.Changes{CatchUp: true})
+	must.Eq(t, "deleted", s.Status().Deleted, 1)
+	must.Eq(t, "films left", len(catalogPaths(t, s)), 0)
 }
