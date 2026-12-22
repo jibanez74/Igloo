@@ -328,7 +328,7 @@ function VideoPlaybackSession({
 
   const navigateToPlaybackPosition = (
     targetTimeSec: number,
-    options?: { forceReload?: boolean },
+    options?: { forceReload?: boolean; sessionLost?: boolean },
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
     retryPositionRef.current = clampedTargetTime;
@@ -339,7 +339,9 @@ function VideoPlaybackSession({
       pendingAutoPlayOnLoadRef.current = true;
     }
 
-    if (options?.forceReload) {
+    const nextStart = Math.floor(clampedTargetTime);
+    // The stream URL has whole seconds, a chapter link's start may not.
+    if (options?.forceReload || (options?.sessionLost && nextStart === Math.floor(start))) {
       setStreamReloadKey((prev) => prev + 1);
     }
 
@@ -351,7 +353,7 @@ function VideoPlaybackSession({
         audioTrack: resolvedAudioTrack,
         subtitleTrack: resolvedSubtitleTrack,
       }),
-      start: Math.floor(clampedTargetTime),
+      start: nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
     });
@@ -413,9 +415,7 @@ function VideoPlaybackSession({
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec, {
-            forceReload: decision.sessionLost && Math.floor(clampTime(decision.atSec)) === start,
-          });
+          navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up":
           setPlaybackError(decision.message);

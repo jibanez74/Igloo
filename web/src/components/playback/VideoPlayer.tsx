@@ -382,9 +382,10 @@ export default function VideoPlayer({
     },
     seekTargetSec: () => {
       const run = seekRunRef.current;
-      if (run) return run.targetSec;
+      if (run?.held) return run.targetSec;
+      // The element's own time: a newer seek writes it before its event.
       const video = videoRef.current;
-      return video?.seeking ? titleTime(video.currentTime) : null;
+      return video && (run || video.seeking) ? titleTime(video.currentTime) : null;
     },
   }));
 

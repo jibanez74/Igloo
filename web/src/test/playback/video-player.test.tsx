@@ -2165,8 +2165,10 @@ describe("VideoPlayer HLS seek reporting", () => {
     await settleSeeks();
     expect(target()).toBe(1050);
 
-    // A page seek is newer at once, before the element's `seeking` event.
+    // A newer seek counts at once, before the element's `seeking` event.
     seekTo(video, 70);
+    setPlayhead(video, 80, true);
+    expect(target()).toBe(1070);
     seek(1000);
     expect(target()).toBe(1000);
 

@@ -135,6 +135,32 @@ describe("stream window session recovery", () => {
     ]);
   });
 
+  it("counts a rebase that replaces a lost session as its retry", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+    }
+    controller.sessionLost(4_000);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("drops the old window's late loss report once another window is entered", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(4_000);
+    controller.sessionLost(42);
+    move({ windowKey: "movie:1:720p:0:session:4000" });
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(reloads(decisions)).toHaveLength(1);
+  });
+
   it("schedules the next spaced retry after a spaced one has run", () => {
     const { controller, decisions } = openWindow();
 

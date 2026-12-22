@@ -1482,8 +1482,8 @@ describe("movie play route HEVC copy", () => {
     if (onlyRebase) expect(manifestUrls(fetchMock)).toHaveLength(3);
   });
 
-  // The rebase replaces the waiting retry, and changes no URL here.
-  it("reopens a lost session once for a seek to the start its window has", async () => {
+  // The rebase replaces the waiting retry, and changes no stream URL here.
+  it("reopens a lost session once for a seek to its window's start", async () => {
     const { fetchMock, router, video } = await openCopy({
       technical: hevcTechnicalDetails,
       remuxActualStart: 700,

@@ -119,6 +119,11 @@ export function createStreamWindowController() {
     recoveryTimer = null;
   };
 
+  const countRecovery = () => {
+    recoveryAttempts += 1;
+    lastRecoveryAt = Date.now();
+  };
+
   const resetRecovery = () => {
     recoveryAttempts = 0;
     lastRecoveryAt = 0;
@@ -139,6 +144,8 @@ export function createStreamWindowController() {
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
     cancelCapacityRetry();
+    // The old window's keepalive can report the loss after a rebase.
+    cancelRecoveryRetry();
     setView({ waitingForCapacity: false });
   };
 
@@ -212,8 +219,7 @@ export function createStreamWindowController() {
   };
 
   const recover = (atSec: number) => {
-    recoveryAttempts += 1;
-    lastRecoveryAt = Date.now();
+    countRecovery();
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
   };
@@ -283,6 +289,7 @@ export function createStreamWindowController() {
     if (!inputs?.viewer || switchedAway()) return;
     const sessionLost = recoveryTimer !== null;
     cancelRecoveryRetry();
+    if (sessionLost) countRecovery();
     decide({ kind: "rebase", atSec, sessionLost });
   };
 
