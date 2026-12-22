@@ -101,13 +101,16 @@ WHERE wr.id = ?
 LIMIT 1;
 
 -- name: IsWatchRoomMember :one
+-- No row means no such room.
 SELECT
   EXISTS (
     SELECT 1
-    FROM watch_room_members
-    WHERE room_id = ?
-      AND user_id = ?
-  ) AS is_member;
+    FROM watch_room_members AS wrm
+    WHERE wrm.room_id = wr.id
+      AND wrm.user_id = sqlc.arg(user_id)
+  ) AS is_member
+FROM watch_rooms AS wr
+WHERE wr.id = sqlc.arg(room_id);
 
 -- name: DeleteWatchRoom :exec
 DELETE FROM watch_rooms

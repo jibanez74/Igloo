@@ -701,7 +701,8 @@ func (app *Application) watchRoomSocketStillAllowed(r *http.Request, client *wat
 		RoomID: client.roomID,
 		UserID: client.user.ID,
 	})
-	if err != nil {
+	roomGone := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !roomGone {
 		app.Logger.Error("failed to re-check watch room membership", "error", err,
 			"room_id", client.roomID, "user_id", client.user.ID)
 		client.close()
@@ -709,8 +710,7 @@ func (app *Application) watchRoomSocketStillAllowed(r *http.Request, client *wat
 	}
 	if !isMember {
 		eventType := "room_access_revoked"
-		_, err = app.Queries.GetWatchRoomByID(ctx, client.roomID)
-		if errors.Is(err, sql.ErrNoRows) {
+		if roomGone {
 			eventType = "room_deleted"
 		}
 		client.enqueueEvent(watchRoomServerEvent{Type: eventType, RoomID: client.roomID})

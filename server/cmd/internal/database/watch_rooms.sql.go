@@ -400,19 +400,22 @@ const isWatchRoomMember = `-- name: IsWatchRoomMember :one
 SELECT
   EXISTS (
     SELECT 1
-    FROM watch_room_members
-    WHERE room_id = ?
-      AND user_id = ?
+    FROM watch_room_members AS wrm
+    WHERE wrm.room_id = wr.id
+      AND wrm.user_id = ?1
   ) AS is_member
+FROM watch_rooms AS wr
+WHERE wr.id = ?2
 `
 
 type IsWatchRoomMemberParams struct {
-	RoomID int64 `json:"room_id"`
 	UserID int64 `json:"user_id"`
+	RoomID int64 `json:"room_id"`
 }
 
+// No row means no such room.
 func (q *Queries) IsWatchRoomMember(ctx context.Context, arg IsWatchRoomMemberParams) (bool, error) {
-	row := q.queryRow(ctx, q.isWatchRoomMemberStmt, isWatchRoomMember, arg.RoomID, arg.UserID)
+	row := q.queryRow(ctx, q.isWatchRoomMemberStmt, isWatchRoomMember, arg.UserID, arg.RoomID)
 	var is_member bool
 	err := row.Scan(&is_member)
 	return is_member, err

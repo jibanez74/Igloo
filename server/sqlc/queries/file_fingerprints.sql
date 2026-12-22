@@ -24,7 +24,8 @@ ON CONFLICT (movie_id) DO UPDATE SET
 -- name: DeleteMovieRemuxSafetyVerdicts :exec
 DELETE FROM remux_safety_verdicts WHERE movie_id = ?;
 
--- name: GetMovieFileFingerprint :one
-SELECT m.size, f.mtime_ns, f.ctime_ns, f.device, f.inode
-FROM movie_file_fingerprints f JOIN movies m ON m.id = f.movie_id
-WHERE f.movie_id = ?;
+-- name: GetMovieEnrichmentBaseline :one
+SELECT m.id, m.file_path, m.tmdb_id, m.size, f.mtime_ns, f.ctime_ns, f.device, f.inode,
+ EXISTS (SELECT 1 FROM movie_tmdb_retries AS r WHERE r.movie_id = m.id) AS pending_retry
+FROM movies AS m JOIN movie_file_fingerprints AS f ON f.movie_id = m.id
+WHERE m.file_path = ?;

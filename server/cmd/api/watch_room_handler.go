@@ -463,18 +463,12 @@ func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := app.Queries.GetWatchRoomByID(r.Context(), roomID)
-	if err != nil {
-		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for join", internalServerErrorMessage, "room_id", roomID)
-		return
-	}
-
 	isMember, err := app.Queries.IsWatchRoomMember(r.Context(), database.IsWatchRoomMemberParams{
 		RoomID: roomID,
 		UserID: userID,
 	})
 	if err != nil {
-		app.serverError(w, err, "failed to check room membership for join", internalServerErrorMessage,
+		app.lookupFailed(w, err, "room not found", "failed to check room membership for join", internalServerErrorMessage,
 			"room_id", roomID, "user_id", userID)
 		return
 	}

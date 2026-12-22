@@ -500,25 +500,40 @@ func TestCancellationDuringTechnicalTransaction(t *testing.T) {
 }
 
 func TestEnrichmentRechecksPersistedBaseline(t *testing.T) {
-	fixture := setupMovieScanner(t)
-	s := fixture.scanner
-	root := createMovieLibrary(t, 1)
-	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.scan(root)
-	client := &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42}}, detailMovies: map[int]tmdb.TmdbMovie{42: retryMovieFixture(t)}}
-	client.detailHook = func() {
-		_, err := s.tx.DB.Exec("UPDATE movie_file_fingerprints SET inode='replacement'")
-		if err != nil {
-			t.Error(err)
-		}
-	}
-	s.Tmdb = client
-	s.scan(root)
-	if s.Status().Enriched != 0 || s.Status().PendingEnrichment != 1 {
-		t.Fatalf("stale baseline accepted: %+v", s.Status())
-	}
-	if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movies WHERE tmdb_id IS NOT NULL") != 0 {
-		t.Fatal("stale enrichment overwrote catalog")
+	for name, change := range map[string]string{
+		"another file":     "UPDATE movie_file_fingerprints SET inode='replacement'",
+		"no fingerprint":   "DELETE FROM movie_file_fingerprints",
+		"another identity": "UPDATE movies SET tmdb_id=7",
+		"another row": `BEGIN; PRAGMA defer_foreign_keys=ON;
+			UPDATE movies SET id=id+100;
+			UPDATE movie_file_fingerprints SET movie_id=movie_id+100;
+			UPDATE movie_tmdb_retries SET movie_id=movie_id+100;
+			COMMIT`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := setupMovieScanner(t)
+			s := fixture.scanner
+			root := createMovieLibrary(t, 1)
+			s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+			s.scan(root)
+			client := &stubMovieScannerTmdb{searchResults: []tmdb.TmdbMovie{{TmdbID: 42}}, detailMovies: map[int]tmdb.TmdbMovie{42: retryMovieFixture(t)}}
+			changed := false
+			client.detailHook = func() {
+				changed = true
+				_, err := s.tx.DB.Exec(change)
+				if err != nil {
+					t.Error(err)
+				}
+			}
+			s.Tmdb = client
+			s.scan(root)
+			if !changed || s.Status().Enriched != 0 || s.Status().EnrichmentFailed != 0 || s.Status().PendingEnrichment != 1 {
+				t.Fatalf("stale baseline not skipped (changed %t): %+v", changed, s.Status())
+			}
+			if scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movies WHERE tmdb_id=42") != 0 {
+				t.Fatal("stale enrichment overwrote catalog")
+			}
+		})
 	}
 }
 

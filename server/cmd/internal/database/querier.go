@@ -232,8 +232,8 @@ type Querier interface {
 	GetMovieByID(ctx context.Context, id int64) (Movie, error)
 	GetMovieByPath(ctx context.Context, filePath string) (GetMovieByPathRow, error)
 	GetMovieDetails(ctx context.Context, id int64) (GetMovieDetailsRow, error)
+	GetMovieEnrichmentBaseline(ctx context.Context, filePath string) (GetMovieEnrichmentBaselineRow, error)
 	GetMovieExtraVideos(ctx context.Context, movieID int64) ([]GetMovieExtraVideosRow, error)
-	GetMovieFileFingerprint(ctx context.Context, movieID int64) (GetMovieFileFingerprintRow, error)
 	GetMovieForDirectStream(ctx context.Context, id int64) (GetMovieForDirectStreamRow, error)
 	// backdrop_candidates holds up to eight backdrops, newest movie first; the
 	// handler picks one per genre because a single pick here would repeat (the
@@ -451,6 +451,7 @@ type Querier interface {
 	InsertSubtitle(ctx context.Context, arg InsertSubtitleParams) error
 	InsertVideoStream(ctx context.Context, arg InsertVideoStreamParams) error
 	IsMovieLiked(ctx context.Context, arg IsMovieLikedParams) (bool, error)
+	// No row means no such room.
 	IsWatchRoomMember(ctx context.Context, arg IsWatchRoomMemberParams) (bool, error)
 	LikeMovie(ctx context.Context, arg LikeMovieParams) error
 	LikeTrack(ctx context.Context, arg LikeTrackParams) error

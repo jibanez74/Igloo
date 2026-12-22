@@ -121,28 +121,15 @@ func (s *Scanner) persistEnrichment(ctx context.Context, scan *movieScanContext,
 	txScan := scan.clone()
 	attemptedAt := s.Now()
 	err := s.tx.Run(ctx, func(qtx *database.Queries) error {
-		current, err := qtx.GetMovieByPath(ctx, path)
+		current, err := qtx.GetMovieEnrichmentBaseline(ctx, path)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		stale := current.ID != movie.baseline.ID || current.FilePath != movie.baseline.FilePath || current.TmdbID != movie.baseline.TmdbID
-		if stale {
-			return errStaleEnrichment
-		}
-		stored, err := qtx.GetMovieFileFingerprint(ctx, current.ID)
-		if err != nil {
-			return err
-		}
-		baseline := scanner.FileFingerprint{Size: stored.Size, MtimeNS: stored.MtimeNs, CtimeNS: stored.CtimeNs, Device: stored.Device, Inode: stored.Inode}
-		if baseline != movie.baseline.FileFingerprint {
-			return errStaleEnrichment
-		}
-		pending, err := qtx.HasMovieTmdbRetry(ctx, current.ID)
-		if err != nil {
-			return err
-		}
-		clearedMeanwhile := movie.baseline.PendingRetry && !pending
-		if clearedMeanwhile {
+		fingerprint := scanner.FileFingerprint{Size: current.Size, MtimeNS: current.MtimeNs, CtimeNS: current.CtimeNs, Device: current.Device, Inode: current.Inode}
+		stale := current.ID != movie.baseline.ID || current.FilePath != movie.baseline.FilePath || current.TmdbID != movie.baseline.TmdbID ||
+			fingerprint != movie.baseline.FileFingerprint
+		clearedMeanwhile := movie.baseline.PendingRetry && !current.PendingRetry
+		if stale || clearedMeanwhile {
 			return errStaleEnrichment
 		}
 		if movie.tmdbMovie != nil {
