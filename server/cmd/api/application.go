@@ -377,10 +377,11 @@ func (app *Application) initScanners(musicApple music.AppleProvider) {
 		Logger:  app.Logger,
 		Libraries: []watch.Library{
 			{
-				Name:         movieLibrary.directory,
-				Directory:    func() sql.NullString { return app.CurrentSettings().MoviesDir },
-				Extensions:   helpers.ValidVideoExtensions,
-				StartChanges: func(changes scanner.Changes) scanner.StartResult { return app.MovieScanner.StartChanges(changes) },
+				Name:           movieLibrary.directory,
+				Directory:      func() sql.NullString { return app.CurrentSettings().MoviesDir },
+				Extensions:     helpers.ValidVideoExtensions,
+				AllowDirectory: movie.AllowDirectory,
+				StartChanges:   func(changes scanner.Changes) scanner.StartResult { return app.MovieScanner.StartChanges(changes) },
 			},
 			{
 				Name:           showLibrary.directory,

@@ -166,7 +166,13 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 	}
 	onFile := func(file scanner.ScanFile) error {
 		file.Path = filepath.Clean(file.Path)
+		// Before the skip: a trailer left behind still shows the library is
+		// mounted, so a catch-up may remove its film.
 		reconciliation.MarkSeen(file.Path)
+		extra := isExtra(directory, file.Path)
+		if extra {
+			return nil
+		}
 		files = append(files, localFile{file: file})
 		report.status.Total = len(files)
 		if len(files)%scanner.DiscoveryPublishInterval == 0 {
@@ -174,7 +180,8 @@ func (s *Scanner) runMovieScan(directory string, changes *scanner.Changes) {
 		}
 		return nil
 	}
-	err = scanner.WalkRun(ctx, directory, changes, paths, helpers.ValidVideoExtensions, onError, onFile, nil)
+	allowed := func(path string) bool { return AllowDirectory(directory, path) }
+	err = scanner.WalkRun(ctx, directory, changes, paths, helpers.ValidVideoExtensions, onError, onFile, allowed)
 	if err != nil {
 		fail(err, scanner.ReasonDiscoveryInterrupted)
 		return
