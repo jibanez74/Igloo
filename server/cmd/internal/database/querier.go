@@ -293,7 +293,6 @@ type Querier interface {
 	// artwork: album covers of the first 24 tracks in playlist order, taken before
 	// covers are looked at; the handler keeps the first four distinct.
 	GetPlaylistTrackSummary(ctx context.Context, playlistID int64) (GetPlaylistTrackSummaryRow, error)
-	// A reorder that leaves tracks out can tie positions; id keeps pages stable.
 	GetPlaylistTracksInfinite(ctx context.Context, arg GetPlaylistTracksInfiniteParams) ([]GetPlaylistTracksInfiniteRow, error)
 	// One seek per authorization decision; collaborator_can_edit is NULL when the
 	// user is not a collaborator.
@@ -641,6 +640,7 @@ type Querier interface {
 	SetShowEpisodeStillArtwork(ctx context.Context, arg SetShowEpisodeStillArtworkParams) (int64, error)
 	SetShowPosterArtwork(ctx context.Context, arg SetShowPosterArtworkParams) (int64, error)
 	SetShowSeasonPosterArtwork(ctx context.Context, arg SetShowSeasonPosterArtworkParams) (int64, error)
+	ShiftPlaylistTrackPositions(ctx context.Context, arg ShiftPlaylistTrackPositionsParams) error
 	ShowEpisodeExists(ctx context.Context, id int64) (bool, error)
 	TrackExists(ctx context.Context, id int64) (bool, error)
 	UnlikeMovie(ctx context.Context, arg UnlikeMovieParams) (int64, error)

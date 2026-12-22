@@ -57,26 +57,65 @@ func TestReorderPlaylistTracks_AppliesTheRequestedOrderForEditors(t *testing.T) 
 	}
 }
 
-// A reorder that leaves tracks out ties their positions with listed ones; the
-// listing breaks those ties by the order the tracks were added.
-func TestReorderPlaylistTracks_PartialListKeepsTiesInAddedOrder(t *testing.T) {
+// A drag in a list the server has since added to sends only the tracks it knew.
+func TestReorderPlaylistTracks_TracksLeftOutFollowTheListedOnes(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
-	musicianID := createTestMusician(t, app, "Tie Artist")
-	albumID := createTestAlbum(t, app, "Tie Album", "Tie Artist")
-	second := createTestTrack(t, app, "Tie Two", "/music/tie-2.flac", albumID, musicianID)
-	third := createTestTrack(t, app, "Tie Three", "/music/tie-3.flac", albumID, musicianID)
+	musicianID := createTestMusician(t, app, "Partial Artist")
+	albumID := createTestAlbum(t, app, "Partial Album", "Partial Artist")
 	playlistPath := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10)
-
+	tracks := []int64{fixtures.trackID}
+	for i := 2; i <= 5; i++ {
+		tracks = append(tracks, createTestTrack(t, app, fmt.Sprintf("Partial %d", i), fmt.Sprintf("/music/partial-%d.flac", i), albumID, musicianID))
+	}
+	first, second, third, fourth, fifth := tracks[0], tracks[1], tracks[2], tracks[3], tracks[4]
 	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/tracks",
-		fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, fixtures.trackID, second, third))
+		fmt.Sprintf(`{"track_ids":[%d,%d,%d,%d,%d]}`, first, second, third, fourth, fifth))
 	must.Status(t, w, http.StatusOK)
 
-	// third moves to position 0, which the first track still holds.
-	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath+"/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d]}`, third))
+	const unknownID = 987654
+	steps := []struct{ listed, want []int64 }{
+		{[]int64{third}, []int64{third, first, second, fourth, fifth}},
+		{[]int64{fifth, first}, []int64{fifth, first, third, second, fourth}},
+		{[]int64{fourth, unknownID, second}, []int64{fourth, second, fifth, first, third}},
+	}
+	for _, step := range steps {
+		body, err := json.Marshal(ReorderTracksRequest{TrackIds: step.listed})
+		must.NoErr(t, err)
+		w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath+"/tracks/reorder", string(body))
+		must.Status(t, w, http.StatusOK)
+		got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID)
+		if !slices.Equal(got, step.want) {
+			t.Fatalf("order after listing %v = %v, want %v", step.listed, got, step.want)
+		}
+	}
+}
+
+func TestReorderPlaylistTracks_RejectsARepeatedTrack(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+	musicianID := createTestMusician(t, app, "Repeat Artist")
+	albumID := createTestAlbum(t, app, "Repeat Album", "Repeat Artist")
+	second := createTestTrack(t, app, "Repeat Two", "/music/repeat-2.flac", albumID, musicianID)
+	playlistPath := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10)
+	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/tracks",
+		fmt.Sprintf(`{"track_ids":[%d,%d]}`, fixtures.trackID, second))
 	must.Status(t, w, http.StatusOK)
-	want := []int64{fixtures.trackID, third, second}
-	if got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID); !slices.Equal(got, want) {
-		t.Fatalf("order = %v, want %v", got, want)
+
+	repeated := fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, second, fixtures.trackID, second)
+	var body any
+	err := json.Unmarshal([]byte(repeated), &body)
+	must.NoErr(t, err)
+	document, _ := loadOpenAPIContract(t)
+	err = document.Components.Schemas["ReorderTracksRequest"].Value.VisitJSON(body)
+	if err == nil {
+		t.Fatal("the contract accepts a repeated id")
+	}
+
+	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath+"/tracks/reorder", repeated)
+	must.Status(t, w, http.StatusBadRequest)
+	got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID)
+	if !slices.Equal(got, []int64{fixtures.trackID, second}) {
+		t.Fatalf("order after a refused reorder = %v, want it unchanged", got)
 	}
 }

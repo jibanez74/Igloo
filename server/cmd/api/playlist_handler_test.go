@@ -761,10 +761,20 @@ func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPost, moviePath+"/movies", fmt.Sprintf(`{"movie_ids":[%d]}`, fixtures.movieID))
 	must.Status(t, w, http.StatusOK)
 
-	_, err := app.DB.Exec(`CREATE TRIGGER fail_position BEFORE UPDATE OF position ON playlist_tracks BEGIN SELECT RAISE(ABORT, 'position update failed'); END`)
+	storedPositions := func() string {
+		var positions string
+		err := app.DB.QueryRow(`SELECT group_concat(track_id || ':' || position) FROM (SELECT track_id, position FROM playlist_tracks WHERE playlist_id = ? ORDER BY id)`, fixtures.trackPlaylist.ID).Scan(&positions)
+		must.NoErr(t, err)
+		return positions
+	}
+	positions := storedPositions()
+
+	// Position 1 is the second track placed, after the shift and the first.
+	_, err := app.DB.Exec(`CREATE TRIGGER fail_position BEFORE UPDATE OF position ON playlist_tracks WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT, 'position update failed'); END`)
 	must.NoErr(t, err)
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, trackPath+"/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d,%d]}`, second, fixtures.trackID))
 	must.Status(t, w, http.StatusInternalServerError)
+	must.Eq(t, "stored positions", storedPositions(), positions)
 
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_timestamp BEFORE UPDATE OF updated_at ON playlists BEGIN SELECT RAISE(ABORT, 'timestamp update failed'); END`)
 	must.NoErr(t, err)

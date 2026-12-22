@@ -1317,6 +1317,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.setShowSeasonPosterArtworkStmt, err = db.PrepareContext(ctx, setShowSeasonPosterArtwork); err != nil {
 		return nil, fmt.Errorf("error preparing query SetShowSeasonPosterArtwork: %w", err)
 	}
+	if q.shiftPlaylistTrackPositionsStmt, err = db.PrepareContext(ctx, shiftPlaylistTrackPositions); err != nil {
+		return nil, fmt.Errorf("error preparing query ShiftPlaylistTrackPositions: %w", err)
+	}
 	if q.showEpisodeExistsStmt, err = db.PrepareContext(ctx, showEpisodeExists); err != nil {
 		return nil, fmt.Errorf("error preparing query ShowEpisodeExists: %w", err)
 	}
@@ -3621,6 +3624,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing setShowSeasonPosterArtworkStmt: %w", cerr)
 		}
 	}
+	if q.shiftPlaylistTrackPositionsStmt != nil {
+		if cerr := q.shiftPlaylistTrackPositionsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing shiftPlaylistTrackPositionsStmt: %w", cerr)
+		}
+	}
 	if q.showEpisodeExistsStmt != nil {
 		if cerr := q.showEpisodeExistsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing showEpisodeExistsStmt: %w", cerr)
@@ -4331,6 +4339,7 @@ type Queries struct {
 	setShowEpisodeStillArtworkStmt                 *sql.Stmt
 	setShowPosterArtworkStmt                       *sql.Stmt
 	setShowSeasonPosterArtworkStmt                 *sql.Stmt
+	shiftPlaylistTrackPositionsStmt                *sql.Stmt
 	showEpisodeExistsStmt                          *sql.Stmt
 	trackExistsStmt                                *sql.Stmt
 	unlikeMovieStmt                                *sql.Stmt
@@ -4816,6 +4825,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		setShowEpisodeStillArtworkStmt:                 q.setShowEpisodeStillArtworkStmt,
 		setShowPosterArtworkStmt:                       q.setShowPosterArtworkStmt,
 		setShowSeasonPosterArtworkStmt:                 q.setShowSeasonPosterArtworkStmt,
+		shiftPlaylistTrackPositionsStmt:                q.shiftPlaylistTrackPositionsStmt,
 		showEpisodeExistsStmt:                          q.showEpisodeExistsStmt,
 		trackExistsStmt:                                q.trackExistsStmt,
 		unlikeMovieStmt:                                q.unlikeMovieStmt,
