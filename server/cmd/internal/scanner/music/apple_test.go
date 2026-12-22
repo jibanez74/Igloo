@@ -1070,3 +1070,22 @@ func TestShutdownDuringAppleLookup(t *testing.T) {
 		t.Fatal("a cancelled lookup recorded Apple outcomes")
 	}
 }
+
+// The pass may have merged a touched album away before it panicked, so the
+// touched albums no longer say what the worker has to read.
+func TestAppleLookupPanicInAChangesRunResumesTheWorkerWithEveryAlbum(t *testing.T) {
+	dir := t.TempDir()
+	apple := &appleStub{onLookup: func() { panic("lookup exploded") }}
+	s, _, probe := setupAppleScanner(t, apple)
+	writePurchase(t, probe, filepath.Join(dir, "01.m4a"), itunes.CatalogIDs{Track: 101, Album: 11}, cryPrettyTags("Cry Pretty", "1/13"))
+	requests := recordLookups(t, s)
+
+	s.scanChanges(dir, scanner.Changes{Paths: []string{"01.m4a"}})
+
+	must.Eq(t, "state", s.Status().State, scanner.StateFailed)
+	must.Eq(t, "Apple lookups", len(apple.lookups), 1)
+	got := requests()
+	if len(got) != 1 || !got[0].full {
+		t.Fatalf("lookups = %+v, want one full pass", got)
+	}
+}

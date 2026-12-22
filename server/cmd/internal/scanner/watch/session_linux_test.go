@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -820,13 +821,112 @@ func TestLayoutCheckPausesWhileAnEarlierProbeStillHangs(t *testing.T) {
 	}
 }
 
+// A panic on the session goroutine ends the session as turning the watcher off
+// would; the next Sync, at a settings save, starts a new one.
+func TestWatcherSessionThatPanicsStopsUntilTheNextSync(t *testing.T) {
+	fixture := newWatcherFixture(t, nil)
+	logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
+	fixture.watcher.open = func(*sync.WaitGroup) (notifier, error) { panic("open exploded") }
+	fixture.watcher.Sync(true)
+	scannertest.WaitForSignal(t, fixture.watcher.session.done, 5*time.Second, "the session to end")
+	if running(fixture.watcher) {
+		t.Fatal("a session that panicked still counts as running")
+	}
+	must.Eq(t, "logged panics", logs.ErrorCount("library watcher panicked"), 1)
+
+	fixture.watcher.open = newNotifier
+	fixture.watcher.Sync(true)
+	catchUp := fixture.scanner.next(t)
+	if !catchUp.CatchUp || !running(fixture.watcher) {
+		t.Fatalf("Sync after a panic: running=%t first run %+v", running(fixture.watcher), catchUp)
+	}
+}
+
+// A setup walk that panics takes its library offline instead of leaving it
+// arming, and the session goes on.
+func TestWatcherSetupThatPanicsTakesTheLibraryOffline(t *testing.T) {
+	fixture := newWatcherFixture(t, nil)
+	logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
+	fixture.watcher.mountPoints = func() ([]string, error) { panic("mount table exploded") }
+	fixture.watcher.Sync(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for !logs.WarnMentions("library watcher paused the library; nothing is removed until it is back", errSetUpPanicked.Error()) {
+		if time.Now().After(deadline) {
+			t.Fatal("the library never went offline")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Offline libraries are rechecked, so the setup may have panicked again.
+	if logs.ErrorCount("library watcher setup of movies panicked") == 0 || !running(fixture.watcher) {
+		t.Fatal("a setup panic stopped the session")
+	}
+	fixture.watcher.Sync(false)
+	if logs.ErrorCount("library watcher panicked") != 0 {
+		t.Fatal("the session itself panicked")
+	}
+}
+
+// The setup's watches made before a panic come back with it, so the session
+// releases them with the failed setup's.
+func TestSetUpThatPanicsReturnsTheWatchesItMade(t *testing.T) {
+	root := t.TempDir()
+	scannertest.WriteFile(t, filepath.Join(root, "A (2000)", "a.mkv"), "a")
+	allow := func(root, path string) bool { panic("allow exploded") }
+	_, watches, err := guardedSetUp(newScriptedNotifier(), &scannertest.Logger{}, "movies", root, allow, map[string]bool{"mkv": true}, func() ([]string, error) { return nil, nil })
+	if !errors.Is(err, errSetUpPanicked) || len(watches) != 1 || watches[0].path != root {
+		t.Fatalf("err=%v watches=%+v, want the panic and the root's watch", err, watches)
+	}
+}
+
+// A poller that panics pauses its library, which the next settings save arms
+// again; a library that kept counting as polled would never be re-armed.
+func TestWatcherPollerThatPanicsPausesTheLibraryUntilTheNextSync(t *testing.T) {
+	fixture := newWatcherFixture(t, nil)
+	logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
+	fixture.watcher.open = func(*sync.WaitGroup) (notifier, error) { return nil, errNotifierUnsupported }
+	var calls atomic.Int32
+	fixture.watcher.mountPoints = func() ([]string, error) {
+		first := calls.Add(1) == 1
+		if first {
+			panic("mount table exploded")
+		}
+		return nil, nil
+	}
+	fixture.watcher.Sync(true)
+	deadline := time.Now().Add(5 * time.Second)
+	for !logs.WarnMentions("library watcher paused the library; nothing is removed until it is back", "movies") {
+		if time.Now().After(deadline) {
+			t.Fatal("the library was never paused")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	must.Eq(t, "logged poller panics", logs.ErrorCount("library watcher poll of movies panicked"), 1)
+
+	fixture.watcher.Sync(true)
+	if !fixture.scanner.next(t).CatchUp {
+		t.Fatal("the settings save did not arm the library again")
+	}
+}
+
+func TestBoundedCheckThatPanicsFreesTheLibrary(t *testing.T) {
+	var busy atomic.Bool
+	logs := &scannertest.Logger{}
+	started := time.Now()
+	_, answered := bounded(context.Background(), logs, &busy, time.Minute, func() int { panic("check exploded") })
+	elapsed := time.Since(started)
+	if answered || busy.Load() || elapsed > 5*time.Second {
+		t.Fatalf("answered=%t busy=%t after %s, want no answer at once and the library free", answered, busy.Load(), elapsed)
+	}
+	must.Eq(t, "logged panics", logs.ErrorCount("library watcher check panicked"), 1)
+}
+
 func TestBoundedIsFreeAgainOnceItReturns(t *testing.T) {
 	var busy atomic.Bool
 	// A caller that acts on the answer, such as checkLayout re-arming the
 	// library, runs the next bounded check at once; it must not find the
 	// answered check still marked busy.
 	for range 10000 {
-		_, answered := bounded(context.Background(), &busy, time.Second, func() int { return 1 })
+		_, answered := bounded(context.Background(), &scannertest.Logger{}, &busy, time.Second, func() int { return 1 })
 		if !answered {
 			t.Fatal("a check that answered reported no answer")
 		}

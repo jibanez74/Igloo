@@ -44,7 +44,7 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	}()
 	report := newScanReport(s.Status())
 	ctx := s.ScanContext
-	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
+	stopProgressLog := scanner.StartProgressLog(s.Logger, scanner.ProgressLogInterval, func() {
 		status := s.Status()
 		s.Logger.Info("music scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
 	})
@@ -64,6 +64,13 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("music scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "matched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "unmatched", report.status.EnrichmentUnmatched, "tracks_linked", report.tracksLinked())
 	}()
+	// Runs first, so the finalizer above publishes the run as failed.
+	defer scanner.RecoverPanic(s.Logger, "music scan", func() {
+		// The scope may name albums a merge deleted: resume with every album.
+		scanned = nil
+		report.status.State = scanner.StateFailed
+		report.Issue("", report.status.Phase, scanner.ReasonInternalError)
+	})
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {

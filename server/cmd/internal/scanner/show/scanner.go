@@ -84,7 +84,7 @@ func New(deps Dependencies) *Scanner {
 	}
 	return &Scanner{
 		Dependencies: deps,
-		launcher:     scanner.Launcher{Wait: deps.Wait, Finished: deps.ScanFinished},
+		launcher:     scanner.Launcher{Wait: deps.Wait, Logger: deps.Logger, Finished: deps.ScanFinished},
 		tx:           scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
 		mountPoints:  scanner.MountPoints,
 	}
@@ -101,7 +101,7 @@ func (s *Scanner) StartChanges(changes scanner.Changes) scanner.StartResult {
 func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 	report := newScanReport(s.Status())
 	ctx := s.ScanContext
-	stopProgressLog := scanner.StartProgressLog(scanner.ProgressLogInterval, func() {
+	stopProgressLog := scanner.StartProgressLog(s.Logger, scanner.ProgressLogInterval, func() {
 		status := s.Status()
 		s.Logger.Info("show scan progress", "run", status.RunID, "phase", status.Phase, "processed", status.Processed, "total", status.Total, "enriched", status.Enriched)
 	})
@@ -120,6 +120,11 @@ func (s *Scanner) runShowScan(directory string, changes *scanner.Changes) {
 		now := *report.status.FinishedAt
 		s.Logger.Info("show scan finished", "run", report.status.RunID, "state", report.status.State, "elapsed", now.Sub(*report.status.StartedAt), "processed", report.status.Processed, "total", report.status.Total, "imported", report.status.Imported, "updated", report.status.Updated, "unchanged", report.status.Unchanged, "failed", report.status.Failed, "deferred", report.status.Deferred, "deleted", report.status.Deleted, "episodes", report.status.Episodes, "enriched", report.status.Enriched, "enrichment_failed", report.status.EnrichmentFailed, "enrichment_unmatched", report.status.EnrichmentUnmatched, "pending_enrichment", report.status.PendingEnrichment)
 	}()
+	// Runs first, so the finalizer above publishes the run as failed.
+	defer scanner.RecoverPanic(s.Logger, "show scan", func() {
+		report.status.State = scanner.StateFailed
+		report.Issue("", report.status.Phase, scanner.ReasonInternalError)
+	})
 	fail := func(err error, reason string) {
 		contextErr := ctx.Err()
 		if contextErr != nil {

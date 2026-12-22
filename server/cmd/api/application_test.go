@@ -85,6 +85,37 @@ func TestPlannerStatsRefreshRequestedWhileRunningRunsOnceMore(t *testing.T) {
 	}
 }
 
+// Every scan starts a refresh, so a panic in one must neither stop the server
+// nor keep the next scan's refresh from running.
+func TestPlannerStatsRefreshPanicLeavesTheNextOneFree(t *testing.T) {
+	var logs bytes.Buffer
+	app := &Application{
+		Wait:        &sync.WaitGroup{},
+		ScanContext: t.Context(),
+		Logger:      slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	var runs int
+	app.plannerStatsRefresh = func(context.Context) error {
+		runs++
+		if runs == 1 {
+			panic("refresh exploded")
+		}
+		return nil
+	}
+
+	app.requestPlannerStatsRefresh()
+	app.Wait.Wait()
+	if !strings.Contains(logs.String(), "refresh exploded") {
+		t.Errorf("want the panic logged, got: %s", logs.String())
+	}
+	app.requestPlannerStatsRefresh()
+	app.Wait.Wait()
+
+	if runs != 2 {
+		t.Errorf("refresh runs = %d, want 2", runs)
+	}
+}
+
 // Shutdown cancels ScanContext, which interrupts a refresh: that is not an
 // error worth logging, and it must not loop on a pending rerun.
 func TestPlannerStatsRefreshCanceledAtShutdownIsQuiet(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
@@ -315,4 +316,17 @@ func (p *blockingProbe) GetAudioMetadata(ctx context.Context, path string) (*ffp
 	p.once.Do(func() { close(p.running) })
 	<-p.release
 	return p.probe.GetAudioMetadata(ctx, path)
+}
+
+// A pass that panics is logged and returns nothing, as a failed pass does, so
+// the worker goes idle instead of stopping the server.
+func TestLookupPassThatPanicsReturnsNothing(t *testing.T) {
+	s := setupMusicScanner(t)
+	s.StaticDir = func() string { panic("static dir exploded") }
+	rest := s.runLookups(context.Background(), lookupRequest{full: true})
+	if !rest.empty() {
+		t.Fatalf("a pass that panicked left %+v", rest)
+	}
+	logs := s.Logger.(*scannertest.Logger)
+	must.Eq(t, "logged panics", logs.ErrorCount("music lookups panicked"), 1)
 }

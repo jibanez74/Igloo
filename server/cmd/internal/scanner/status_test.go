@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"igloo/cmd/internal/scanner/scannertest"
 )
 
 // Every issue is keyed by phase and path, so two failing entries stay two
@@ -217,7 +219,7 @@ func TestFinishResolvesTerminalState(t *testing.T) {
 func TestStartProgressLogStopsAndWaits(t *testing.T) {
 	var calls atomic.Int32
 	fired := make(chan struct{}, 1)
-	stop := StartProgressLog(time.Millisecond, func() {
+	stop := StartProgressLog(&scannertest.Logger{}, time.Millisecond, func() {
 		calls.Add(1)
 		select {
 		case fired <- struct{}{}:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
 	"igloo/cmd/internal/scanner/scannertest"
+	"igloo/cmd/internal/tmdb"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -50,6 +52,43 @@ func TestStartStatusesAndGuardRelease(t *testing.T) {
 	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
 	restarted := testScanner.scanner.Start()
 	must.Eq(t, "Start after scan completion", restarted.Status, scanner.StartStarted)
+	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
+}
+
+// A panic in a worker reaches the scan goroutine, which reports the run failed
+// and frees the launcher instead of stopping the server.
+func TestScanThatPanicsFailsAndFreesTheLauncher(t *testing.T) {
+	testScanner := setupMovieScanner(t)
+	s := testScanner.scanner
+	root := createMovieLibrary(t, 3)
+	testScanner.moviesDir = sql.NullString{String: root, Valid: true}
+	wait := &sync.WaitGroup{}
+	s.launcher.Wait = wait
+	logs := &scannertest.Logger{}
+	s.Logger, s.launcher.Logger = logs, logs
+	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Tmdb = &stubMovieScannerTmdb{searchHook: func(context.Context, string, int) ([]tmdb.TmdbMovie, error) {
+		panic("search exploded")
+	}}
+
+	started := s.Start()
+	must.Eq(t, "Start status", started.Status, scanner.StartStarted)
+	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
+
+	status := s.Status()
+	failed := status.State == scanner.StateFailed && status.Imported == 3 && status.FinishedAt != nil
+	if !failed {
+		t.Fatalf("status after a panicking run = %+v, want failed after importing 3", status)
+	}
+	reported := slices.ContainsFunc(status.Issues, func(issue scanner.Issue) bool { return issue.Reason == scanner.ReasonInternalError })
+	if !reported {
+		t.Errorf("issues = %+v, want the internal error", status.Issues)
+	}
+	must.Eq(t, "logged panics", logs.ErrorCount("movie scan panicked"), 1)
+
+	s.Tmdb = nil
+	restarted := s.Start()
+	must.Eq(t, "Start after a panicking run", restarted.Status, scanner.StartStarted)
 	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
 }
 

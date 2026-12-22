@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"fmt"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/logger"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 )
@@ -82,7 +84,8 @@ type StartResult struct {
 // Launcher admits one scan goroutine at a time. Library scans and watcher
 // runs share it so they never overlap and scan state keeps a single owner.
 type Launcher struct {
-	Wait *sync.WaitGroup
+	Wait   *sync.WaitGroup
+	Logger logger.LoggerInterface
 	// Finished runs after every run, before a queued scan starts; scoped marks
 	// a watcher run.
 	Finished func(scoped bool)
@@ -129,7 +132,12 @@ func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begi
 		return result
 	}
 	l.running, l.changes = true, scoped
-	l.launch(request, configured.String)
+	// A begin that panicked started nothing; as refused, the watcher keeps
+	// its changes and retries them.
+	launched := l.launch(request, configured.String)
+	if !launched {
+		result.Status = StartAlreadyRunning
+	}
 	return result
 }
 
@@ -150,16 +158,49 @@ func (l *Launcher) queue(request *launchRequest) {
 	}
 }
 
-func (l *Launcher) launch(request *launchRequest, directory string) {
-	request.begin(request.changes.Scope())
+// Runs with l.mu held. A begin that panics starts nothing, frees the launcher
+// and returns false.
+func (l *Launcher) launch(request *launchRequest, directory string) bool {
+	began := false
+	l.guard(func() {
+		request.begin(request.changes.Scope())
+		began = true
+	})
+	if !began {
+		l.running, l.changes = false, false
+		return false
+	}
 	scoped := request.changes.Scoped()
 	l.Wait.Go(func() {
-		request.run(directory, request.changes)
+		defer l.finish()
+		l.guard(func() { request.run(directory, request.changes) })
 		if l.Finished != nil {
-			l.Finished(scoped)
+			l.guard(func() { l.Finished(scoped) })
 		}
-		l.finish()
 	})
+	return true
+}
+
+// A run recovers its own panics and reports itself failed; guard catches the
+// rest, so Finished still runs and the launcher is never left running.
+func (l *Launcher) guard(work func()) {
+	defer RecoverPanic(l.Logger, "library scan", nil)
+	work()
+}
+
+// RecoverPanic, deferred at the top of a goroutine that runs scan work, keeps a
+// scanner bug from stopping the server: it logs the panic with its stack and
+// then runs onPanic. Locks and transactions released by defers further down
+// have already been released.
+func RecoverPanic(log logger.LoggerInterface, work string, onPanic func()) {
+	value := recover()
+	if value == nil {
+		return
+	}
+	log.Error(work+" panicked", "panic", value, "stack", string(debug.Stack()))
+	if onPanic != nil {
+		onPanic()
+	}
 }
 
 // finish reads the directory outside the lock: reading settings must never
@@ -176,7 +217,9 @@ func (l *Launcher) finish() {
 		return
 	}
 	l.mu.Unlock()
-	configured := next.directory()
+	// A panic reads as no directory, which frees the launcher.
+	var configured sql.NullString
+	l.guard(func() { configured = next.directory() })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	unset := !configured.Valid || configured.String == ""

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -240,6 +241,30 @@ func TestRequest_RunsOnePassForTheRequestsMadeDuringAPass(t *testing.T) {
 	passes := h.passScopes()["full"]
 	if passes != 2 {
 		t.Fatalf("ran %d passes, want the first and one for the requests made during it", passes)
+	}
+}
+
+// A pass that panics is logged instead of stopping the server and makes the
+// next pass full, as failed writes do: a pass of changes would not notice a
+// copy lost meanwhile.
+func TestRequest_APassThatPanicsMakesTheNextPassFull(t *testing.T) {
+	h := newHarness(t)
+	h.addMovie(1, 603, "The Matrix", "/matrix-poster.jpg", "")
+	h.pass()
+	poster := "movies/603/the_matrix_poster.png"
+	err := os.Remove(filepath.Join(h.static, poster))
+	must.NoErr(t, err, "remove the copy")
+
+	h.syncer.staticDir = func() string { panic("static dir exploded") }
+	h.syncer.RequestChanges()
+	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the pass that panics")
+	must.Eq(t, "logged panics", h.logger.ErrorCount("artwork pass panicked"), 1)
+
+	h.syncer.staticDir = func() string { return h.static }
+	h.syncer.RequestChanges()
+	scannertest.WaitForGroup(t, h.syncer.wait, 5*time.Second, "the next pass")
+	if !h.exists(poster) {
+		t.Fatal("the pass after the panic was not full")
 	}
 }
 

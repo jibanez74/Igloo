@@ -13,10 +13,13 @@ import (
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/logger"
 	"igloo/cmd/internal/scanner"
 )
 
 var errNetworkMount = errors.New("network or FUSE mount inside the library")
+
+var errSetUpPanicked = errors.New("watching the library panicked")
 
 type backendMode uint8
 
@@ -88,14 +91,19 @@ func resolveRoot(root string) (string, error) {
 // bounded runs check off the session goroutine and waits at most timeout: a
 // stat on a hard-mounted share whose server is down never returns. busy keeps
 // one check per library; while it hangs, later calls give up at once. Not in
-// the shutdown wait group.
-func bounded[T any](ctx context.Context, busy *atomic.Bool, timeout time.Duration, check func() T) (T, bool) {
+// the shutdown wait group. A check that panics frees the library and answers
+// at once that it got no answer.
+func bounded[T any](ctx context.Context, log logger.LoggerInterface, busy *atomic.Bool, timeout time.Duration, check func() T) (T, bool) {
 	var zero T
 	if !busy.CompareAndSwap(false, true) {
 		return zero, false
 	}
 	done := make(chan T, 1)
 	go func() {
+		defer scanner.RecoverPanic(log, "library watcher check", func() {
+			busy.Store(false)
+			close(done)
+		})
 		result := check()
 		// Free the library before answering: a caller acting on the answer may
 		// run the next bounded check at once.
@@ -105,8 +113,8 @@ func bounded[T any](ctx context.Context, busy *atomic.Bool, timeout time.Duratio
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case result := <-done:
-		return result, true
+	case result, answered := <-done:
+		return result, answered
 	case <-timer.C:
 	case <-ctx.Done():
 	}
@@ -172,6 +180,9 @@ func startSession(deps Dependencies, t timing, polling pollTiming, open func(*sy
 	}
 	deps.Wait.Go(func() {
 		defer close(s.done)
+		// A panic ends the session as Sync(false) would; the next Sync(true), at
+		// the next settings save or restart, opens a new one.
+		defer scanner.RecoverPanic(deps.Logger, "library watcher", s.cancel)
 		s.run()
 	})
 	return s
@@ -301,7 +312,7 @@ func (s *session) arm(lib *library) {
 	}
 	lib.mode = modeInotify
 	root := lib.root
-	probe, answered := bounded(s.ctx, &lib.probing, s.timing.probe, func() rootProbe { return probeRoot(s.resolve, root) })
+	probe, answered := bounded(s.ctx, s.deps.Logger, &lib.probing, s.timing.probe, func() rootProbe { return probeRoot(s.resolve, root) })
 	if !answered {
 		s.notAnswered(lib)
 		return
@@ -351,7 +362,8 @@ func (s *session) rearmChanged() {
 
 func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	var files []string
-	watches, err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts)
+	var watches []setupWatch
+	err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
 	s.register(lib, watches)
 	return files, err
 }
@@ -448,7 +460,7 @@ func (s *session) checkLayout(lib *library) {
 	recorded.mounts = maps.Clone(recorded.mounts)
 	root, resolved := lib.root, lib.resolved
 	type layoutState struct{ present, changed bool }
-	state, answered := bounded(s.ctx, &lib.probing, s.timing.probe, func() layoutState {
+	state, answered := bounded(s.ctx, s.deps.Logger, &lib.probing, s.timing.probe, func() layoutState {
 		current, err := s.resolve(root)
 		if err != nil {
 			return layoutState{}
@@ -493,8 +505,19 @@ func (s *session) startPoll(lib *library) {
 	}
 	lib.poller = p
 	// Not in the shutdown wait group: a stat on a dead hard-mounted share can
-	// block forever and shutdown must not wait on it.
-	go p.run(ctx, s.polls)
+	// block forever and shutdown must not wait on it. A panic pauses the
+	// library: a polled library schedules no recheck of its own, so the next
+	// settings save arms it again.
+	log, polls, name, generation := s.deps.Logger, s.polls, lib.Name, lib.generation
+	go func() {
+		defer scanner.RecoverPanic(log, "library watcher poll of "+name, func() {
+			select {
+			case polls <- pollReport{library: lib, generation: generation, offline: true}:
+			case <-ctx.Done():
+			}
+		})
+		p.run(ctx, polls)
+	}()
 }
 
 func (s *session) handlePoll(report pollReport) {
@@ -742,7 +765,7 @@ func (s *session) retargeted(lib *library) bool {
 		return false
 	}
 	root, resolved := lib.root, lib.resolved
-	probe, answered := bounded(s.ctx, &lib.probing, s.timing.probe, func() rootProbe {
+	probe, answered := bounded(s.ctx, s.deps.Logger, &lib.probing, s.timing.probe, func() rootProbe {
 		current, err := s.resolve(root)
 		return rootProbe{resolved: current, err: err}
 	})

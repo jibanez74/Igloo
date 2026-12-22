@@ -25,6 +25,9 @@ import (
 // A pass of changes keeps copies only in the folders of images that still
 // return their source; removal covers every folder.
 func (s *Syncer) pass(ctx context.Context, full bool) {
+	// A pass that stops partway may leave a column a pass of changes never
+	// lists, as failed writes do, so the next pass is full.
+	defer scanner.RecoverPanic(s.logger, "artwork pass", func() { s.lastFullPass = time.Time{} })
 	staticDir := s.staticDir()
 	enabled := s.enabled()
 	if enabled {
