@@ -1,0 +1,123 @@
+package movie
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/scanner"
+	"igloo/cmd/internal/scanner/scannertest"
+)
+
+func TestAllowDirectorySkipsExtrasFolders(t *testing.T) {
+	for path, want := range map[string]bool{
+		"extras":                             false,
+		"Trailers":                           false,
+		"Inception/Extras":                   false,
+		"comedy/Inception/Sample":            false,
+		"Heat (1995)/Behind The Scenes":      false,
+		"Heat (1995)/behind.the.scenes":      false,
+		"Heat (1995)/Deleted-Scenes":         false,
+		"Heat (1995)/Featurettes":            false,
+		"Heat (1995)/Shorts":                 false,
+		"Heat (1995) {tmdb-949}/Other":       false,
+		"Heat (1995)/Interviews":             false,
+		"Heat (1995)":                        true,
+		"Heat (1995)/Disc 1":                 true,
+		"shorts":                             true,
+		"pixar/Shorts":                       true,
+		"other":                              true,
+		"Extras (2005)":                      true,
+		"The Interview (2014)":               true,
+		"Trailer Park Boys The Movie (2006)": true,
+	} {
+		got := AllowDirectory("/movies", filepath.Join("/movies", path))
+		if got != want {
+			t.Errorf("AllowDirectory(%q) = %v, want %v", path, got, want)
+		}
+	}
+	// The library's own folder is not a film's, whatever it is called.
+	if !AllowDirectory("/media/Films (2020)", "/media/Films (2020)/shorts") {
+		t.Error("a folder of the library itself was read as a film's extras")
+	}
+}
+
+func TestIsExtra(t *testing.T) {
+	for name, want := range map[string]bool{
+		"trailer.mkv":                                true,
+		"Sample.mkv":                                 true,
+		"trailer2.mp4":                               true,
+		"Heat-trailer.mkv":                           true,
+		"Heat - Trailer.mkv":                         true,
+		"Heat (1995)-trailer1.mkv":                   true,
+		"Heat (1995) Trailer.mkv":                    true,
+		"Heat.1995.trailer.mkv":                      true,
+		"heat.1995.1080p.bluray.x264-grp.sample.mkv": true,
+		"heat.1995.1080p.bluray.x264-grp-sample.mkv": true,
+		"Making Of-featurette.mkv":                   true,
+		"On Set-behindthescenes.mkv":                 true,
+		"Heat (1995)-deleted.mkv":                    true,
+		"Heat (1995)-short.mkv":                      true,
+		"Heat (1995).mkv":                            false,
+		"Heat.1995.1080p.x264-OTHER.mkv":             false,
+		"The-Big-Short.mkv":                          false,
+		"The.Big.Short.2015.mp4":                     false,
+		"The-Interview.mkv":                          false,
+		"The.Interview.2014.mkv":                     false,
+		"Red Trailer.mkv":                            false,
+		"Free Sample.mkv":                            false,
+		"Free Samples (2012).mkv":                    false,
+		"Sample People (2000).mkv":                   false,
+		"Trailer Park Boys The Movie (2006).mkv":     false,
+		"The.Big.Bad.Fox.And.Other.Tails.2017.mkv":   false,
+		"Blade.Runner.2049.2017.mkv":                 false,
+	} {
+		got := isExtra(filepath.Join("/movies", name))
+		if got != want {
+			t.Errorf("isExtra(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A library scan and a run of changes the watcher reports skip the same files.
+func TestMovieScansSkipExtras(t *testing.T) {
+	fixture := setupMovieScanner(t)
+	s := fixture.scanner
+	probe := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
+	s.Ffprobe = probe
+	root := t.TempDir()
+	film := scannertest.WriteFile(t, filepath.Join(root, "Heat (1995)", "Heat (1995).mkv"), "film")
+	short := scannertest.WriteFile(t, filepath.Join(root, "shorts", "Lava (2014).mkv"), "short")
+	extras := []string{
+		"Heat (1995)/Heat (1995)-trailer.mkv",
+		"Heat (1995)/sample.mkv",
+		"Heat (1995)/extras/Making Of.mkv",
+		"Heat (1995)/extras/disc 2/Commentary.mkv",
+		"Heat (1995)/Shorts/Opening.mkv",
+	}
+	for _, path := range extras {
+		scannertest.WriteFile(t, filepath.Join(root, path), path)
+	}
+	wantCatalog := func(after string) {
+		t.Helper()
+		got := catalogPaths(t, s)
+		if !slices.Equal(got, []string{film, short}) {
+			t.Fatalf("catalog after the %s = %q, want only the two films", after, got)
+		}
+	}
+
+	s.scan(root)
+
+	must.Eq(t, "library scan total", s.Status().Total, 2)
+	must.Eq(t, "library scan state", s.Status().State, scanner.StateCompleted)
+	must.Eq(t, "probes", probe.Calls(), 2)
+	wantCatalog("library scan")
+
+	s.scanChanges(root, scanner.Changes{Paths: append([]string{"Heat (1995)/extras", "Heat (1995)/extras/disc 2"}, extras...)})
+	must.Eq(t, "changes run total", s.Status().Total, 0)
+	s.scanChanges(root, scanner.Changes{Paths: []string{"Heat (1995)"}})
+	must.Eq(t, "film folder run total", s.Status().Total, 1)
+	must.Eq(t, "changes run state", s.Status().State, scanner.StateCompleted)
+	wantCatalog("changes runs")
+}
