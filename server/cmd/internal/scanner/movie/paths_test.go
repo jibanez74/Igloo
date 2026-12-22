@@ -100,6 +100,11 @@ func TestIsExtra(t *testing.T) {
 		"Trailer Park Boys The Movie (2006)/Trailer.mkv":          true,
 		"Heat (1995)/the-trailer.mkv":                             true,
 		"Heat - Trailer 2.mkv":                                    true,
+		"Heat (1995)/Pacino-interview-1.mkv":                      true,
+		"Heat (1995)-short 2.mkv":                                 true,
+		"(2014) The Interview/The-Interview.mkv":                  false,
+		"(2014) The Interview/Seth Rogen-interview.mkv":           true,
+		"The Interview (2014) {tmdb-228967}/The-Interview.mkv":    false,
 	} {
 		got := isExtra("/movies", filepath.Join("/movies", path))
 		if got != want {
