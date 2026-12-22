@@ -1625,6 +1625,54 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.playCalls).toBe(playsBeforeRecovery);
   });
 
+  // The emptied element drops the seek, and with the socket down no echo
+  // brings it back.
+  it("keeps a seek made during an in-place media recovery", async () => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+
+    mockVideoController.paused = true;
+    mockVideoController.readyState = 0;
+    emptyMedia();
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    mockVideoController.currentTime = 0;
+    loadMedia();
+
+    await waitFor(() => {
+      expect(mockVideoController.paused).toBe(false);
+    });
+    expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 + MOVIE_SEEK_STEP_SEC);
+    expect(mockVideoController.currentTime).toBeLessThan(35 + MOVIE_SEEK_STEP_SEC);
+  });
+
+  it("keeps a Play pressed before a seek during an in-place media recovery", async () => {
+    await openHlsRoom(true);
+    const pausesBeforePlay = mockVideoController.pauseCalls;
+    mockVideoController.readyState = 0;
+    emptyMedia();
+
+    // An element with nothing loaded is no longer paused, and its promise waits.
+    stubPlay(() => {
+      mockVideoController.paused = false;
+      return new Promise(() => {});
+    });
+    fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    mockVideoController.currentTime = 0;
+    loadMedia();
+
+    await waitFor(() => {
+      expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 - MOVIE_SEEK_STEP_SEC);
+    });
+    expect(mockVideoController.currentTime).toBeLessThan(30);
+    expect(mockVideoController.paused).toBe(false);
+    expect(mockVideoController.pauseCalls).toBe(pausesBeforePlay);
+  });
+
   // The `emptied` event is queued: a Play pressed after the reset runs first.
   it("keeps a Play pressed during an in-place media recovery", async () => {
     await openHlsRoom(true);

@@ -694,6 +694,9 @@ function VideoPlaybackSession({
         setPlaying(true);
       }}
       onPause={() => {
+        // The browser's own controls pause without `pauseVideo`; an hls.js
+        // recovery fires no `pause`. One queued before a Play is out of date.
+        if (videoRef.current?.paused) viewerPausedRef.current = true;
         setPlaying(false);
         void handlePauseSave();
       }}

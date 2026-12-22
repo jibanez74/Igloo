@@ -527,14 +527,23 @@ export function useWatchRoomConnection({
     };
   }, [streamUrl, videoRef]);
 
+  /**
+   * The press is the room's state now. A source with no metadata takes it once
+   * it loads: the element drops a seek until then, and the echo may never come.
+   */
   const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     let paused = roomPlaybackRef.current?.state.paused ?? true;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
-    roomPlaybackRef.current = {
+    const pressed = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
     };
+    roomPlaybackRef.current = pressed;
+
+    const video = videoRef.current;
+    const unloaded = !!video && video.readyState < HTMLMediaElement.HAVE_METADATA;
+    pendingPlaybackRef.current = unloaded ? { ...pressed, overtakenByPlay: !video.paused } : null;
   };
 
   /** A seek waits for the next one, so a scrub reaches the room once. */
@@ -580,18 +589,9 @@ export function useWatchRoomConnection({
     }
   };
 
-  const clearPendingPlayback = () => {
-    pendingPlaybackRef.current = null;
-  };
-
   const roomPosition = () => {
     const snapshot = pendingPlaybackRef.current ?? roomPlaybackRef.current;
     return snapshot ? projectedPosition(snapshot) : null;
-  };
-
-  // The source takes this state once it loads, even if the echo never returns.
-  const holdPausedRoomPlayback = () => {
-    pendingPlaybackRef.current = roomPlaybackRef.current;
   };
 
   /** The socket's own room_deleted must not end it a second time. */
@@ -613,9 +613,7 @@ export function useWatchRoomConnection({
     closeRoomConnection,
     sendPlaybackEvent,
     syncToPendingPlayback,
-    clearPendingPlayback,
     roomPosition,
-    holdPausedRoomPlayback,
     markRoomEndHandled,
   };
 }

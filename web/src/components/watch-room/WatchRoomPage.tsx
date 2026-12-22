@@ -122,9 +122,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     closeRoomConnection,
     sendPlaybackEvent,
     syncToPendingPlayback,
-    clearPendingPlayback,
     roomPosition,
-    holdPausedRoomPlayback,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -214,7 +212,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     try {
       await video.play();
       setPlaybackError(null);
-      clearPendingPlayback();
       sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, video.currentTime);
     } catch (error) {
       // Nothing played, so nothing is broadcast; the error event reports
@@ -233,16 +230,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    // Before metadata the playhead reads 0; the paused state waits for the
-    // load.
+    // Before metadata the playhead reads 0.
     const unloaded = video.readyState < HTMLMediaElement.HAVE_METADATA;
     const position = unloaded ? (roomPosition() ?? video.currentTime) : video.currentTime;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, position);
-    if (unloaded) {
-      holdPausedRoomPlayback();
-    } else {
-      clearPendingPlayback();
-    }
   };
 
   // The viewer's intent: after a reload the controls show Pause on a paused
@@ -270,7 +261,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     );
     video.currentTime = nextTime;
     setCurrentTime(nextTime);
-    clearPendingPlayback();
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
   };
 
