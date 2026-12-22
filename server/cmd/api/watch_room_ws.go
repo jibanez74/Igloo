@@ -567,8 +567,9 @@ func isAllowedWatchRoomOrigin(r *http.Request, trustedProxies []netip.Prefix) bo
 	// match the page's own host, not r.TLS; a cross-site page cannot put this host in
 	// its Origin.
 	pageHosts := []string{r.Host}
-	// A trusted proxy that rewrites Host names the page's in X-Forwarded-Host.
-	// Each proxy of a chain may append its own, so the page's is the first.
+	// A trusted proxy that rewrites Host sends the page's in X-Forwarded-Host, and
+	// later proxies may append theirs. A page cannot: browsers add no headers of
+	// its choosing to a WebSocket handshake.
 	forwardedHost, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
 	forwardedHost = strings.TrimSpace(forwardedHost)
 	if forwardedHost != "" && fromTrustedProxy(r, trustedProxies) {

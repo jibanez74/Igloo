@@ -272,6 +272,25 @@ func TestRateLimiterAllowsConcurrentCallsSafely(t *testing.T) {
 	must.Eq(t, "allowed attempts", allowed, limit)
 }
 
+func TestFromTrustedProxy(t *testing.T) {
+	prefixes, err := parseTrustedProxies("10.0.0.0/24, fe80::1")
+	must.NoErr(t, err)
+	for _, tt := range []struct {
+		remoteAddr string
+		want       bool
+	}{
+		{"10.0.0.5:51234", true},
+		{"[::ffff:10.0.0.5]:51234", true},
+		{"[fe80::1%eth0]:51234", true},
+		{"10.0.1.5:51234", false},
+		{"[fe80::2%eth0]:51234", false},
+		{"not an address", false},
+	} {
+		got := fromTrustedProxy(&http.Request{RemoteAddr: tt.remoteAddr}, prefixes)
+		must.Eq(t, tt.remoteAddr, got, tt.want)
+	}
+}
+
 func TestClientIPFallsBackToRemoteAddr(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "[2001:db8::1]:12345"

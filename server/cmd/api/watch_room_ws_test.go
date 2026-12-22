@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -435,20 +436,23 @@ func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
 	tests := []struct {
 		name          string
 		trusted       string
-		forwardedHost string
+		forwardedHost []string
 		origin        string
 		want          int
 	}{
-		{"trusted proxy", "127.0.0.1", "igloo.example", page, http.StatusSwitchingProtocols},
-		{"trusted network", "127.0.0.0/8", "IGLOO.example", page, http.StatusSwitchingProtocols},
-		{"the first host of a chain", "127.0.0.1", "igloo.example, inner.lan", page, http.StatusSwitchingProtocols},
-		{"plain http page", "127.0.0.1", "igloo.example:8080", "http://igloo.example:8080", http.StatusSwitchingProtocols},
-		{"another host", "127.0.0.1", "igloo.example", "https://evil.example", http.StatusForbidden},
-		{"another port", "127.0.0.1", "igloo.example", page + ":8443", http.StatusForbidden},
-		{"a later host of a chain", "127.0.0.1", "igloo.example, inner.lan", "https://inner.lan", http.StatusForbidden},
-		{"no forwarded host", "127.0.0.1", "", page, http.StatusForbidden},
-		{"peer not listed", "10.0.0.1", "igloo.example", page, http.StatusForbidden},
-		{"no trusted proxies", "", "igloo.example", page, http.StatusForbidden},
+		{"trusted proxy", "127.0.0.1", []string{"igloo.example"}, page, http.StatusSwitchingProtocols},
+		{"trusted network", "127.0.0.0/8", []string{"IGLOO.example"}, page, http.StatusSwitchingProtocols},
+		{"the first host of a chain", "127.0.0.1", []string{"igloo.example, inner.lan"}, page, http.StatusSwitchingProtocols},
+		{"the first header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, page, http.StatusSwitchingProtocols},
+		{"a later header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, "https://inner.lan", http.StatusForbidden},
+		{"plain http page", "127.0.0.1", []string{"igloo.example:8080"}, "http://igloo.example:8080", http.StatusSwitchingProtocols},
+		{"a Host that already matches", "127.0.0.1", []string{"inner.lan"}, "", http.StatusSwitchingProtocols},
+		{"another host", "127.0.0.1", []string{"igloo.example"}, "https://evil.example", http.StatusForbidden},
+		{"another port", "127.0.0.1", []string{"igloo.example"}, page + ":8443", http.StatusForbidden},
+		{"a later host of a chain", "127.0.0.1", []string{"igloo.example, inner.lan"}, "https://inner.lan", http.StatusForbidden},
+		{"no forwarded host", "127.0.0.1", nil, page, http.StatusForbidden},
+		{"peer not listed", "10.0.0.1", []string{"igloo.example"}, page, http.StatusForbidden},
+		{"no trusted proxies", "", []string{"igloo.example"}, page, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -461,10 +465,11 @@ func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
 			addMembersToRoom(t, app, room.ID, ownerID)
 			server := setupWatchRoomWSTestServer(t, app)
 
-			header := http.Header{"Origin": {tt.origin}, "Cookie": {newAuthSessionCookie(t, app, ownerID).String()}}
-			if tt.forwardedHost != "" {
-				header.Set("X-Forwarded-Host", tt.forwardedHost)
-			}
+			// An empty origin stands for the server's own.
+			header := http.Header{"Origin": {cmp.Or(tt.origin, server.URL)}, "Cookie": {newAuthSessionCookie(t, app, ownerID).String()}}
+			header["X-Forwarded-Host"] = tt.forwardedHost
+			// The browser behind the proxy, which is not a listed one itself.
+			header.Set("X-Forwarded-For", "203.0.113.7")
 			conn, response := dialWatchRoomSocketWithHeader(t, server.URL, room.ID, header)
 			if conn != nil {
 				defer conn.Close()

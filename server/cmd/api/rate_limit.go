@@ -120,11 +120,11 @@ func remoteAddrIP(remoteAddr string) string {
 }
 
 // Forwarded headers are believed only from a listed proxy: any client can send
-// them.
+// them. Like chi's own check, it ignores an IPv6 zone, which no prefix contains.
 func fromTrustedProxy(r *http.Request, trustedProxies []netip.Prefix) bool {
 	peer, err := netip.ParseAddr(remoteAddrIP(r.RemoteAddr))
 	if err != nil {
 		return false
 	}
-	return slices.ContainsFunc(trustedProxies, func(proxy netip.Prefix) bool { return proxy.Contains(peer) })
+	return slices.ContainsFunc(trustedProxies, func(proxy netip.Prefix) bool { return proxy.Contains(peer.WithZone("")) })
 }
