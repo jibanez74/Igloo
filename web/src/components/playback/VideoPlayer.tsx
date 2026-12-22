@@ -19,7 +19,6 @@ import {
   HLS_JS_FRAG_LOAD_TIMEOUT_MS,
   HLS_JS_LOAD_TIMEOUT_MS,
   HLS_NETWORK_RECOVERY_DELAYS_MS,
-  HLS_SEEK_NUDGE_TOLERANCE_SEC,
   HLS_SEEK_SETTLE_MS,
   HLS_SEGMENT_NOT_READY_MAX_RETRIES,
   HLS_SEGMENT_STATUS_HEADER,
@@ -214,6 +213,11 @@ type SeekRun = {
   targetSec: number;
   /** A target from `seek` the session cannot serve: the element stayed put. */
   held: boolean;
+  /**
+   * Held runs only: the element time of a pending seek the viewer did not make
+   * after this run. Its `seeking` event is still to come, or a repeat of it.
+   */
+  staleSeekSec?: number;
 };
 
 export default function VideoPlayer({
@@ -326,13 +330,19 @@ export default function VideoPlayer({
     seekRunTimerRef.current = window.setTimeout(reportSeekRun, HLS_SEEK_SETTLE_MS);
   };
 
+  // `seeking` arrives a task after the write behind it, and says neither when
+  // that was nor who made it. The element reads the same time at both, so a
+  // seek older than the held target, or one that is not the viewer's, is known
+  // by its position.
+  const disownPendingSeek = (video: HTMLVideoElement) => {
+    const run = seekRunRef.current;
+    if (run?.held && video.seeking) run.staleSeekSec = video.currentTime;
+  };
+
   const elementSeeking = (elementSec: number) => {
-    const targetSec = titleTime(elementSec);
-    // hls.js nudging a stall moves a fraction of a second: not the viewer, so
-    // it must not replace a target the viewer is waiting on.
-    const nudge = Math.abs(targetSec - restingSec()) < HLS_SEEK_NUDGE_TOLERANCE_SEC;
-    if (nudge && seekRunRef.current?.held) return;
-    startSeekRun({ targetSec, held: false });
+    const run = seekRunRef.current;
+    if (run?.held && run.staleSeekSec === elementSec) return;
+    startSeekRun({ targetSec: titleTime(elementSec), held: false });
   };
 
   useImperativeHandle(ref, () => ({
@@ -344,6 +354,7 @@ export default function VideoPlayer({
         outsideSession(sec, titleTime(video.currentTime));
       if (held) {
         startSeekRun({ targetSec: sec, held: true });
+        disownPendingSeek(video);
         return;
       }
       if (seekRunRef.current?.held) {
@@ -413,8 +424,11 @@ export default function VideoPlayer({
     const start = elementStartSec();
     const nextTime = duration > 0 ? Math.min(start, duration) : start;
     video.currentTime = nextTime;
+    disownPendingSeek(video);
     handleStartApplied(nextTime);
   });
+
+  const hlsMovedPlayhead = useEffectEvent(disownPendingSeek);
 
   const handleCapacityBusy = useEffectEvent(
     (headers: ManifestHeaders | null): boolean => {
@@ -623,6 +637,9 @@ export default function VideoPlayer({
         // Budgets are for consecutive failures, so an hourly stall recovers
         // each time.
         hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          // The first fragment after a load or a media recovery is where
+          // hls.js seeks to its start position.
+          if (!fragmentBuffered || mediaRecoveryAttempted) hlsMovedPlayhead(video);
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
           mediaRecoverySnapshotRef.current = undefined;
@@ -630,7 +647,15 @@ export default function VideoPlayer({
           segmentNotReadyRetries = 0;
         });
 
+        // Raised right after hls.js moves the playhead past a stall or a gap.
+        const playheadMovedDetails: ErrorData["details"][] = [
+          Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL,
+          Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE,
+        ];
+
         hls.on(Hls.Events.ERROR, (_event: Events.ERROR, data: ErrorData) => {
+          if (playheadMovedDetails.includes(data.details)) hlsMovedPlayhead(video);
+
           const responseCode = data.response?.code;
 
           // Before the session-lost rule, which would rebase three times over a

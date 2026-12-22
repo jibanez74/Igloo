@@ -256,8 +256,6 @@ export const RESUME_AHEAD_THRESHOLD_SEC = 30;
 export const WATCH_PROGRESS_COMPLETION_THRESHOLD = 0.95;
 export const HLS_FORWARD_REBASE_THRESHOLD_SEC = 120;
 export const HLS_SEEK_SETTLE_MS = 250;
-/** A seek this close to the rest point is hls.js nudging, not the viewer. */
-export const HLS_SEEK_NUDGE_TOLERANCE_SEC = 1;
 export const MOVIE_BUFFERING_SPINNER_DELAY_MS = 300;
 export const MEDIA_ERR_DECODE = 3;
 export const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;

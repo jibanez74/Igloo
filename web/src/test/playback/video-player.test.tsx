@@ -75,6 +75,8 @@ vi.mock("hls.js/light", () => {
       MANIFEST_LOAD_ERROR: "manifestLoadError",
       MANIFEST_LOAD_TIMEOUT: "manifestLoadTimeOut",
       LEVEL_LOAD_ERROR: "levelLoadError",
+      BUFFER_NUDGE_ON_STALL: "bufferNudgeOnStall",
+      BUFFER_SEEK_OVER_HOLE: "bufferSeekOverHole",
     };
 
     listeners = new Map<string, FakeHlsListener[]>();
@@ -1912,14 +1914,112 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
-  // hls.js moves the playhead a fraction of a second to get past a stall or a
-  // buffer gap; that must not outrank a far click the viewer is waiting on.
-  it("keeps a held target through a nudge", async () => {
+  // `seeking` fires a task after the write, once per write, so a drag step made
+  // just before a far click is announced after it.
+  it("keeps a held target through the late events of the seeks made before it", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seek(1050);
+    seek(1060);
+    setPlayhead(video, 70, true);
+    seek(4000);
+    fireEvent(video, new Event("seeking"));
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  // The old session can serve this one, so nothing is left to report.
+  it("lets an element seek close to the playhead replace a held seek", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
 
     playTo(video, 42);
     seek(4000);
     seekTo(video, 42.3);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  it("lets an element seek made after a late event replace the held seek", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    setPlayhead(video, 60, true);
+    seek(4000);
+    fireEvent(video, new Event("seeking"));
+    seekTo(video, 2010);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(3000);
+  });
+
+  // hls.js moves the playhead to get past a stall or a buffer gap, and says so
+  // before the element does. A gap can be longer than a second.
+  it.each([
+    ["a stall nudge", "bufferNudgeOnStall", 42.3],
+    ["a jump over a buffer gap", "bufferSeekOverHole", 44.5],
+  ])("keeps a held target through %s", async (_name, details, movedTo) => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    playTo(video, 42);
+    seek(4000);
+    setPlayhead(video, movedTo, true);
+    fail(fakeHlsInstances[0], { type: "mediaError", details, fatal: false });
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  it("keeps a held target through hls.js's seek to its start", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    setPlayhead(video, 10, true);
+    act(() => {
+      fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+    });
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  // The recovery empties the element, so the rest point reads the clock's start
+  // by the time hls.js seeks back.
+  it("keeps a held target through hls.js's seek back after a media recovery", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    const hls = fakeHlsInstances[0];
+    act(() => {
+      hls.trigger("hlsFragBuffered", {});
+    });
+    playTo(video, 42);
+
+    seek(4000);
+    fail(hls, MEDIA_ERROR);
+    playTo(video, 0);
+    setPlayhead(video, 42, true);
+    act(() => {
+      hls.trigger("hlsFragBuffered", {});
+    });
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  it("keeps a held target through the native player's seek to its start", async () => {
+    capabilities.nativeHls = true;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("#EXTM3U")));
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    setPlayhead(video, 0, true);
+    fireEvent(video, new Event("loadedmetadata"));
+    expect(video.currentTime).toBe(10);
+    fireEvent(video, new Event("seeking"));
     await settleSeeks();
 
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
