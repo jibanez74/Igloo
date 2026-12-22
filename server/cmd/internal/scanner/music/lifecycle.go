@@ -66,6 +66,8 @@ func (s *Scanner) runMusicScan(directory string, changes *scanner.Changes) {
 	}()
 	// Runs first, so the finalizer above publishes the run as failed.
 	defer scanner.RecoverPanic(s.Logger, "music scan", func() {
+		// The scope may name albums a merge deleted: resume with every album.
+		scanned = nil
 		report.status.State = scanner.StateFailed
 		report.Issue("", report.status.Phase, scanner.ReasonInternalError)
 	})
