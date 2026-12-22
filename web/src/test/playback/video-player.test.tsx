@@ -118,6 +118,9 @@ vi.mock("hls.js/light", () => {
       }
     }
 
+    get startPosition() {
+      return this.startLoadPositions.at(-1) ?? this.config.startPosition ?? -1;
+    }
     loadSource() {
       this.loadSourceCalls += 1;
     }
@@ -1987,24 +1990,67 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
-  // The recovery empties the element, so the rest point reads the clock's start
-  // by the time hls.js seeks back.
   it("keeps a held target through hls.js's seek back after a media recovery", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
     const hls = fakeHlsInstances[0];
     act(() => {
       hls.trigger("hlsFragBuffered", {});
     });
+    loadManifest(hls);
     playTo(video, 42);
 
     seek(4000);
     fail(hls, MEDIA_ERROR);
-    playTo(video, 0);
     setPlayhead(video, 42, true);
     act(() => {
       hls.trigger("hlsFragBuffered", {});
     });
     fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  // hls.js leaves the playhead alone while a seek is pending.
+  it("lets an element seek pending as the first fragment buffers replace a held seek", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seek(4000);
+    setPlayhead(video, 2010, true);
+    act(() => {
+      fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+    });
+    fireEvent(video, new Event("seeking"));
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(3000);
+  });
+
+  it("lets an element seek back to a time the element already reached replace a held seek", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    setPlayhead(video, 60, true);
+    seek(4000);
+    fireEvent(video, new Event("seeking"));
+    settleAt(video, 60);
+    seekTo(video, 60);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
+  // WebKit reads the time as written, then clamps it before the event.
+  it("keeps a held target when an earlier seek is clamped to the end of the stream", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    Object.defineProperty(video, "seekable", {
+      configurable: true,
+      value: { length: 1, start: () => 0, end: () => 12.5 },
+    });
+
+    seek(1050);
+    setPlayhead(video, 60, true);
+    seek(4000);
+    seekTo(video, 12.5);
     await settleSeeks();
 
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);

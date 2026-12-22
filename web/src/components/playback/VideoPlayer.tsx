@@ -214,8 +214,8 @@ type SeekRun = {
   /** A target from `seek` the session cannot serve: the element stayed put. */
   held: boolean;
   /**
-   * Held runs only: the element time of a pending seek the viewer did not make
-   * after this run. Its `seeking` event is still to come, or a repeat of it.
+   * Held runs only: the element time of a pending seek that is not a newer
+   * choice of the viewer's, so its `seeking` events must not replace this run.
    */
   staleSeekSec?: number;
 };
@@ -339,10 +339,14 @@ export default function VideoPlayer({
     if (run?.held && video.seeking) run.staleSeekSec = video.currentTime;
   };
 
-  const elementSeeking = (elementSec: number) => {
-    const run = seekRunRef.current;
-    if (run?.held && run.staleSeekSec === elementSec) return;
-    startSeekRun({ targetSec: titleTime(elementSec), held: false });
+  const elementSeeking = (video: HTMLVideoElement) => {
+    const { currentTime, seekable } = video;
+    const staleSec = seekRunRef.current?.held ? seekRunRef.current.staleSeekSec : undefined;
+    // WebKit reads the time as written until it clamps it, just before the
+    // event, to the end of a stream still growing.
+    const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
+    if (staleSec !== undefined && currentTime === Math.min(staleSec, seekableEnd)) return;
+    startSeekRun({ targetSec: titleTime(currentTime), held: false });
   };
 
   useImperativeHandle(ref, () => ({
@@ -637,9 +641,9 @@ export default function VideoPlayer({
         // Budgets are for consecutive failures, so an hourly stall recovers
         // each time.
         hls.on(Hls.Events.FRAG_BUFFERED, () => {
-          // The first fragment after a load or a media recovery is where
-          // hls.js seeks to its start position.
-          if (!fragmentBuffered || mediaRecoveryAttempted) hlsMovedPlayhead(video);
+          // hls.js seeks to its start position as the first fragment after a
+          // load or a media recovery buffers. Browsers round what they store.
+          if (Math.abs(video.currentTime - hls.startPosition) < 0.001) hlsMovedPlayhead(video);
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
           mediaRecoverySnapshotRef.current = undefined;
@@ -654,7 +658,7 @@ export default function VideoPlayer({
         ];
 
         hls.on(Hls.Events.ERROR, (_event: Events.ERROR, data: ErrorData) => {
-          if (playheadMovedDetails.includes(data.details)) hlsMovedPlayhead(video);
+          if (!data.fatal && playheadMovedDetails.includes(data.details)) hlsMovedPlayhead(video);
 
           const responseCode = data.response?.code;
 
@@ -929,7 +933,7 @@ export default function VideoPlayer({
             scheduleBufferingIndicator();
             resumeHlsLoadAfterEnd(video);
             if (isHlsSource && onSeekOutsideSession) {
-              elementSeeking(video.currentTime);
+              elementSeeking(video);
             }
           }}
           onPlaying={clearBufferingIndicator}
@@ -942,7 +946,12 @@ export default function VideoPlayer({
             clearBufferingIndicator();
             // A seek is a chosen position even at the clock's start, which
             // `timeupdate` cannot tell from a source that has not moved.
-            if (seekRunRef.current?.held) return;
+            const run = seekRunRef.current;
+            if (run?.held) {
+              // Any later seek is a new one, even back to the same time.
+              if (!video.seeking) run.staleSeekSec = undefined;
+              return;
+            }
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
