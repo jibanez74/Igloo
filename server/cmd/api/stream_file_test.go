@@ -19,7 +19,7 @@ type streamTestTrack struct {
 	FilePath string
 }
 
-func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, content []byte) streamTestTrack {
+func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, mimeType string, content []byte) streamTestTrack {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -33,7 +33,7 @@ func seedStreamTestTrack(t *testing.T, app *Application, albumID sql.NullInt64, 
 		FilePath:  path,
 		FileName:  filepath.Base(path),
 		Container: "flac",
-		MimeType:  "audio/flac",
+		MimeType:  mimeType,
 		Codec:     "flac",
 		Size:      int64(len(content)),
 		AlbumID:   albumID,
@@ -75,7 +75,7 @@ func TestMovieStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 func TestTrackStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 	app := setupTestApp(t)
 
-	track := seedStreamTestTrack(t, app, sql.NullInt64{}, []byte("payload"))
+	track := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/flac", []byte("payload"))
 	ctx := context.Background()
 
 	first, err := app.trackStreamFile(ctx, track.ID)
@@ -144,7 +144,7 @@ func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 	album, err := app.Queries.GetAlbumByID(context.Background(), albumIdentity.ID)
 	must.NoErr(t, err)
 
-	track := seedStreamTestTrack(t, app, sql.NullInt64{Int64: album.ID, Valid: true}, []byte("payload"))
+	track := seedStreamTestTrack(t, app, sql.NullInt64{Int64: album.ID, Valid: true}, "audio/flac", []byte("payload"))
 
 	_, err = app.trackStreamFile(context.Background(), track.ID)
 	must.NoErr(t, err, "resolve track")

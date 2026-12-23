@@ -2555,7 +2555,7 @@ export interface paths {
         };
         /**
          * Direct-stream an audio track
-         * @description Serves the original file with its media MIME type, a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain.
+         * @description Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. With format=wav there is no Last-Modified and dates are not compared: If-Modified-Since and If-Unmodified-Since are ignored, and a date in If-Range returns the full 200. Range errors use text/plain.
          */
         get: operations["streamTrack"];
         put?: never;
@@ -2564,7 +2564,7 @@ export interface paths {
         options?: never;
         /**
          * Headers for a direct audio track stream
-         * @description Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.
+         * @description Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. With format=wav there is no Last-Modified and dates are not compared: If-Modified-Since and If-Unmodified-Since are ignored, and a date in If-Range returns the full 200. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.
          */
         head: operations["streamTrackHead"];
         patch?: never;
@@ -6296,7 +6296,7 @@ export interface components {
                 "text/plain": string;
             };
         };
-        /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type. */
+        /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container). */
         BinaryMediaResponse: {
             headers: {
                 /** @description Byte-range support. */
@@ -6315,6 +6315,29 @@ export interface components {
                 "video/webm": string;
                 "video/x-msvideo": string;
                 "video/quicktime": string;
+                "audio/mpeg": string;
+                "audio/flac": string;
+                "audio/mp4": string;
+                "audio/ogg": string;
+                "audio/aiff": string;
+                "audio/wav": string;
+                "application/octet-stream": string;
+            };
+        };
+        /** @description Complete track. The original has its stored MIME type; format=wav gives audio/wav. */
+        TrackMediaResponse: {
+            headers: {
+                /** @description Byte-range support. */
+                "Accept-Ranges": "bytes";
+                /** @description File modification time as an HTTP date. Not sent with format=wav. */
+                "Last-Modified"?: string;
+                /** @description Representation length in bytes (including multipart framing for multiple ranges). */
+                "Content-Length"?: number;
+                /** @description Strong validator derived from file size and nanosecond modification time. */
+                ETag: string;
+                [name: string]: unknown;
+            };
+            content: {
                 "audio/mpeg": string;
                 "audio/flac": string;
                 "audio/mp4": string;
@@ -6345,6 +6368,32 @@ export interface components {
                 "video/webm": string;
                 "video/x-msvideo": string;
                 "video/quicktime": string;
+                "audio/mpeg": string;
+                "audio/flac": string;
+                "audio/mp4": string;
+                "audio/ogg": string;
+                "audio/aiff": string;
+                "audio/wav": string;
+                "application/octet-stream": string;
+                "multipart/byteranges": string;
+            };
+        };
+        /** @description Partial track. A single range retains the MIME type and has Content-Range. Multiple ranges use multipart/byteranges with a boundary parameter, one part per range, and no response-level Content-Range. */
+        PartialTrackMediaResponse: {
+            headers: {
+                /** @description Byte-range support. */
+                "Accept-Ranges": "bytes";
+                /** @description File modification time as an HTTP date. Not sent with format=wav. */
+                "Last-Modified"?: string;
+                /** @description Representation length in bytes (including multipart framing for multiple ranges). */
+                "Content-Length"?: number;
+                /** @description Strong validator derived from file size and nanosecond modification time. */
+                ETag: string;
+                /** @description Present only for a single range. */
+                "Content-Range"?: string;
+                [name: string]: unknown;
+            };
+            content: {
                 "audio/mpeg": string;
                 "audio/flac": string;
                 "audio/mp4": string;
@@ -7059,6 +7108,8 @@ export interface components {
         RangeHeader: string;
         /** @description HTTP date for cache revalidation when If-None-Match is absent. Returns bodyless 304 if the file has not changed; invalid dates are ignored. */
         IfModifiedSinceHeader: string;
+        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+        TrackFormatQuery: "wav";
         /** @description UUID that scopes one personal HLS playback session. */
         PlaybackSessionQuery: string;
         /** @description Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key. */
@@ -10768,7 +10819,10 @@ export interface operations {
     };
     streamTrack: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+                format?: components["parameters"]["TrackFormatQuery"];
+            };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */
                 Range?: components["parameters"]["RangeHeader"];
@@ -10790,20 +10844,24 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["BinaryMediaResponse"];
-            206: components["responses"]["PartialBinaryMediaResponse"];
+            200: components["responses"]["TrackMediaResponse"];
+            206: components["responses"]["PartialTrackMediaResponse"];
             304: components["responses"]["NotModified"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            415: components["responses"]["UnsupportedMediaType"];
             416: components["responses"]["RangeNotSatisfiable"];
             500: components["responses"]["InternalServerError"];
         };
     };
     streamTrackHead: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+                format?: components["parameters"]["TrackFormatQuery"];
+            };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */
                 Range?: components["parameters"]["RangeHeader"];
@@ -10825,13 +10883,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type. No response body is sent for HEAD. */
+            /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type, or audio/wav with format=wav. No response body is sent for HEAD. */
             200: {
                 headers: {
                     /** @description Byte-range support. */
                     "Accept-Ranges": "bytes";
-                    /** @description File modification time as an HTTP date. */
-                    "Last-Modified": string;
+                    /** @description File modification time as an HTTP date. Not sent with format=wav. */
+                    "Last-Modified"?: string;
                     /** @description Representation length in bytes (including multipart framing for multiple ranges). */
                     "Content-Length"?: number;
                     /** @description Strong validator derived from file size and nanosecond modification time. */
@@ -10845,8 +10903,8 @@ export interface operations {
                 headers: {
                     /** @description Byte-range support. */
                     "Accept-Ranges": "bytes";
-                    /** @description File modification time as an HTTP date. */
-                    "Last-Modified": string;
+                    /** @description File modification time as an HTTP date. Not sent with format=wav. */
+                    "Last-Modified"?: string;
                     /** @description Representation length in bytes (including multipart framing for multiple ranges). */
                     "Content-Length"?: number;
                     /** @description Strong validator derived from file size and nanosecond modification time. */
@@ -10896,6 +10954,13 @@ export interface operations {
                     ETag?: string;
                     /** @description File modification time as an HTTP date. */
                     "Last-Modified"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Media type cannot be converted or processed. No response body is sent for HEAD. */
+            415: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

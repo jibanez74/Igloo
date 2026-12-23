@@ -120,13 +120,23 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "wav" {
+		helpers.ErrorJSON(w, errors.New("invalid format"), http.StatusBadRequest)
+		return
+	}
+
 	track, err := app.trackStreamFile(r.Context(), id)
 	if err != nil {
 		app.lookupFailed(w, err, trackNotFoundMessage, "failed to get track for streaming", "failed to fetch track from server", "id", id)
 		return
 	}
 
-	err = serveMediaFile(w, r, track.Path, track.Name, track.ContentType)
+	if format == "wav" {
+		err = serveAIFFAsWAV(w, r, track.Path, track.Name)
+	} else {
+		err = serveMediaFile(w, r, track.Path, track.Name, track.ContentType)
+	}
 	if err != nil {
 		app.Logger.Error("failed to stream track file", "error", err, "path", track.Path, "id", id)
 	}

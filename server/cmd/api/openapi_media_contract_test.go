@@ -35,9 +35,12 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	_, err = app.DB.Exec(`UPDATE movies SET file_path = ?, file_name = 'movie.mp4', container = 'mp4', mime_type = 'video/mp4' WHERE id = ?`, mediaPath, movieID)
 	must.NoErr(t, err)
 	episode := seedPlaybackEpisodeAt(t, app, mediaPath, "mp4")
-	track := seedStreamTestTrack(t, app, sql.NullInt64{}, payload)
-	err = os.Chtimes(track.FilePath, modTime, modTime)
-	must.NoErr(t, err)
+	track := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/flac", payload)
+	aiffTrack := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/aiff", []byte(testAIFF))
+	for _, path := range []string{track.FilePath, aiffTrack.FilePath} {
+		err = os.Chtimes(path, modTime, modTime)
+		must.NoErr(t, err)
+	}
 	app.SetSettings(&database.Setting{StaticDir: dir})
 	room := createTestRoom(t, app, ownerID, movieID)
 	addMembersToRoom(t, app, room.ID, ownerID)
@@ -99,6 +102,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 		{"streamEpisode", fmt.Sprintf("/api/shows/episodes/%d/stream", episode.Episode1), "video/mp4", true, true},
 		{"streamEpisode", fmt.Sprintf("/api/shows/episodes/%d/stream", episode.Episode2), "video/mp4", true, true},
 		{"streamTrack", fmt.Sprintf("/api/music/tracks/%d/stream", track.ID), "audio/flac", true, true},
+		{"streamTrack", fmt.Sprintf("/api/music/tracks/%d/stream?format=wav", aiffTrack.ID), "audio/wav", true, true},
 		{"streamWatchRoomMovie", fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID), "video/mp4", true, true},
 		{"serveStaticFiles", "/api/static/poster.png", "image/png", false, false},
 	}
@@ -117,12 +121,18 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	}
 	for _, endpoint := range endpoints {
 		t.Run(endpoint.operation+"/"+strings.TrimPrefix(endpoint.path, "/api/"), func(t *testing.T) {
+			payload, lastModified := payload, modTime.Format(http.TimeFormat)
+			isWAV := endpoint.contentType == "audio/wav"
+			if isWAV {
+				payload, lastModified = []byte(testAIFFAsWAV), ""
+			}
+			start := string(payload[:4])
 			request, full := exchange(t, http.MethodGet, endpoint.path, nil)
 			must.Status(t, full, http.StatusOK)
 			if full.Header().Get("Content-Type") != endpoint.contentType || !bytes.Equal(full.Body.Bytes(), payload) {
 				t.Fatalf("unexpected file response: %v %q", full.Header(), full.Body.String())
 			}
-			if full.Header().Get("Last-Modified") != modTime.Format(http.TimeFormat) {
+			if full.Header().Get("Last-Modified") != lastModified {
 				t.Fatalf("Last-Modified = %q", full.Header().Get("Last-Modified"))
 			}
 			etag := full.Header().Get("ETag")
@@ -137,19 +147,24 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 				body    string
 			}
 			cases := []mediaCase{
-				{"single range", http.Header{"Range": {"bytes=0-3"}}, 206, "0123"},
+				{"single range", http.Header{"Range": {"bytes=0-3"}}, 206, start},
 				{"multipart", http.Header{"Range": {"bytes=0-1,4-5"}}, 206, ""},
-				{"modified since", http.Header{"If-Modified-Since": {modTime.Format(http.TimeFormat)}}, 304, ""},
 				{"none match wildcard", http.Header{"If-None-Match": {"*"}}, 304, ""},
 				{"match fails", http.Header{"If-Match": {`"different"`}}, 412, ""},
-				{"unmodified since fails", http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}, 412, ""},
-				{"if range date", http.Header{"Range": {"bytes=0-3"}, "If-Range": {modTime.Format(http.TimeFormat)}}, 206, "0123"},
 				{"if range stale", http.Header{"Range": {"bytes=0-3"}, "If-Range": {`"different"`}}, 200, string(payload)},
 				{"malformed range", http.Header{"Range": {"bytes=wat"}}, 416, "invalid range\n"},
 				{"unsatisfiable range", http.Header{"Range": {"bytes=100-"}}, 416, "invalid range: failed to overlap\n"},
 			}
+			modifiedSince := http.Header{"If-Modified-Since": {modTime.Format(http.TimeFormat)}}
+			unmodifiedSince := http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}
+			rangeByDate := http.Header{"Range": {"bytes=0-3"}, "If-Range": {modTime.Format(http.TimeFormat)}}
+			if isWAV {
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 200, string(payload)}, mediaCase{"unmodified since", unmodifiedSince, 200, string(payload)}, mediaCase{"if range date", rangeByDate, 200, string(payload)}, mediaCase{"range of samples", http.Header{"Range": {"bytes=45-47"}}, 206, string(payload[45:])})
+			} else {
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 304, ""}, mediaCase{"if range date", rangeByDate, 206, start}, mediaCase{"unmodified since fails", unmodifiedSince, 412, ""})
+			}
 			if endpoint.etag {
-				cases = append(cases, mediaCase{"etag revalidation", http.Header{"If-None-Match": {etag}}, 304, ""}, mediaCase{"if range etag", http.Header{"Range": {"bytes=0-3"}, "If-Range": {etag}}, 206, "0123"})
+				cases = append(cases, mediaCase{"etag revalidation", http.Header{"If-None-Match": {etag}}, 304, ""}, mediaCase{"if range etag", http.Header{"Range": {"bytes=0-3"}, "If-Range": {etag}}, 206, start})
 			}
 			methods := []string{http.MethodGet}
 			if endpoint.head {
@@ -177,12 +192,12 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 								t.Fatal("multipart response has top-level Content-Range")
 							}
 							reader := multipart.NewReader(bytes.NewReader(response.Body.Bytes()), params["boundary"])
-							for index, want := range []string{"01", "45"} {
+							for index, want := range []string{string(payload[:2]), string(payload[4:6])} {
 								part, partErr := reader.NextPart()
 								must.NoErr(t, partErr)
 								data, readErr := io.ReadAll(part)
 								must.NoErr(t, readErr)
-								wantRange := fmt.Sprintf("bytes %d-%d/16", index*4, index*4+1)
+								wantRange := fmt.Sprintf("bytes %d-%d/%d", index*4, index*4+1, len(payload))
 								if string(data) != want || part.Header.Get("Content-Type") != endpoint.contentType || part.Header.Get("Content-Range") != wantRange {
 									t.Fatalf("unexpected range part: %v %q", part.Header, data)
 								}
@@ -200,7 +215,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 							}
 							wantRange := ""
 							if tc.name == "unsatisfiable range" {
-								wantRange = "bytes */16"
+								wantRange = fmt.Sprintf("bytes */%d", len(payload))
 							}
 							if response.Header().Get("Content-Range") != wantRange {
 								t.Fatalf("Content-Range = %q", response.Header().Get("Content-Range"))

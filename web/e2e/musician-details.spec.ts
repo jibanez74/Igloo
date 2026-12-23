@@ -139,7 +139,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.emulateMedia({ reducedMotion });
     await mockMusicianDetailsApi(page, {
       ...auroraPines,
-      tracks: auroraPines.tracks.map(track => ({ ...track, mime_type: "audio/aiff" })),
+      tracks: auroraPines.tracks.map(track => ({ ...track, mime_type: "audio/ac3" })),
     });
 
     // Short enough that the error line pushes the transport below the fold.
@@ -148,7 +148,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.getByRole("button", { name: "Play all 2 tracks by Aurora Pines", exact: true }).click();
 
     const player = page.getByRole("dialog");
-    await expect(player.getByText("AIFF audio isn't supported in this browser.")).toBeVisible();
+    await expect(player.getByText("AC3 audio isn't supported in this browser.")).toBeVisible();
     const play = player.getByRole("button", { name: "Play", exact: true });
     await expect(play).toBeFocused();
     await expect(play).toBeInViewport({ ratio: 1 });

@@ -1,3 +1,4 @@
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
 import { isBlockedPlayError } from "@/lib/video-playback";
@@ -43,9 +44,18 @@ export function toggleMediaPlayback(media: HTMLMediaElement | null) {
   }
 }
 
+/** Only Safari plays AIFF; the server gives other browsers its samples as WAV. */
+export function trackSource(track: { id: number; mime_type?: string }) {
+  const src = `/api/music/tracks/${track.id}/stream`;
+  if (track.mime_type === "audio/aiff" && browserCapabilities.canPlay("audio/aiff") === "") {
+    return { src: `${src}?format=wav`, type: "audio/wav" };
+  }
+  return { src, type: track.mime_type || undefined };
+}
+
 /**
  * Why a track did not start: its format, when the browser reports it cannot
- * play the track's type (AIFF outside Safari), else the generic failure.
+ * play the source's type, else the generic failure.
  */
 export function unplayableTrackMessage(
   media: HTMLMediaElement,

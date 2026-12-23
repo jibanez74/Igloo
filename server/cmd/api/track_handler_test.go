@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -390,6 +391,52 @@ func TestTrackListsCarryTheStoredMimeType(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One 16-bit channel at 44.1 kHz, two samples.
+const (
+	testAIFF = "FORM\x00\x00\x00\x32AIFFCOMM\x00\x00\x00\x12\x00\x01\x00\x00\x00\x02\x00\x10\x40\x0e\xac\x44\x00\x00\x00\x00\x00\x00" +
+		"SSND\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04"
+	testAIFFAsWAV = "RIFF\x28\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00" +
+		"data\x04\x00\x00\x00\x02\x01\x04\x03"
+)
+
+// TestMediaResponsesConformToOpenAPI covers the delivery of the WAV form.
+func TestStreamTrackFormat(t *testing.T) {
+	app := setupTestApp(t)
+	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
+	handler := authenticatedRouter(t, app, listener.ID)
+	aiffID := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/aiff", []byte(testAIFF)).ID
+	flacID := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/flac", []byte("fLaC")).ID
+
+	etags := map[string]bool{}
+	for _, tt := range []struct {
+		name        string
+		id          int64
+		query       string
+		status      int
+		contentType string
+		body        string
+	}{
+		{"as stored", aiffID, "", http.StatusOK, "audio/aiff", testAIFF},
+		{"as WAV", aiffID, "?format=wav", http.StatusOK, "audio/wav", testAIFFAsWAV},
+		{"another format as WAV", flacID, "?format=wav", http.StatusUnsupportedMediaType, "application/json", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream%s", tt.id, tt.query), nil)
+			w := serveOpenAPIExchange(t, handler, "streamTrack", r, tt.status)
+			must.Eq(t, "content type", w.Header().Get("Content-Type"), tt.contentType)
+			if tt.status == http.StatusOK {
+				must.Eq(t, "body", w.Body.String(), tt.body)
+				etags[w.Header().Get("ETag")] = true
+			}
+		})
+	}
+	must.Eq(t, "a validator for each form", len(etags), 2)
+
+	unknown := httptest.NewRecorder()
+	handler.ServeHTTP(unknown, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream?format=mp3", aiffID), nil))
+	must.Status(t, unknown, http.StatusBadRequest)
 }
 
 // The file delivery itself is covered for tracks by

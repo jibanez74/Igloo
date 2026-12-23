@@ -6,8 +6,10 @@ import {
   resumeMediaElement,
   shuffleArray,
   toggleMediaPlayback,
+  trackSource,
   unplayableTrackMessage,
 } from "@/lib/audio-utils";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 
 function makeTracks(count: number) {
@@ -163,16 +165,31 @@ describe("shuffleArray", () => {
   });
 });
 
+describe("trackSource", () => {
+  const SOURCE = "/api/music/tracks/7/stream";
+
+  it.each([
+    ["AIFF as WAV where the browser has no AIFF", "audio/aiff", "", `${SOURCE}?format=wav`, "audio/wav"],
+    ["AIFF as stored where it plays", "audio/aiff", "maybe", SOURCE, "audio/aiff"],
+    ["any other type as stored", "audio/ogg", "", SOURCE, "audio/ogg"],
+    ["a track without a type", "", "", SOURCE, undefined],
+  ] as const)("asks for %s", (_name, mime_type, answer, src, type) => {
+    vi.spyOn(browserCapabilities, "canPlay").mockReturnValue(answer);
+
+    expect(trackSource({ id: 7, mime_type })).toEqual({ src, type });
+  });
+});
+
 describe("unplayableTrackMessage", () => {
   const media = (answer: string) =>
     ({ canPlayType: vi.fn(() => answer) }) as unknown as HTMLMediaElement;
 
   it("names the format the browser cannot play", () => {
-    expect(unplayableTrackMessage(media(""), "audio/aiff")).toBe(
-      "AIFF audio isn't supported in this browser.",
+    expect(unplayableTrackMessage(media(""), "audio/ogg")).toBe(
+      "OGG audio isn't supported in this browser.",
     );
-    expect(unplayableTrackMessage(media(""), "audio/x-aiff")).toBe(
-      "AIFF audio isn't supported in this browser.",
+    expect(unplayableTrackMessage(media(""), "audio/x-flac")).toBe(
+      "FLAC audio isn't supported in this browser.",
     );
   });
 
