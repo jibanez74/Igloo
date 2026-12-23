@@ -2199,6 +2199,9 @@
             "$ref": "#/components/parameters/HLSReloadQuery"
           },
           {
+            "$ref": "#/components/parameters/HLSPlayOffsetQuery"
+          },
+          {
             "$ref": "#/components/parameters/HLSKeepaliveQuery"
           }
         ],
@@ -3491,6 +3494,9 @@
           },
           {
             "$ref": "#/components/parameters/HLSReloadQuery"
+          },
+          {
+            "$ref": "#/components/parameters/HLSPlayOffsetQuery"
           },
           {
             "$ref": "#/components/parameters/HLSKeepaliveQuery"
@@ -7392,6 +7398,16 @@
         "description": "Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key.",
         "schema": {
           "type": "string"
+        }
+      },
+      "HLSPlayOffsetQuery": {
+        "name": "play_offset",
+        "in": "query",
+        "required": false,
+        "description": "Whole seconds past `start` at which the client begins to play. The first manifest of a running copy-video session then waits until its output, counted from the actual start, reaches that position with its longest segment to spare, or until the manifest readiness budget runs out. Ignored for transcodes, whose playlist covers the title from the start. Not propagated into asset URLs, and not part of the session cache key.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "HLSKeepaliveQuery": {

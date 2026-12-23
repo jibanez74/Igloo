@@ -61,6 +61,16 @@ describe("buildStreamUrl", () => {
       `/api/movies/9/hls/720p_3mbps/playlist.m3u8?playback_session=${session}&start=0`,
     );
   });
+
+  it.each([
+    [110, "&start=110&play_offset=10"],
+    [110.6, "&start=110&play_offset=11"],
+    [0, "&start=0"],
+  ])("says how far past a remux's start %d s it plays from", (hlsStartSec, query) => {
+    expect(buildStreamUrl(movieMediaRef(9), "remux", null, hlsStartSec, 0, session)).toBe(
+      `/api/movies/9/hls/remux/playlist.m3u8?playback_session=${session}${query}`,
+    );
+  });
 });
 
 describe("media query keys", () => {

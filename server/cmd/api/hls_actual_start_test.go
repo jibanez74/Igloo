@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -635,6 +636,128 @@ func TestHLSManifest_ActualStartWaitIsBounded(t *testing.T) {
 	handler.ServeHTTP(second, copyVideoManifestRequest(movieID))
 	if got := second.Header().Get(hlsActualStartHeader); got != "1780.195" {
 		t.Fatalf("later actual start header = %q, want 1780.195", got)
+	}
+}
+
+func writeLivePlaylist(t *testing.T, tempDir string, durations ...float64) {
+	t.Helper()
+	var playlist strings.Builder
+	playlist.WriteString("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n")
+	for index, duration := range durations {
+		fmt.Fprintf(&playlist, "#EXTINF:%f,\nsegment_%d.m4s\n", duration, index)
+	}
+	err := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(playlist.String()), 0o644)
+	must.NoErr(t, err, "write live playlist")
+}
+
+func TestReachesPlayPosition(t *testing.T) {
+	measuring := make(chan struct{})
+	tests := []struct {
+		name      string
+		landedSec float64
+		measuring chan struct{}
+		durations []float64
+		want      bool
+	}{
+		{"one segment ends before the position", 1790, nil, []float64{4}, false},
+		{"the player would run dry before its next reload", 1790, nil, []float64{4, 4, 4}, false},
+		{"covered until the next reload", 1790, nil, []float64{4, 4, 4, 4}, true},
+		{"an early landing needs as much more", 1781.5, nil, []float64{4, 4, 4, 4}, false},
+		{"covered from an early landing", 1781.5, nil, []float64{4, 4, 4, 4, 4, 4}, true},
+		{"the longest segment sets the reload", 1790, nil, []float64{4, 10}, false},
+		{"a failed measurement counts as on time", hlsUnknownActualStart, nil, []float64{4, 4, 4, 4}, true},
+		{"a running measurement decides first", hlsUnknownActualStart, measuring, []float64{4, 4, 4, 4}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session := &HLSSession{TempDir: t.TempDir(), StartSec: 1790, ActualStartSec: tt.landedSec, actualStartReady: tt.measuring}
+			writeLivePlaylist(t, session.TempDir, tt.durations...)
+			must.Eq(t, "reaches", reachesPlayPosition(session, 10), tt.want)
+		})
+	}
+}
+
+// A player told to start past the end of a live playlist starts at its end.
+func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
+	app := setupTestApp(t)
+	running := hlsRunPlan(safeRemuxFixture)
+	running.RunBinary = fakebin.Write(t, "ffmpeg", "exec sleep 30")
+	app.FFmpeg = &fakeFFmpeg{
+		plans:           []fakeFFmpegRunPlan{running},
+		seekLandingFunc: returnSeekLanding(1770),
+	}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	handler := authenticatedRouter(t, app, 42)
+	fetch := func(query string) *httptest.ResponseRecorder {
+		request := copyVideoManifestRequest(movieID)
+		request.URL.RawQuery += query
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	segments := func(recorder *httptest.ResponseRecorder) int {
+		return strings.Count(recorder.Body.String(), "#EXTINF:")
+	}
+
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- fetch("&play_offset=10") }()
+
+	key := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 1790}, 42)
+	var session *HLSSession
+	for giveUp := time.Now().Add(5 * time.Second); session == nil; time.Sleep(time.Millisecond) {
+		cached, found := app.HLS.sessions.Get(key)
+		if found {
+			session = cached.(*HLSSession)
+		} else if time.Now().After(giveUp) {
+			t.Fatal("no session was created")
+		}
+	}
+	select {
+	case recorder := <-first:
+		t.Fatalf("manifest answered %d with %d segments, before the play position", recorder.Code, segments(recorder))
+	case <-time.After(100 * time.Millisecond):
+	}
+	t.Cleanup(func() { cleanupHLSSession(session) })
+	writeLivePlaylist(t, session.TempDir, 10, 10, 10, 10)
+
+	recorder := <-first
+	must.Status(t, recorder, http.StatusOK)
+	must.Eq(t, "segments", segments(recorder), 4)
+	must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
+
+	// The player has started: a reload takes what there is.
+	writeLivePlaylist(t, session.TempDir, 10)
+	asked := time.Now()
+	reload := fetch("&play_offset=10")
+	if waited := time.Since(asked); waited > hlsLivePlaylistWait/2 {
+		t.Fatalf("the reload waited %v", waited)
+	}
+	must.Status(t, reload, http.StatusOK)
+	must.Eq(t, "segments of the reload", segments(reload), 1)
+
+	must.Status(t, fetch("&play_offset=-1"), http.StatusBadRequest)
+}
+
+func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
+	late := time.Now().Add(time.Hour)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		session  *HLSSession
+		deadline time.Time
+	}{
+		{"at the deadline", t.Context(), &HLSSession{}, time.Now().Add(50 * time.Millisecond)},
+		{"when the request is gone", canceled, &HLSSession{}, late},
+		{"when FFmpeg has exited", t.Context(), &HLSSession{Exited: true}, late},
+		{"when the session is stopped", t.Context(), &HLSSession{ExpectedStop: true}, late},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.session.TempDir = t.TempDir()
+			awaitPlayPosition(tt.ctx, tt.session, 10, tt.deadline)
+		})
 	}
 }
 

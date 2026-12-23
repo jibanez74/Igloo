@@ -170,6 +170,12 @@ export function buildStreamUrl(
   if (videoCodecs) {
     params.set(HLS_VIDEO_CODECS_QUERY_PARAM, videoCodecs);
   }
+  // A copy's playlist grows from its start, and a player told to start past its
+  // end starts at that end; the server waits until it reaches this far.
+  if (mode === "remux" && hlsStartSec > 0) {
+    const playOffsetSec = HLS_RESUME_REWIND_BUFFER_SEC + (hlsStartSec % 1);
+    params.set("play_offset", String(Math.ceil(playOffsetSec)));
+  }
   if (reloadKey > 0) {
     params.set("reload", String(reloadKey));
   }

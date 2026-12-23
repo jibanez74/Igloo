@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -89,6 +90,7 @@ type HLSSession struct {
 	SourceFrameRate float64
 	StartedAt       time.Time
 	FirstServeOnce  sync.Once
+	manifestServed  atomic.Bool
 	// Nil when throttling is off; its methods accept a nil receiver.
 	throttle *hlsThrottle
 }
@@ -104,6 +106,19 @@ func (s *HLSSession) actualStartSec() float64 {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
 	return s.ActualStartSec
+}
+
+func (s *HLSSession) measuringActualStart() bool {
+	if s.actualStartReady == nil {
+		return false
+	}
+
+	select {
+	case <-s.actualStartReady:
+		return false
+	default:
+		return true
+	}
 }
 
 func (s *HLSSession) awaitActualStart(ctx context.Context, maxWait time.Duration) {
