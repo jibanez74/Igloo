@@ -1648,10 +1648,50 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.currentTime).toBeLessThan(35 + MOVIE_SEEK_STEP_SEC);
   });
 
+  it("steps from where the room is during a media recovery", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.readyState = 0;
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 80)));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+
+    await waitFor(() => {
+      expect(lastSent(socket)).toMatchObject({
+        type: "seek",
+        position_sec: 80 + MOVIE_SEEK_STEP_SEC,
+      });
+    });
+  });
+
+  // Another member's Pause can land where the seek does and pass for its echo.
+  it("takes a Pause the room did not have yet, although a Play still waits", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.readyState = 0;
+    emptyMedia();
+    mockVideoController.paused = false;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    const { position_sec: target } = lastSent(socket) as { position_sec: number };
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(true));
+  });
+
   it.each([
-    { echo: "before the seek's echo", echoed: false, reloaded: false },
-    { echo: "after the seek's echo", echoed: true, reloaded: false },
-    { echo: "unless another reload drops it", echoed: false, reloaded: true },
+    { echo: "before the seek's echo", echoed: null, reloaded: false },
+    { echo: "after the seek's echo", echoed: "unloaded", reloaded: false },
+    { echo: "with the seek's echo after the load", echoed: "loaded", reloaded: false },
+    { echo: "unless another reload drops it", echoed: null, reloaded: true },
   ])("keeps a Play pressed before a seek during a media recovery, $echo", async ({
     echoed,
     reloaded,
@@ -1672,14 +1712,16 @@ describe("WatchRoomPageContent", () => {
     );
     act(() => mockVideoController.onPlay?.());
     const target = 30 - MOVIE_SEEK_STEP_SEC;
-    if (echoed) {
+    const receiveEcho = async () => {
       const socket = FakeWebSocket.instances[0];
       await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
       await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
-    }
+    };
+    if (echoed === "unloaded") await receiveEcho();
     mockVideoController.currentTime = 0;
     mockVideoController.paused = reloaded;
     loadMedia();
+    if (echoed === "loaded") await receiveEcho();
 
     await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
     expect(mockVideoController.paused).toBe(reloaded);

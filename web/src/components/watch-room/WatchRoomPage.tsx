@@ -223,6 +223,12 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
+  // Before metadata the element reads 0, and the room can have moved on.
+  const playheadSec = (video: HTMLVideoElement) =>
+    video.readyState < HTMLMediaElement.HAVE_METADATA
+      ? (roomPosition() ?? currentTime)
+      : video.currentTime;
+
   const pauseVideo = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -230,10 +236,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    // Before metadata the playhead reads 0.
-    const unloaded = video.readyState < HTMLMediaElement.HAVE_METADATA;
-    const position = unloaded ? (roomPosition() ?? video.currentTime) : video.currentTime;
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, position);
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, playheadSec(video));
   };
 
   // The viewer's intent: after a reload the controls show Pause on a paused
@@ -264,8 +267,12 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
   };
 
-  const seekBackward = () => seek(currentTime - MOVIE_SEEK_STEP_SEC);
-  const seekForward = () => seek(currentTime + MOVIE_SEEK_STEP_SEC);
+  const seekBy = (offsetSec: number) => {
+    const video = videoRef.current;
+    if (video) seek(playheadSec(video) + offsetSec);
+  };
+  const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
+  const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
 
   useVideoMediaSession({
     videoRef,

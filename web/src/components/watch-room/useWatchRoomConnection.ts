@@ -247,10 +247,13 @@ export function useWatchRoomConnection({
 
   const followRoom = useEffectEvent(
     async (playback: WatchRoomPlaybackStateType, echo = false) => {
-      // The echo of a seek made after a Play that still waits.
-      const overtakenByPlay = echo && pendingPlaybackRef.current?.overtakenByPlay === true;
-      const snapshot = { state: playback, receivedAt: Date.now(), overtakenByPlay };
-      pendingPlaybackRef.current = snapshot;
+      // The echo of this viewer's seek repeats a pause that a Play still
+      // waiting has overtaken; a pause that is new came from another member.
+      const overtakenByPlay =
+        echo && roomPlaybackRef.current?.state.paused === true &&
+        videoRef.current?.paused === false;
+      const snapshot = { state: playback, receivedAt: Date.now() };
+      pendingPlaybackRef.current = { ...snapshot, overtakenByPlay };
       roomPlaybackRef.current = snapshot;
       await flushPendingPlayback();
     },
