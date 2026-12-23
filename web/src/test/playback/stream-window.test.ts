@@ -470,6 +470,35 @@ describe("stream window capacity retry", () => {
     controller.manifestLoaded();
     expect(listener).toHaveBeenCalledOnce();
   });
+
+  it("ignores a busy server's answer to a lost source on its way out", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({ ...hlsViewer, changingWindow: () => leaving });
+    for (let attempt = 0; attempt < HLS_CAPACITY_RETRY_MAX_ATTEMPTS; attempt += 1) {
+      controller.capacityBusy(1);
+      vi.advanceTimersByTime(1000);
+    }
+    controller.manifestLoaded();
+    decisions.length = 0;
+    controller.sessionLost(42);
+    leaving = true;
+
+    controller.capacityBusy(1);
+    vi.advanceTimersByTime(1000);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
+  it("drops a waiting retry when the session's recovery reloads", () => {
+    const { controller, decisions } = openWindow();
+    controller.capacityBusy(5);
+
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(5000);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+  });
 });
 
 describe("stream window dispose", () => {

@@ -127,6 +127,9 @@ export function createStreamWindowController() {
 
   const switchedAway = () => switchedFromKey !== null;
 
+  // The next source answers what this one still reports, but for a newer seek.
+  const replacingLostSource = () => sourceLost && !!inputs?.viewer?.changingWindow();
+
   const cancelCapacityRetry = () => {
     if (capacityTimer === null) return;
     window.clearTimeout(capacityTimer);
@@ -225,8 +228,7 @@ export function createStreamWindowController() {
     // First: the switched-to render, which declares no copy, can commit while
     // the failed player still reports.
     if (hevcFallbackAttempted) return true;
-    // A source about to be replaced for its lost session says nothing of the mode.
-    if (sourceLost && inputs?.viewer?.changingWindow()) return false;
+    if (replacingLostSource()) return false;
     const mode = inputs?.viewer?.hevcCopyFallbackMode;
     if (!mode) return false;
     hevcFallbackAttempted = true;
@@ -273,6 +275,8 @@ export function createStreamWindowController() {
       return;
     }
     countRecovery(false);
+    // The reload asks for a transcode again itself.
+    cancelCapacityRetry();
     recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
@@ -308,7 +312,7 @@ export function createStreamWindowController() {
   };
 
   const capacityBusy = (retryAfterSec: number) => {
-    if (capacityTimer !== null) return;
+    if (capacityTimer !== null || replacingLostSource()) return;
 
     if (capacityAttempts >= HLS_CAPACITY_RETRY_MAX_ATTEMPTS) {
       setView({ waitingForCapacity: false });
