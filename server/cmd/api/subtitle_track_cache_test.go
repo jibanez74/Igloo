@@ -203,17 +203,26 @@ func TestCachedSubtitleTrack_DoesNotServeAConversionOfAnEarlierBuild(t *testing.
 	kept.AsWebVTT = true
 	streamed := testTrackRef(movieID, sourcePath)
 	streamed.ConvertToSubRip = true
-	for name, ref := range map[string]subtitleTrackRef{"WebVTT": kept, "SubRip": streamed} {
-		t.Run(name, func(t *testing.T) {
-			earlierPath := strings.Replace(expectedCachePath(t, app, ref), subtitleTrackConversionRevision+".", ".", 1)
-			writeCachedTrack(t, earlierPath, time.Now())
+	source := strings.TrimSuffix(expectedCachePath(t, app, testTrackRef(movieID, sourcePath)), subtitleTrackCacheExt)
+	tests := []struct {
+		name        string
+		ref         subtitleTrackRef
+		earlierPath string
+	}{
+		{name: "WebVTT", ref: kept, earlierPath: source + ".vtt"},
+		{name: "WebVTT of revision 2", ref: kept, earlierPath: source + "-r2.vtt"},
+		{name: "SubRip", ref: streamed, earlierPath: source + "-srt.mkv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			writeCachedTrack(t, tt.earlierPath, time.Now())
 
-			served := app.cachedSubtitleTrack(ref)
+			served := app.cachedSubtitleTrack(tt.ref)
 
 			if served != "" {
 				t.Fatalf("served %q, converted by an earlier build", served)
 			}
-			requireNoFile(t, earlierPath)
+			requireNoFile(t, tt.earlierPath)
 		})
 	}
 }

@@ -206,7 +206,6 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	// show as those two characters.
 	t.Run("a WebVTT track's hard space", func(t *testing.T) {
 		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, ConvertToSubRip: true}
-		streamPath := movieSubtitleStreamPath(matroskaID, "3", "")
 		requireText := func(label string, body []byte, want string) {
 			t.Helper()
 			hasText := bytes.Contains(body, []byte(want))
@@ -215,12 +214,11 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			}
 		}
 
-		requireText("the stream from the media file", get(t, streamPath), "Three\u00a0four")
+		requireText("the stream", get(t, movieSubtitleStreamPath(matroskaID, "3", "")), "Three\u00a0four")
 		app.cacheSubtitleTrack(ref)
-		if app.cachedSubtitleTrack(ref) == "" {
-			t.Fatal("the track was not cached")
-		}
-		requireText("the stream from the cached copy", get(t, streamPath), "Three\u00a0four")
+		copied, readErr := os.ReadFile(app.cachedSubtitleTrack(ref))
+		must.NoErr(t, readErr, "read the cached copy")
+		requireText("the cached copy", copied, "Three\u00a0four")
 		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four")
 	})
 

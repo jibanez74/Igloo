@@ -407,7 +407,7 @@ Igloo's FFmpeg writes a `<` or `>` of cue text as `&lt;` or `&gt;`, whatever for
 
 - **A start tag is text** when it has no attribute with a value, is not a bare name closed with `/` (`<note/>`, `<note />`), no end tag of its name follows within 1,024 bytes, and it is neither `<i>`, `<b>`, `<u>`, `<s>`, `<font>` or `<br>` nor an HTML element whose end tag may be left out, such as `<p>`.
 - **These need their end tag too:** `<b and c>`, `< b >`, `< i>` except at the start of a line, `<c>`, and a letter with a class, as in `<c.h>` or `<b.txt>`, unless its classes are colors WebVTT itself defines (`<c.yellow>`, `<c.bg_blue>`).
-- **A voice or language tag without its end tag is text** right after a letter or digit (`x<v for low, x>v`), when it names no speaker or language (`<lang.en>`), and when an operator and a blank follow its name (`a <v && b > d`).
+- **A voice or language tag without its end tag is text** right after a letter or digit (`x<v for low, x>v`), when it names no speaker or language (`<lang.en>`), and when an operator (made of `&`, `|`, `=`, `+`, `*` or `/`) and a blank follow its name (`a <v && b > d`).
 - **An end tag** of `<b>`, `<i>`, `<s>` or `<u>` can have blanks around its letter and slash, as text recognition writes it (`< /i >`).
 - **Dropped, with the text they mark kept:** WebVTT's own tags, which a SubRip file made from WebVTT can carry (`<c.yellow>`, `<v Bob>`, `<lang en>`, `<ruby>`, `<rt>` and word timestamps), comments, the markers of Word's HTML (`<?xml …>`, `<![if …]>`) and the class of `<b.loud>…</b>`.
 - **Markup written loosely stays visible as text:** a tag with any other class that its cue does not close (except `<ruby.x>` and `<rt.x>`), one with a `<` inside it, even in a speaker's name, and one with 128 bytes or more between its brackets.
@@ -434,7 +434,7 @@ At serve time, positive `start` subtracts the session offset, drops cues ending 
 | `subrip`, `ass`, `ssa`, `hdmv_pgs_subtitle`, `dvb_subtitle` | Copy |
 | `dvd_subtitle` with stored container `mkv` | Copy, retaining palette codec data |
 | `dvd_subtitle` elsewhere; `xsub`, `dvb_teletext`, `arib_caption`, `hdmv_text_subtitle`, empty codec | Reject with `415` |
-| Other codecs | Attempt SubRip conversion, with a hard space (`&nbsp;`) as U+00A0; conversion can still fail |
+| Other codecs | Attempt SubRip conversion, with a hard space (`&nbsp;`, or the `\h` FFmpeg writes for it in `mov_text`) as U+00A0; conversion can still fail |
 
 The argument shape is:
 
