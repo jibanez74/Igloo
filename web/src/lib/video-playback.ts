@@ -151,7 +151,7 @@ export function buildStreamUrl(
   media: PlaybackMediaRef,
   mode: StreamModeId,
   audioTrack: number | null,
-  hlsStartSec: number,
+  playbackStartSec: number,
   reloadKey: number,
   playbackSessionId: string,
   videoCodecs?: "hevc",
@@ -160,15 +160,21 @@ export function buildStreamUrl(
   // resolvePlaybackSettings guarantees audioTrack is the first stream here.
   if (mode === "direct") return `${base}/stream`;
 
+  const startSec = Math.floor(hlsStartTimeSec(true, playbackStartSec));
   const params = new URLSearchParams({
     [HLS_PLAYBACK_SESSION_QUERY_PARAM]: playbackSessionId,
-    start: String(Math.floor(hlsStartSec)),
+    start: String(startSec),
   });
   if (audioTrack !== null) {
     params.set("audio_track", String(audioTrack));
   }
   if (videoCodecs) {
     params.set(HLS_VIDEO_CODECS_QUERY_PARAM, videoCodecs);
+  }
+  // A copy's playlist grows from its start, and a player told to start past its
+  // end starts at that end; the server waits until it reaches this far.
+  if (mode === "remux" && startSec > 0) {
+    params.set("play_offset", String(Math.ceil(playbackStartSec - startSec)));
   }
   if (reloadKey > 0) {
     params.set("reload", String(reloadKey));

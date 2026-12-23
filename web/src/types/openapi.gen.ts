@@ -7114,6 +7114,8 @@ export interface components {
         PlaybackSessionQuery: string;
         /** @description Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key. */
         HLSReloadQuery: string;
+        /** @description Whole seconds past `start` at which the client begins to play. A manifest of a running copy-video session then waits until its output, counted from the actual start, reaches that position with its longest segment to spare, or until the session is older than the manifest readiness budget. Ignored for transcodes, whose playlist covers the title from the start, when `start` is 0, and with keepalive=1; an invalid value is refused with 400 all the same. Not propagated into asset URLs, and not part of the session cache key. */
+        HLSPlayOffsetQuery: number;
         /** @description Set to 1 for a keepalive ping: the request refreshes the session's idle TTL and returns the playlist as usual, but never creates a session. When the session is gone (evicted, stopped, or failed) it returns 404, so the client can rebase at its playhead instead of having a session recreated at a stale start. Any other value is treated as an ordinary manifest request. Not propagated into asset URLs. */
         HLSKeepaliveQuery: "1";
         /** @description Requested Dolby output codec for an explicit audio profile. Must appear together with audio_channels; supplying only one of the pair returns HTTP 400. Omitting both selects the default audio mode: a selected track confirmed as AAC-LC is copied unchanged, keeping its channel count, and every other selected track is encoded to stereo AAC at 320 kbps. Watch-room HLS always uses the default audio mode. Explicit requests always encode at a server-owned bitrate; aac is not an accepted explicit value. An explicit pair on media without audio returns 400; when this server's FFmpeg lacks the requested encoder the manifest returns 500. */
@@ -8535,6 +8537,8 @@ export interface operations {
                 playback_session: components["parameters"]["PlaybackSessionQuery"];
                 /** @description Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key. */
                 reload?: components["parameters"]["HLSReloadQuery"];
+                /** @description Whole seconds past `start` at which the client begins to play. A manifest of a running copy-video session then waits until its output, counted from the actual start, reaches that position with its longest segment to spare, or until the session is older than the manifest readiness budget. Ignored for transcodes, whose playlist covers the title from the start, when `start` is 0, and with keepalive=1; an invalid value is refused with 400 all the same. Not propagated into asset URLs, and not part of the session cache key. */
+                play_offset?: components["parameters"]["HLSPlayOffsetQuery"];
                 /** @description Set to 1 for a keepalive ping: the request refreshes the session's idle TTL and returns the playlist as usual, but never creates a session. When the session is gone (evicted, stopped, or failed) it returns 404, so the client can rebase at its playhead instead of having a session recreated at a stale start. Any other value is treated as an ordinary manifest request. Not propagated into asset URLs. */
                 keepalive?: components["parameters"]["HLSKeepaliveQuery"];
             };
@@ -9307,6 +9311,8 @@ export interface operations {
                 playback_session: components["parameters"]["PlaybackSessionQuery"];
                 /** @description Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key. */
                 reload?: components["parameters"]["HLSReloadQuery"];
+                /** @description Whole seconds past `start` at which the client begins to play. A manifest of a running copy-video session then waits until its output, counted from the actual start, reaches that position with its longest segment to spare, or until the session is older than the manifest readiness budget. Ignored for transcodes, whose playlist covers the title from the start, when `start` is 0, and with keepalive=1; an invalid value is refused with 400 all the same. Not propagated into asset URLs, and not part of the session cache key. */
+                play_offset?: components["parameters"]["HLSPlayOffsetQuery"];
                 /** @description Set to 1 for a keepalive ping: the request refreshes the session's idle TTL and returns the playlist as usual, but never creates a session. When the session is gone (evicted, stopped, or failed) it returns 404, so the client can rebase at its playhead instead of having a session recreated at a stale start. Any other value is treated as an ordinary manifest request. Not propagated into asset URLs. */
                 keepalive?: components["parameters"]["HLSKeepaliveQuery"];
             };

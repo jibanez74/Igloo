@@ -51,7 +51,7 @@ describe("buildStreamUrl", () => {
 
   it("builds episode HLS manifests with the same query contract as movies", () => {
     expect(
-      buildStreamUrl(episodeMediaRef(9), "720p_3mbps", 1, 110.6, 2, session),
+      buildStreamUrl(episodeMediaRef(9), "720p_3mbps", 1, 120.6, 2, session),
     ).toBe(
       `/api/shows/episodes/9/hls/720p_3mbps/playlist.m3u8?playback_session=${session}&start=110&audio_track=1&reload=2`,
     );
@@ -59,6 +59,17 @@ describe("buildStreamUrl", () => {
       buildStreamUrl(movieMediaRef(9), "720p_3mbps", null, 0, 0, session),
     ).toBe(
       `/api/movies/9/hls/720p_3mbps/playlist.m3u8?playback_session=${session}&start=0`,
+    );
+  });
+
+  it.each([
+    [120, "&start=110&play_offset=10"],
+    [120.6, "&start=110&play_offset=11"],
+    [10.5, "&start=0"],
+    [0, "&start=0"],
+  ])("says how far past its start a remux plays from %s s", (playbackStartSec, query) => {
+    expect(buildStreamUrl(movieMediaRef(9), "remux", null, playbackStartSec, 0, session)).toBe(
+      `/api/movies/9/hls/remux/playlist.m3u8?playback_session=${session}${query}`,
     );
   });
 });

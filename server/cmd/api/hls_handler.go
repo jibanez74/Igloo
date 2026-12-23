@@ -31,10 +31,7 @@ const (
 	hlsSegmentPoll = 25 * time.Millisecond
 	// Stats the init segment plus every awaited segment on each pass, so it
 	// keeps a relaxed cadence.
-	hlsRemuxPreflightPoll = 250 * time.Millisecond
-	// Copy-video manifests are read back from FFmpeg, so the first request
-	// waits for it to publish a segment.
-	hlsLivePlaylistWait    = 30 * time.Second
+	hlsRemuxPreflightPoll  = 250 * time.Millisecond
 	hlsPlaylistContentType = "application/vnd.apple.mpegurl"
 	// Suffix FFmpeg's hls muxer appends under -hls_flags temp_file, before the rename.
 	hlsTempFileSuffix               = ".tmp"
@@ -51,7 +48,14 @@ const (
 	// Marks a manifest request as a keepalive: it refreshes a session and never
 	// creates one.
 	hlsKeepaliveQueryParam = "keepalive"
+	// How far past `start` the client begins to play.
+	hlsPlayOffsetQueryParam = "play_offset"
 )
+
+// Copy-video manifests are read back from FFmpeg, so the first request waits
+// for it to publish a segment, and one with a play position, from the session's
+// start on, for the output to reach it. A variable so tests can shorten it.
+var hlsLivePlaylistWait = 30 * time.Second
 
 const hlsSessionNotFoundMessage = "session not found; request the manifest first"
 
@@ -110,9 +114,20 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	query := r.URL.Query()
+	playOffsetSec := 0
+	if query.Has(hlsPlayOffsetQueryParam) {
+		offset, err := strconv.Atoi(query.Get(hlsPlayOffsetQueryParam))
+		if err != nil || offset < 0 {
+			helpers.ErrorJSON(w, errors.New("invalid play_offset"), http.StatusBadRequest)
+			return
+		}
+		playOffsetSec = offset
+	}
+
 	// A keepalive must not recreate an evicted session; the 404 tells the
 	// client to rebase.
-	refreshOnly := r.URL.Query().Get(hlsKeepaliveQueryParam) == "1"
+	refreshOnly := query.Get(hlsKeepaliveQueryParam) == "1"
 	getSession := app.GetOrCreateHLSSession
 	if refreshOnly {
 		getSession = app.RefreshHLSSession
@@ -153,10 +168,20 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 	})
 
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return
+	if err == nil {
+		// The client places its first load from this manifest's actual-start header.
+		session.awaitActualStart(r.Context(), hlsActualStartWait)
+
+		hasPlayPosition := query.Has(hlsPlayOffsetQueryParam) && session.StartSec > 0 && session.CopyVideo && !refreshOnly
+		if hasPlayPosition {
+			playlist, err = awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec), baseURL, querySuffix)
 		}
+	}
+	clientGone := r.Context().Err() != nil
+	if clientGone {
+		return
+	}
+	if err != nil {
 		// A session stopped mid-wait (seek, stop) is an ordinary race, not a
 		// server fault.
 		lostSession := errors.Is(err, errHLSSessionNotFound)
@@ -166,9 +191,6 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		writeHLSSessionError(w, err)
 		return
 	}
-
-	// The client places its first load from this manifest's actual-start header.
-	session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 	refreshed := app.HLS.refresh(key, session)
 	if !refreshed {
@@ -256,6 +278,64 @@ func readLiveHLSPlaylist(tempDir string) (string, error) {
 	return playlist, nil
 }
 
+// awaitPlayPosition waits until a copy-video session's output reaches where its
+// client starts to play, and returns the playlist of that moment. A player
+// cannot seek past the end of a live playlist: it started there, seconds early.
+// Only a session that is starting is waited for: a player that plays already
+// needs what there is.
+func awaitPlayPosition(
+	ctx context.Context,
+	session *HLSSession,
+	playlist string,
+	playOffsetSec float64,
+	baseURL string,
+	querySuffix string,
+) (string, error) {
+	deadline := session.StartedAt.Add(hlsLivePlaylistWait)
+	ticker := time.NewTicker(hlsSegmentPoll)
+	defer ticker.Stop()
+
+	for {
+		// First, since a live playlist would be reloaded after its FFmpeg is gone.
+		if session.stopped() {
+			return "", errHLSSessionNotFound
+		}
+		exited, _ := session.exitStatus()
+		if exited {
+			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+		}
+		waitedOut := !time.Now().Before(deadline)
+		if waitedOut || reachesPlayPosition(session, playlist, playOffsetSec) {
+			return playlist, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+		}
+		livePlaylist, err := readLiveHLSPlaylist(session.TempDir)
+		if err == nil {
+			playlist = rewriteLivePlaylist(livePlaylist, baseURL, querySuffix)
+		}
+	}
+}
+
+// Past the position, the player needs media until it reloads the playlist, up
+// to a target duration later.
+func reachesPlayPosition(session *HLSSession, playlist string, playOffsetSec float64) bool {
+	if session.measuringActualStart() {
+		return false
+	}
+
+	landedSec := session.actualStartSec()
+	if landedSec < 0 {
+		landedSec = session.StartSec
+	}
+	output := parseHLSPublishedOutput(playlist)
+	return output.totalSec >= session.StartSec-landedSec+playOffsetSec+output.longestSec
+}
+
 func hasPlayableSegment(playlist string) bool {
 	for line := range strings.SplitSeq(playlist, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -328,7 +408,7 @@ func buildHLSPlaylistBody(
 		if session.CopyVideo {
 			livePlaylist, readErr := readLiveHLSPlaylist(session.TempDir)
 			if readErr == nil {
-				return rewritePlaylistURLs(startLivePlaylistAtBeginning(livePlaylist), baseURL, querySuffix), nil
+				return rewriteLivePlaylist(livePlaylist, baseURL, querySuffix), nil
 			}
 		} else {
 			initReady := segmentReady(session, helpers.HLS_INIT_FILENAME)

@@ -106,6 +106,19 @@ func (s *HLSSession) actualStartSec() float64 {
 	return s.ActualStartSec
 }
 
+func (s *HLSSession) measuringActualStart() bool {
+	if s.actualStartReady == nil {
+		return false
+	}
+
+	select {
+	case <-s.actualStartReady:
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *HLSSession) awaitActualStart(ctx context.Context, maxWait time.Duration) {
 	if s.actualStartReady == nil {
 		return

@@ -70,7 +70,7 @@ func TestHLSOutputAheadSec(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ahead, written := parseHLSThrottleOutput(tt.playlist).aheadSec(tt.served)
+			ahead, written := parseHLSPublishedOutput(tt.playlist).aheadSec(tt.served)
 			must.Eq(t, "written", written, tt.wantWritten)
 			must.Eq(t, "ahead", ahead, tt.wantAhead)
 		})
