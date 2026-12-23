@@ -6,8 +6,6 @@ import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { cn } from "@/lib/utils";
 
-const CHECK_FAILED_MESSAGE = "Couldn’t load Igloo.";
-
 export default function AppLoadingScreen() {
   const [hasInitialSplash, setHasInitialSplash] = useState(
     () => document.getElementById("initial-splash") !== null,
@@ -56,26 +54,26 @@ export default function AppLoadingScreen() {
 export function AppLoadError({ error }: ErrorComponentProps) {
   return (
     <AppScreenCard>
-      <LoadErrorMessage
-        message={error instanceof ApiFailureError ? CHECK_FAILED_MESSAGE : "Couldn’t load this page."}
-      />
+      <LoadErrorMessage error={error} />
     </AppScreenCard>
   );
 }
 
-/** The failed auth check in the page's place, with the shell still up. */
-export function ShellLoadError() {
+/** The same in the page's place, with the shell and its music player still up. */
+export function ShellLoadError({ error }: ErrorComponentProps) {
   return (
     <div className="flex min-h-[50svh] items-center justify-center">
       <AppCard>
-        <LoadErrorMessage message={CHECK_FAILED_MESSAGE} />
+        <LoadErrorMessage error={error} />
       </AppCard>
     </div>
   );
 }
 
-function LoadErrorMessage({ message }: { message: string }) {
+function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
+  const message =
+    error instanceof ApiFailureError ? "Couldn’t load Igloo." : "Couldn’t load this page.";
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>

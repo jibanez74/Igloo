@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Route as MoviePlayRoute } from "@/routes/_auth/movies/$id/play";
-import { Route as EpisodePlayRoute } from "@/routes/_auth/tv-shows/$id/episodes/$episodeId/play";
-import { Route as WatchRoomRoute } from "@/routes/_auth/watch-rooms/$id";
+import { Route as MoviePlayRoute } from "@/routes/_auth/_session/movies/$id/play";
+import { Route as EpisodePlayRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
+import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));

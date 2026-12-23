@@ -6,11 +6,11 @@ import {
 } from "@/lib/constants";
 import { loadOnEntry } from "@/lib/route-loads";
 import { showDetailsQueryOpts } from "@/lib/query-opts";
-import { Route as MoviesRoute } from "@/routes/_auth/movies/index";
-import { Route as MusicRoute } from "@/routes/_auth/music/index";
-import { Route as SearchRoute } from "@/routes/_auth/search/index";
-import { Route as ShowDetailsRoute } from "@/routes/_auth/tv-shows/$id/index";
-import { Route as TvShowsRoute } from "@/routes/_auth/tv-shows/index";
+import { Route as MoviesRoute } from "@/routes/_auth/_session/movies/index";
+import { Route as MusicRoute } from "@/routes/_auth/_session/music/index";
+import { Route as SearchRoute } from "@/routes/_auth/_session/search/index";
+import { Route as ShowDetailsRoute } from "@/routes/_auth/_session/tv-shows/$id/index";
+import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
 import { apiSuccess, jsonResponse, requestURL } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { SHOW_ID, showDetails } from "../helpers/show-details";

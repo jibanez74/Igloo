@@ -1149,7 +1149,7 @@ collapse, while the mobile trigger controls the sheet.
   container, and sticky children inside pages then stop sticking to the
   window.
 
-**Unknown URLs** land on the shell's catch-all route (`routes/_auth/$.tsx`):
+**Unknown URLs** land on the shell's catch-all route (`routes/_auth/_session/$.tsx`):
 `MediaNotFound` with the heading "Page not found" and "Back to Home",
 titled through `head` like every page, so a mistyped address keeps
 the sidebar, the header and a way back instead of the router's bare text.
@@ -1827,13 +1827,14 @@ is unknown or empty.
     the `_auth` layout's `errorComponent`: `AppLoadingScreen`'s frame with an
     `h1` "Igloo", a `role="alert"` "Couldn’t load Igloo." and the shared
     `RetryButton`, which re-runs the check (`router.invalidate()`). Once the
-    shell is up, a later check that fails shows the same card in the content
-    area instead (`ShellLoadError`): the error component would replace the
-    shell, and the music player and its queue with it. The sidebar and header
-    stay, even on an immersive page. Only a 401 means signed out, so a failure
-    never sends a signed-in reader to log in. No route inside the shell has its
-    own boundary, so `AppLoadError` also catches a page that fails to render
-    ("Couldn’t load this page.").
+    shell is up, the pages' own guard (`routes/_auth/_session/route.tsx`)
+    checks instead, and shows the same card in the content area
+    (`ShellLoadError`): replacing the shell would take the music player and its
+    queue with it. The sidebar and header stay, even on an immersive page, and
+    nothing of the page loads. Only a 401 means signed out, so a failure never
+    sends a signed-in reader to log in. No page has a boundary of its own, so
+    that card also catches one that fails to render ("Couldn’t load this
+    page.").
   - The session ends mid-visit (expired, revoked, the user deleted) → a 401
     from any request whose caller does not answer one itself
     (`handlesUnauthorized`: login, logout, the current password or PIN)
@@ -1882,8 +1883,8 @@ Playback code is high-risk (see `docs/ffmpeg.md`) — style changes here still
 require the full playback test pass.
 
 - **Video player** (`components/playback/VideoPlaybackPage.tsx`, mounted by
-  `routes/_auth/movies/$id/play.tsx` and
-  `routes/_auth/tv-shows/$id/episodes/$episodeId/play.tsx`, + `VideoPlayer.tsx`
+  `routes/_auth/_session/movies/$id/play.tsx` and
+  `routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play.tsx`, + `VideoPlayer.tsx`
   + `PlayerControls.tsx`): one page for movies and TV episodes, addressed by a
   `PlaybackMediaRef` (`{ kind, id }`); the route supplies the header (film or
   TV icon, title — "Show · S1 E3 · Episode" for TV — artwork, not-found copy,
@@ -2021,7 +2022,7 @@ require the full playback test pass.
   trailer silently, an unavailable player ends the pre-roll, and no watch
   progress is saved until the movie starts. No feature-presentation card and
   no link to the trailer's movie.
-- **Trailer player** (`routes/_auth/trailer.tsx`, YouTube behind
+- **Trailer player** (`routes/_auth/_session/trailer.tsx`, YouTube behind
   `useYouTubePlayer` with its own controls off, as in the pre-roll, so the
   footer is the one set of controls; a transparent layer over the iframe takes
   the clicks and the embed's container is `inert`, so focus, the shortcuts and

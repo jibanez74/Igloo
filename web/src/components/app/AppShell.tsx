@@ -13,18 +13,17 @@ function handleSkipToContent() {
   });
 }
 
-type AppShellProps = PropsWithChildren<{
-  /** The matched page is not what `children` shows. */
-  pageHidden?: boolean;
-}>;
-
-export default function AppShell({ children, pageHidden = false }: AppShellProps) {
+export default function AppShell({ children }: PropsWithChildren) {
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
-  const pageIsImmersive = useMatches({
-    select: matches => matches.some(match => match.staticData.immersive === true),
+  const immersive = useMatches({
+    select: matches => {
+      const page = matches.findIndex(match => match.staticData.immersive === true);
+      // Behind a failed session check, the error card shows instead of it.
+      return page !== -1 && matches.slice(0, page).every(match => match.status !== "error");
+    },
   });
 
-  if (pageIsImmersive && !pageHidden) {
+  if (immersive) {
     return (
       <main
         id="main"

@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
 import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
@@ -132,10 +133,29 @@ describe("music while the shell's session check fails", () => {
     expect(screen.getByRole("search")).toBeInTheDocument();
   });
 
+  it("keeps the player when a page crashes", async () => {
+    const { router, audio } = await playMusic();
+    const { component } = TvShowsRoute.options;
+    onTestFinished(() => void TvShowsRoute.update({ component }));
+    TvShowsRoute.update({
+      component: () => {
+        throw new Error("crash");
+      },
+    });
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    expect(document.querySelector("audio")).toBe(audio);
+  });
+
   it("still signs out on a 401", async () => {
     const { router, queryClient, server } = await playMusic();
     ageSessionCheck(queryClient);
-    server.answer = () => jsonResponse(apiFailure("not authorized"), 401);
+    server.answer = input =>
+      requestURL(input) === "/api/auth/user"
+        ? jsonResponse(apiFailure("not authorized"), 401)
+        : new Promise(() => {});
 
     await act(() => router.navigate({ to: "/" }));
 
