@@ -619,7 +619,7 @@ export function useWatchRoomConnection({
   // A loading source is not yet where the room is: it takes the position in an
   // event that comes after its metadata.
   const playheadSec = (video: HTMLVideoElement) => {
-    if (sourceReady(video) >= HTMLMediaElement.HAVE_FUTURE_DATA) return video.currentTime;
+    if (sourceReady(video) >= HTMLMediaElement.HAVE_METADATA) return video.currentTime;
     if (pendingSeekRef.current !== null) return pendingSeekRef.current;
     const snapshot = pendingPlaybackRef.current ?? roomPlaybackRef.current;
     return snapshot ? projectedPosition(snapshot) : video.currentTime;
