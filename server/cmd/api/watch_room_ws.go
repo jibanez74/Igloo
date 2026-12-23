@@ -508,12 +508,21 @@ func sameWatchRoomOrigin(originURL *url.URL, expectedScheme string, expectedHost
 	defaultPort := ""
 	switch expectedScheme {
 	case "http":
-		defaultPort = ":80"
+		defaultPort = "80"
 	case "https":
-		defaultPort = ":443"
+		defaultPort = "443"
 	}
 	return strings.EqualFold(originURL.Scheme, expectedScheme) &&
-		strings.EqualFold(strings.TrimSuffix(originURL.Host, defaultPort), strings.TrimSuffix(expectedHost, defaultPort))
+		strings.EqualFold(trimPort(originURL.Host, defaultPort), trimPort(expectedHost, defaultPort))
+}
+
+// A host that is not a valid host:port, such as "h:8443:443", stays as it is.
+func trimPort(host string, port string) string {
+	_, hostPort, err := net.SplitHostPort(host)
+	if err != nil || hostPort != port {
+		return host
+	}
+	return strings.TrimSuffix(host, ":"+port)
 }
 
 func isLocalWatchRoomDevHost(host string) bool {

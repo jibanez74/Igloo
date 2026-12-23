@@ -461,6 +461,13 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			want:       false,
 		},
 		{
+			name:       "rejects a host with a second port after its own",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:8443:443",
+			origin:     "https://igloo.example:8443",
+			want:       false,
+		},
+		{
 			name:       "rejects another host that names the default port",
 			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
 			host:       "igloo.example:443",
