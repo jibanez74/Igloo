@@ -159,7 +159,8 @@ func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name st
 	}
 
 	w.Header().Set("Content-Type", "audio/wav")
-	w.Header().Set("ETag", strings.TrimSuffix(strongFileETag(stat), "\"")+"-wav\"")
+	// Raise the number when aiff.WAV makes other bytes of the same file.
+	w.Header().Set("ETag", strings.TrimSuffix(strongFileETag(stat), "\"")+"-wav1\"")
 
 	http.ServeContent(w, r, name, stat.ModTime(), wav)
 	return nil

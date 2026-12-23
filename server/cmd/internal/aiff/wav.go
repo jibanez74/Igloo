@@ -145,9 +145,9 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 	var dataOffset, dataSize int64
 
 	form := make([]byte, 12)
-	_, err := file.ReadAt(form, 0)
+	err := readFull(file, form, 0)
 	if err != nil {
-		return audio, 0, 0, unsupportedAtEOF(err)
+		return audio, 0, 0, err
 	}
 	formType := string(form[8:12])
 	if string(form[:4]) != "FORM" || (formType != "AIFF" && formType != "AIFC") {
@@ -157,9 +157,9 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 	header := make([]byte, 8)
 	offset := int64(len(form))
 	for range maxChunks {
-		_, err = file.ReadAt(header, offset)
+		err = readFull(file, header, offset)
 		if err != nil {
-			return audio, 0, 0, unsupportedAtEOF(err)
+			return audio, 0, 0, err
 		}
 		body := offset + int64(len(header))
 		length := int64(binary.BigEndian.Uint32(header[4:]))
@@ -167,9 +167,9 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 		switch string(header[:4]) {
 		case "COMM":
 			common := make([]byte, min(length, 22))
-			_, err = file.ReadAt(common, body)
+			err = readFull(file, common, body)
 			if err != nil {
-				return audio, 0, 0, unsupportedAtEOF(err)
+				return audio, 0, 0, err
 			}
 			audio, err = parseCommon(common, formType == "AIFC")
 			if err != nil {
@@ -177,9 +177,9 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 			}
 		case "SSND":
 			sound := make([]byte, 8)
-			_, err = file.ReadAt(sound, body)
+			err = readFull(file, sound, body)
 			if err != nil {
-				return audio, 0, 0, unsupportedAtEOF(err)
+				return audio, 0, 0, err
 			}
 			skipped := int64(len(sound)) + int64(binary.BigEndian.Uint32(sound))
 			dataOffset = body + skipped
@@ -215,7 +215,8 @@ func parseCommon(common []byte, compressible bool) (format, error) {
 		case "sowt":
 			audio.littleEndian = true
 		case "fl32", "FL32":
-			audio.float = true
+			// Some writers give another sample size here.
+			audio.float, audio.sampleBytes = true, 4
 		default:
 			return format{}, ErrUnsupported
 		}
@@ -223,8 +224,7 @@ func parseCommon(common []byte, compressible bool) (format, error) {
 
 	playable := (audio.channels == 1 || audio.channels == 2) &&
 		audio.sampleRate > 0 && audio.sampleRate <= maxSampleRate &&
-		audio.sampleBytes >= 1 && audio.sampleBytes <= 4 &&
-		(!audio.float || audio.sampleBytes == 4)
+		audio.sampleBytes >= 1 && audio.sampleBytes <= 4
 	if !playable {
 		return format{}, ErrUnsupported
 	}
@@ -267,7 +267,12 @@ func wavHeader(audio format, dataSize uint32) []byte {
 	return append(header, chunks...)
 }
 
-func unsupportedAtEOF(err error) error {
+// A file that ends too early is damaged.
+func readFull(file io.ReaderAt, p []byte, off int64) error {
+	n, err := file.ReadAt(p, off)
+	if n == len(p) {
+		return nil
+	}
 	if errors.Is(err, io.EOF) {
 		return ErrUnsupported
 	}

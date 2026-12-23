@@ -7059,7 +7059,7 @@ export interface components {
         RangeHeader: string;
         /** @description HTTP date for cache revalidation when If-None-Match is absent. Returns bodyless 304 if the file has not changed; invalid dates are ignored. */
         IfModifiedSinceHeader: string;
-        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, is over 4 GiB, or holds compressed audio or more than two channels. */
+        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. Returns 415 when the file is not AIFF, has no readable samples, is over 4 GiB, or holds compressed audio or more than two channels. */
         TrackFormatQuery: "wav";
         /** @description UUID that scopes one personal HLS playback session. */
         PlaybackSessionQuery: string;
@@ -10771,7 +10771,7 @@ export interface operations {
     streamTrack: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, is over 4 GiB, or holds compressed audio or more than two channels. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. Returns 415 when the file is not AIFF, has no readable samples, is over 4 GiB, or holds compressed audio or more than two channels. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {
@@ -10810,7 +10810,7 @@ export interface operations {
     streamTrackHead: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, is over 4 GiB, or holds compressed audio or more than two channels. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. Returns 415 when the file is not AIFF, has no readable samples, is over 4 GiB, or holds compressed audio or more than two channels. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {

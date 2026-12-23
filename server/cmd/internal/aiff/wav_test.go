@@ -65,6 +65,7 @@ func TestWAV(t *testing.T) {
 		{"AIFF-C without compression", form("AIFC", chunk("COMM", common(1, 16, 1, "NONE")), sound(1, 2)), 1, 1, 16, []byte{2, 1}},
 		{"AIFF-C in little-endian order", form("AIFC", chunk("COMM", common(1, 16, 1, "sowt")), sound(1, 2)), 1, 1, 16, []byte{1, 2}},
 		{"AIFF-C with float samples", form("AIFC", chunk("COMM", common(1, 32, 1, "fl32")), sound(1, 2, 3, 4)), 3, 1, 32, []byte{4, 3, 2, 1}},
+		{"float samples with another size in their description", form("AIFC", chunk("COMM", common(1, 16, 1, "fl32")), sound(1, 2, 3, 4)), 3, 1, 32, []byte{4, 3, 2, 1}},
 		{"sound before its description, after an odd chunk", form("AIFF", chunk("NAME", []byte("odd")), sound(1, 2), chunk("COMM", common(1, 16, 1, ""))), 1, 1, 16, []byte{2, 1}},
 		{"sound that starts after a gap", form("AIFF", chunk("COMM", common(1, 16, 1, "")), chunk("SSND", []byte{0, 0, 0, 2, 0, 0, 0, 0}, []byte{9, 9, 1, 2})), 1, 1, 16, []byte{2, 1}},
 		{"a frame cut short is dropped", form("AIFF", chunk("COMM", common(2, 16, 2, "")), sound(1, 2, 3, 4, 5, 6)), 1, 2, 16, []byte{2, 1, 4, 3}},
@@ -164,6 +165,25 @@ func TestWAV_Unsupported(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An io.ReaderAt may return the end of the file together with its last bytes.
+func TestWAV_EndOfFileWithTheLastRead(t *testing.T) {
+	file := form("AIFF", sound(1, 2), chunk("COMM", common(1, 16, 1, "")))
+	_, err := WAV(eagerEOF{file}, int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type eagerEOF struct{ file []byte }
+
+func (r eagerEOF) ReadAt(p []byte, off int64) (int, error) {
+	n := copy(p, r.file[off:])
+	if off+int64(n) == int64(len(r.file)) {
+		return n, io.EOF
+	}
+	return n, nil
 }
 
 // Its sizes wrap around, so what they say cannot be trusted.
