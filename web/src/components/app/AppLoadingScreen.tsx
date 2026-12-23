@@ -1,5 +1,12 @@
 import BrandMark from "@/components/app/BrandMark";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
@@ -71,24 +78,52 @@ export function ShellLoadError({ error }: ErrorComponentProps) {
   );
 }
 
+// A retry puts the loading view in the card's place, which drops the focus
+// its button held. The card that comes back takes it (a page that crashes
+// mounts more than one for a single retry) until the reader's next press.
+let retryHeldFocus = false;
+
+const releaseRetryFocus = () => {
+  retryHeldFocus = false;
+};
+
+function holdRetryFocus() {
+  retryHeldFocus = true;
+  for (const press of ["keydown", "pointerdown"]) {
+    document.addEventListener(press, releaseRetryFocus, { once: true, capture: true });
+  }
+}
+
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
+  const retryRef = useRef<HTMLButtonElement>(null);
   const serverFailed = error instanceof ApiFailureError;
   const message = serverFailed ? "Couldn’t load Igloo." : "Couldn’t load this page.";
 
+  const retry = () => {
+    if (document.activeElement === retryRef.current) holdRetryFocus();
+    void router.invalidate();
+  };
+
+  // A layout effect: a slow retry hides the card instead of unmounting it.
+  useLayoutEffect(() => {
+    if (retryHeldFocus && document.activeElement === document.body) retryRef.current?.focus();
+  }, []);
+
   // A check that failed for want of a connection runs again once it is back.
+  const retryOnReconnect = useEffectEvent(retry);
   useEffect(() => {
     if (!serverFailed) return;
     return onlineManager.subscribe(online => {
-      if (online) void router.invalidate();
+      if (online) retryOnReconnect();
     });
-  }, [serverFailed, router]);
+  }, [serverFailed]);
 
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
-      <RetryButton onRetry={() => void router.invalidate()} />
+      <RetryButton ref={retryRef} onRetry={retry} />
     </>
   );
 }

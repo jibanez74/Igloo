@@ -1,7 +1,7 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
 import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
@@ -176,6 +176,132 @@ describe("music while the shell's session check fails", () => {
 
     fail();
     expect(await screen.findByRole("alert")).toBeVisible();
+  });
+
+  describe("focus on Try again", () => {
+    // What the reader's next press does: the hold outlives a test.
+    afterEach(() => {
+      fireEvent.keyDown(document.body);
+    });
+
+    // Minimizing hands focus to the mini bar a moment later.
+    const playMusicFocused = async () => {
+      const view = await playMusic();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus(),
+      );
+      return view;
+    };
+
+    const failingGuard = async () => {
+      const view = await playMusicFocused();
+      ageSessionCheck(view.queryClient);
+      let attempts = 0;
+      view.server.answer = () => {
+        attempts += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      };
+      await act(() => view.router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+      return { ...view, attempts: () => attempts };
+    };
+
+    const crashingPage = async () => {
+      const view = await playMusicFocused();
+      const { component } = TvShowsRoute.options;
+      onTestFinished(() => void TvShowsRoute.update({ component }));
+      let attempts = 0;
+      TvShowsRoute.update({
+        component: () => {
+          attempts += 1;
+          throw new Error("crash");
+        },
+      });
+      await act(() => view.router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+      return { ...view, attempts: () => attempts };
+    };
+
+    const blur = () => act(() => (document.activeElement as HTMLElement).blur());
+
+    // The card may come back as a new one, more than once, or stay.
+    const retried = async ({ router, attempts }: Awaited<ReturnType<typeof failingGuard>>, from: number) => {
+      await waitFor(() => expect(attempts()).toBeGreaterThan(from));
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      return screen.findByRole("button", { name: "Try again" });
+    };
+
+    it.each([
+      ["the server is still away", failingGuard],
+      ["the page crashes again", crashingPage],
+    ])("comes back to the button when %s", async (_name, open) => {
+      const user = userEvent.setup();
+      const view = await open();
+      const from = view.attempts();
+      screen.getByRole("button", { name: "Try again" }).focus();
+
+      await user.keyboard("{Enter}");
+
+      await retried(view, from);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    });
+
+    // A screen reader moves focus without a key the page hears.
+    it("stays where the reader has moved it while the retry ran", async () => {
+      const user = userEvent.setup();
+      const view = await failingGuard();
+      let fail = () => {};
+      let asked = 0;
+      view.server.answer = () =>
+        new Promise((_resolve, reject) => {
+          asked += 1;
+          fail = () => reject(new TypeError("Failed to fetch"));
+        });
+      screen.getByRole("button", { name: "Try again" }).focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(asked).toBe(1));
+
+      const search = screen.getByRole("searchbox");
+      act(() => search.focus());
+      fail();
+
+      await waitFor(() => expect(view.router.state.status).toBe("idle"));
+      await screen.findByRole("button", { name: "Try again" });
+      expect(search).toHaveFocus();
+    });
+
+    it("is not taken again once the reader has pressed something else", async () => {
+      const user = userEvent.setup();
+      const view = await failingGuard();
+      screen.getByRole("button", { name: "Try again" }).focus();
+      await user.keyboard("{Enter}");
+      const again = await retried(view, 1);
+      await waitFor(() => expect(again).toHaveFocus());
+
+      await user.keyboard("{Shift}");
+      blur();
+      await act(() => view.router.invalidate());
+
+      expect(await retried(view, 2)).not.toHaveFocus();
+    });
+
+    it("is not taken by a card that comes without a press", async () => {
+      const view = await failingGuard();
+      blur();
+
+      await act(() => view.router.invalidate());
+
+      expect(await retried(view, 1)).not.toHaveFocus();
+    });
+
+    it("is not taken when the pressed button did not hold it", async () => {
+      const view = await failingGuard();
+      blur();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(await retried(view, 1)).not.toHaveFocus();
+    });
   });
 
   it("keeps the player when a page crashes", async () => {
