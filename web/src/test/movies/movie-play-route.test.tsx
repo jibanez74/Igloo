@@ -1806,9 +1806,9 @@ describe("movie play route Try again after a playback failure", () => {
     });
 
     it.each([
-      { loss: "", lost: false },
-      { loss: ", though the old session is lost", lost: true },
-    ])("keeps a far seek when hls.js moves the old stream$loss", async ({ lost }) => {
+      ["", false],
+      [" and its session is lost", true],
+    ])("keeps a far seek when hls.js moves the old stream%s", async (_name, lost) => {
       const { router, moveElement, release } = await openLeaving(openHlsJsRemux);
       const hls = fakeHls.instances[0];
       const nudge = { type: "mediaError", details: "bufferNudgeOnStall", fatal: false };
