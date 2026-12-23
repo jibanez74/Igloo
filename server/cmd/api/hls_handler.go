@@ -53,7 +53,8 @@ const (
 )
 
 // Copy-video manifests are read back from FFmpeg, so the first request waits
-// for it to publish a segment. A variable so tests can shorten it.
+// for it to publish a segment, and one with a play position, from the session's
+// start on, for the output to reach it. A variable so tests can shorten it.
 var hlsLivePlaylistWait = 30 * time.Second
 
 const hlsSessionNotFoundMessage = "session not found; request the manifest first"
