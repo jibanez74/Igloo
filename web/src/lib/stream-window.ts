@@ -105,8 +105,8 @@ export function createStreamWindowController() {
   // seek can come back to it.
   let sourceLost = false;
   let lossCounted = false;
-  // Where the next source for a lost one opens. The player still reports the
-  // seek this was taken from.
+  // The whole second, as the URL has it, where the next source for a lost one
+  // opens. The player still reports the seek this was taken from.
   let recoveringAtSec: number | null = null;
 
   const setView = (next: Partial<StreamWindowView>) => {
@@ -271,7 +271,7 @@ export function createStreamWindowController() {
       return;
     }
     countRecovery(false);
-    recoveringAtSec = atSec;
+    recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
   };
@@ -333,8 +333,10 @@ export function createStreamWindowController() {
 
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
-    if (!inputs?.viewer || switchedAway() || atSec === recoveringAtSec) return;
-    recoveringAtSec = sourceLost ? atSec : null;
+    if (!inputs?.viewer || switchedAway()) return;
+    const startSec = Math.floor(atSec);
+    if (startSec === recoveringAtSec) return;
+    recoveringAtSec = sourceLost ? startSec : null;
     const sessionLost =
       recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();

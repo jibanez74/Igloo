@@ -472,7 +472,8 @@ function VideoPlaybackSession({
           navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up": {
-          if (decision.cause === "player" && changingWindow()) {
+          // Offline the change waits for the network, with nothing to show for it.
+          if (decision.cause === "player" && changingWindow() && onlineManager.isOnline()) {
             setLeavingError({ streamUrl, message: decision.message, stays: false });
             return;
           }

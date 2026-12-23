@@ -1654,6 +1654,20 @@ describe("movie play route HEVC copy", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("shows the old stream's error at once while the change waits offline", async () => {
+    const { router, video } = await openCopy();
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    onlineManager.setOnline(false);
+    onTestFinished(() => onlineManager.setOnline(true));
+    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/interrupted/);
+    await act(async () => open());
+  });
+
   it("shows the old stream's error once the change away from it fails", async () => {
     const { router, video } = await openCopy();
     let fail = () => {};

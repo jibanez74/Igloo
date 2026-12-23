@@ -535,11 +535,12 @@ describe("stream window seeks outside the session", () => {
       }
     };
 
-    controller.sessionLost(800);
+    controller.sessionLost(800.9);
     leaving = true;
-    pendingSeekSec = 800;
+    // The browser clamped the seek, within the second the URL names.
+    pendingSeekSec = 800.8;
     reportRepeatedly();
-    expect(decisions).toEqual([{ kind: "reload", atSec: 800 }]);
+    expect(decisions).toEqual([{ kind: "reload", atSec: 800.9 }]);
 
     pendingSeekSec = 750;
     reportRepeatedly();
