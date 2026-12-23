@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { requireSession } from "@/lib/require-session";
 import { isShellMounted, trackShellMounted } from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
@@ -34,6 +35,7 @@ function AuthLayout() {
 function AuthShell() {
   useSignOutOnSessionExpiry();
   useEffect(trackShellMounted, []);
+  useEffect(keepShellOnMissingScript, []);
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({

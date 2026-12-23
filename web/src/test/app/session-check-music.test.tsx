@@ -1,4 +1,5 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { lazyRouteComponent } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -332,5 +333,58 @@ describe("music while the shell's session check fails", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(document.querySelector("audio")).toBeNull();
+  });
+});
+
+describe("music while a page's script is missing", () => {
+  const MISSING = "Failed to fetch dynamically imported module: http://igloo.test/assets/tv-shows-1.js";
+
+  beforeEach(() => {
+    stubMediaElement();
+    for (const level of ["error", "warn"] as const) {
+      const report = console[level];
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        const expected = (arg: unknown) =>
+          String(arg).includes(MISSING) || String(arg).includes("Error in route match");
+        if (!args.some(expected)) report(...args);
+      });
+    }
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  /** The TV shows page with a script the server no longer has. */
+  function loseTvShowsScript() {
+    const { component } = TvShowsRoute.options;
+    onTestFinished(() => void TvShowsRoute.update({ component }));
+    TvShowsRoute.update({
+      component: lazyRouteComponent(() => {
+        const error = new TypeError(MISSING);
+        // What the build's import helper does with a failed `import()`.
+        const event = new Event("vite:preloadError", { cancelable: true }) as VitePreloadErrorEvent;
+        event.payload = error;
+        window.dispatchEvent(event);
+        return Promise.reject(error);
+      }),
+    });
+  }
+
+  // The router's own answer is to reload the document.
+  it("keeps the player and offers to reload Igloo", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    const { router, audio } = await playMusic();
+    loseTvShowsScript();
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    expect(screen.getByRole("button", { name: "Reload Igloo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole("search")).toBeInTheDocument();
   });
 });

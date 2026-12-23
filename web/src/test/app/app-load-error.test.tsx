@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppLoadError } from "@/components/app/AppLoadingScreen";
+import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { ApiFailureError } from "@/lib/is-api-failure";
 
 const router = vi.hoisted(() => ({ invalidate: vi.fn(() => Promise.resolve()) }));
@@ -57,5 +58,44 @@ describe("AppLoadError", () => {
       onlineManager.setOnline(true);
     });
     expect(router.invalidate).not.toHaveBeenCalled();
+  });
+
+  describe("for a script that did not load", () => {
+    /** Marked as the shell marks it while it is up. */
+    function missingScript() {
+      const error = new TypeError("Failed to fetch dynamically imported module: /assets/tv.js");
+      const stop = keepShellOnMissingScript();
+      const event = new Event("vite:preloadError") as VitePreloadErrorEvent;
+      event.payload = error;
+      window.dispatchEvent(event);
+      stop();
+      return error;
+    }
+
+    // A file the new server version no longer has does not come back.
+    it("offers to reload Igloo instead of another try", async () => {
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...window.location, reload });
+      const user = userEvent.setup();
+      renderError(missingScript());
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Reload Igloo" }));
+
+      expect(reload).toHaveBeenCalledOnce();
+      expect(router.invalidate).not.toHaveBeenCalled();
+    });
+
+    it("tries again by itself once the connection is back", () => {
+      renderError(missingScript());
+
+      act(() => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+
+      expect(router.invalidate).toHaveBeenCalledOnce();
+    });
   });
 });

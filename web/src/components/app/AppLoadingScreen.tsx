@@ -12,6 +12,7 @@ import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
 import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
 import { ApiFailureError } from "@/lib/is-api-failure";
+import { isMissingScript } from "@/lib/missing-script";
 import { cn } from "@/lib/utils";
 
 export default function AppLoadingScreen() {
@@ -98,6 +99,8 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
   const retryRef = useRef<HTMLButtonElement>(null);
   const serverFailed = error instanceof ApiFailureError;
+  // Another try cannot bring back a file the server no longer has.
+  const scriptMissing = isMissingScript(error);
   const message = serverFailed ? "Couldn’t load Igloo." : "Couldn’t load this page.";
 
   const retry = () => {
@@ -110,20 +113,25 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
     if (retryHeldFocus && document.activeElement === document.body) retryRef.current?.focus();
   }, []);
 
-  // A check that failed for want of a connection runs again once it is back.
+  // What failed for want of a connection is tried again once it is back.
   const retryOnReconnect = useEffectEvent(retry);
+  const retriesOnReconnect = serverFailed || scriptMissing;
   useEffect(() => {
-    if (!serverFailed) return;
+    if (!retriesOnReconnect) return;
     return onlineManager.subscribe(online => {
       if (online) retryOnReconnect();
     });
-  }, [serverFailed]);
+  }, [retriesOnReconnect]);
 
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
-      <RetryButton ref={retryRef} onRetry={retry} />
+      {scriptMissing ? (
+        <RetryButton onRetry={() => window.location.reload()}>Reload Igloo</RetryButton>
+      ) : (
+        <RetryButton ref={retryRef} onRetry={retry} />
+      )}
     </>
   );
 }
