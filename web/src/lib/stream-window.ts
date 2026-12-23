@@ -264,6 +264,8 @@ export function createStreamWindowController() {
   };
 
   const recover = (atSec: number) => {
+    // Again when a wait is over: a device that slept fires its timers late.
+    renewBudget();
     if (budgetSpent()) {
       giveUpRecovery();
       return;
@@ -278,7 +280,6 @@ export function createStreamWindowController() {
     if (switchedAway()) return;
     sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
-    renewBudget();
     const viewer = inputs?.viewer;
     if (viewer?.changingWindow()) {
       // The next source answers the loss, but not a seek newer than itself.

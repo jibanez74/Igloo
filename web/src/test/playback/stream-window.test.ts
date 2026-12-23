@@ -139,6 +139,23 @@ describe("stream window session recovery", () => {
   });
 
   it("counts a rebase that replaces a lost session as its retry", () => {
+    const { controller, decisions, move } = openWindow({ ...hlsViewer, keepsWindow: () => false });
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      const target = 4_000 * attempt;
+      controller.sessionLost(42);
+      controller.seekOutsideSession(target);
+      move({ windowKey: `movie:1:720p:0:session:${target}` });
+    }
+    controller.sessionLost(4_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("tries again when the wait to give up outlasts the incident", () => {
     const { controller, decisions } = openWindow();
 
     controller.sessionLost(42);
@@ -148,10 +165,11 @@ describe("stream window session recovery", () => {
       controller.seekOutsideSession(4_000);
       controller.enterWindow(HLS_WINDOW);
     }
-    controller.sessionLost(4_000);
+    controller.sessionLost(42);
+    vi.setSystemTime(Date.now() + HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
-    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+    expect(decisions.at(-1)).toMatchObject({ kind: "reload" });
   });
 
   it("lets the last attempt's window play when the old one reports late", () => {
