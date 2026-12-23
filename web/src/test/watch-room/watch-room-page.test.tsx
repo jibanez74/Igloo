@@ -1734,14 +1734,17 @@ describe("WatchRoomPageContent", () => {
     clock.mockRestore();
   });
 
-  // The room goes on from a seek once it has got it.
+  // The room goes on from a seek once it has got it, and so does a second
+  // recovery, ten seconds after the first one could play.
   it.each([
-    { sent: "while offline", loadSec: 0 },
-    { sent: "as the socket closes", loadSec: 0 },
-    { sent: "to the room", loadSec: 8 },
-  ])("moves a seek made $sent on by $loadSec of the 8 s its source loads", async ({
-    sent: sentWhen,
-    loadSec,
+    { sentWhen: "while offline", firstSec: 0, secondSec: 10 },
+    { sentWhen: "as the socket closes", firstSec: 0, secondSec: 10 },
+    { sentWhen: "to the room", firstSec: 8, secondSec: 18 },
+    { sentWhen: "to the room once it plays", firstSec: 0, secondSec: 18 },
+  ])("lands a seek made $sentWhen $firstSec and then $secondSec s later", async ({
+    sentWhen,
+    firstSec,
+    secondSec,
   }) => {
     await openHlsRoom(false);
     const socket = FakeWebSocket.instances[0];
@@ -1752,27 +1755,31 @@ describe("WatchRoomPageContent", () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const target = mockVideoController.currentTime + MOVIE_SEEK_STEP_SEC;
+    const finishLoading = async () => {
+      act(() => mockVideoController.setReadyState(4));
+      await waitFor(() => expect(mockVideoController.paused).toBe(false));
+      expect(mockVideoController.currentTime).toBe(target + firstSec);
+    };
+
     fireEvent.click(
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
     if (sentWhen === "as the socket closes") act(() => socket.close());
+    if (sentWhen === "to the room once it plays") await finishLoading();
     // A busy browser runs the send late.
     clock.mockReturnValue(now + 5_000);
-    if (loadSec > 0) await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
-
+    await act(() => new Promise(resolve => setTimeout(resolve, WATCH_ROOM_SEEK_COALESCE_MS)));
+    const seeks = sent(socket).filter(({ type }) => type === "seek");
+    expect(seeks).toHaveLength(sentWhen.startsWith("to the room") ? 1 : 0);
     clock.mockReturnValue(now + 13_000);
-    act(() => mockVideoController.setReadyState(4));
-    await waitFor(() => expect(mockVideoController.paused).toBe(false));
-    expect(mockVideoController.currentTime).toBe(target + loadSec);
-    if (loadSec === 0) expect(sent(socket).map(({ type }) => type)).not.toContain("seek");
+    if (sentWhen !== "to the room once it plays") await finishLoading();
 
-    // Ten seconds of playback later, the source is lost again.
     clock.mockReturnValue(now + 23_000);
     mockVideoController.paused = true;
     emptyMedia();
     mockVideoController.currentTime = 0;
     loadMedia();
-    await waitFor(() => expect(mockVideoController.currentTime).toBe(target + loadSec + 10));
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target + secondSec));
     clock.mockRestore();
   });
 
