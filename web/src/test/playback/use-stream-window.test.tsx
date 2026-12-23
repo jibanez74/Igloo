@@ -107,21 +107,21 @@ describe("useStreamWindow direct-play stall guard", () => {
     expect(decisions).toEqual([]);
   });
 
+  function setVisibility(state: DocumentVisibilityState) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    fireEvent(document, new Event("visibilitychange"));
+  }
+
   it("waits for a hidden tab to be shown, then gives the load its full time", async () => {
-    const video = document.createElement("video");
-    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const show = (state: DocumentVisibilityState) => {
-      visibility.mockReturnValue(state);
-      fireEvent(document, new Event("visibilitychange"));
-    };
-    const { decisions } = renderStreamWindow(directPlay({ videoRef: { current: video } }));
+    setVisibility("hidden");
+    const { decisions } = renderStreamWindow(directPlay());
 
     await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
-    show("visible");
+    setVisibility("visible");
     await advance(DIRECT_PLAY_STALL_TIMEOUT_MS - 1);
-    show("hidden");
+    setVisibility("hidden");
     await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
-    show("visible");
+    setVisibility("visible");
     await advance(DIRECT_PLAY_STALL_TIMEOUT_MS - 1);
     expect(decisions).toEqual([]);
 
@@ -136,7 +136,19 @@ describe("useStreamWindow direct-play stall guard", () => {
     const { decisions } = renderStreamWindow(directPlay({ videoRef: { current: video } }));
 
     fireEvent(video, new Event("loadedmetadata"));
-    fireEvent(document, new Event("visibilitychange"));
+    setVisibility("hidden");
+    setVisibility("visible");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
+
+    expect(decisions).toEqual([]);
+  });
+
+  it("leaves nothing behind from a title replaced while the tab is hidden", async () => {
+    setVisibility("hidden");
+    const { decisions, initialProps, rerender } = renderStreamWindow(directPlay());
+
+    rerender({ ...initialProps, windowKey: "movie:8:direct:0:session:0", active: false });
+    setVisibility("visible");
     await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
 
     expect(decisions).toEqual([]);
