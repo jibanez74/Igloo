@@ -1621,6 +1621,26 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
+    it("plays the transcode after a pause and a newer Play during recovery", async () => {
+      const { router, video, hls } = await openHlsJs();
+      startPlaying(video);
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      startPlaying(video)();
+      fireEvent.pause(video);
+      const suspend = startPlaying(video);
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      suspend();
+      fireEvent.pause(video);
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+    });
+
     // hls.js snapshots the element before its reset; one that has not left
     // its clock's start reads the window's start there, a rewind before the
     // URL start (or 0), which is not a position.

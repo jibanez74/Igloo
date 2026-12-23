@@ -935,7 +935,12 @@ export default function VideoPlayer({
           poster={posterUrl || undefined}
           playsInline
           aria-label={`Video player for ${title}`}
-          onPlay={onPlay}
+          onPlay={(e) => {
+            if (!e.currentTarget.paused && mediaRecoverySnapshotRef.current) {
+              mediaRecoverySnapshotRef.current.playing = true;
+            }
+            onPlay?.();
+          }}
           onPause={(e) => {
             clearBufferingIndicator();
             if (pausedByViewer(e.currentTarget) && mediaRecoverySnapshotRef.current) {

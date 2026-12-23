@@ -152,16 +152,17 @@ const mockVideoController = {
   },
 
   setReadyState(nextReadyState: number) {
+    const previousReadyState = this.readyState;
     this.readyState = nextReadyState;
     if (!this.element) {
       return;
     }
 
-    if (nextReadyState >= 1) {
+    if (previousReadyState < 1 && nextReadyState >= 1) {
       this.onDurationChange?.(this.duration);
       this.element.dispatchEvent(new Event("loadedmetadata"));
     }
-    if (nextReadyState >= 3) {
+    if (previousReadyState < 3 && nextReadyState >= 3) {
       this.element.dispatchEvent(new Event("canplay"));
     }
   },
@@ -400,6 +401,7 @@ const loadMedia = () => act(() => mockVideoController.setReadyState(4));
 
 const emptyMedia = () =>
   act(() => {
+    mockVideoController.readyState = 0;
     mockVideoController.element?.dispatchEvent(new Event("emptied"));
   });
 
@@ -1536,6 +1538,7 @@ describe("WatchRoomPageContent", () => {
     expect(screen.queryByText(/press play to continue syncing/i)).toBeNull();
 
     // The replacement source can play: the pending state is applied then.
+    emptyMedia();
     stubPlay(async () => {
       mockVideoController.paused = false;
     });
@@ -1580,6 +1583,7 @@ describe("WatchRoomPageContent", () => {
     // What the rebuild leaves behind.
     mockVideoController.paused = true;
     mockVideoController.currentTime = 0;
+    emptyMedia();
     loadMedia();
 
     await waitFor(() => {
@@ -1598,7 +1602,6 @@ describe("WatchRoomPageContent", () => {
     const playsBeforeRecovery = mockVideoController.playCalls;
 
     mockVideoController.paused = true;
-    mockVideoController.readyState = 0;
     emptyMedia();
     loadMedia();
 
@@ -1614,7 +1617,6 @@ describe("WatchRoomPageContent", () => {
     const playsBeforeRecovery = mockVideoController.playCalls;
 
     mockVideoController.currentTime = 25;
-    mockVideoController.readyState = 0;
     emptyMedia();
     loadMedia();
 
@@ -1635,7 +1637,6 @@ describe("WatchRoomPageContent", () => {
     act(() => FakeWebSocket.instances[0].close());
 
     mockVideoController.paused = true;
-    mockVideoController.readyState = 0;
     mockVideoController.currentTime = 0;
     emptyMedia();
     act(() => mockVideoController.onTimeUpdate?.(0));
@@ -1656,7 +1657,6 @@ describe("WatchRoomPageContent", () => {
   it("steps from where the room is during a media recovery", async () => {
     await openHlsRoom(true);
     const socket = FakeWebSocket.instances[0];
-    mockVideoController.readyState = 0;
     mockVideoController.currentTime = 0;
     emptyMedia();
 
@@ -1677,7 +1677,6 @@ describe("WatchRoomPageContent", () => {
   it("takes a Pause the room did not have yet, although a Play still waits", async () => {
     await openHlsRoom(false);
     const socket = FakeWebSocket.instances[0];
-    mockVideoController.readyState = 0;
     emptyMedia();
     mockVideoController.paused = false;
 
@@ -1703,7 +1702,6 @@ describe("WatchRoomPageContent", () => {
   }) => {
     await openHlsRoom(true);
     const pausesBeforePlay = mockVideoController.pauseCalls;
-    mockVideoController.readyState = 0;
     emptyMedia();
 
     // An element with nothing loaded is no longer paused, and its promise waits.
@@ -1761,7 +1759,6 @@ describe("WatchRoomPageContent", () => {
   // pressed in between is newer than the room's paused state.
   it("keeps a Play pressed before the recovered stream's queued apply", async () => {
     await openHlsRoom(true);
-    mockVideoController.readyState = 0;
     emptyMedia();
     const pausesBeforePlay = mockVideoController.pauseCalls;
 
@@ -1793,6 +1790,7 @@ describe("WatchRoomPageContent", () => {
 
     await loseSession(MOVIE_SEEK_STEP_SEC);
     mockVideoController.currentTime = 0;
+    emptyMedia();
     loadMedia();
 
     await waitFor(() => {
