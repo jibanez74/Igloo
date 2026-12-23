@@ -520,10 +520,13 @@ export function useWatchRoomConnection({
 
     sourceReadyRef.current = video.readyState;
     const handleReady = (event: Event) => {
-      sourceReadyRef.current =
+      // A seek can take the data away again while the event waits its turn.
+      sourceReadyRef.current = Math.min(
+        video.readyState,
         event.type === "canplay"
           ? HTMLMediaElement.HAVE_FUTURE_DATA
-          : HTMLMediaElement.HAVE_METADATA;
+          : HTMLMediaElement.HAVE_METADATA,
+      );
       void flushPendingPlayback();
     };
     // An hls.js media-error recovery reattaches the same stream in place: the

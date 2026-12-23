@@ -1682,6 +1682,30 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(mockVideoController.paused).toBe(false));
   });
 
+  // Both events can be queued before the page seeks for the first of them.
+  it("keeps the playback under a seek made after a `canplay` that came too late", async () => {
+    mockVideoController.readyState = 0;
+    renderRoomPage(guestRoom({ playback_mode: "720p_3mbps" }));
+    const video = await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 0.5)));
+    vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    mockVideoController.readyState = 4;
+    fireEvent(video, new Event("loadedmetadata"));
+    fireEvent(video, new Event("canplay"));
+
+    act(() => socket.close());
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    vi.mocked(mockVideoController.reloadAtTarget).mockImplementation(() => {});
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+  });
+
   it("steps from a queued seek until the source has taken it", async () => {
     await openHlsRoom(true);
     act(() => FakeWebSocket.instances[0].close());
