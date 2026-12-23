@@ -109,6 +109,14 @@ describe("recording a play", () => {
     expect(plays).toEqual([]);
   });
 
+  it("does not count an empty track", () => {
+    const { audio, plays } = startTrack(0);
+
+    fireEvent.timeUpdate(audio);
+
+    expect(plays).toEqual([]);
+  });
+
   it("counts the next track from its own start", () => {
     const { plays, hear } = startTrack(200);
     hear(0, 40);
