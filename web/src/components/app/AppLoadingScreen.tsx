@@ -72,21 +72,13 @@ export function ShellLoadError({ error }: ErrorComponentProps) {
 
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
-  const [retrying, setRetrying] = useState(false);
   const message =
     error instanceof ApiFailureError ? "Couldn’t load Igloo." : "Couldn’t load this page.";
-
-  const retry = async () => {
-    setRetrying(true);
-    await router.invalidate();
-    setRetrying(false);
-  };
-
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
-      <RetryButton busy={retrying} onRetry={() => void retry()} />
+      <RetryButton onRetry={() => void router.invalidate()} />
     </>
   );
 }

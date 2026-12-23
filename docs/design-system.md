@@ -1826,7 +1826,7 @@ is unknown or empty.
     proxy error) → `AppLoadError` (`components/app/AppLoadingScreen.tsx`),
     the `_auth` layout's `errorComponent`: `AppLoadingScreen`'s frame with an
     `h1` "Igloo", a `role="alert"` "Couldn’t load Igloo." and the shared
-    `RetryButton`, busy while it re-runs the check (`router.invalidate()`). Once the
+    `RetryButton`, which re-runs the check (`router.invalidate()`). Once the
     shell is up, the pages' own guard (`routes/_auth/_session/route.tsx`)
     checks instead, and shows the same card in the content area
     (`ShellLoadError`): replacing the shell would take the music player and its

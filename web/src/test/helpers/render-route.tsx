@@ -11,6 +11,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { act, render } from "@testing-library/react";
+import RoutePending from "@/components/app/RoutePending";
 import { routeTree } from "@/routeTree.gen";
 import { createTestQueryClient } from "./render";
 import { trackedRouters } from "./settle-routers";
@@ -39,6 +40,7 @@ export async function renderRoute(
       queryClient,
     },
     history,
+    defaultPendingComponent: RoutePending,
   });
   trackedRouters.add(router);
 

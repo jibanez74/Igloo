@@ -25,7 +25,9 @@ async function playMusic() {
         limit: Number(search.get("limit")),
         has_more: false,
       }),
-      "/api/music/tracks/shuffle": { tracks: [queueTrack(1, { title: "Alabaster" })] },
+      "/api/music/tracks/shuffle": {
+        tracks: [queueTrack(1, { title: "Alabaster" }), queueTrack(2, { title: "Basalt" })],
+      },
       "/api/shows/stats": { total_shows: 1, total_seasons: 1, total_episodes: 1 },
       "/api/shows/library": {
         shows: [
@@ -103,6 +105,8 @@ describe("music while the shell's session check fails", () => {
     expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
     expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull();
     expect(document.querySelector("audio")).toBe(audio);
+    fireEvent.click(screen.getByRole("button", { name: "Next track" }));
+    expect(await screen.findAllByRole("button", { name: /Basalt/ })).not.toHaveLength(0);
   });
 
   it("shows the failure without waiting for the page's own requests", async () => {
@@ -133,22 +137,19 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("[data-immersive]")).toBeNull();
     expect(screen.getByRole("search")).toBeInTheDocument();
 
-    // The retry is not the page yet either, and says that it is under way.
+    // Nor while the retry is under way.
     let fail = () => {};
     server.answer = () =>
       new Promise((_resolve, reject) => {
         fail = () => reject(new TypeError("Failed to fetch"));
       });
-    const retry = screen.getByRole("button", { name: "Try again" });
-    await userEvent.click(retry);
-    expect(router.state.isLoading).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loading...")).toBeVisible();
     expect(document.querySelector("[data-immersive]")).toBeNull();
-    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("search")).toBeInTheDocument();
 
     fail();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy"),
-    );
+    expect(await screen.findByRole("alert")).toBeVisible();
   });
 
   it("keeps the player when a page crashes", async () => {
