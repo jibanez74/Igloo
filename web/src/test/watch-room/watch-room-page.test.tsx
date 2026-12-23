@@ -1791,11 +1791,26 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 40 }));
     fireEvent.click(forward);
     await act(async () => socket.emitMessage(playback("playback_changed", true, 40)));
-    fireEvent.click(forward);
-
-    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 60 }));
+    act(() => socket.close());
     loadMedia();
-    await waitFor(() => expect(mockVideoController.currentTime).toBe(60));
+
+    expect(mockVideoController.currentTime).toBe(50);
+  });
+
+  // hls.js goes back to where the recovery began, unless something was seeked to.
+  it("rewinds to the beginning during a media recovery", async () => {
+    await openHlsRoom(true);
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    const rewind = screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` });
+    for (let press = 0; press < 3; press += 1) fireEvent.click(rewind);
+
+    const written = vi.spyOn(mockVideoController, "reloadAtTarget");
+    await act(async () => mockVideoController.setReadyState(1));
+    if (written.mock.calls.length === 0) mockVideoController.currentTime = 30;
+    loadMedia();
+
+    expect(mockVideoController.currentTime).toBe(0);
   });
 
   it("takes another member's Pause at an older seek's position while a newer seek waits", async () => {

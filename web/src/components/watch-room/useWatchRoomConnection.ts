@@ -190,7 +190,9 @@ export function useWatchRoomConnection({
       const tolerance = playback.paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
-      if (drift > tolerance) {
+      // hls.js goes back to where a recovery began, unless it sees a seek.
+      const recovering = sourceReadyRef.current < HTMLMediaElement.HAVE_FUTURE_DATA;
+      if (drift > tolerance || (playback.paused && recovering)) {
         video.currentTime = targetTime;
       }
 
