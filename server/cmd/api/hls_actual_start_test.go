@@ -682,6 +682,11 @@ func newPlayPositionTest(t *testing.T) *playPositionTest {
 		plans:           []fakeFFmpegRunPlan{running},
 		seekLandingFunc: returnSeekLanding(1770),
 	}
+	t.Cleanup(func() {
+		for _, item := range app.HLS.sessions.Items() {
+			cleanupHLSSession(item.Object.(*HLSSession))
+		}
+	})
 	return &playPositionTest{app: app, handler: authenticatedRouter(t, app, 42), movieID: insertTestHLSMovieFixture(t, app, "h264", 1080)}
 }
 
@@ -712,7 +717,6 @@ func (p *playPositionTest) fetchWaiting(ctx context.Context, t *testing.T) (*HLS
 			t.Fatal("no session was created")
 		}
 	}
-	t.Cleanup(func() { cleanupHLSSession(session) })
 
 	select {
 	case recorder := <-answered:
