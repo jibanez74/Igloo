@@ -605,9 +605,10 @@ function VideoPlaybackSession({
     retryPositionRef.current = t;
   };
 
-  // The playhead on screen is still 0 while a source loads.
-  const seekForward = () => seek(positionSec() + MOVIE_SEEK_STEP_SEC);
-  const seekBackward = () => seek(positionSec() - MOVIE_SEEK_STEP_SEC);
+  // The playhead on screen is still 0 while the first source loads.
+  const seekBy = (stepSec: number) => seek((retryPositionRef.current ?? start) + stepSec);
+  const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
+  const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
 
   const handleChapterSelect = (startTimeSec: number, title: string) => {
     seek(startTimeSec);

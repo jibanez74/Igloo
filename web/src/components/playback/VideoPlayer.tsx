@@ -39,8 +39,9 @@ export type SubtitleTrackInfo = { url: string; label: string; srclang: string };
 
 export type VideoPlayerHandle = {
   /**
-   * Moves to `sec`. A target the HLS session cannot serve is held instead: the
-   * element stays put, `onSeekOutsideSession` follows and this returns false.
+   * Moves to `sec`. A target the HLS session cannot serve, or any in a window
+   * being left, is held instead: the element stays put, `onSeekOutsideSession`
+   * follows and this returns false.
    */
   seek: (sec: number) => boolean;
   /**
@@ -48,7 +49,7 @@ export type VideoPlayerHandle = {
    * latest one the page has not been told of. Null without one.
    */
   seekTargetSec: () => number | null;
-  /** The viewer waits for a target this window cannot serve. */
+  /** A target from `seek` waits for its window. */
   holdsSeek: () => boolean;
   /**
    * The page answers the seeks so far, by opening another window or, with
@@ -238,7 +239,7 @@ type SeekRun = {
   targetSec: number;
   /** A target from `seek` the session cannot serve: the element stayed put. */
   held: boolean;
-  /** Made since `leaveWindow`, so the page has to hear of it wherever it ends. */
+  /** Made since `leaveWindow`: reported wherever it ends. */
   whileLeaving?: boolean;
 };
 
@@ -429,11 +430,18 @@ export default function VideoPlayer({
   // An element emptied since reads 0, with `seeking` false.
   const seekTargetSec = () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null;
 
+  const moveElement = (sec: number) => {
+    const video = videoRef.current;
+    if (video) video.currentTime = Math.max(0, sec - sourceOriginRef.current);
+  };
+
   useImperativeHandle(ref, () => ({
     seek: (sec: number) => {
       const video = videoRef.current;
       if (!video) return false;
-      const held = reportsSeeks && outsideSession(sec, titleTime(video.currentTime));
+      const held =
+        reportsSeeks &&
+        (leavingRef.current || outsideSession(sec, titleTime(video.currentTime)));
       // From here on: before metadata an element seek's event waits for the stream.
       if (reportsSeeks) startSeekRun({ targetSec: sec, held });
       if (held) {
@@ -441,15 +449,17 @@ export default function VideoPlayer({
         return false;
       }
       disownedSeekSecRef.current = undefined;
-      video.currentTime = Math.max(0, sec - sourceOriginRef.current);
+      moveElement(sec);
       return true;
     },
     seekTargetSec,
     holdsSeek: () => seekRunRef.current?.held === true,
     leaveWindow: (leaving = true) => {
+      const run = seekRunRef.current;
       dropSeekRun();
       disownPendingSeek();
       leavingRef.current = leaving;
+      if (!leaving && run?.held) moveElement(run.targetSec);
     },
   }));
 
