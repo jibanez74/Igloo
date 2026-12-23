@@ -427,9 +427,9 @@ func TestWatcherCatchesUpAfterLostEvents(t *testing.T) {
 	}
 }
 
-// lossyNotifier is the real inotify instance with a switch that drops its
-// events, as a full kernel queue does, so a test can stage what an overflow
-// hides.
+// lossyNotifier is the real inotify instance with a switch that holds its
+// events back, so a test can drop them, as a full kernel queue does, or pass
+// them on when it chooses.
 type lossyNotifier struct {
 	notifier
 	// out is unbuffered: a completed send means the session has read the event.
@@ -1249,6 +1249,16 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 	}
 }
 
+// newGate is a gate for a notifier hook to wait on. The end of the test opens
+// it too, so a failure strands no setup walk.
+func newGate(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	return gate, release
+}
+
 // A directory created after the setup walk listed its parent is reported by
 // the parent's watch before the session registered it; the event is held and
 // applied once the setup lands, so the new directory is watched too.
@@ -1258,7 +1268,7 @@ func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
 		if path == slow {
@@ -1273,7 +1283,7 @@ func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 	scannertest.WriteFile(t, fixture.path("Late (2021)", "late.mkv"), "late")
 	lossy.pass(t, opCreate)
 	lossy.losing.Store(false)
-	close(gate)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up first")
 	}
@@ -1300,7 +1310,7 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
 		if path == slow {
@@ -1318,7 +1328,7 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	// A setup that lands before the overflow is read gets its own catch-up, and
 	// the one after the overflow then covers later.mkv.
 	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
-	close(gate)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
 	}
@@ -1344,7 +1354,7 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	must.NoErr(t, err)
 	episode := filepath.Join(root, "Show (2020)", "ep.mkv")
 	scannertest.WriteFile(t, episode, "ep")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	var gated atomic.Bool
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
@@ -1367,22 +1377,25 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	lossy.losing.Store(false)
 	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup after the lost events")
-	ahead.Store(int64(2 * time.Hour))
-	// The session reads the second event only after the dispatch that follows
-	// the first, with the removal long due.
-	dispatched := func() {
-		lossy.send(t, rawEvent{wd: -1, op: opAttrib})
-		lossy.send(t, rawEvent{wd: -1, op: opAttrib})
+	// The session reads an event only once the dispatch before it is over: the
+	// first send ends the one under way, the third one that ran after the clock
+	// moved, with any pending change long due.
+	dispatchLater := func() {
+		ignored := rawEvent{wd: -1, op: opAttrib}
+		lossy.send(t, ignored)
+		ahead.Add(int64(2 * time.Hour))
+		lossy.send(t, ignored)
+		lossy.send(t, ignored)
 	}
-	dispatched()
+	dispatchLater()
 	if len(fixture.scanner.calls) > 0 {
 		t.Fatalf("a run started before the catch-up: %+v", <-fixture.scanner.calls)
 	}
-	close(gate)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("the catch-up must come before the held removal")
 	}
-	dispatched()
+	dispatchLater()
 	if len(fixture.scanner.calls) > 0 {
 		t.Fatalf("the removal seen before the lost events was applied: %+v", <-fixture.scanner.calls)
 	}
@@ -1398,7 +1411,7 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	var rootWalks atomic.Int32
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
@@ -1421,6 +1434,7 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	for i := range files {
 		files[i], err = os.Create(filepath.Join(root, fmt.Sprintf("copy%d.mkv", i)))
 		must.NoErr(t, err)
+		defer files[i].Close()
 	}
 	for range earlyEventCap {
 		for _, file := range files {
@@ -1434,7 +1448,7 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 		lossy.pass(t, opCloseWrite)
 	}
 	lossy.losing.Store(false)
-	close(gate)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
 	}
