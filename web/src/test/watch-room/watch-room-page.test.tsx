@@ -1802,6 +1802,25 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(mockVideoController.currentTime).toBe(30));
   });
 
+  // The room's clock runs past the end of the movie while the source loads.
+  it.each([
+    { press: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`, fromEndSec: MOVIE_SEEK_STEP_SEC },
+    { press: "Pause", fromEndSec: 0 },
+  ])("counts a $press during a long recovery from the end", async ({ press, fromEndSec }) => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const end = mockVideoController.duration;
+    mockVideoController.paused = true;
+    emptyMedia();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + (end + 20) * 1000);
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${press}`) }));
+
+    await waitFor(() =>
+      expect(lastSent(socket)).toMatchObject({ position_sec: end - fromEndSec }),
+    );
+  });
+
   it("keeps a queued seek under a Pause pressed before the source reports its metadata", async () => {
     await openHlsRoom(false);
     act(() => FakeWebSocket.instances[0].close());
@@ -2544,6 +2563,7 @@ describe("WatchRoomPageContent", () => {
     // Pausing while a reload's new source has no metadata must not read its
     // playhead, 0, and pause the whole room at the start of the film.
     it("pauses the room where it is while a reloaded stream has not loaded", async () => {
+      mockVideoController.duration = 600;
       const { socket } = await openRoom();
       await act(async () =>
         socket.emitMessage(playback("playback_changed", false, 300, {}, at(0))),

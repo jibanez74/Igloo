@@ -223,6 +223,12 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
+  const clampTime = (video: HTMLVideoElement, timeSec: number) =>
+    clampPlaybackTime(timeSec, Number.isFinite(video.duration) ? video.duration : 0, duration);
+
+  // While its source loads, the room's clock can run past the end.
+  const viewerSec = (video: HTMLVideoElement) => clampTime(video, playheadSec(video));
+
   const pauseVideo = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -230,7 +236,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, playheadSec(video));
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, viewerSec(video));
   };
 
   // The viewer's intent: after a reload the controls show Pause on a paused
@@ -251,11 +257,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    const nextTime = clampPlaybackTime(
-      newTime,
-      Number.isFinite(video.duration) ? video.duration : 0,
-      duration,
-    );
+    const nextTime = clampTime(video, newTime);
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
     video.currentTime = nextTime;
     setCurrentTime(nextTime);
@@ -263,7 +265,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const seekBy = (offsetSec: number) => {
     const video = videoRef.current;
-    if (video) seek(playheadSec(video) + offsetSec);
+    if (video) seek(viewerSec(video) + offsetSec);
   };
   const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
   const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
@@ -387,7 +389,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onTimeUpdate={() => {
               // An emptied source reads 0, and the seek bar would jump there.
               const video = videoRef.current;
-              if (video) setCurrentTime(playheadSec(video));
+              if (video) setCurrentTime(viewerSec(video));
             }}
             onDurationChange={setDuration}
             onEnded={() => {
