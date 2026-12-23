@@ -2060,7 +2060,8 @@ require the full playback test pass.
   runs as a strip under the row rather than inline, for the same reason (the
   clearance constants follow that height change at `md`). A track the browser cannot start
   says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it
-  cannot play, else the generic playback failure): a `text-destructive` line
+  cannot play, else the generic playback failure), and one the browser refuses
+  to start without a press asks for one: a `text-destructive` line
   behind a `CircleAlert` icon takes the mini bar's artist line and joins the
   expanded view under the artist. The player's own live region announces it in
   both views (the modal's `hideOthers` leaves `aria-live` regions exposed), and
