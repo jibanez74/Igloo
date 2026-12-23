@@ -451,7 +451,10 @@ export default function VideoPlayer({
     }
   });
 
+  const startedSrcRef = useRef<string | null>(null);
+
   const applyStartTime = useEffectEvent((video: HTMLVideoElement) => {
+    startedSrcRef.current = src;
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
     const start = elementStartSec();
     const nextTime = duration > 0 ? Math.min(start, duration) : start;
@@ -879,7 +882,9 @@ export default function VideoPlayer({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || startSec <= 0) return;
+    if (!video) return;
+    // A source starts at 0 by itself, unless a later start was applied to it.
+    if (startSec <= 0 && startedSrcRef.current !== src) return;
     // hls.js owns the initial seek. Gated on source type: hlsRef is still null
     // on a fresh hls.js mount.
     if (isHlsSource && !browserCapabilities.nativeHls) return;

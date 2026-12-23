@@ -1414,9 +1414,12 @@ describe("movie play route HEVC copy", () => {
   }
 
   /** Opens a remux at 900, of the HEVC file unless `options` say otherwise. */
-  async function openCopy(options: MovieApiOptions = { technical: hevcTechnicalDetails }) {
+  async function openCopy(
+    options: MovieApiOptions = { technical: hevcTechnicalDetails },
+    path = REMUX_900,
+  ) {
     const fetchMock = mockMovieApi(options);
-    const { queryClient, router } = await renderMovieRoute(REMUX_900);
+    const { queryClient, router } = await renderMovieRoute(path);
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
     return { fetchMock, queryClient, router, video };
@@ -1614,6 +1617,50 @@ describe("movie play route HEVC copy", () => {
 
     await waitFor(() => expect(searchOf(router).start).toBe(960));
     await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]));
+  });
+
+  it("opens a held seek once when a waiting recovery takes it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    // The keyboard works again.
+    stubVideo(video, "error", () => null);
+    seekToStart(video);
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    await waitFor(() => expect(windowStarts(fetchMock).at(-1)).toBe("0"));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "0"]);
+  });
+
+  // Both starts open the same window, whose reload does not wait for the URL.
+  it("starts at zero for a seek there that a waiting recovery takes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "8"));
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    fireMediaError(video, 2);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 0;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
+
+    stubVideo(video, "seeking", () => false);
+    fireEvent.loadedMetadata(video);
+    stubVideo(video, "readyState", () => 4);
+    expect(video.currentTime).toBe(8);
+    await act(async () => open());
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    expect(video.currentTime).toBe(0);
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
   });
 
   it("recovers at the playhead without opening the lost window again", async () => {

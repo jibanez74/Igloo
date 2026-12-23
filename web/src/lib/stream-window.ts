@@ -103,6 +103,9 @@ export function createStreamWindowController() {
   // seek can come back to it.
   let sourceLost = false;
   let lossCounted = false;
+  // Where a recovery under way opens. The player still reports the seek that
+  // the recovery took this from.
+  let recoveringAtSec: number | null = null;
 
   const setView = (next: Partial<StreamWindowView>) => {
     const merged = { ...view, ...next };
@@ -143,10 +146,17 @@ export function createStreamWindowController() {
 
   const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
 
+  const forgetLoss = () => {
+    cancelRecoveryRetry();
+    sourceLost = false;
+    lossCounted = false;
+    recoveringAtSec = null;
+  };
+
   const resetRecovery = () => {
     recoveryAttempts = 0;
     lastRecoveryAt = 0;
-    cancelRecoveryRetry();
+    forgetLoss();
   };
 
   const sync = (next: StreamWindowInputs) => {
@@ -156,9 +166,7 @@ export function createStreamWindowController() {
   /** The player for `windowKey` is now the live one, on a source of its own. */
   const enterWindow = (windowKey: string) => {
     // The old source's keepalive can report the loss after a rebase.
-    cancelRecoveryRetry();
-    sourceLost = false;
-    lossCounted = false;
+    forgetLoss();
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -255,6 +263,7 @@ export function createStreamWindowController() {
       return;
     }
     countRecovery(false);
+    recoveringAtSec = atSec;
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
   };
@@ -310,7 +319,8 @@ export function createStreamWindowController() {
 
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
-    if (!inputs?.viewer || switchedAway()) return;
+    if (!inputs?.viewer || switchedAway() || atSec === recoveringAtSec) return;
+    recoveringAtSec = null;
     const sessionLost =
       recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();

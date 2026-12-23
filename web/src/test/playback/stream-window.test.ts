@@ -558,6 +558,24 @@ describe("stream window seeks outside the session", () => {
     expect(decisions.at(-1)).toMatchObject({ sessionLost: true });
   });
 
+  it("forgets a loss it gave up on when the viewer tries again", () => {
+    vi.useFakeTimers();
+    const { controller, decisions } = openWindow();
+    for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+      controller.sessionLost(42);
+      controller.enterWindow(HLS_WINDOW);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    }
+    controller.sessionLost(42);
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up" });
+
+    // The same window can open again under the same URL.
+    controller.resetRecovery();
+    controller.seekOutsideSession(900);
+
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 900, sessionLost: false });
+  });
+
   it("leaves a watch room's stream where the room put it", () => {
     const { controller, decisions } = openWindow(null);
 
