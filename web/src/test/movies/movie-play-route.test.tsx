@@ -1740,6 +1740,19 @@ describe("movie play route Try again after a playback failure", () => {
       expect(savedPositions(fetchMock)).toEqual([]);
     });
 
+    it("ignores the end of a stream lost while a far seek waits", async () => {
+      const { fetchMock, router, video, pageSeek } = await openPlaying(openRemux);
+      const release = holdNavigations(router);
+      pageSeek(3000);
+      fireMediaError(video, MEDIA_ERR_NETWORK);
+      await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+      endOldWindow(video);
+      await act(async () => release());
+
+      await waitFor(() => expect(searchOf(router).start).toBe(3000));
+      expect(savedPositions(fetchMock)).toEqual([]);
+    });
+
     // The viewer has not gone anywhere: the title did end.
     it("counts the end that comes while a lost session's stream is replaced", async () => {
       const { fetchMock, router, video } = await openPlaying(openRemux);
@@ -1831,6 +1844,19 @@ describe("movie play route Try again after a playback failure", () => {
       expect(router.navigate).toHaveBeenCalledOnce();
     });
 
+    it("goes to the old stream's start when the viewer seeks there after a far seek", async () => {
+      const { fetchMock, router, video, pageSeek, moveElement } = await openPlaying(openRemux);
+      endOldWindow(video);
+      stubVideo(video, "readyState", () => 4);
+
+      pageSeek(3000);
+      moveElement(0);
+      await settle();
+
+      expect(searchOf(router).start).toBe(900);
+      expect(manifestStarts(fetchMock)).toEqual(["890"]);
+    });
+
     it.each(["before", "after"])(
       "opens the place chosen after the end when Play comes %s the change starts",
       async (moment) => {
@@ -1906,7 +1932,7 @@ describe("movie play route Try again after a playback failure", () => {
         await waitFor(() => expect(starts()).toEqual(["890", "1490"]));
         expect(searchOf(router).start).toBe(1500);
         // The request can wait for a slot, too.
-        expect(document.querySelector(".z-10 p")).toHaveTextContent("Waiting for server capacity…");
+        expect(screen.getAllByText("Waiting for server capacity…")).not.toHaveLength(0);
       });
 
       it("opens the stream again at a browser seek that followed a far one", async () => {

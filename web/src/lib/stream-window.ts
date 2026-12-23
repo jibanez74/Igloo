@@ -210,8 +210,9 @@ export function createStreamWindowController() {
     before?: PlaybackBeforeRecovery,
   ) => {
     switchedFromKey = inputs?.windowKey ?? null;
-    // A waiting session retry would navigate back to the failed mode.
+    // A waiting retry would navigate back to the failed mode.
     resetRecovery();
+    cancelCapacityRetry();
     decide({ kind: "switch-mode", mode, cause, before });
   };
 
@@ -330,6 +331,7 @@ export function createStreamWindowController() {
   const capacityBusy = (retryAfterSec: number) => {
     // A waiting recovery asks for the stream itself, where the viewer is.
     if (capacityTimer !== null || recoveryTimer !== null || replacingLostSource()) return;
+    if (switchedAway()) return;
 
     if (capacityAttempts >= HLS_CAPACITY_RETRY_MAX_ATTEMPTS) {
       giveUp({

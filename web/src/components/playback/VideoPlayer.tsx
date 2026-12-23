@@ -52,10 +52,12 @@ export type VideoPlayerHandle = {
   /** A target from `seek` waits for its window. */
   holdsSeek: () => boolean;
   /**
-   * The page answers the seeks so far, by opening another window or, with
-   * `false`, in this one. A seek made in a window being left replaces the change.
+   * The page answers the seeks so far by opening another window. One made from
+   * then on replaces the change.
    */
-  leaveWindow: (leaving?: boolean) => void;
+  leaveWindow: () => void;
+  /** The page answers the seeks so far in this window, also when it was leaving. */
+  stayInWindow: () => void;
 };
 
 /**
@@ -291,9 +293,10 @@ export default function VideoPlayer({
   const seekRunRef = useRef<SeekRun | null>(null);
   const seekRunTimerRef = useRef<number | null>(null);
   // The element time of a pending seek that is not a newer choice of the
-  // viewer's: one older than the run or already reported, or one the player,
-  // hls.js or a Play after the end made.
+  // viewer's: one older than the run or already reported, or one the player or
+  // hls.js made.
   const disownedSeekSecRef = useRef<number | undefined>(undefined);
+  const endReachedRef = useRef(false);
   const leavingRef = useRef(false);
   // The timer reads current values.
   const seekReportRef = useRef({ onSeekOutsideSession, startSec });
@@ -378,8 +381,8 @@ export default function VideoPlayer({
 
   /** The element is where its seek took it. `timeupdate` says so before `seeked`. */
   const landSeek = (video: HTMLVideoElement) => {
-    // After the end it stands for a Play still to come.
-    if (!video.ended) disownedSeekSecRef.current = undefined;
+    disownedSeekSecRef.current = undefined;
+    if (!video.ended) endReachedRef.current = false;
     const run = seekRunRef.current;
     if (!run?.held && !run?.whileLeaving) dropSeekRun();
   };
@@ -401,7 +404,10 @@ export default function VideoPlayer({
     if (pending) disownedSeekSecRef.current = video.currentTime;
   };
 
-  const isDisownedSeek = ({ currentTime, seekable }: HTMLVideoElement) => {
+  const isDisownedSeek = ({ currentTime, paused, seekable }: HTMLVideoElement) => {
+    // Play starts an ended element over at 0. The end had paused it, so a seek
+    // of the viewer's to there finds it paused.
+    if (endReachedRef.current && currentTime === 0 && !paused) return true;
     const disownedSec = disownedSeekSecRef.current;
     if (disownedSec === undefined) return false;
     // WebKit reads the time as written until it clamps it, just before the
@@ -449,12 +455,17 @@ export default function VideoPlayer({
     },
     seekTargetSec,
     holdsSeek: () => seekRunRef.current?.held === true,
-    leaveWindow: (leaving = true) => {
+    leaveWindow: () => {
+      dropSeekRun();
+      disownPendingSeek();
+      leavingRef.current = true;
+    },
+    stayInWindow: () => {
       const run = seekRunRef.current;
       dropSeekRun();
       disownPendingSeek();
-      leavingRef.current = leaving;
-      if (!leaving && run?.held) moveElement(run.targetSec);
+      leavingRef.current = false;
+      if (run?.held) moveElement(run.targetSec);
     },
   }));
 
@@ -471,6 +482,7 @@ export default function VideoPlayer({
     const targetSec = unanswered ? seekTargetSec() : null;
     clearTimeoutRef(seekRunTimerRef);
     disownedSeekSecRef.current = undefined;
+    endReachedRef.current = false;
     leavingRef.current = false;
     seekRunRef.current = targetSec === null ? null : { targetSec, held: true };
   });
@@ -923,16 +935,15 @@ export default function VideoPlayer({
         const handledLostSession = response.status === 404 && reportSessionLostAtStart();
         if (handledLostSession) return;
 
-        if (response.ok) {
-          reportManifestMetadata(response.headers);
-        }
+        reportManifestMetadata(response.ok ? response.headers : null);
         if (!cancelled) {
           assignSource();
         }
       } catch {
         window.clearTimeout(timeoutId);
         if (!cancelled) {
-          // Metadata is advisory.
+          // Metadata is advisory, but a wait for the server ends here too.
+          reportManifestMetadata(null);
           assignSource();
         }
       }
@@ -1034,8 +1045,7 @@ export default function VideoPlayer({
           }}
           onEnded={() => {
             clearBufferingIndicator();
-            // Play starts an ended element over at 0, which is no seek.
-            disownedSeekSecRef.current = 0;
+            endReachedRef.current = true;
             onEnded?.();
           }}
           onWaiting={scheduleBufferingIndicator}

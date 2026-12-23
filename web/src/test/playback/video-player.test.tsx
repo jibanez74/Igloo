@@ -1580,6 +1580,19 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["fails", () => vi.fn().mockRejectedValue(new Error("network down"))],
+    ["is refused", () => vi.fn().mockResolvedValue(nativeManifestResponse(500).response)],
+  ])("ends a wait for the server when the preflight %s", async (_name, makeFetch) => {
+    stubNativeFetch(makeFetch());
+    const onManifestLoaded = vi.fn();
+
+    const { video } = renderPlayer({ ...nativeHls, onManifestLoaded });
+
+    await waitFor(() => expect(video).toHaveAttribute("src", firstSrc));
+    expect(onManifestLoaded).toHaveBeenCalledOnce();
+  });
+
   it("falls back to native loading when the preflight stalls past the timeout", async () => {
     vi.useFakeTimers();
     stubNativeFetch(

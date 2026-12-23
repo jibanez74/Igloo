@@ -880,6 +880,22 @@ describe("stream window HEVC copy fallback", () => {
     ]);
   });
 
+  it.each(["before", "after"])(
+    "drops a retry for a busy server reported %s the switch",
+    (moment) => {
+      const { controller, decisions } = openWindow(hevcCopyViewer);
+
+      if (moment === "before") controller.capacityBusy(5);
+      controller.decodeFailure();
+      if (moment === "after") controller.capacityBusy(5);
+      vi.advanceTimersByTime(60_000);
+
+      expect(decisions).toEqual([
+        { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+      ]);
+    },
+  );
+
   // The transcode's render can commit while the failed player still reports.
   it("swallows the failed player's later reports once the fallback is committed", () => {
     const { controller, decisions, commit, move } = openWindow(hevcCopyViewer);

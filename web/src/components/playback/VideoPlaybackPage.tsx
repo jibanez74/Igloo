@@ -406,9 +406,11 @@ function VideoPlaybackSession({
 
     positionNavigationsRef.current += 1;
     const leaving = sessionLost || !sameUrl;
+    // A recovery that carries out a far seek still leaves by it.
+    leavingBySeekRef.current = bySeek || seekLeavesWindow();
     leavingStreamUrlRef.current = leaving ? streamUrl : null;
-    leavingBySeekRef.current = bySeek;
-    playerRef.current?.leaveWindow(leaving);
+    if (leaving) playerRef.current?.leaveWindow();
+    else playerRef.current?.stayInWindow();
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
