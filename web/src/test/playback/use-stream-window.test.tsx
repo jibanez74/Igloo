@@ -34,6 +34,7 @@ function viewer(overrides: Partial<Viewer> = {}): Viewer {
     playbackSessionId: SESSION_ID,
     videoRef: { current: document.createElement("video") },
     changingWindow: () => false,
+    keepsWindow: () => true,
     positionSec: () => 900,
     resolvedMode: "720p_3mbps",
     techLoaded: true,

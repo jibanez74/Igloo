@@ -28,7 +28,13 @@ export type StreamWindowDecision =
    * session needs a new stream even where the window already starts.
    */
   | { kind: "rebase"; atSec: number; sessionLost: boolean }
-  | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
+  /** `atSec` is a seek that came with it, for the next try. */
+  | {
+      kind: "give-up";
+      cause: "player" | "session-lost" | "capacity";
+      message: string;
+      atSec?: number;
+    };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
@@ -40,6 +46,8 @@ export type ViewerStreamInputs = {
   hevcCopyFallbackMode: StreamModeId | undefined;
   /** The next window was asked for, and the old one still reports. */
   changingWindow: () => boolean;
+  /** Whether a seek to `atSec` stays with the source that plays now. */
+  keepsWindow: (atSec: number) => boolean;
   /** Where the viewer is, or is seeking to. */
   positionSec: () => number;
 };
@@ -226,10 +234,11 @@ export function createStreamWindowController() {
     tryDirectPlayFallback("stall");
   };
 
-  const giveUpRecovery = () => {
+  const giveUpRecovery = (atSec?: number) => {
     decide({
       kind: "give-up",
       cause: "session-lost",
+      atSec,
       message:
         "Playback session could not be recovered. Try reloading the page or choosing another quality.",
     });
@@ -304,16 +313,17 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
-    const retryWaiting = recoveryTimer !== null;
+    const sessionLost =
+      recoveryTimer !== null || (lostWhileLeaving && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();
-    if (retryWaiting) {
+    if (sessionLost) {
       if (budgetSpent()) {
-        giveUpRecovery();
+        giveUpRecovery(atSec);
         return;
       }
       countRecovery(true);
     }
-    decide({ kind: "rebase", atSec, sessionLost: retryWaiting || lostWhileLeaving });
+    decide({ kind: "rebase", atSec, sessionLost });
   };
 
   const subscribe = (listener: () => void) => {

@@ -331,12 +331,17 @@ function VideoPlaybackSession({
     return clampPlaybackTime(value, durationRef.current, duration);
   };
 
+  const keepsWindow = (timeSec: number) =>
+    hlsStartTimeSec(isHlsPlayback, Math.floor(clampTime(timeSec))) ===
+    Math.floor(requestedHlsStartSec);
+
   const navigateToPlaybackPosition = (
     targetTimeSec: number,
     { sessionLost = false }: { sessionLost?: boolean } = {},
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
-    setPlayhead(clampedTargetTime);
+    // Shown, but not in the ref the progress saver reads: nothing played there.
+    setCurrentTime(clampedTargetTime);
     retryPositionRef.current = clampedTargetTime;
     const video = videoRef.current;
     const shouldResumePlayback = !!video && !video.paused && !video.ended;
@@ -346,8 +351,7 @@ function VideoPlaybackSession({
     }
 
     const nextStart = Math.floor(clampedTargetTime);
-    const sameWindow =
-      hlsStartTimeSec(isHlsPlayback, nextStart) === Math.floor(requestedHlsStartSec);
+    const sameWindow = keepsWindow(clampedTargetTime);
     if (sessionLost && sameWindow) setStreamReloadKey((prev) => prev + 1);
 
     positionNavigationsRef.current += 1;
@@ -426,11 +430,11 @@ function VideoPlaybackSession({
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec, decision);
+          navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up": {
           // Try again opens at a seek the failed source never served.
-          const seekSec = pendingSeekSec();
+          const seekSec = decision.atSec ?? pendingSeekSec();
           if (seekSec !== null) retryPositionRef.current = clampTime(seekSec);
           setPlaybackError(decision.message);
           return;
@@ -443,6 +447,7 @@ function VideoPlaybackSession({
       videoRef,
       positionSec: () => pendingSeekSec() ?? retryPositionRef.current ?? start,
       changingWindow,
+      keepsWindow,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,

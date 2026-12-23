@@ -27,6 +27,7 @@ const hlsViewer: ViewerStreamInputs = {
   directAvailable: true,
   hevcCopyFallbackMode: undefined,
   changingWindow: () => false,
+  keepsWindow: () => true,
   positionSec: () => 42,
 };
 
@@ -490,6 +491,40 @@ describe("stream window seeks outside the session", () => {
       { kind: "rebase", atSec: 900, sessionLost: true },
       { kind: "rebase", atSec: 5000, sessionLost: false },
     ]);
+  });
+
+  it("opens another window without spending the recoveries of the lost one", () => {
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => true,
+      keepsWindow: () => false,
+    });
+    controller.sessionLost(42);
+
+    for (let seek = 0; seek <= HLS_SESSION_LOST_MAX_ATTEMPTS; seek++) {
+      controller.seekOutsideSession(4000);
+    }
+
+    expect(new Set(decisions.map((decision) => decision.kind))).toEqual(new Set(["rebase"]));
+  });
+
+  it("gives up at the seek when the lost window's recoveries are spent", () => {
+    vi.useFakeTimers();
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+    });
+    for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+      controller.sessionLost(42);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    }
+    leaving = true;
+    controller.sessionLost(42);
+
+    controller.seekOutsideSession(900);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost", atSec: 900 });
   });
 
   it("leaves a watch room's stream where the room put it", () => {

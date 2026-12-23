@@ -315,6 +315,12 @@ function requestsTo(
   );
 }
 
+/** The positions saved to the server, in order. */
+const savedPositions = (fetchMock: ReturnType<typeof mockMovieApi>) =>
+  requestsTo(fetchMock, PROGRESS_PATH, "PUT").map(
+    ([, init]) => JSON.parse(String(init?.body)).progress_sec,
+  );
+
 const prerollRegion = () =>
   screen.queryByRole("region", { name: "Trailers before the movie" });
 
@@ -340,6 +346,34 @@ function stubVideo(video: HTMLVideoElement, name: string, get: () => unknown) {
 function seekToStart(video: HTMLVideoElement) {
   stubVideo(video, "readyState", () => 4);
   fireEvent.keyDown(document.body, { key: "Home" });
+}
+
+/** Makes the next session check ask the server again. */
+function expireSessionCheck(queryClient: QueryClient) {
+  queryClient
+    .getQueryCache()
+    .find({ queryKey: [AUTH_USER_KEY] })!
+    .setState({ dataUpdatedAt: 0 });
+}
+
+/** A server that keeps the next session check, and so a navigation, waiting. */
+function slowSessionCheck() {
+  let held: Promise<Response> | null = null;
+  let answer = () => {};
+  return {
+    authUser: () => held ?? jsonResponse(authUser()),
+    hold(queryClient: QueryClient) {
+      held = new Promise((resolve) => {
+        answer = () => resolve(jsonResponse(authUser()));
+      });
+      expireSessionCheck(queryClient);
+    },
+    release: () =>
+      act(async () => {
+        held = null;
+        answer();
+      }),
+  };
 }
 
 /** Keeps navigations waiting, as a slow session check does. Returns the release. */
@@ -1024,14 +1058,6 @@ describe("movie play route Try again after a playback failure", () => {
     return { ...route, video };
   }
 
-  /** Makes the next session check ask the server again. */
-  function expireSessionCheck(queryClient: QueryClient) {
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: [AUTH_USER_KEY] })!
-      .setState({ dataUpdatedAt: 0 });
-  }
-
   /** Fails `video` with `code` and presses Try again on the error it raises. */
   async function failAndPressTryAgain(video: HTMLVideoElement, code: number) {
     fireMediaError(video, code);
@@ -1166,24 +1192,17 @@ describe("movie play route Try again after a playback failure", () => {
   // The session check is a wait the press did not have before; Back during it
   // must not have the position written onto the page the viewer went to.
   it("drops the retry when the viewer leaves during the session check", async () => {
-    let held: Promise<Response> | null = null;
-    let release!: () => void;
+    const sessionCheck = slowSessionCheck();
     const { queryClient, router, video } = await openDirect({
-      authUser: () => held ?? jsonResponse(authUser()),
+      authUser: sessionCheck.authUser,
       onUnhandled: () => {},
     });
-    held = new Promise((resolve) => {
-      release = () => resolve(jsonResponse(authUser()));
-    });
-    expireSessionCheck(queryClient);
+    sessionCheck.hold(queryClient);
 
     await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
     fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/movies"));
-    await act(async () => {
-      held = null;
-      release();
-    });
+    await sessionCheck.release();
 
     // Let a late navigation land if there were one.
     await act(async () => {});
@@ -1194,15 +1213,11 @@ describe("movie play route Try again after a playback failure", () => {
 
   // History can also move to another start of the same film meanwhile.
   it("keeps a start the viewer moved to during the session check", async () => {
-    let held: Promise<Response> | null = null;
-    let release!: () => void;
+    const sessionCheck = slowSessionCheck();
     const { queryClient, router, video } = await openDirect({
-      authUser: () => held ?? jsonResponse(authUser()),
+      authUser: sessionCheck.authUser,
     });
-    held = new Promise((resolve) => {
-      release = () => resolve(jsonResponse(authUser()));
-    });
-    expireSessionCheck(queryClient);
+    sessionCheck.hold(queryClient);
 
     await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
     // The navigation's own guard joins the held check, so it commits
@@ -1211,9 +1226,8 @@ describe("movie play route Try again after a playback failure", () => {
       to: ".",
       search: (prev: Record<string, unknown>) => ({ ...prev, start: 1200 }),
     } as never);
+    await sessionCheck.release();
     await act(async () => {
-      held = null;
-      release();
       await moved;
     });
 
@@ -1402,10 +1416,10 @@ describe("movie play route HEVC copy", () => {
   /** Opens a remux at 900, of the HEVC file unless `options` say otherwise. */
   async function openCopy(options: MovieApiOptions = { technical: hevcTechnicalDetails }) {
     const fetchMock = mockMovieApi(options);
-    const { router } = await renderMovieRoute(REMUX_900);
+    const { queryClient, router } = await renderMovieRoute(REMUX_900);
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    return { fetchMock, router, video };
+    return { fetchMock, queryClient, router, video };
   }
 
   it("declares HEVC on a remux of an HEVC file the browser decodes", async () => {
@@ -1632,31 +1646,63 @@ describe("movie play route HEVC copy", () => {
     await act(async () => open());
   });
 
-  it("recovers a loss reported before a newer seek came back to the window", async () => {
-    const { fetchMock, router, video } = await openCopy({
-      technical: hevcTechnicalDetails,
-      remuxActualStart: 700,
+  describe("a native seek whose window waits on a session check", () => {
+    /** Plays at 705 of 6000 in a window asked for at 890 that landed at 700. */
+    async function openEarlyLanding() {
+      const sessionCheck = slowSessionCheck();
+      const route = await openCopy({
+        technical: hevcTechnicalDetails,
+        remuxActualStart: 700,
+        authUser: sessionCheck.authUser,
+      });
+      const { video } = route;
+      let seeking = false;
+      stubVideo(video, "seeking", () => seeking);
+      stubVideo(video, "duration", () => 5300);
+      fireEvent.durationChange(video);
+      stubVideo(video, "paused", () => false);
+      fireEvent.play(video);
+      video.currentTime = 5;
+      fireEvent.timeUpdate(video);
+      const seekTo = (titleSec: number) => {
+        seeking = true;
+        video.currentTime = titleSec - 700;
+        fireEvent.seeking(video);
+      };
+      const shown = () =>
+        screen.getByRole("slider", { name: /seek/i }).getAttribute("aria-valuetext");
+      return { ...route, sessionCheck, seekTo, shown };
+    }
+
+    it("recovers a loss reported before a newer seek came back", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(4700);
+      await waitFor(() => expect(shown()).toMatch(/^1 hour 18 minutes 20 seconds of/));
+
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      seekTo(900);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(900);
+      expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
     });
-    stubVideo(video, "duration", () => 6310);
-    fireEvent.durationChange(video);
-    video.currentTime = 5;
-    fireEvent(video, new Event("seeked"));
-    const open = holdNavigations(router);
-    stubVideo(video, "seeking", () => true);
-    video.currentTime = 4000;
-    fireEvent.seeking(video);
-    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
-    expect(screen.getByRole("slider", { name: /seek/i })).toHaveAttribute(
-      "aria-valuetext",
-      expect.stringMatching(/^1 hour 18 minutes 20 seconds of/),
-    );
 
-    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
-    video.currentTime = 200;
-    fireEvent.seeking(video);
+    it("does not save the target as watched", async () => {
+      const { fetchMock, queryClient, video, sessionCheck, seekTo, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(6000);
+      await waitFor(() => expect(shown()).toMatch(/^1 hour 40 minutes of/));
 
-    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
-    await act(async () => open());
+      fireEvent.pause(video);
+
+      await waitFor(() => expect(savedPositions(fetchMock)).toEqual([705]));
+      await sessionCheck.release();
+    });
   });
 
   it("keeps a far seek's target on screen while the old window plays on", async () => {
