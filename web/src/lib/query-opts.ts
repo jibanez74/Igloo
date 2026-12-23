@@ -602,7 +602,8 @@ export function playlistDetailsQueryOpts(id: number) {
 
 type PlaylistTracksPageParam = PlaylistTracksResponseType | null;
 
-const PLAYLIST_TRACKS_MAX_RESTARTS = 2;
+// Each restart takes another edit, so this only stops an endless run of them.
+const PLAYLIST_TRACKS_MAX_RESTARTS = 9;
 
 // The total too: a track deleted from the library leaves updated_at alone.
 function isSamePlaylistRevision(a: PlaylistTracksResponseType, b: PlaylistTracksResponseType) {
@@ -613,7 +614,11 @@ function currentPlaylistPages(
   data: InfiniteData<PlaylistTracksResponseType, PlaylistTracksPageParam>,
 ) {
   const latest = data.pages[data.pages.length - 1];
-  return { ...data, pages: data.pages.filter(page => isSamePlaylistRevision(page, latest)) };
+  const isCurrent = data.pages.map(page => isSamePlaylistRevision(page, latest));
+  return {
+    pages: data.pages.filter((_, index) => isCurrent[index]),
+    pageParams: data.pageParams.filter((_, index) => isCurrent[index]),
+  };
 }
 
 /**

@@ -14,12 +14,12 @@ import (
 )
 
 // Timestamps in the schema have one-second resolution by default, so rows
-// written in the same second tie on them. These lists promise an order in the contract, and
-// an id (or rowid) term keeps that promise within one second. Where an index
-// the planner could fall back on yields a different order, the case seeds its
-// rows so that order differs from the id's; where every such index already
-// ends in the id (album tracks, musician albums), the case pins the
-// guarantee, and passes without the id term too.
+// written in the same second tie on them. These lists promise an order in the
+// contract, and an id (or rowid) term keeps that promise within one second.
+// Where an index the planner could fall back on yields a different order, the
+// case seeds its rows so that order differs from the id's; where every such
+// index already ends in the id (album tracks, musician albums), the case pins
+// the guarantee, and passes without the id term too.
 
 const sameSecond = "2026-11-18 12:00:00"
 

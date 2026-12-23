@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants";
-import { playlistDetailsQueryOpts } from "@/lib/query-opts";
+import { playlistDetailsQueryOpts, playlistTracksInfiniteQueryOpts } from "@/lib/query-opts";
 import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import type { components } from "@/types/openapi.gen";
 import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
@@ -716,12 +716,18 @@ describe("music playlist route", () => {
         if (next) edit(next);
       });
 
-      await startPlayAll();
+      const { queryClient } = await startPlayAll();
       release();
 
       expect(await queuedIds()).toEqual(ids);
       await expectListed(ids);
       expect(offsets).toEqual([0, 2, 0, 2, 0, 2, 4]);
+
+      const { queryKey, select } = playlistTracksInfiniteQueryOpts(21);
+      const cached = queryClient.getQueryData<Parameters<NonNullable<typeof select>>[0]>(queryKey)!;
+      const current = select!(cached);
+      expect(cached.pages.length).toBeGreaterThan(current.pages.length);
+      expect(current.pageParams).toHaveLength(current.pages.length);
     });
 
     it("gives up while the edits keep coming, and loads the rest on Try again", async () => {
@@ -735,7 +741,8 @@ describe("music playlist route", () => {
       await renderRoute("/music/playlist/21");
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more tracks.");
-      expect(offsets).toEqual([0, 2, 0, 2, 0, 2]);
+      // The first read and nine restarts.
+      expect(offsets).toEqual(Array.from({ length: 10 }, () => [0, 2]).flat());
       await expectListed([1, 2]);
 
       editing = false;

@@ -2682,7 +2682,7 @@ export interface paths {
         };
         /**
          * List tracks in a music playlist
-         * @description Ordered by playlist position; tracks that share a position are listed in the order they were added. A page whose updated_at or total differs from the page before it was read after an edit, so its offset may skip or repeat tracks; read the list again from offset 0.
+         * @description Ordered by playlist position; tracks that share a position are listed in the order they were added. When a page's updated_at or total differs from the previous page's, the playlist changed between the two reads and offsets can skip or repeat tracks; read the list again from offset 0.
          */
         get: operations["getPlaylistTracks"];
         put?: never;
