@@ -908,7 +908,10 @@ export default function VideoPlayer({
 
         // A stalled manifest connection would leave native playback sourceless.
         timeoutId = window.setTimeout(() => controller.abort(), HLS_JS_LOAD_TIMEOUT_MS);
-        const response = await fetch(manifestUrl(), { credentials: "include", signal: controller.signal });
+        const response = await fetch(manifestUrl(), {
+          credentials: "include",
+          signal: controller.signal,
+        });
         window.clearTimeout(timeoutId);
         await releaseResponseBody(response);
         if (cancelled) return;

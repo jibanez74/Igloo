@@ -124,6 +124,8 @@ export function useWatchRoomConnection({
   // ahead of them, and a seek takes it back.
   const sourceReadyRef = useRef<number>(HTMLMediaElement.HAVE_NOTHING);
   const sourcePlayedRef = useRef(false);
+  // The stream ended before the room's position when it was last applied.
+  const waitsForStreamRef = useRef(false);
   const pendingEchoesRef = useRef<PendingEcho[]>([]);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
@@ -191,6 +193,16 @@ export function useWatchRoomConnection({
     onRoomEnded(reason);
   });
 
+  /**
+   * Where the room is, when this member still waits to get there: a copied
+   * stream ends where FFmpeg has got to.
+   */
+  const roomAheadSec = (video: HTMLVideoElement) => {
+    const pending = pendingPlaybackRef.current;
+    const roomSec = pending ? projectedPosition(pending.room) : 0;
+    return roomSec > video.duration ? roomSec : null;
+  };
+
   const applyPlaybackState = useEffectEvent(
     async (playback: WatchRoomPlaybackStateType, overtakenByPlay: boolean) => {
       const video = videoRef.current;
@@ -199,10 +211,14 @@ export function useWatchRoomConnection({
       }
 
       const targetTime = playback.position_sec;
-      const drift = Math.abs(video.currentTime - targetTime);
       const tolerance = playback.paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
+      // Followed to the stream's end, and on from there as that grows.
+      const reachableTime = video.duration < targetTime ? video.duration : targetTime;
+      const waiting = targetTime - reachableTime > tolerance;
+      waitsForStreamRef.current = waiting;
+      const drift = Math.abs(video.currentTime - reachableTime);
       // hls.js goes back to where a recovery began, unless it sees a seek.
       const loading = sourceReadyRef.current < HTMLMediaElement.HAVE_FUTURE_DATA;
       if (loading || drift > tolerance) {
@@ -213,17 +229,17 @@ export function useWatchRoomConnection({
         onCurrentTimeChange(targetTime);
         // A second reload can have dropped the Play since.
         if (overtakenByPlay && !video.paused) {
-          return true;
+          return !waiting;
         }
         if (!video.paused) {
           video.pause();
         }
         onPlayingChange(false);
         setPlaybackError(null);
-        return true;
+        return !waiting;
       }
 
-      if (video.readyState < 3) {
+      if (waiting || video.readyState < 3) {
         return false;
       }
 
@@ -326,7 +342,8 @@ export function useWatchRoomConnection({
     // memory and puts it back. IglooTV does the same.
     const known = roomPlaybackRef.current;
     const video = videoRef.current;
-    const ownPosition = video && video.readyState >= 1 ? video.currentTime : null;
+    const ownPosition =
+      video && video.readyState >= 1 ? (roomAheadSec(video) ?? video.currentTime) : null;
     const forgotten = playback.paused && playback.position_sec === 0 && (ownPosition ?? 0) > 0;
     // Without the member list, overwriting the room could undo others'
     // playback.
@@ -552,6 +569,11 @@ export function useWatchRoomConnection({
         : HTMLMediaElement.HAVE_METADATA;
       void flushPendingPlayback();
     };
+    // Firefox counts a stream's end as playable, so no `canplay` follows there
+    // when the stream grows.
+    const handleGrowth = () => {
+      if (waitsForStreamRef.current) void flushPendingPlayback();
+    };
     const handlePlay = () => {
       sourcePlayedRef.current = true;
     };
@@ -568,11 +590,13 @@ export function useWatchRoomConnection({
 
     video.addEventListener("loadedmetadata", handleReady);
     video.addEventListener("canplay", handleReady);
+    video.addEventListener("durationchange", handleGrowth);
     video.addEventListener("emptied", handleEmptied);
     video.addEventListener("play", handlePlay);
     return () => {
       video.removeEventListener("loadedmetadata", handleReady);
       video.removeEventListener("canplay", handleReady);
+      video.removeEventListener("durationchange", handleGrowth);
       video.removeEventListener("emptied", handleEmptied);
       video.removeEventListener("play", handlePlay);
     };
@@ -675,6 +699,7 @@ export function useWatchRoomConnection({
     sendPlaybackEvent,
     syncToPendingPlayback,
     playheadSec,
+    roomAheadSec,
     markRoomEndHandled,
   };
 }
