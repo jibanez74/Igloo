@@ -123,6 +123,7 @@ const mockVideoController = {
           return;
         }
         this.currentTime = value;
+        this.reloadAtTarget();
         this.onTimeUpdate?.(value);
       },
     });
@@ -138,6 +139,7 @@ const mockVideoController = {
           throw new Error("media not ready");
         }
         this.paused = false;
+        node.dispatchEvent(new Event("play"));
         this.onPlay?.();
       }),
     });
@@ -151,17 +153,28 @@ const mockVideoController = {
     });
   },
 
+  /** As in Chromium: a write drops the element to its metadata at once. */
+  reloadAtTarget() {
+    const loaded = this.readyState;
+    if (loaded < 2) return;
+    this.readyState = 1;
+    queueMicrotask(() => {
+      if (this.readyState === 1) this.setReadyState(loaded);
+    });
+  },
+
   setReadyState(nextReadyState: number) {
+    const previousReadyState = this.readyState;
     this.readyState = nextReadyState;
     if (!this.element) {
       return;
     }
 
-    if (nextReadyState >= 1) {
+    if (previousReadyState < 1 && nextReadyState >= 1) {
       this.onDurationChange?.(this.duration);
       this.element.dispatchEvent(new Event("loadedmetadata"));
     }
-    if (nextReadyState >= 3) {
+    if (previousReadyState < 3 && nextReadyState >= 3) {
       this.element.dispatchEvent(new Event("canplay"));
     }
   },
@@ -400,6 +413,7 @@ const loadMedia = () => act(() => mockVideoController.setReadyState(4));
 
 const emptyMedia = () =>
   act(() => {
+    mockVideoController.readyState = 0;
     mockVideoController.element?.dispatchEvent(new Event("emptied"));
   });
 
@@ -1536,6 +1550,7 @@ describe("WatchRoomPageContent", () => {
     expect(screen.queryByText(/press play to continue syncing/i)).toBeNull();
 
     // The replacement source can play: the pending state is applied then.
+    emptyMedia();
     stubPlay(async () => {
       mockVideoController.paused = false;
     });
@@ -1580,6 +1595,7 @@ describe("WatchRoomPageContent", () => {
     // What the rebuild leaves behind.
     mockVideoController.paused = true;
     mockVideoController.currentTime = 0;
+    emptyMedia();
     loadMedia();
 
     await waitFor(() => {
@@ -1598,7 +1614,6 @@ describe("WatchRoomPageContent", () => {
     const playsBeforeRecovery = mockVideoController.playCalls;
 
     mockVideoController.paused = true;
-    mockVideoController.readyState = 0;
     emptyMedia();
     loadMedia();
 
@@ -1614,7 +1629,6 @@ describe("WatchRoomPageContent", () => {
     const playsBeforeRecovery = mockVideoController.playCalls;
 
     mockVideoController.currentTime = 25;
-    mockVideoController.readyState = 0;
     emptyMedia();
     loadMedia();
 
@@ -1623,6 +1637,492 @@ describe("WatchRoomPageContent", () => {
     });
     expect(mockVideoController.paused).toBe(true);
     expect(mockVideoController.playCalls).toBe(playsBeforeRecovery);
+  });
+
+  // The emptied element drops the seek, one with metadata only cannot play yet,
+  // and with the socket down no echo brings either back.
+  it.each([
+    ["before its metadata", false],
+    ["between its metadata and its first data", true],
+  ])("keeps a seek and the playback in a media recovery, %s", async (_name, loaded) => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+
+    mockVideoController.paused = true;
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    act(() => mockVideoController.onTimeUpdate?.(0));
+    expect(screen.queryByText(/^0:00 \//)).not.toBeInTheDocument();
+    if (loaded) act(() => mockVideoController.setReadyState(1));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+
+    await waitFor(() => {
+      expect(mockVideoController.paused).toBe(false);
+    });
+    expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 + MOVIE_SEEK_STEP_SEC);
+    expect(mockVideoController.currentTime).toBeLessThan(35 + MOVIE_SEEK_STEP_SEC);
+  });
+
+  // A first load has no `emptied` before it.
+  it("keeps the playback under a seek made while the first source loads", async () => {
+    mockVideoController.readyState = 0;
+    renderRoomPage(guestRoom({ playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 30)));
+    act(() => mockVideoController.setReadyState(1));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+  });
+
+  // Both events can be queued before the page seeks for the first of them.
+  it("keeps the playback under a seek made after a `canplay` that came too late", async () => {
+    mockVideoController.readyState = 0;
+    renderRoomPage(guestRoom({ playback_mode: "720p_3mbps" }));
+    const video = await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 0.5)));
+    vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    mockVideoController.readyState = 4;
+    fireEvent(video, new Event("loadedmetadata"));
+    fireEvent(video, new Event("canplay"));
+
+    act(() => socket.close());
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    vi.mocked(mockVideoController.reloadAtTarget).mockImplementation(() => {});
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+  });
+
+  // The room moved on while the source loaded, so its state is a seek too.
+  it("keeps the playback under a seek made while the source catches up with the room", async () => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.paused = true;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 10_000);
+    const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    act(() => mockVideoController.setReadyState(4));
+    expect(mockVideoController.readyState).toBe(1);
+
+    const caughtUpSec = mockVideoController.currentTime;
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    reload.mockImplementation(() => {});
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+    expect(mockVideoController.currentTime).toBe(caughtUpSec + MOVIE_SEEK_STEP_SEC);
+    clock.mockRestore();
+  });
+
+  // The room goes on from a seek once it has got it, and so does a second
+  // recovery, ten seconds after the first one could play.
+  it.each([
+    { sentWhen: "while offline", firstSec: 0, secondSec: 10 },
+    { sentWhen: "as the socket closes", firstSec: 0, secondSec: 10 },
+    { sentWhen: "to the room", firstSec: 8, secondSec: 18 },
+    { sentWhen: "to the room once it plays", firstSec: 0, secondSec: 18 },
+  ])("lands a seek made $sentWhen $firstSec and then $secondSec s later", async ({
+    sentWhen,
+    firstSec,
+    secondSec,
+  }) => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    if (sentWhen === "while offline") act(() => socket.close());
+    mockVideoController.paused = true;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const target = mockVideoController.currentTime + MOVIE_SEEK_STEP_SEC;
+    const finishLoading = async () => {
+      act(() => mockVideoController.setReadyState(4));
+      await waitFor(() => expect(mockVideoController.paused).toBe(false));
+      expect(mockVideoController.currentTime).toBe(target + firstSec);
+    };
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    if (sentWhen === "as the socket closes") act(() => socket.close());
+    if (sentWhen === "to the room once it plays") await finishLoading();
+    // A busy browser runs the send late.
+    clock.mockReturnValue(now + 5_000);
+    await act(() => new Promise(resolve => setTimeout(resolve, WATCH_ROOM_SEEK_COALESCE_MS)));
+    const seeks = sent(socket).filter(({ type }) => type === "seek");
+    expect(seeks).toHaveLength(sentWhen.startsWith("to the room") ? 1 : 0);
+    clock.mockReturnValue(now + 13_000);
+    if (sentWhen !== "to the room once it plays") await finishLoading();
+
+    clock.mockReturnValue(now + 23_000);
+    mockVideoController.paused = true;
+    emptyMedia();
+    mockVideoController.currentTime = 0;
+    loadMedia();
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target + secondSec));
+    clock.mockRestore();
+  });
+
+  it("steps from a queued seek until the source has taken it", async () => {
+    await openHlsRoom(true);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    // Loaded, with the event that says so still to come.
+    mockVideoController.readyState = 1;
+    fireEvent.click(
+      screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(30));
+  });
+
+  // The room's clock runs past the end of the movie while the source loads.
+  it.each([
+    { press: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`, fromEndSec: MOVIE_SEEK_STEP_SEC },
+    { press: "Pause", fromEndSec: 0 },
+  ])("counts a $press during a long recovery from the end", async ({ press, fromEndSec }) => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const end = mockVideoController.duration;
+    act(() => mockVideoController.onDurationChange?.(end));
+    mockVideoController.paused = true;
+    emptyMedia();
+    mockVideoController.duration = NaN;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + (end + 20) * 1000);
+    act(() => mockVideoController.onTimeUpdate?.(0));
+    expect(screen.getByText("2:00 / 2:00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${press}`) }));
+
+    await waitFor(() =>
+      expect(lastSent(socket)).toMatchObject({ position_sec: end - fromEndSec }),
+    );
+  });
+
+  it("keeps a queued seek under a Pause pressed before the source reports its metadata", async () => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    mockVideoController.readyState = 1;
+    fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+    mockVideoController.readyState = 0;
+    loadMedia();
+
+    await waitFor(() =>
+      expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 + MOVIE_SEEK_STEP_SEC),
+    );
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  it("steps from a seek not sent yet when another member pauses during a media recovery", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 40)));
+    fireEvent.click(forward);
+
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 60 }));
+  });
+
+  // The source took the room's position with its metadata and stays there.
+  it("pauses where the element is while the source waits for data", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.paused = true;
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    const position = mockVideoController.currentTime;
+    expect(position).toBeGreaterThanOrEqual(30);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+
+    expect(lastSent(socket)).toMatchObject({ type: "pause", position_sec: position });
+    act(() => socket.close());
+    loadMedia();
+    await act(async () => {});
+    expect(mockVideoController.currentTime).toBe(position);
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  it("steps from where the room is during a media recovery", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 80)));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+
+    await waitFor(() => {
+      expect(lastSent(socket)).toMatchObject({
+        type: "seek",
+        position_sec: 80 + MOVIE_SEEK_STEP_SEC,
+      });
+    });
+  });
+
+  it("keeps a newer seek still waiting to be sent when an older one's echo arrives", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    emptyMedia();
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 40 }));
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 40)));
+    act(() => socket.close());
+    loadMedia();
+
+    expect(mockVideoController.currentTime).toBe(50);
+  });
+
+  // hls.js goes back to where the recovery began, unless something was seeked to.
+  it.each([
+    { room: "paused", pausesNow: false },
+    { room: "playing", pausesNow: true },
+  ])("rewinds a $room room to the beginning during a media recovery", async ({ room, pausesNow }) => {
+    await openHlsRoom(room === "paused");
+    mockVideoController.paused = true;
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    act(() => FakeWebSocket.instances[0].close());
+    const rewind = screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` });
+    for (let press = 0; press < 4; press += 1) fireEvent.click(rewind);
+
+    const written = vi.spyOn(mockVideoController, "reloadAtTarget");
+    await act(async () => mockVideoController.setReadyState(1));
+    const seeked = written.mock.calls.length > 0;
+    if (pausesNow) fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+    if (!seeked) mockVideoController.currentTime = 30;
+    loadMedia();
+    await act(async () => {});
+
+    expect(mockVideoController.currentTime).toBeLessThan(1);
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  it("takes another member's Pause at an older seek's position while a newer seek waits", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+    fireEvent.click(forward);
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    const { position_sec: target } = lastSent(socket) as { position_sec: number };
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+
+    expect(mockVideoController.paused).toBe(true);
+    await waitFor(() =>
+      expect((lastSent(socket) as { position_sec: number }).position_sec).toBeGreaterThan(target),
+    );
+  });
+
+  // The browser's own controls pause one viewer without the room.
+  it.each([
+    ["two quick seeks", false],
+    ["a seek after an echo that waits for its data", true],
+  ])("leaves a viewer who paused alone paused after %s", async (_name, echoed) => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    // Loaded in the page, not before it.
+    mockVideoController.paused = true;
+    emptyMedia();
+    loadMedia();
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+    mockVideoController.paused = true;
+    const plays = mockVideoController.playCalls;
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    if (echoed) {
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+      const { position_sec: target } = lastSent(socket) as { position_sec: number };
+      mockVideoController.readyState = 1;
+      await act(async () => socket.emitMessage(playback("playback_changed", false, target)));
+      act(() => socket.close());
+    }
+    fireEvent.click(forward);
+    loadMedia();
+    await act(async () => {});
+
+    expect(mockVideoController.playCalls).toBe(plays);
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  it("leaves a viewer who paused alone paused after a `canplay` that came too late", async () => {
+    await openHlsRoom(false);
+    mockVideoController.paused = true;
+    emptyMedia();
+    loadMedia();
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+    mockVideoController.paused = true;
+    const plays = mockVideoController.playCalls;
+    act(() => FakeWebSocket.instances[0].close());
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    mockVideoController.readyState = 1;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("canplay"));
+    });
+    fireEvent.click(forward);
+    loadMedia();
+    await act(async () => {});
+
+    expect(mockVideoController.playCalls).toBe(plays);
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  // Another member's Pause can land where the seek does and pass for its echo.
+  it("takes a Pause the room did not have yet, although a Play still waits", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    emptyMedia();
+    mockVideoController.paused = false;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    const { position_sec: target } = lastSent(socket) as { position_sec: number };
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(true));
+  });
+
+  it.each([
+    { echo: "before the seek's echo", echoed: null, reloaded: false },
+    { echo: "after the seek's echo", echoed: "unloaded", reloaded: false },
+    { echo: "with the seek's echo after the load", echoed: "loaded", reloaded: false },
+    { echo: "unless another reload drops it", echoed: null, reloaded: true },
+  ])("keeps a Play pressed before a seek during a media recovery, $echo", async ({
+    echoed,
+    reloaded,
+  }) => {
+    await openHlsRoom(true);
+    const pausesBeforePlay = mockVideoController.pauseCalls;
+    emptyMedia();
+
+    // An element with nothing loaded is no longer paused, and its promise waits.
+    const started = deferred<void>();
+    stubPlay(() => {
+      mockVideoController.paused = false;
+      return started.promise;
+    });
+    fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    act(() => mockVideoController.onPlay?.());
+    const target = 30 - MOVIE_SEEK_STEP_SEC;
+    const receiveEcho = async () => {
+      const socket = FakeWebSocket.instances[0];
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+      await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    };
+    if (echoed === "unloaded") await receiveEcho();
+    mockVideoController.currentTime = 0;
+    if (reloaded) {
+      mockVideoController.paused = true;
+      emptyMedia();
+      await act(async () => started.reject(new DOMException("", "AbortError")));
+    }
+    loadMedia();
+    if (echoed === "loaded") await receiveEcho();
+
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
+    expect(mockVideoController.paused).toBe(reloaded);
+    expect(mockVideoController.pauseCalls).toBe(pausesBeforePlay);
+    expect(
+      screen.getByRole("button", { name: reloaded ? "Play playback" : "Pause playback" }),
+    ).toBeInTheDocument();
+    if (reloaded) {
+      expect(sent(FakeWebSocket.instances[0]).map(({ type }) => type)).not.toContain("play");
+      return;
+    }
+
+    await act(async () => started.resolve());
+    expect(lastSent(FakeWebSocket.instances[0])).toMatchObject({
+      type: "play",
+      position_sec: target,
+    });
+  });
+
+  it("lets a seek keep another member's Pause that is newer than a waiting Play", async () => {
+    await openHlsRoom(true);
+    emptyMedia();
+    stubPlay(() => {
+      mockVideoController.paused = false;
+      return new Promise<void>(() => {});
+    });
+    fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
+
+    const socket = FakeWebSocket.instances[0];
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 30)));
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 30)));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    const target = 30 + MOVIE_SEEK_STEP_SEC;
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
+    expect(mockVideoController.paused).toBe(true);
+    expect(sent(socket).map(({ type }) => type)).not.toContain("play");
   });
 
   // The `emptied` event is queued: a Play pressed after the reset runs first.
@@ -1642,7 +2142,6 @@ describe("WatchRoomPageContent", () => {
   // pressed in between is newer than the room's paused state.
   it("keeps a Play pressed before the recovered stream's queued apply", async () => {
     await openHlsRoom(true);
-    mockVideoController.readyState = 0;
     emptyMedia();
     const pausesBeforePlay = mockVideoController.pauseCalls;
 
@@ -1674,6 +2173,7 @@ describe("WatchRoomPageContent", () => {
 
     await loseSession(MOVIE_SEEK_STEP_SEC);
     mockVideoController.currentTime = 0;
+    emptyMedia();
     loadMedia();
 
     await waitFor(() => {
@@ -2067,6 +2567,7 @@ describe("WatchRoomPageContent", () => {
     // Pausing while a reload's new source has no metadata must not read its
     // playhead, 0, and pause the whole room at the start of the film.
     it("pauses the room where it is while a reloaded stream has not loaded", async () => {
+      mockVideoController.duration = 600;
       const { socket } = await openRoom();
       await act(async () =>
         socket.emitMessage(playback("playback_changed", false, 300, {}, at(0))),

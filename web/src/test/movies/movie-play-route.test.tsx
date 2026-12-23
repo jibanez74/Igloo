@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
@@ -1581,6 +1581,80 @@ describe("movie play route HEVC copy", () => {
       } else {
         expect(playSpy()).not.toHaveBeenCalled();
       }
+    });
+
+    // The browser's own controls (native fullscreen, PiP) pause the element
+    // without the page's Pause. A hidden page's viewer has only PiP for it.
+    it.each([
+      { name: "a viewer's pause", paused: true, hidden: false, pip: false, plays: false },
+      { name: "a viewer's pause in a hidden page's PiP", paused: true, hidden: true, pip: true, plays: false },
+      { name: "a pause by the browser in the background", paused: true, hidden: true, pip: false, plays: true },
+      { name: "a late `pause` event behind a newer Play", paused: false, hidden: false, pip: false, plays: true },
+    ])("switches with plays=$plays after $name during recovery", async ({ paused, hidden, pip, plays }) => {
+      const { router, video, hls } = await openHlsJs();
+      const pause = startPlaying(video);
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      if (hidden) vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      if (pip) {
+        Object.defineProperty(document, "pictureInPictureElement", {
+          configurable: true,
+          value: video,
+        });
+        onTestFinished(() => {
+          Reflect.deleteProperty(document, "pictureInPictureElement");
+        });
+      }
+      if (paused) pause();
+      fireEvent.pause(video);
+      pause();
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      if (plays) {
+        await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+      } else {
+        expect(playSpy()).not.toHaveBeenCalled();
+      }
+    });
+
+    it("stays paused after a late `play` event that a newer Pause overtook", async () => {
+      const { router, video, hls } = await openHlsJs();
+      startPlaying(video)();
+      fireEvent.pause(video);
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      fireEvent.play(video);
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      expect(playSpy()).not.toHaveBeenCalled();
+    });
+
+    it("plays the transcode after a pause and a newer Play during recovery", async () => {
+      const { router, video, hls } = await openHlsJs();
+      startPlaying(video);
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      startPlaying(video)();
+      fireEvent.pause(video);
+      const suspend = startPlaying(video);
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      suspend();
+      fireEvent.pause(video);
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      await waitFor(() => expect(playSpy()).toHaveBeenCalled());
     });
 
     // hls.js snapshots the element before its reset; one that has not left
