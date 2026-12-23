@@ -258,8 +258,8 @@ describe("the shell's auth check", () => {
   });
 });
 
-// The shell's guard runs before every navigation and hover preload under
-// /_auth. A signed-in user checked within the last minute is answered from
+// The pages' guard runs before every navigation and hover preload under
+// /_auth/_session. A signed-in user checked within the last minute is answered from
 // the cache, so those navigations do not wait on the session.
 describe("the shell's guard once someone is signed in", () => {
   function countingServer() {

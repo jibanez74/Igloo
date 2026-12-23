@@ -1826,12 +1826,12 @@ is unknown or empty.
     proxy error) → `AppLoadError` (`components/app/AppLoadingScreen.tsx`),
     the `_auth` layout's `errorComponent`: `AppLoadingScreen`'s frame with an
     `h1` "Igloo", a `role="alert"` "Couldn’t load Igloo." and the shared
-    `RetryButton`, which re-runs the check (`router.invalidate()`). Once the
+    `RetryButton`, busy while it re-runs the check (`router.invalidate()`). Once the
     shell is up, the pages' own guard (`routes/_auth/_session/route.tsx`)
     checks instead, and shows the same card in the content area
     (`ShellLoadError`): replacing the shell would take the music player and its
-    queue with it. The sidebar and header stay, even on an immersive page, and
-    nothing of the page loads. Only a 401 means signed out, so a failure never
+    queue with it. The sidebar and header stay, even when the page is an
+    immersive one, and nothing of the page loads. Only a 401 means signed out, so a failure never
     sends a signed-in reader to log in. No page has a boundary of its own, so
     that card also catches one that fails to render ("Couldn’t load this
     page.").

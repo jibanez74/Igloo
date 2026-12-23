@@ -89,7 +89,7 @@ export const Route = createFileRoute("/_auth/_session/music/musician/$id")({
 
 // The router's pending view and the guard's, so they cannot drift (§3.4).
 function MusicianDetailsSkeleton() {
-  // Holds a place for the admin button; _auth's beforeLoad cached the user.
+  // Holds a place for the admin button; _session's beforeLoad cached the user.
   const { data } = useQuery(authUserQueryOpts());
   const isAdmin = authUserFrom(data)?.is_admin === true;
   return <MusicDetailSkeleton variant="musician" withMenu={isAdmin} />;

@@ -304,10 +304,9 @@ test("a slow auth re-check on navigation keeps the shell and the current page", 
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
 
-  // Once the session check is a minute old, _auth's beforeLoad checks again
-  // before the navigation. Its pendingComponent is the boot splash, which
-  // must stay a boot-only view: a retained _auth match keeps rendering while
-  // the check is in flight.
+  // Once the session check is a minute old, _session's beforeLoad checks again
+  // before the navigation. The shell and the page must stay up meanwhile, with
+  // neither the boot splash nor a pending view.
   await ageSessionCheck(page, start);
   const authCheck = await gateRoute(page, "**/api/auth/user");
   await page.getByRole("link", { name: "Aurora Pines" }).first().click();

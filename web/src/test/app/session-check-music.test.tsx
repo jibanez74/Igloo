@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
@@ -131,6 +132,24 @@ describe("music while the shell's session check fails", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("[data-immersive]")).toBeNull();
     expect(screen.getByRole("search")).toBeInTheDocument();
+
+    // The retry is not the page yet either, and says that it is under way.
+    let fail = () => {};
+    server.answer = () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject(new TypeError("Failed to fetch"));
+      });
+    const retry = screen.getByRole("button", { name: "Try again" });
+    await userEvent.click(retry);
+    await waitFor(() => expect(router.state.isLoading).toBe(true));
+    expect(document.querySelector("[data-immersive]")).toBeNull();
+    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(retry).toHaveAttribute("aria-busy", "true");
+
+    fail();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy"),
+    );
   });
 
   it("keeps the player when a page crashes", async () => {
