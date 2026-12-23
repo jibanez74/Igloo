@@ -29,14 +29,15 @@ exit 127
 	helper.Env = append(os.Environ(), initAppHelperEnv+"=1",
 		"IGLOO_FFMPEG_PATH="+broken, "IGLOO_FFPROBE_PATH="+working,
 		"DB_PATH=igloo.db", "STATIC_DIR=static", "TRANSCODE_DIR=transcode",
-		"DEFAULT_ADMIN_PASSWORD=password", "LOG_TO_STDOUT=true",
+		"DEFAULT_ADMIN_PASSWORD=password", "LOG_TO_STDOUT=true", "DEBUG=false",
 	)
 	output, err := helper.CombinedOutput()
 	must.NoErr(t, err, "startup with a broken FFmpeg", string(output))
 
-	mentions := strings.Count(string(output), reason)
-	if mentions != 1 {
-		t.Fatalf("startup logged FFmpeg's reason %d times, want once:\n%s", mentions, output)
+	want := `"level":"WARN","msg":"ffmpeg check failed at startup","check":"encoder list","error":"exit status 127: ` + reason + `"`
+	loggedOnce := strings.Count(string(output), reason) == 1 && strings.Contains(string(output), want)
+	if !loggedOnce {
+		t.Fatalf("startup did not log FFmpeg's reason once as a warning:\n%s", output)
 	}
 }
 

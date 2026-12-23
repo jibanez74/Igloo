@@ -50,7 +50,7 @@ Both wrappers verify executability with `-version` before accepting their single
 
 A capability check that fails does not stop startup. Each one is logged once as `ffmpeg check failed at startup` with FFmpeg's own reason, and only the paths that need it are off. The NVENC and QSV encode checks keep their error in the device fallback reason instead, since a build lists those encoders on machines without the hardware. When the encoder list itself cannot be read, no other check runs and the fallback reason is `ffmpeg could not list its encoders`.
 
-Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). Each runs in its own process group, so a terminal Ctrl-C reaches only the server. On Linux the kernel also ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end.
+Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). On Linux the kernel ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end. Playback, subtitle and cover runs also get their own process group, so a terminal Ctrl-C reaches only the server, which then stops them in order. The version, capability and metadata probes stay in the server's group.
 
 ## Probed metadata and cache invalidation
 

@@ -689,7 +689,7 @@ func TestCompactProbeError(t *testing.T) {
 	}
 }
 
-func TestRuntimeFilterProbesReturnFalseOnNonzeroExit(t *testing.T) {
+func TestRuntimeFilterProbesFailOnNonzeroExit(t *testing.T) {
 	script := fakebin.Write(t, "probe ffmpeg", "printf '%s\\n' unavailable >&2\nexit 8\n")
 	if probeNvidiaCUDAScale(script) == nil {
 		t.Fatal("failed CUDA scale probe reported usable")

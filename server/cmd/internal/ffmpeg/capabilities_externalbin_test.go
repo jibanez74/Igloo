@@ -48,11 +48,13 @@ exec sleep 60
 				time.Sleep(10 * time.Millisecond)
 				raw, err = os.ReadFile(pidPath)
 			}
+			pid, parseErr := strconv.Atoi(strings.TrimSpace(string(raw)))
+			_, pgrp, statErr := processStat(pid)
 			_ = helper.Process.Kill()
 			_ = helper.Wait()
 			must.NoErr(t, err, "read probe pid")
-			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-			must.NoErr(t, err, "parse probe pid")
+			must.NoErr(t, parseErr, "parse probe pid")
+			must.NoErr(t, statErr, "read probe process stat")
 
 			deadline = time.Now().Add(testProcessTimeout)
 			for !processGone(pid) {
@@ -62,6 +64,9 @@ exec sleep 60
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
+
+			// A Ctrl-C at startup must reach the probe with the server.
+			must.Eq(t, "probe process group", pgrp, syscall.Getpgrp())
 		})
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"igloo/cmd/internal/helpers"
-	"igloo/cmd/internal/mediabin"
 )
 
 const (
@@ -598,7 +597,7 @@ func (f *ffmpeg) RunHLS(
 		return nil, err
 	}
 
-	cmd := mediabin.Command(ctx, f.bin, args...)
+	cmd := f.command(ctx, args...)
 	cmd.Dir = absOutDir
 
 	stderrPipe, err := cmd.StderrPipe()
