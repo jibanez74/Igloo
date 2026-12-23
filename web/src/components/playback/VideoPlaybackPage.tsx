@@ -176,7 +176,7 @@ function VideoPlaybackSession({
     stays: boolean;
   } | null>(null);
   const [ended, setEnded] = useState(false);
-  // Read by a Play that can come before the next render, or in the next window.
+  // A Play can read it before the next render; one in a later window must not count.
   const endedStreamUrlRef = useRef<string | null>(null);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
@@ -241,6 +241,7 @@ function VideoPlaybackSession({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
+    actualHlsStartSec,
     streamUrl,
     streamUrlAt,
     subtitleInfo,
@@ -762,7 +763,7 @@ function VideoPlaybackSession({
         // overtook the press leaves the title open at its beginning.
         const restarted =
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (restarted && requestedHlsStartSec > 0) seek(0);
+        if (restarted && actualHlsStartSec > 0) seek(0);
         // Any Play dismisses Up Next, even one paused again since.
         retractUpNext();
         // A `play` queued before a Pause arrives after it; the element's state

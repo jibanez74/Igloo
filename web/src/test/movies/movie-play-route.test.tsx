@@ -1089,13 +1089,16 @@ describe("movie play route Try again after a playback failure", () => {
       .map(([, init]) => JSON.parse(String(init?.body)).progress_sec);
   }
 
-  async function openRemux(options?: MovieApiOptions) {
+  async function openRemux({
+    startAt = 900,
+    ...options
+  }: MovieApiOptions & { startAt?: number } = {}) {
     capabilities.nativeHls = true;
     const fetchMock = mockMovieApi(options);
-    const { router } = await renderMovieRoute(REMUX_900);
+    const { router } = await renderMovieRoute(playSearch("remux", startAt));
     const video = await movieVideo();
     // The window opens a rewind before the URL start.
-    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890"]));
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual([String(startAt - 10)]));
     await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
     return { fetchMock, router, video };
   }
@@ -1412,6 +1415,11 @@ describe("movie play route Try again after a playback failure", () => {
     playSpy().mockClear();
     reportCanPlay(video);
     await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+
+    // Watched to its end, then on from the beginning.
+    watchTo(video, 45);
+    fireEvent.pause(video);
+    await waitFor(() => expect(savedPositions(fetchMock)).toEqual([6000, 45]));
   });
 
   it.each([
@@ -1430,11 +1438,11 @@ describe("movie play route Try again after a playback failure", () => {
     // The old window's last word is not where the viewer is.
     fireEvent.timeUpdate(video);
     if (!overtakes) pause();
+    playSpy().mockClear();
     await act(async () => open());
     await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
     expect(savedPositions(fetchMock)).not.toContain(890);
 
-    playSpy().mockClear();
     reportCanPlay(video);
     // As long as a carried Play takes to arrive, and then some.
     await act(() => new Promise((done) => setTimeout(done, 100)));
@@ -1464,8 +1472,11 @@ describe("movie play route Try again after a playback failure", () => {
     expect(manifestStarts(fetchMock)).toEqual(["890"]);
   });
 
-  it("plays a title on from its first second after the end", async () => {
-    const { video } = await openDirect();
+  it.each([
+    ["a direct play", () => openDirect()],
+    ["a remux that landed there", () => openRemux({ startAt: 11, remuxActualStart: 0 })],
+  ])("plays on from the title's first second after the end: %s", async (_name, open) => {
+    const { video } = await open();
     playAfterEnd(video, 0.8);
 
     expect(video.currentTime).toBe(0.8);
