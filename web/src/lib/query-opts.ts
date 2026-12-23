@@ -69,7 +69,7 @@ import type {
   WatchRoomType,
 } from "@/types/watch-rooms";
 import type { PersonData } from "@/types/people";
-import { unwrapApiData } from "@/lib/is-api-failure";
+import { ApiFailureError, unwrapApiData } from "@/lib/is-api-failure";
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import type { PlaylistKind, PlaylistPickerRow } from "@/lib/playlist-kinds";
 import {
@@ -178,13 +178,34 @@ function apiQuery<T extends Record<string, unknown>>(
   });
 }
 
-/** `revalidate` for the login page and the guard without a signed-in user. */
-export function authUserQueryOpts(options?: { revalidate?: boolean }) {
+type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
+
+/**
+ * Only a 401 says nobody is signed in. Any other failure is thrown once a user
+ * is known, which keeps that user in the cache.
+ */
+export function authUserQueryOpts() {
   return queryOptions({
     queryKey: [AUTH_USER_KEY],
-    queryFn: ({ signal }) => apiRequest<{ user: AuthUser }>("/api/auth/user", { signal }),
-    staleTime: options?.revalidate ? 0 : freshFor(STALE_1M),
+    queryFn: async ({ client, queryKey, signal }): Promise<AuthUserResponse> => {
+      const res = await apiRequest<{ user: AuthUser }>("/api/auth/user", { signal });
+      const known = authUserFrom(client.getQueryData<AuthUserResponse>(queryKey));
+      if (res.error && res.status !== 401 && known) throw new ApiFailureError(res);
+      return res;
+    },
+    staleTime: freshFor(STALE_1M),
+    retry: false,
   });
+}
+
+/** The server's answer about the session, for the login page and the guard. */
+export async function askSession(queryClient: QueryClient): Promise<AuthUserResponse> {
+  try {
+    return await queryClient.query({ ...authUserQueryOpts(), staleTime: 0 });
+  } catch (error) {
+    if (error instanceof ApiFailureError) return error.failure;
+    throw error;
+  }
 }
 
 /**
@@ -197,20 +218,17 @@ export function authUserQueryOpts(options?: { revalidate?: boolean }) {
  */
 export async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();
-  const query = queryClient.getQueryCache().find<ApiResponseType<{ user: AuthUser }>>({
+  const query = queryClient.getQueryCache().find<AuthUserResponse>({
       queryKey: options.queryKey,
       exact: true,
     });
   const cached = query?.state.data;
-  if (cached?.error === false && !query?.isStaleByTime(STALE_1M) && !isSessionEnding()) {
-    return cached;
-  }
-  return queryClient.query(authUserQueryOpts({ revalidate: true }));
+  const fresh = cached?.error === false && !query?.isStaleByTime(STALE_1M);
+  if (fresh && !isSessionEnding()) return cached;
+  return askSession(queryClient);
 }
 
-export function authUserFrom(
-  res: ApiResponseType<{ user: AuthUser }> | undefined,
-): AuthUser | null {
+export function authUserFrom(res: AuthUserResponse | undefined): AuthUser | null {
   return res?.error === false ? (res.data?.user ?? null) : null;
 }
 

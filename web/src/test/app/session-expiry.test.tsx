@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { apiRequest } from "@/lib/api";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import type { AudioPlayerActions } from "@/types/audio-player";
 import { apiFailure, apiSuccess, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
@@ -366,6 +366,38 @@ describe("the shell's guard once someone is signed in", () => {
       forgetEndedSession();
     }
   });
+
+  // A hover runs the guard of the page under the pointer.
+  it.each([
+    ["the server is unreachable", "offline"],
+    ["the server fails", "server-error"],
+  ] as const)(
+    "keeps the user's name and admin controls when a hover finds that %s",
+    async (_name, failure) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const server = mockServer("user");
+      const { router, queryClient } = await renderShell().view;
+      const account = await screen.findByRole("button", { name: /^Account: / });
+      const name = account.getAttribute("aria-label");
+
+      ageAuthEntry(queryClient);
+      server.auth = failure;
+      await act(async () => {
+        await router.preloadRoute({ to: "/" });
+        // The cache tells React a macrotask later.
+        await new Promise(resolve => setTimeout(resolve, 20));
+      });
+
+      expect(authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey))).not.toBeNull();
+      expect(screen.getByRole("button", { name: /^Account: / })).toHaveAccessibleName(name!);
+
+      // The page itself still gets the failure.
+      await act(() => router.invalidate());
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+      expect(screen.getByRole("button", { name: /^Account: / })).toHaveAccessibleName(name!);
+    },
+  );
 
   it("signs out when the check finds the session gone", async () => {
     const server = countingServer();

@@ -102,7 +102,7 @@ describe("music while the shell's session check fails", () => {
     expect(alert).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
-    // The failure is cached over the user by now.
+    // The last check has failed by now.
     await act(() => router.navigate({ to: "/tv-shows" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
