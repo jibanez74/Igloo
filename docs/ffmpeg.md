@@ -504,7 +504,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | Web lost-session budget / minimum spacing / incident interval | 3 / 2 s / 60 s | `HLS_SESSION_LOST_*` |
 | Web HLS load / fragment timeout | 120 s / 150 s | `HLS_JS_*LOAD_TIMEOUT_MS` |
 | Web HLS rewind / forward rebase threshold / seek settling | 10 s / 120 s / 250 ms | Web playback constants |
-| Web direct metadata timeout | 10 s | `DIRECT_PLAY_STALL_TIMEOUT_MS` |
+| Web direct metadata timeout, counted only while the tab is visible | 10 s | `DIRECT_PLAY_STALL_TIMEOUT_MS` |
 | Web final-trailer warm-up | 20 s | `PREROLL_MOVIE_WARMUP_SEC` |
 
 Media libraries need read access; application cache/transcode directories need write access. A source with missing or corrupt seek tables can make input seeking slow even with these request budgets. Budgets limit waiting, not source I/O throughput. See [README configuration](../README.md#configuration) and [.env.example](../.env.example) for broader application configuration.
