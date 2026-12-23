@@ -97,6 +97,7 @@ function renderPlayer({ isExpanded = false, startPlaying = false } = {}) {
   return {
     ...view,
     audio,
+    source,
     onPlayStateChange: props.onPlayStateChange,
     onNext: props.onNext,
     // What Chromium leaves behind: no `error`, NETWORK_NO_SOURCE, and
@@ -179,6 +180,17 @@ describe("AudioPlayer playback failures", () => {
     const { audio } = renderPlayer();
 
     fireEvent.error(audio);
+
+    expect(within(miniBar()).getByText(PLAYBACK_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("does not blame AIFF when its WAV form fails", () => {
+    canPlay(type => (type === "audio/aiff" ? "" : "maybe"));
+    const { source, playTrack, rejectSource } = renderPlayer();
+    playTrack(track({ mime_type: "audio/aiff" }));
+    expect(source().src).toMatch(/\/stream\?format=wav$/);
+
+    rejectSource();
 
     expect(within(miniBar()).getByText(PLAYBACK_FAILED_MESSAGE)).toBeInTheDocument();
   });

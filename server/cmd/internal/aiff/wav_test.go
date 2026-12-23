@@ -166,6 +166,26 @@ func TestWAV_Unsupported(t *testing.T) {
 	}
 }
 
+// Its sizes wrap around, so what they say cannot be trusted.
+func TestWAV_FileOver4GiB(t *testing.T) {
+	file := form("AIFF", chunk("COMM", common(1, 16, 1, "")), sound(1, 2))
+	_, err := WAV(bytes.NewReader(file), 1<<32+128)
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestWAV_DamagedFileIsNotReadThrough(t *testing.T) {
+	zeros := &countingZeros{start: form("AIFF", chunk("COMM", common(1, 16, 1, "")))}
+	_, err := WAV(zeros, 1<<30)
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+	if zeros.reads > 2*maxChunks {
+		t.Fatalf("read the file %d times", zeros.reads)
+	}
+}
+
 func TestWAV_ReadFailure(t *testing.T) {
 	failure := errors.New("disk gone")
 	_, err := WAV(failingReaderAt{failure}, 100)
@@ -182,4 +202,19 @@ type shrinkingReaderAt struct{ content []byte }
 
 func (r *shrinkingReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return bytes.NewReader(r.content).ReadAt(p, off)
+}
+
+// countingZeros is start and then nothing but zeros.
+type countingZeros struct {
+	start []byte
+	reads int
+}
+
+func (r *countingZeros) ReadAt(p []byte, off int64) (int, error) {
+	r.reads++
+	clear(p)
+	if off < int64(len(r.start)) {
+		copy(p, r.start[off:])
+	}
+	return len(p), nil
 }

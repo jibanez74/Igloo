@@ -18,9 +18,11 @@ var ErrUnsupported = errors.New("aiff: no uncompressed mono or stereo AIFF audio
 const (
 	wavFormatPCM   = 1
 	wavFormatFloat = 3
-	// Leaves the RIFF size room for the header and a pad byte.
-	maxDataSize   = math.MaxUint32 - 128
+	// The sizes in both formats have 32 bits.
+	maxFileSize   = math.MaxUint32 - 128
 	maxSampleRate = 768_000
+	// A damaged file can read as an endless row of empty chunks.
+	maxChunks = 1000
 )
 
 type format struct {
@@ -44,6 +46,9 @@ type wavReader struct {
 // WAV presents an AIFF file of size bytes as a WAV file. Nothing is converted
 // ahead of a read, so any part can be read at once.
 func WAV(file io.ReaderAt, size int64) (*io.SectionReader, error) {
+	if size > maxFileSize {
+		return nil, ErrUnsupported
+	}
 	audio, dataOffset, dataSize, err := parse(file, size)
 	if err != nil {
 		return nil, err
@@ -56,7 +61,7 @@ func WAV(file io.ReaderAt, size int64) (*io.SectionReader, error) {
 	if audio.frames > 0 {
 		dataSize = min(dataSize, audio.frames*frameBytes)
 	}
-	if dataSize <= 0 || dataSize > maxDataSize {
+	if dataSize <= 0 {
 		return nil, ErrUnsupported
 	}
 
@@ -112,7 +117,11 @@ func (r *wavReader) ReadAt(p []byte, off int64) (int, error) {
 func (r *wavReader) readSamples(p []byte, pos int64) error {
 	width := int64(r.sampleBytes)
 	skip := pos % width
-	samples := make([]byte, (skip+int64(len(p))+width-1)/width*width)
+	samples := p
+	cut := skip > 0 || int64(len(p))%width > 0
+	if cut {
+		samples = make([]byte, (skip+int64(len(p))+width-1)/width*width)
+	}
 	read, err := r.file.ReadAt(samples, r.dataOffset+pos-skip)
 	if read < len(samples) {
 		if errors.Is(err, io.EOF) {
@@ -125,7 +134,9 @@ func (r *wavReader) readSamples(p []byte, pos int64) error {
 			r.convert(sample)
 		}
 	}
-	copy(p, samples[skip:])
+	if cut {
+		copy(p, samples[skip:])
+	}
 	return nil
 }
 
@@ -144,7 +155,8 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 	}
 
 	header := make([]byte, 8)
-	for offset := int64(len(form)); audio.channels == 0 || dataOffset == 0; {
+	offset := int64(len(form))
+	for range maxChunks {
 		_, err = file.ReadAt(header, offset)
 		if err != nil {
 			return audio, 0, 0, unsupportedAtEOF(err)
@@ -174,10 +186,13 @@ func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
 			// A copy cut short ends before its chunk does.
 			dataSize = max(0, min(length-skipped, size-dataOffset))
 		}
+		if audio.channels > 0 && dataOffset > 0 {
+			return audio, dataOffset, dataSize, nil
+		}
 		// Chunks are padded to an even length.
 		offset = body + length + length%2
 	}
-	return audio, dataOffset, dataSize, nil
+	return audio, 0, 0, ErrUnsupported
 }
 
 func parseCommon(common []byte, compressible bool) (format, error) {
