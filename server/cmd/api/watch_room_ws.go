@@ -518,8 +518,8 @@ func sameWatchRoomOrigin(originURL *url.URL, expectedScheme string, expectedHost
 
 // A host that is not a valid host:port, such as "h:8443:443", stays as it is.
 func trimPort(host string, port string) string {
-	_, hostPort, err := net.SplitHostPort(host)
-	if err != nil || hostPort != port {
+	_, _, err := net.SplitHostPort(host)
+	if err != nil {
 		return host
 	}
 	return strings.TrimSuffix(host, ":"+port)
