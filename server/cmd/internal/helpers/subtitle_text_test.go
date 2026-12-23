@@ -36,7 +36,7 @@ func TestEscapeWebVTTText(t *testing.T) {
 			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>One</i> <b>two</b> <u>three</u>\n",
 		},
 		{
-			// FFmpeg's SubRip decoder passes these on as the text they were,
+			// Upstream's SubRip decoder passes these on as the text they were,
 			// and the browser has always read them as markup.
 			name: "WebVTT markup a SubRip file carried is kept",
 			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<c.yellow.bg_blue>a b <b.loud>e <i.foo>g\n<00:00:03.280> hello<01:00:03.600> world <03.280>\n",
@@ -112,6 +112,11 @@ func TestEscapeWebVTTText(t *testing.T) {
 			name: "only cue text is touched",
 			raw:  "WEBVTT - <title>\n\nNOTE a < b\n\n00:01.000 --> 00:02.000\nplain\n",
 			want: "WEBVTT - <title>\n\nNOTE a < b\n\n00:01.000 --> 00:02.000\nplain\n",
+		},
+		{
+			name: "what Igloo's FFmpeg escaped is not escaped again",
+			raw:  "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>I &lt;3 you &gt;</i> &lt;c.yellow&gt; a --&gt; b\n",
+			want: "WEBVTT\n\n00:01.000 --> 00:02.000\n<i>I &lt;3 you &gt;</i> &lt;c.yellow&gt; a --&gt; b\n",
 		},
 		{
 			name: "a character reference is left as the source wrote it",

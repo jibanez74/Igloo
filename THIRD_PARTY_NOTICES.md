@@ -8,8 +8,8 @@ Release binaries of Igloo embed `ffmpeg` and `ffprobe` executables. Igloo runs t
 
 - **Linux x64 and macOS ARM64:** Igloo's own build of FFmpeg 8.1.3 (`8.1.3-Igloo`), made by [igloo-ffmpeg](https://github.com/jibanez74/igloo-ffmpeg). It is GPL version 2 or later.
   - Both platforms link x264 (GPL-2.0-or-later), dav1d (BSD-2-Clause), zimg (WTFPL) and zlib (zlib License). The Linux build also links libvpl (MIT) and libva and libdrm (MIT, loaded through [Implib.so](https://github.com/yugr/Implib.so) stubs, MIT), and uses the nv-codec-headers (MIT).
-  - It includes the `tonemap_cuda` filter, first written for [Jellyfin FFmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) and now maintained in igloo-ffmpeg, and fixes backported from FFmpeg (all LGPL-2.1-or-later, like the FFmpeg files they change).
-  - **Source code:** the [`media-8.1.3-igloo.4`](https://github.com/jibanez74/igloo-ffmpeg/releases/tag/media-8.1.3-igloo.4) release holds the complete corresponding source for both platforms, `igloo-ffmpeg-8.1.3-sources.tar`: every source tarball, the patches and the build recipe.
+  - It includes the `tonemap_cuda` filter, first written for [Jellyfin FFmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) and now maintained in igloo-ffmpeg, Igloo's own fix for text in angle brackets in subtitles, and fixes backported from FFmpeg (all LGPL-2.1-or-later, like the FFmpeg files they change).
+  - **Source code:** the [`media-8.1.3-igloo.5`](https://github.com/jibanez74/igloo-ffmpeg/releases/tag/media-8.1.3-igloo.5) release holds the complete corresponding source for both platforms, `igloo-ffmpeg-8.1.3-sources.tar`: every source tarball, the patches and the build recipe.
 - FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 
 Development builds (`externalbin` tag) do not include FFmpeg. They run the `ffmpeg`/`ffprobe` that an explicit override names or `PATH` holds, which must be Igloo's pinned builds (`make media-bin` links them); Igloo does not check this.

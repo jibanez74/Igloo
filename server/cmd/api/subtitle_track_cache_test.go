@@ -158,7 +158,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	ref.ConvertToSubRip = false
 	ref.AsWebVTT = true
 	kept := subtitleTrackCachePath("/transcode", ref, info)
-	wantKept := strings.TrimSuffix(want, ".mkv") + ".vtt"
+	wantKept := strings.TrimSuffix(want, ".mkv") + "-r2.vtt"
 	if kept != wantKept {
 		t.Fatalf("cache path of a track kept as WebVTT = %q, want %q", kept, wantKept)
 	}
@@ -192,6 +192,25 @@ func TestCachedSubtitleTrack_KeepsTheTracksOtherForm(t *testing.T) {
 	requireNoFile(t, staleKept)
 	_, err = os.Stat(streamedPath)
 	must.NoErr(t, err, "the kept WebVTT's lookup removed the Matroska copy")
+}
+
+// WebVTT an earlier FFmpeg build wrote keeps that build's faults, and each use
+// renews its retention, so it would never be converted again.
+func TestCachedSubtitleTrack_DoesNotServeWebVTTKeptFromAnEarlierBuild(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	ref := testTrackRef(movieID, sourcePath)
+	ref.AsWebVTT = true
+	name := strings.TrimSuffix(expectedCachePath(t, app, ref), subtitleTrackWebVTTExt)
+	earlierPath := strings.TrimSuffix(name, subtitleTrackWebVTTRevision) + subtitleTrackWebVTTExt
+	writeCachedTrack(t, earlierPath, time.Now())
+
+	served := app.cachedSubtitleTrack(ref)
+
+	if served != "" {
+		t.Fatalf("served %q, WebVTT of an earlier build", served)
+	}
+	requireNoFile(t, earlierPath)
 }
 
 // A request that read the file's rows before a rescan can copy the replaced
