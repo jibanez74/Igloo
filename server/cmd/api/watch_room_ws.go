@@ -502,9 +502,18 @@ func connectedUserIDs(ids map[int64]bool) []int64 {
 	return userIDs
 }
 
+// A browser leaves its scheme's default port out of Origin, while a proxy may
+// spell it out in the host it sends.
 func sameWatchRoomOrigin(originURL *url.URL, expectedScheme string, expectedHost string) bool {
+	defaultPort := ""
+	switch expectedScheme {
+	case "http":
+		defaultPort = ":80"
+	case "https":
+		defaultPort = ":443"
+	}
 	return strings.EqualFold(originURL.Scheme, expectedScheme) &&
-		strings.EqualFold(originURL.Host, expectedHost)
+		strings.EqualFold(strings.TrimSuffix(originURL.Host, defaultPort), strings.TrimSuffix(expectedHost, defaultPort))
 }
 
 func isLocalWatchRoomDevHost(host string) bool {
@@ -542,7 +551,7 @@ func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bo
 		return false
 	}
 
-	requestHostName := requestHost
+	requestHostName := strings.Trim(requestHost, "[]")
 	parsedHost, _, err := net.SplitHostPort(requestHost)
 	if err == nil {
 		requestHostName = parsedHost
