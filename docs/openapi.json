@@ -6577,7 +6577,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Ordered by playlist position; tracks that share a position are listed in the order they were added."
+        "description": "Ordered by playlist position; tracks that share a position are listed in the order they were added. A page whose updated_at or total differs from the page before it was read after an edit, so its offset may skip or repeat tracks; read the list again from offset 0."
       },
       "post": {
         "tags": [
@@ -16985,6 +16985,7 @@
         "required": [
           "tracks",
           "total",
+          "updated_at",
           "has_more",
           "next_offset"
         ],
@@ -16998,6 +16999,10 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "The playlist's updated_at, read in the same snapshot as the tracks and total."
           },
           "has_more": {
             "type": "boolean"

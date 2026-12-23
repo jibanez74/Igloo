@@ -115,29 +115,35 @@ func (app *Application) GetPlaylistTracks(w http.ResponseWriter, r *http.Request
 
 	limit, offset := parseLimitOffsetParams(r, 50, 100)
 
-	tracks, err := app.Queries.GetPlaylistTracksInfinite(r.Context(), database.GetPlaylistTracksInfiniteParams{
-		PlaylistID: playlistId,
-		Limit:      limit,
-		Offset:     offset,
+	// One snapshot, so the rows are the ones the revision describes.
+	var tracks []database.GetPlaylistTracksInfiniteRow
+	var revision database.GetPlaylistRevisionRow
+	err := app.inTx(r.Context(), func(qtx *database.Queries) error {
+		var err error
+		revision, err = qtx.GetPlaylistRevision(r.Context(), playlistId)
+		if err != nil {
+			return err
+		}
+		tracks, err = qtx.GetPlaylistTracksInfinite(r.Context(), database.GetPlaylistTracksInfiniteParams{
+			PlaylistID: playlistId,
+			Limit:      limit,
+			Offset:     offset,
+		})
+		return err
 	})
 	if err != nil {
-		app.serverError(w, err, "failed to get playlist tracks", "failed to fetch playlist tracks")
+		app.lookupFailed(w, err, playlistNotFoundMessage, "failed to get playlist tracks", "failed to fetch playlist tracks", "playlist_id", playlistId)
 		return
 	}
-
-	total, err := app.Queries.CountPlaylistTracks(r.Context(), playlistId)
-	if err != nil {
-		app.serverError(w, err, "failed to count playlist tracks", "failed to fetch playlist tracks", "playlist_id", playlistId)
-		return
-	}
-	hasMore := offset+int64(len(tracks)) < total
+	nextOffset := offset + int64(len(tracks))
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Data: map[string]any{
 			"tracks":      tracks,
-			"total":       total,
-			"has_more":    hasMore,
-			"next_offset": offset + int64(len(tracks)),
+			"total":       revision.Total,
+			"updated_at":  revision.UpdatedAt,
+			"has_more":    nextOffset < revision.Total,
+			"next_offset": nextOffset,
 		},
 	})
 }

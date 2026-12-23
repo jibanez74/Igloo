@@ -54,11 +54,16 @@ ORDER BY pt.position ASC, pt.id ASC
 LIMIT ?
 OFFSET ?;
 
--- name: CountPlaylistTracks :one
+-- name: GetPlaylistRevision :one
 SELECT
-  COUNT(*) AS count
-FROM playlist_tracks
-WHERE playlist_id = ?;
+  p.updated_at,
+  (
+    SELECT COUNT(*)
+    FROM playlist_tracks AS pt
+    WHERE pt.playlist_id = p.id
+  ) AS total
+FROM playlists AS p
+WHERE p.id = ?;
 
 -- name: GetPlaylistTrackSummary :one
 -- artwork: album covers of the first 24 tracks in playlist order, taken before

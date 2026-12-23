@@ -2682,7 +2682,7 @@ export interface paths {
         };
         /**
          * List tracks in a music playlist
-         * @description Ordered by playlist position; tracks that share a position are listed in the order they were added.
+         * @description Ordered by playlist position; tracks that share a position are listed in the order they were added. A page whose updated_at or total differs from the page before it was read after an edit, so its offset may skip or repeat tracks; read the list again from offset 0.
          */
         get: operations["getPlaylistTracks"];
         put?: never;
@@ -4880,6 +4880,8 @@ export interface components {
             tracks: components["schemas"]["PlaylistTrack"][];
             /** Format: int64 */
             total: number;
+            /** @description The playlist's updated_at, read in the same snapshot as the tracks and total. */
+            updated_at: string;
             has_more: boolean;
             /** Format: int64 */
             next_offset: number;

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"igloo/cmd/internal/must"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestAddTracksToPlaylist_SkipsUnknownIDs(t *testing.T) {
@@ -117,5 +119,101 @@ func TestReorderPlaylistTracks_RejectsARepeatedTrack(t *testing.T) {
 	got := playlistTrackIDs(t, app, fixtures.owner.ID, fixtures.trackPlaylist.ID)
 	if !slices.Equal(got, []int64{fixtures.trackID, second}) {
 		t.Fatalf("order after a refused reorder = %v, want it unchanged", got)
+	}
+}
+
+type playlistTracksPage struct {
+	Tracks []struct {
+		ID int64 `json:"id"`
+	} `json:"tracks"`
+	Total     int64  `json:"total"`
+	UpdatedAt string `json:"updated_at"`
+	HasMore   bool   `json:"has_more"`
+}
+
+func fetchPlaylistTracksPage(t *testing.T, handler http.Handler, path string) playlistTracksPage {
+	t.Helper()
+
+	w := serveOpenAPIExchange(t, handler, "getPlaylistTracks", httptest.NewRequest(http.MethodGet, path, nil), http.StatusOK)
+	var body struct {
+		Data playlistTracksPage `json:"data"`
+	}
+	err := json.Unmarshal(w.Body.Bytes(), &body)
+	must.NoErr(t, err, "decode tracks page")
+	return body.Data
+}
+
+// A client tells from updated_at and total that its earlier pages are outdated.
+func TestGetPlaylistTracks_PagesShowAnEditBetweenThem(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+	musicianID := createTestMusician(t, app, "Paged Artist")
+	albumID := createTestAlbum(t, app, "Paged Album", "Paged Artist")
+	second := createTestTrack(t, app, "Paged Two", "/music/paged-2.flac", albumID, musicianID)
+	third := createTestTrack(t, app, "Paged Three", "/music/paged-3.flac", albumID, musicianID)
+	playlistPath := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10)
+	handler := authenticatedRouter(t, app, fixtures.viewer.ID)
+	edit := func(method, path, body string) {
+		time.Sleep(2 * time.Millisecond)
+		w := serveAs(t, app, fixtures.editor.ID, method, playlistPath+path, body)
+		must.Status(t, w, http.StatusOK)
+	}
+	edit(http.MethodPost, "/tracks", fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, fixtures.trackID, second, third))
+
+	firstPage := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?limit=1")
+	lastPage := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?limit=2&offset=1")
+	must.Eq(t, "updated_at without an edit", lastPage.UpdatedAt, firstPage.UpdatedAt)
+	must.Eq(t, "total", lastPage.Total, int64(3))
+	must.Eq(t, "first page has_more", firstPage.HasMore, true)
+	must.Eq(t, "last page has_more", lastPage.HasMore, false)
+
+	edit(http.MethodPut, "/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d]}`, third))
+	afterReorder := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?offset=1")
+	if afterReorder.UpdatedAt <= lastPage.UpdatedAt {
+		t.Fatalf("updated_at after a reorder in the same second = %q, want it after %q", afterReorder.UpdatedAt, lastPage.UpdatedAt)
+	}
+
+	execOrFatal(t, app, "DELETE FROM tracks WHERE id = ?", second)
+	afterDelete := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?offset=1")
+	must.Eq(t, "total after a library deletion", afterDelete.Total, int64(2))
+}
+
+// Rows read outside the revision's snapshot would pass for the wrong revision.
+func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+	musicianID := createTestMusician(t, app, "Snapshot Artist")
+	albumID := createTestAlbum(t, app, "Snapshot Album", "Snapshot Artist")
+	second := createTestTrack(t, app, "Snapshot Two", "/music/snapshot-2.flac", albumID, musicianID)
+	playlistPath := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10)
+	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/tracks",
+		fmt.Sprintf(`{"track_ids":[%d,%d]}`, fixtures.trackID, second))
+	must.Status(t, w, http.StatusOK)
+
+	const edits = 200
+	statuses := make(chan int, edits)
+	go func() {
+		defer close(statuses)
+		for i := range edits {
+			// Past the last edit's millisecond, or two revisions would share a stamp.
+			time.Sleep(2 * time.Millisecond)
+			first := []int64{fixtures.trackID, second}[i%2]
+			statuses <- serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder",
+				fmt.Sprintf(`{"track_ids":[%d]}`, first)).Code
+		}
+	}()
+
+	handler := authenticatedRouter(t, app, fixtures.viewer.ID)
+	firstTrack := map[string]int64{}
+	for len(statuses) < edits {
+		page := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks")
+		known, seen := firstTrack[page.UpdatedAt]
+		if seen && known != page.Tracks[0].ID {
+			t.Fatalf("revision %s starts with track %d and with track %d", page.UpdatedAt, known, page.Tracks[0].ID)
+		}
+		firstTrack[page.UpdatedAt] = page.Tracks[0].ID
+	}
+	for status := range statuses {
+		must.Eq(t, "reorder status", status, http.StatusOK)
 	}
 }
