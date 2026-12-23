@@ -89,6 +89,8 @@ type FakeHlsListener = (event: string, data: unknown) => void;
 const fakeHls = vi.hoisted(() => ({
   supported: false,
   instances: [] as Array<{
+    src: string;
+    media: HTMLMediaElement | null;
     trigger: (event: string, data: unknown) => void;
   }>,
 }));
@@ -113,6 +115,8 @@ vi.mock("hls.js/light", () => {
       LEVEL_LOAD_ERROR: "levelLoadError",
     };
     listeners = new Map<string, FakeHlsListener[]>();
+    src = "";
+    media: HTMLMediaElement | null = null;
     constructor() {
       fakeHls.instances.push(this);
     }
@@ -134,8 +138,12 @@ vi.mock("hls.js/light", () => {
         listener(event, data);
       }
     }
-    loadSource() {}
-    attachMedia() {}
+    loadSource(src: string) {
+      this.src = src;
+    }
+    attachMedia(media: HTMLMediaElement) {
+      this.media = media;
+    }
     recoverMediaError() {}
     startLoad() {}
     stopLoad() {}
@@ -1041,6 +1049,9 @@ describe("movie play route Try again after a playback failure", () => {
     capabilities.nativeHls = false;
     stubMediaError();
   });
+  afterEach(() => {
+    fakeHls.supported = false;
+  });
 
   function watchTo(video: HTMLVideoElement, timeSec: number) {
     video.currentTime = timeSec;
@@ -1100,7 +1111,22 @@ describe("movie play route Try again after a playback failure", () => {
     // The window opens a rewind before the URL start.
     await waitFor(() => expect(manifestStarts(fetchMock)).toEqual([String(startAt - 10)]));
     await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
-    return { fetchMock, router, video };
+    return { fetchMock, router, video, starts: () => manifestStarts(fetchMock) };
+  }
+
+  /** The remux at 900 through hls.js; `starts` are the sources attached. */
+  async function openHlsJsRemux() {
+    fakeHls.supported = true;
+    fakeHls.instances.length = 0;
+    const fetchMock = mockMovieApi();
+    const { router } = await renderMovieRoute(playSearch("remux", 900));
+    const video = await movieVideo();
+    const starts = () =>
+      fakeHls.instances
+        .filter(({ media }) => media === video)
+        .map(({ src }) => new URL(src, "http://igloo.test").searchParams.get("start"));
+    await waitFor(() => expect(starts()).toEqual(["890"]));
+    return { fetchMock, router, video, starts };
   }
 
   // The URL start is only rewritten by a rebase, so a direct play watched for
@@ -1396,10 +1422,11 @@ describe("movie play route Try again after a playback failure", () => {
 
   // The element starts over where its session does.
   it.each([
-    ["seeking, then play", false],
-    ["play, then seeking", true],
-  ])("replays the title from its beginning after the end: %s", async (_name, seekingLast) => {
-    const { fetchMock, router, video } = await openRemux();
+    ["seeking, then play", false, openRemux],
+    ["play, then seeking", true, openRemux],
+    ["through hls.js", false, openHlsJsRemux],
+  ])("replays the title from its beginning after the end: %s", async (_name, seekingLast, open) => {
+    const { fetchMock, router, video, starts } = await open();
     stubVideo(video, "duration", () => 6310);
     fireEvent.durationChange(video);
     playAfterEnd(video, 0, { seekingLast });
@@ -1411,7 +1438,7 @@ describe("movie play route Try again after a playback failure", () => {
     expect(searchOf(router).start).toBe(900);
 
     await waitFor(() => expect(searchOf(router).start).toBe(0));
-    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
+    await waitFor(() => expect(starts()).toEqual(["890", "0"]));
     playSpy().mockClear();
     reportCanPlay(video);
     await waitFor(() => expect(playSpy()).toHaveBeenCalled());
@@ -1449,6 +1476,25 @@ describe("movie play route Try again after a playback failure", () => {
     expect(playSpy()).not.toHaveBeenCalled();
   });
 
+  it("saves where the viewer was when a seek had replaced the replay", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    stubVideo(video, "duration", () => 6310);
+    fireEvent.durationChange(video);
+    playAfterEnd(video, 0);
+    video.currentTime = 30;
+    fireEvent.seeking(video);
+    fireEvent.seeked(video);
+    watchTo(video, 2110);
+
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    fireEvent.timeUpdate(video);
+    fireEvent.pause(video);
+    await waitFor(() => expect(savedPositions(fetchMock)).toEqual([6000, 3000]));
+    await act(async () => open());
+  });
+
   // hls.js applies a resume's start after the first Play can arrive.
   it("keeps the resume position of a first Play at the window's start", async () => {
     const { fetchMock, router, video } = await openRemux();
@@ -1466,6 +1512,9 @@ describe("movie play route Try again after a playback failure", () => {
     const { fetchMock, router, video } = await openRemux();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     playAfterEnd(video, 30);
+    // The end is behind it: a later Play at the window's start stays there.
+    video.currentTime = 0.5;
+    fireEvent.play(video);
     await act(() => vi.advanceTimersByTimeAsync(HLS_SEEK_SETTLE_MS));
 
     expect(searchOf(router).start).toBe(900);

@@ -178,6 +178,7 @@ function VideoPlaybackSession({
   const [ended, setEnded] = useState(false);
   // A Play can read it before the next render; one in a later window must not count.
   const endedStreamUrlRef = useRef<string | null>(null);
+  const replayedStreamUrlRef = useRef<string | null>(null);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
   // Pre-roll only for a movie opened from the beginning; the movie stays
@@ -312,9 +313,12 @@ function VideoPlaybackSession({
     positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    const changing = changingWindow();
+    // Played again after its end, the old window starts over: no progress to save.
+    if (changing && replayedStreamUrlRef.current === streamUrl) return;
     // The old window still plays, while the seek bar shows where the next opens.
     currentTimeRef.current = timeSec;
-    if (changingWindow()) return;
+    if (changing) return;
     setCurrentTime(timeSec);
     if (moved) retryPositionRef.current = timeSec;
   };
@@ -572,6 +576,7 @@ function VideoPlaybackSession({
     if (!player) return;
     const t = clampTime(newTime);
 
+    replayedStreamUrlRef.current = null;
     // Seeking off the end means staying: the countdown must not fire.
     retractUpNext();
 
@@ -763,7 +768,10 @@ function VideoPlaybackSession({
         // overtook the press leaves the title open at its beginning.
         const restarted =
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (restarted && actualHlsStartSec > 0) seek(0);
+        if (restarted && actualHlsStartSec > 0) {
+          seek(0);
+          replayedStreamUrlRef.current = streamUrl;
+        }
         // Any Play dismisses Up Next, even one paused again since.
         retractUpNext();
         // A `play` queued before a Pause arrives after it; the element's state
