@@ -262,9 +262,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       Number.isFinite(video.duration) ? video.duration : 0,
       duration,
     );
+    // First: the write drops a loaded element to HAVE_METADATA, which would
+    // read as a source still loading.
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
     video.currentTime = nextTime;
     setCurrentTime(nextTime);
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
   };
 
   const seekBy = (offsetSec: number) => {

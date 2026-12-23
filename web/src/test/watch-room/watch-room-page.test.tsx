@@ -123,6 +123,7 @@ const mockVideoController = {
           return;
         }
         this.currentTime = value;
+        this.reloadAtTarget();
         this.onTimeUpdate?.(value);
       },
     });
@@ -148,6 +149,16 @@ const mockVideoController = {
         this.paused = true;
         this.onPause?.();
       }),
+    });
+  },
+
+  /** As in Chromium: a write drops the element to its metadata at once. */
+  reloadAtTarget() {
+    const loaded = this.readyState;
+    if (loaded < 2) return;
+    this.readyState = 1;
+    queueMicrotask(() => {
+      if (this.readyState === 1) this.setReadyState(loaded);
     });
   },
 
@@ -1671,6 +1682,41 @@ describe("WatchRoomPageContent", () => {
         position_sec: 80 + MOVIE_SEEK_STEP_SEC,
       });
     });
+  });
+
+  it("keeps a newer seek still waiting to be sent when an older one's echo arrives", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    emptyMedia();
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 40 }));
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 40)));
+    fireEvent.click(forward);
+
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 60 }));
+    loadMedia();
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(60));
+  });
+
+  // The browser's own controls pause one viewer without the room.
+  it("leaves a viewer who paused alone paused after a seek", async () => {
+    await openHlsRoom(false);
+    mockVideoController.paused = true;
+    const plays = mockVideoController.playCalls;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+    await act(async () => {});
+
+    expect(mockVideoController.playCalls).toBe(plays);
+    expect(mockVideoController.paused).toBe(true);
   });
 
   // Another member's Pause can land where the seek does and pass for its echo.

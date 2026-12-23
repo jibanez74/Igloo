@@ -361,9 +361,10 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED && event.playback) {
       const { echo, newerPending } = takeEcho(event.playback);
-      // An own echo with newer ones in flight is stale; the last one is
-      // followed, since another member's command may have landed in between.
-      if (echo && newerPending) return;
+      // An own echo behind a newer command, sent or still waiting to be, is
+      // stale; the last one is followed, since another member's command may
+      // have landed in between.
+      if (echo && (newerPending || pendingSeekRef.current !== null)) return;
       if (!echo) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
