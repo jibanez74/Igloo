@@ -334,8 +334,9 @@ export default function VideoPlayer({
     // A held target was judged when it was chosen. A run inside the session is
     // kept until the element gets there: a media recovery can empty it first.
     if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
-    seekRunRef.current = null;
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
+    // After the report, which can end in giving up at this target.
+    seekRunRef.current = null;
   };
 
   const dropSeekRun = () => {

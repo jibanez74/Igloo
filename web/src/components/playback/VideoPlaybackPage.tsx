@@ -340,8 +340,8 @@ function VideoPlaybackSession({
     }
 
     const nextStart = Math.floor(clampedTargetTime);
-    // The stream URL has whole seconds, a chapter link's start may not.
-    if (options?.forceReload || (options?.sessionLost && nextStart === Math.floor(start))) {
+    // The stream URL has whole seconds within the title, a link's start may not.
+    if (options?.forceReload || (options?.sessionLost && nextStart === Math.floor(clampTime(start)))) {
       setStreamReloadKey((prev) => prev + 1);
     }
 
@@ -417,9 +417,13 @@ function VideoPlaybackSession({
           retractUpNext();
           navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
-        case "give-up":
+        case "give-up": {
+          // Try again opens at a seek the failed source never served.
+          const seekSec = playerRef.current?.seekTargetSec() ?? null;
+          if (seekSec !== null) retryPositionRef.current = clampTime(seekSec);
           setPlaybackError(decision.message);
           return;
+        }
       }
     },
     viewer: {
@@ -724,12 +728,7 @@ function VideoPlaybackSession({
         setReportedProfile({ streamWindowKey: sessionWindowKey, profile })
       }
       onActualStart={handleActualHlsStart}
-      onSeekOutsideSession={(sec) => {
-        const target = clampTime(sec);
-        // Kept for Try again, should the retries be spent.
-        retryPositionRef.current = target;
-        streamWindow.seekOutsideSession(target);
-      }}
+      onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
     />
   );
 

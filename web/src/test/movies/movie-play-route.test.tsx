@@ -1526,17 +1526,26 @@ describe("movie play route HEVC copy", () => {
     expect(searchOf(router).start).toBe(900);
   });
 
-  it("opens a seek the spent retries gave up on with Try again", async () => {
+  it.each([
+    { seek: "outside the window", elementSec: 1010, opensAt: 4000 },
+    { seek: "outside the window, emptied since,", elementSec: 1010, opensAt: 4000, emptied: true },
+    { seek: "inside the window", elementSec: 70, opensAt: 3060 },
+  ])("opens a seek $seek the spent retries gave up on with Try again", async ({
+    elementSec,
+    opensAt,
+    emptied = false,
+  }) => {
     const { fetchMock, router, video } = await openCopy();
     fireMediaError(video, 2); // MEDIA_ERR_NETWORK
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stubVideo(video, "seeking", () => true);
     /** Loses the session again, and seeks before its retry comes due. */
-    const loseAndSeek = async (elementSec: number) => {
+    const loseAndSeek = async (elementSec: number, emptied = false) => {
       fireMediaError(video, 2); // MEDIA_ERR_NETWORK
       video.currentTime = elementSec;
       fireEvent.seeking(video);
+      if (emptied) stubVideo(video, "seeking", () => false);
       await act(() => vi.advanceTimersByTimeAsync(400));
     };
 
@@ -1544,12 +1553,13 @@ describe("movie play route HEVC copy", () => {
     expect(searchOf(router).start).toBe(2000);
     await loseAndSeek(1010);
     expect(searchOf(router).start).toBe(3000);
-    await loseAndSeek(1010);
+    await loseAndSeek(elementSec, emptied);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
     const alert = await screen.findByRole("alert");
     expect(manifestUrls(fetchMock)).toHaveLength(4);
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
-    await waitFor(() => expect(searchOf(router).start).toBe(4000));
+    await waitFor(() => expect(searchOf(router).start).toBe(opensAt));
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
   });
 
