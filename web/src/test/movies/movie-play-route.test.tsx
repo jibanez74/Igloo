@@ -1823,6 +1823,22 @@ describe("movie play route HEVC copy", () => {
       expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
     });
 
+    it("recovers at a seek back into the old window made meanwhile", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(2900);
+      await waitFor(() => expect(shown()).toMatch(/^48 minutes 20 seconds of/));
+
+      seekTo(750);
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(750);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
+    });
+
     it("reloads the window for a seek that replaces its recovery", async () => {
       const { fetchMock, queryClient, router, video, sessionCheck, seekTo } =
         await openEarlyLanding();

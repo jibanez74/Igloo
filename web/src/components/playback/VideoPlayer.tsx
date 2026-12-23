@@ -45,6 +45,8 @@ export type VideoPlayerHandle = {
   seek: (sec: number) => void;
   /** Where a seek still under way ends; null without one. */
   seekTargetSec: () => number | null;
+  /** The same, for a seek `onSeekOutsideSession` has not been told of. */
+  unreportedSeekSec: () => number | null;
 };
 
 /**
@@ -382,7 +384,12 @@ export default function VideoPlayer({
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {
-    if (isDisownedSeek(video)) return;
+    const run = seekRunRef.current;
+    if (run && isDisownedSeek(video)) {
+      // Where WebKit left it: the stream's end grows past it while it seeks.
+      run.staleSeekSec = video.currentTime;
+      return;
+    }
     startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
   };
 
@@ -403,6 +410,7 @@ export default function VideoPlayer({
     },
     // An element emptied since reads 0, with `seeking` false.
     seekTargetSec: () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null,
+    unreportedSeekSec: () => seekRunRef.current?.targetSec ?? null,
   }));
 
   const reportHeldSeek = useEffectEvent(() => {

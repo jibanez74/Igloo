@@ -258,9 +258,9 @@ function VideoPlaybackSession({
     urlStartSec: number;
     startSec: number;
   } | null>(null);
-  const retryPending =
-    retryStart?.windowKey === sessionWindowKey && retryStart.urlStartSec === playbackStartSec;
-  if (retryStart && !retryPending) setRetryStart(null);
+  const retryStartUsed =
+    retryStart?.windowKey !== sessionWindowKey || retryStart.urlStartSec !== playbackStartSec;
+  if (retryStart && retryStartUsed) setRetryStart(null);
 
   const status = derivePlaybackStatus({
     mediaNoun: kind,
@@ -424,9 +424,13 @@ function VideoPlaybackSession({
     }));
   };
 
-  // A seek the old window is left with is older than the change.
-  const pendingSeekSec = () =>
-    changingWindow() ? null : (playerRef.current?.seekTargetSec() ?? null);
+  // A seek the old window is left with is older than the change, unless it has
+  // yet to be reported.
+  const pendingSeekSec = () => {
+    const player = playerRef.current;
+    if (!player) return null;
+    return changingWindow() ? player.unreportedSeekSec() : player.seekTargetSec();
+  };
 
   const streamWindow = useStreamWindow({
     windowKey: sessionWindowKey,
@@ -465,7 +469,7 @@ function VideoPlaybackSession({
       playbackSessionId,
       videoRef,
       positionSec: () => pendingSeekSec() ?? retryPositionRef.current ?? start,
-      changingWindow,
+      changingWindow: () => changingWindow() && pendingSeekSec() === null,
       keepsWindow,
       resolvedMode,
       techLoaded,

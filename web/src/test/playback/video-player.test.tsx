@@ -2114,9 +2114,10 @@ describe("VideoPlayer HLS seek reporting", () => {
   // WebKit reads the time as written, then clamps it before the event.
   it("keeps a held target when an earlier seek is clamped to the end of the stream", async () => {
     const { video, seek, playerRef, onSeekOutsideSession } = await renderSessionPlayer();
+    let streamEnd = 12.5;
     Object.defineProperty(video, "seekable", {
       configurable: true,
-      value: { length: 1, start: () => 0, end: () => 12.5 },
+      value: { length: 1, start: () => 0, end: () => streamEnd },
     });
 
     seek(1050);
@@ -2124,6 +2125,7 @@ describe("VideoPlayer HLS seek reporting", () => {
     seek(4000);
     expect(playerRef.current?.seekTargetSec()).toBe(4000);
     seekTo(video, 12.5);
+    streamEnd = 16.5;
     expect(playerRef.current?.seekTargetSec()).toBe(4000);
     await settleSeeks();
 
