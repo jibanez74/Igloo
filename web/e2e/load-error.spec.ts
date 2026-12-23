@@ -43,7 +43,10 @@ async function ageSessionCheck(page: Page) {
   await page.clock.setSystemTime(now + 61_000);
 }
 
-/** The requests a test fails on purpose and the app's reports of them. */
+/**
+ * The requests a test fails on purpose and the app's reports of them. The
+ * dev server's build words the last two differently from the built app.
+ */
 function failedRequests(errorText: string, failing: () => boolean): TrackBrowserIssuesOptions {
   return {
     ignoreRequestFailure: request => failing() && request.failure()?.errorText === errorText,
@@ -51,7 +54,8 @@ function failedRequests(errorText: string, failing: () => boolean): TrackBrowser
       failing() &&
       (text === `Failed to load resource: ${errorText}` ||
         text.startsWith("apiRequest failed: ") ||
-        text.startsWith("ApiFailureError: ")),
+        text.includes("ApiFailureError: ") ||
+        text.startsWith("Warning: Error in route match")),
   };
 }
 
