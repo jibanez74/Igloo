@@ -138,7 +138,7 @@ export function useVideoPlaybackData({
     media,
     resolvedMode,
     streamAudioTrack,
-    requestedHlsStartSec,
+    playbackStartSec,
     streamReloadKey,
     playbackSessionId,
     hlsVideoCodecs,

@@ -672,6 +672,7 @@ type playPositionTest struct {
 	app     *Application
 	handler http.Handler
 	movieID int64
+	offset  string
 }
 
 // A remux from 1790 that lands at 1770, with an FFmpeg that keeps running past
@@ -689,7 +690,7 @@ func newPlayPositionTest(t *testing.T) *playPositionTest {
 			cleanupHLSSession(item.Object.(*HLSSession))
 		}
 	})
-	return &playPositionTest{app: app, handler: authenticatedRouter(t, app, 42), movieID: insertTestHLSMovieFixture(t, app, "h264", 1080)}
+	return &playPositionTest{app: app, handler: authenticatedRouter(t, app, 42), movieID: insertTestHLSMovieFixture(t, app, "h264", 1080), offset: "10"}
 }
 
 func (p *playPositionTest) fetch(ctx context.Context, query string) *httptest.ResponseRecorder {
@@ -721,7 +722,7 @@ func (p *playPositionTest) sessionKey() string {
 func (p *playPositionTest) fetchWaiting(ctx context.Context, t *testing.T) (*HLSSession, <-chan *httptest.ResponseRecorder) {
 	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() { answered <- p.fetch(ctx, "&play_offset=10") }()
+	go func() { answered <- p.fetch(ctx, "&play_offset="+p.offset) }()
 
 	var session *HLSSession
 	for giveUp := time.Now().Add(5 * time.Second); session == nil; time.Sleep(time.Millisecond) {
@@ -747,26 +748,52 @@ func publishedSegments(recorder *httptest.ResponseRecorder) int {
 
 // A player told to start past the end of a live playlist starts at its end.
 func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
-	p := newPlayPositionTest(t)
-	session, answered := p.fetchWaiting(t.Context(), t)
-	published := time.Now()
-	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10, 10)
+	for _, tt := range []struct {
+		name, offset string
+		// durations put the position in the last segment but one.
+		durations []float64
+	}{
+		{"past the requested start", "10", []float64{1, 1, 1, 1, 10, 10, 10, 10}},
+		{"at the requested start, which is past the landing", "0", []float64{1, 1, 1, 1, 10, 10, 10}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPlayPositionTest(t)
+			p.offset = tt.offset
+			session, answered := p.fetchWaiting(t.Context(), t)
+			for i := range tt.durations {
+				err := os.WriteFile(filepath.Join(session.TempDir, hlsSegmentFilename(i)), []byte("media"), 0o644)
+				must.NoErr(t, err)
+			}
+			published := time.Now()
+			writeLiveHLSPlaylist(t, session.TempDir, tt.durations...)
 
-	for _, recorder := range []*httptest.ResponseRecorder{<-answered, p.fetch(t.Context(), "&play_offset=10")} {
-		must.Status(t, recorder, http.StatusOK)
-		must.Eq(t, "segments", publishedSegments(recorder), 5)
-		must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
-		must.Status(t, p.fetchAsset(recorder, "segment_0.m4s"), http.StatusOK)
+			for _, recorder := range []*httptest.ResponseRecorder{<-answered, p.fetch(t.Context(), "&play_offset="+tt.offset)} {
+				must.Status(t, recorder, http.StatusOK)
+				must.Eq(t, "segments", publishedSegments(recorder), len(tt.durations))
+				must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
+				for i := range tt.durations {
+					must.Status(t, p.fetchAsset(recorder, hlsSegmentFilename(i)), http.StatusOK)
+				}
+			}
+			if waited := time.Since(published); waited > hlsLivePlaylistWait/2 {
+				t.Fatalf("answered %v after the position was reached", waited)
+			}
+		})
 	}
-	if waited := time.Since(published); waited > hlsLivePlaylistWait/2 {
-		t.Fatalf("answered %v after the position was reached", waited)
-	}
+}
+
+func TestHLSManifest_WritesNothingForAClientThatLeft(t *testing.T) {
+	p := newPlayPositionTest(t)
+	must.Status(t, p.fetch(t.Context(), ""), http.StatusOK)
 
 	left, leave := context.WithCancel(t.Context())
 	leave()
 	must.Eq(t, "written for a client that left", p.fetch(left, "&keepalive=1").Body.String(), "")
+}
 
-	for _, invalid := range []string{"-1", ""} {
+func TestHLSManifest_RefusesAnInvalidPlayOffset(t *testing.T) {
+	p := newPlayPositionTest(t)
+	for _, invalid := range []string{"-1", "", "soon"} {
 		must.Status(t, p.fetch(t.Context(), "&play_offset="+invalid), http.StatusBadRequest)
 	}
 }

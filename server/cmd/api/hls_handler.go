@@ -171,8 +171,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		// The client places its first load from this manifest's actual-start header.
 		session.awaitActualStart(r.Context(), hlsActualStartWait)
 
-		playsPastStart := playOffsetSec > 0 && session.StartSec > 0 && session.CopyVideo && !refreshOnly
-		if playsPastStart {
+		hasPlayPosition := query.Has(hlsPlayOffsetQueryParam) && session.StartSec > 0 && session.CopyVideo && !refreshOnly
+		if hasPlayPosition {
 			playlist, err = awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec), baseURL, querySuffix)
 		}
 	}
@@ -306,8 +306,8 @@ func awaitPlayPosition(
 		if exited {
 			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
-		reached := reachesPlayPosition(session, playlist, playOffsetSec)
-		if reached || !time.Now().Before(deadline) {
+		waitedOut := !time.Now().Before(deadline)
+		if waitedOut || reachesPlayPosition(session, playlist, playOffsetSec) {
 			return playlist, nil
 		}
 
