@@ -315,16 +315,9 @@ function VideoPlaybackSession({
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
     const changing = changingWindow();
-    if (!changing) {
-      replayedStreamUrlRef.current = null;
-    } else if (
-      replayedStreamUrlRef.current === streamUrl &&
-      (playerRef.current?.unreportedSeekSec() ?? null) === null
-    ) {
-      // Played again after its end, the old window starts over: nothing to save
-      // before the viewer seeks in it.
-      return;
-    }
+    if (!changing) replayedStreamUrlRef.current = null;
+    // Played again after its end, the old window starts over: no progress to save.
+    if (replayedStreamUrlRef.current === streamUrl) return;
     // The old window still plays, while the seek bar shows where the next opens.
     currentTimeRef.current = timeSec;
     if (changing) return;
@@ -788,9 +781,9 @@ function VideoPlaybackSession({
         viewerPausedRef.current = false;
         setPlaying(true);
       }}
-      onPause={() => {
+      onPause={(byViewer) => {
         // The next window opens paused too, unless this one only reached its end.
-        if (!videoRef.current?.ended) pendingAutoPlayOnLoadRef.current = false;
+        if (byViewer && !videoRef.current?.ended) pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         void handlePauseSave();
       }}

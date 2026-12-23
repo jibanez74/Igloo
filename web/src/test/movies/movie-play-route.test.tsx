@@ -1470,30 +1470,38 @@ describe("movie play route Try again after a playback failure", () => {
     expect(playSpy()).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["nothing of the old window after a second Home", [6000]],
-    ["where a seek of the element's landed", [6000, 952]],
-  ])("saves %s while the beginning opens", async (name, saved) => {
+  it("saves nothing of the old window after a second Home", async () => {
     const { fetchMock, router, video } = await openRemux();
     const open = holdNavigations(router);
     playAfterEnd(video, 0);
     await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
 
-    if (name.includes("Home")) {
-      seekToStart(video);
-      await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
-      video.currentTime = 2;
-    } else {
-      video.currentTime = 60;
-      fireEvent.seeking(video);
-      fireEvent.seeked(video);
-      video.currentTime = 62;
-    }
+    seekToStart(video);
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+    video.currentTime = 2;
     fireEvent.timeUpdate(video);
     fireEvent.pause(video);
     await act(async () => open());
 
-    expect(savedPositions(fetchMock)).toEqual(saved);
+    expect(savedPositions(fetchMock)).toEqual([6000]);
+  });
+
+  it("plays the next window on after the browser pauses a hidden tab", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    const open = holdNavigations(router);
+    playAfterEnd(video, 0);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    stubVideo(video, "paused", () => true);
+    fireEvent.pause(video);
+    visibility.mockRestore();
+    await act(async () => open());
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
+    playSpy().mockClear();
+    reportCanPlay(video);
+
+    await waitFor(() => expect(playSpy()).toHaveBeenCalled());
   });
 
   it("saves where the viewer was when a seek had replaced the replay", async () => {
