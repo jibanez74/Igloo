@@ -2297,6 +2297,7 @@ describe("VideoPlayer held seek and its stream window", () => {
         videoRef,
         changingWindow: () => false,
         keepsWindow: () => true,
+        pendingSeekSec: () => null,
         positionSec: () => 1000,
         resolvedMode: "remux",
         techLoaded: true,

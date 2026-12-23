@@ -28,6 +28,7 @@ const hlsViewer: ViewerStreamInputs = {
   hevcCopyFallbackMode: undefined,
   changingWindow: () => false,
   keepsWindow: () => true,
+  pendingSeekSec: () => null,
   positionSec: () => 42,
 };
 
@@ -498,6 +499,33 @@ describe("stream window seeks outside the session", () => {
       { kind: "rebase", atSec: 900, sessionLost: true },
       { kind: "rebase", atSec: 5000, sessionLost: false },
     ]);
+  });
+
+  // The next window is on its way, and the old source still reports.
+  it("answers its loss once, and at once for a seek newer than the change", () => {
+    let leaving = false;
+    let pendingSeekSec: number | null = null;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+      pendingSeekSec: () => pendingSeekSec,
+      keepsWindow: () => false,
+    });
+    const reportRepeatedly = () => {
+      for (let report = 0; report <= HLS_SESSION_LOST_MAX_ATTEMPTS; report++) {
+        controller.sessionLost(42);
+      }
+    };
+
+    controller.sessionLost(800);
+    leaving = true;
+    pendingSeekSec = 800;
+    reportRepeatedly();
+    expect(decisions).toEqual([{ kind: "reload", atSec: 800 }]);
+
+    pendingSeekSec = 750;
+    reportRepeatedly();
+    expect(decisions.slice(1)).toEqual([{ kind: "rebase", atSec: 750, sessionLost: false }]);
   });
 
   it("opens another window without spending the recoveries of the lost one", () => {

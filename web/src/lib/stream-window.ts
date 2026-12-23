@@ -48,6 +48,8 @@ export type ViewerStreamInputs = {
   changingWindow: () => boolean;
   /** Whether a seek to `atSec` stays with the source that plays now. */
   keepsWindow: (atSec: number) => boolean;
+  /** A seek the player has yet to serve or, in a changing window, to report. */
+  pendingSeekSec: () => number | null;
   /** Where the viewer is, or is seeking to. */
   positionSec: () => number;
 };
@@ -103,8 +105,8 @@ export function createStreamWindowController() {
   // seek can come back to it.
   let sourceLost = false;
   let lossCounted = false;
-  // Where a recovery under way opens. The player still reports the seek that
-  // the recovery took this from.
+  // Where the next source for a lost one opens. The player still reports the
+  // seek this was taken from.
   let recoveringAtSec: number | null = null;
 
   const setView = (next: Partial<StreamWindowView>) => {
@@ -277,7 +279,14 @@ export function createStreamWindowController() {
     sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
     renewBudget();
-    if (inputs?.viewer?.changingWindow() || recoveryTimer !== null) return;
+    const viewer = inputs?.viewer;
+    if (viewer?.changingWindow()) {
+      // The next source answers the loss, but not a seek newer than itself.
+      const seekSec = viewer.pendingSeekSec();
+      if (seekSec !== null) seekOutsideSession(seekSec);
+      return;
+    }
+    if (recoveryTimer !== null) return;
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
     // and dropping it left the player stalled. Giving up waits only behind a
@@ -324,7 +333,7 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway() || atSec === recoveringAtSec) return;
-    recoveringAtSec = null;
+    recoveringAtSec = sourceLost ? atSec : null;
     const sessionLost =
       recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();

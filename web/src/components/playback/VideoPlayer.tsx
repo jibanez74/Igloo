@@ -340,8 +340,10 @@ export default function VideoPlayer({
     clearTimeoutRef(seekRunTimerRef);
     const run = seekRunRef.current;
     if (!run) return;
-    if (run.held && elementSeekSec() !== null) {
-      seekRunRef.current = null;
+    // The element's `seeking` for a newer write has yet to come.
+    const elementSec = elementSeekSec();
+    if (elementSec !== null && (run.held || elementSec !== run.targetSec)) {
+      startSeekRun({ targetSec: elementSec, held: false });
       return;
     }
     // A held target was judged when it was chosen. A run inside the session is

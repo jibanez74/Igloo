@@ -1724,8 +1724,36 @@ describe("movie play route HEVC copy", () => {
     expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
   });
 
-  // The held seek is due while the recovery at the newer one still waits.
-  it("drops a held seek when the element already has a newer one", async () => {
+  it("opens a recovery once though the lost source reports again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await act(async () => open());
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "950"]));
+    expect(router.navigate).toHaveBeenCalledOnce();
+  });
+
+  // The older seek is due while the recovery at the newer one still waits.
+  it.each([
+    { older: "held", seekFirst: seekToStart },
+    {
+      older: "native",
+      seekFirst: (video: HTMLVideoElement) => {
+        stubVideo(video, "seeking", () => true);
+        video.currentTime = 2000;
+        fireEvent.seeking(video);
+      },
+    },
+  ])("drops a $older seek when the element already has a newer one", async ({ seekFirst }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { fetchMock, router, video } = await openCopy();
     fireMediaError(video, 2); // MEDIA_ERR_NETWORK
@@ -1734,7 +1762,7 @@ describe("movie play route HEVC copy", () => {
     await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
     stubVideo(video, "error", () => null);
     const open = holdNavigations(router);
-    seekToStart(video);
+    seekFirst(video);
     stubVideo(video, "seeking", () => true);
     video.currentTime = 70;
 
