@@ -44,6 +44,7 @@ type watchRoomPlaybackState struct {
 type watchRoomClientEvent struct {
 	Type        string   `json:"type"`
 	PositionSec *float64 `json:"position_sec,omitempty"`
+	CommandID   *int64   `json:"command_id,omitempty"`
 }
 
 type watchRoomServerEvent struct {
@@ -53,6 +54,7 @@ type watchRoomServerEvent struct {
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
+	CommandID        *int64                  `json:"command_id,omitempty"`
 }
 
 // Lets revoking the credential (logout, device revocation, password change) close
@@ -215,8 +217,9 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 
 // maxPositionSec 0 means unknown. A sender already closed or out of the room
 // changes nothing: its read loop can still deliver a command read after
-// revokeMembers closed it, and the check shares revocation's lock.
-func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64) (*watchRoomServerEvent, bool) {
+// revokeMembers closed it, and the check shares revocation's lock. Only the sender
+// gets its commandID back.
+func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64, commandID *int64) (*watchRoomServerEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -255,7 +258,10 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 		RoomID:   roomID,
 		Playback: &snapshot,
 	}
-	broadcastLocked(session, nil, *event)
+	broadcastLocked(session, sender, *event)
+	answer := *event
+	answer.CommandID = commandID
+	sender.enqueueEvent(answer)
 	return event, true
 }
 
@@ -688,7 +694,7 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 			if event.PositionSec != nil {
 				positionSec = *event.PositionSec
 			}
-			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec)
+			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID)
 		}
 	}
 }
