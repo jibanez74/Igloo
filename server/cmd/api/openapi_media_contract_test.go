@@ -156,11 +156,12 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 				{"unsatisfiable range", http.Header{"Range": {"bytes=100-"}}, 416, "invalid range: failed to overlap\n"},
 			}
 			modifiedSince := http.Header{"If-Modified-Since": {modTime.Format(http.TimeFormat)}}
+			unmodifiedSince := http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}
 			rangeByDate := http.Header{"Range": {"bytes=0-3"}, "If-Range": {modTime.Format(http.TimeFormat)}}
 			if isWAV {
-				cases = append(cases, mediaCase{"modified since", modifiedSince, 200, string(payload)}, mediaCase{"if range date", rangeByDate, 200, string(payload)}, mediaCase{"range of samples", http.Header{"Range": {"bytes=45-47"}}, 206, string(payload[45:])})
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 200, string(payload)}, mediaCase{"unmodified since", unmodifiedSince, 200, string(payload)}, mediaCase{"if range date", rangeByDate, 200, string(payload)}, mediaCase{"range of samples", http.Header{"Range": {"bytes=45-47"}}, 206, string(payload[45:])})
 			} else {
-				cases = append(cases, mediaCase{"modified since", modifiedSince, 304, ""}, mediaCase{"if range date", rangeByDate, 206, start}, mediaCase{"unmodified since fails", http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}, 412, ""})
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 304, ""}, mediaCase{"if range date", rangeByDate, 206, start}, mediaCase{"unmodified since fails", unmodifiedSince, 412, ""})
 			}
 			if endpoint.etag {
 				cases = append(cases, mediaCase{"etag revalidation", http.Header{"If-None-Match": {etag}}, 304, ""}, mediaCase{"if range etag", http.Header{"Range": {"bytes=0-3"}, "If-Range": {etag}}, 206, start})

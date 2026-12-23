@@ -6099,10 +6099,10 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/BinaryMediaResponse"
+            "$ref": "#/components/responses/TrackMediaResponse"
           },
           "206": {
-            "$ref": "#/components/responses/PartialBinaryMediaResponse"
+            "$ref": "#/components/responses/PartialTrackMediaResponse"
           },
           "304": {
             "$ref": "#/components/responses/NotModified"
@@ -6129,14 +6129,14 @@
             "$ref": "#/components/responses/PreconditionFailed"
           }
         },
-        "description": "Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain."
+        "description": "Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. With format=wav there is no Last-Modified and dates are not compared: If-Modified-Since and If-Unmodified-Since are ignored, and a date in If-Range returns the full 200. Range errors use text/plain."
       },
       "head": {
         "tags": [
           "Music"
         ],
         "summary": "Headers for a direct audio track stream",
-        "description": "Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.",
+        "description": "Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. With format=wav there is no Last-Modified and dates are not compared: If-Modified-Since and If-Unmodified-Since are ignored, and a date in If-Range returns the full 200. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.",
         "operationId": "streamTrackHead",
         "parameters": [
           {
@@ -8771,7 +8771,7 @@
         }
       },
       "BinaryMediaResponse": {
-        "description": "Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type, or audio/wav with format=wav.",
+        "description": "Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container).",
         "headers": {
           "Accept-Ranges": {
             "description": "Byte-range support.",
@@ -8782,10 +8782,11 @@
             "required": true
           },
           "Last-Modified": {
-            "description": "File modification time as an HTTP date. Not sent for a track with format=wav.",
+            "description": "File modification time as an HTTP date.",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": true
           },
           "Content-Length": {
             "description": "Representation length in bytes (including multipart framing for multiple ranges).",
@@ -8877,6 +8878,83 @@
           }
         }
       },
+      "TrackMediaResponse": {
+        "description": "Complete track. The original has its stored MIME type; format=wav gives audio/wav.",
+        "headers": {
+          "Accept-Ranges": {
+            "description": "Byte-range support.",
+            "schema": {
+              "type": "string",
+              "const": "bytes"
+            },
+            "required": true
+          },
+          "Last-Modified": {
+            "description": "File modification time as an HTTP date. Not sent with format=wav.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "Content-Length": {
+            "description": "Representation length in bytes (including multipart framing for multiple ranges).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "ETag": {
+            "description": "Strong validator derived from file size and nanosecond modification time.",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        },
+        "content": {
+          "audio/mpeg": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/flac": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/mp4": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/ogg": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/aiff": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/wav": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "application/octet-stream": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
+        }
+      },
       "PartialBinaryMediaResponse": {
         "description": "Partial media file. A single range retains the file MIME type and has Content-Range. Multiple ranges use multipart/byteranges with a boundary parameter, one part per range, and no response-level Content-Range.",
         "headers": {
@@ -8889,10 +8967,11 @@
             "required": true
           },
           "Last-Modified": {
-            "description": "File modification time as an HTTP date. Not sent for a track with format=wav.",
+            "description": "File modification time as an HTTP date.",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": true
           },
           "Content-Length": {
             "description": "Representation length in bytes (including multipart framing for multiple ranges).",
@@ -8947,6 +9026,96 @@
               "format": "binary"
             }
           },
+          "audio/mpeg": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/flac": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/mp4": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/ogg": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/aiff": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "audio/wav": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "application/octet-stream": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "multipart/byteranges": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
+        }
+      },
+      "PartialTrackMediaResponse": {
+        "description": "Partial track. A single range retains the MIME type and has Content-Range. Multiple ranges use multipart/byteranges with a boundary parameter, one part per range, and no response-level Content-Range.",
+        "headers": {
+          "Accept-Ranges": {
+            "description": "Byte-range support.",
+            "schema": {
+              "type": "string",
+              "const": "bytes"
+            },
+            "required": true
+          },
+          "Last-Modified": {
+            "description": "File modification time as an HTTP date. Not sent with format=wav.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "Content-Length": {
+            "description": "Representation length in bytes (including multipart framing for multiple ranges).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "ETag": {
+            "description": "Strong validator derived from file size and nanosecond modification time.",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          "Content-Range": {
+            "description": "Present only for a single range.",
+            "schema": {
+              "type": "string",
+              "example": "bytes 0-3/16"
+            }
+          }
+        },
+        "content": {
           "audio/mpeg": {
             "schema": {
               "type": "string",
