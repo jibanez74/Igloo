@@ -428,6 +428,9 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
 	dirLock, err := lockHLSSessionDir(tempDir)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, fmt.Errorf("another server's startup is removing the new hls temp dir %s", tempDir)
+	}
 	if err != nil {
 		app.Logger.Warn("could not lock hls temp dir; another server on this transcode directory could remove it",
 			"temp_dir", tempDir,

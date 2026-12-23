@@ -403,7 +403,7 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 		logger.Warn("failed to list stale HLS temp dirs", "path", transcodeDir, "error", err)
 	}
 
-	removed, kept := 0, 0
+	removed, inUse := 0, 0
 	for _, entry := range entries {
 		suffix, prefixed := strings.CutPrefix(entry.Name(), hlsSessionDirPrefix)
 		number, _ := strconv.ParseUint(suffix, 10, 32)
@@ -416,13 +416,17 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 		// Not filepath.Join: it drops a "link/.." the listing followed.
 		dir := transcodeDir + string(filepath.Separator) + entry.Name()
 		lock, err := lockHLSSessionDir(dir)
-		mayBeLive := errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, os.ErrPermission)
-		if mayBeLive {
-			kept++
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			inUse++
 			continue
 		}
-		// Any other error is a filesystem without directory locks, where keeping
-		// every directory would fill the disk a crash at a time.
+		// Without locks every directory goes: kept ones would fill the disk, a
+		// crash at a time.
+		noLocks := errors.Is(err, errors.ErrUnsupported)
+		if err != nil && !noLocks {
+			logger.Warn("kept HLS temp dir that could not be locked", "path", dir, "error", err)
+			continue
+		}
 		err = os.RemoveAll(dir)
 		_ = lock.Close()
 		if err != nil {
@@ -431,7 +435,7 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 		}
 		removed++
 	}
-	if removed > 0 || kept > 0 {
-		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "kept", kept)
+	if removed > 0 || inUse > 0 {
+		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "in_use", inUse)
 	}
 }

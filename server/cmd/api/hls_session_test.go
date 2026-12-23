@@ -556,9 +556,30 @@ func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing
 	}
 }
 
-func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
-	flockHLSSessionDir = func(int, int) error { return syscall.ENOTSUP }
+func refuseHLSSessionDirLocks(t *testing.T, refusal error) {
+	t.Helper()
+	flockHLSSessionDir = func(int, int) error { return refusal }
 	t.Cleanup(func() { flockHLSSessionDir = syscall.Flock })
+}
+
+// Another server's startup got to the new directory first and will remove it.
+func TestStartHLSSession_DoesNotPlayIntoADirectoryAnotherServerIsRemoving(t *testing.T) {
+	refuseHLSSessionDirLocks(t, syscall.EWOULDBLOCK)
+	app := setupTestApp(t)
+	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+	app.FFmpeg = fake
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+	if err == nil {
+		cleanupHLSSession(session)
+		t.Fatal("a session started in a directory about to be removed")
+	}
+	must.Eq(t, "RunHLS calls", len(fake.Calls()), 0)
+}
+
+func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
+	refuseHLSSessionDirLocks(t, syscall.ENOTSUP)
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)

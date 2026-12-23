@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,22 +134,35 @@ func TestCleanupStaleHLSTempDirs_RemovesFromTheDirectoryItListed(t *testing.T) {
 	must.NoErr(t, err, "the cleanup removed from another directory")
 }
 
-// The 0700 directory of a server under another account, still empty while its
-// stream waits for a transcode slot, could be removed though not locked.
-func TestCleanupStaleHLSTempDirs_KeepsADirectoryItMayNotOpen(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root may open every directory")
+// Whether the server that made it still runs is unknown: another account's 0700
+// directory cannot be opened, and a kernel short of memory refuses the lock.
+func TestCleanupStaleHLSTempDirs_KeepsADirectoryItCannotLock(t *testing.T) {
+	tests := []struct {
+		name    string
+		refusal error
+		wantLog string
+	}{
+		{"held by a live server", syscall.EWOULDBLOCK, "level=INFO"},
+		{"not permitted", syscall.EACCES, "level=WARN"},
+		{"out of memory", syscall.ENOMEM, "level=WARN"},
 	}
-	app := setupTestApp(t)
-	root := t.TempDir()
-	closed := makeHLSTestDir(t, root, "igloo-hls-1")
-	err := os.Chmod(closed, 0)
-	must.NoErr(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, tt.refusal)
+			var logs bytes.Buffer
+			root := t.TempDir()
+			unknown := makeHLSTestDir(t, root, "igloo-hls-1")
 
-	cleanupStaleHLSTempDirs(app.Logger, root)
+			cleanupStaleHLSTempDirs(slog.New(slog.NewTextHandler(&logs, nil)), root)
 
-	_, err = os.Stat(closed)
-	must.NoErr(t, err)
+			_, err := os.Stat(unknown)
+			must.NoErr(t, err)
+			logged := strings.Contains(logs.String(), tt.wantLog) && strings.Contains(logs.String(), root)
+			if !logged {
+				t.Fatalf("log = %q, want %s and the directory", logs.String(), tt.wantLog)
+			}
+		})
+	}
 }
 
 // The configured directory of a server that keeps its streams elsewhere often
