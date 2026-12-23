@@ -567,7 +567,10 @@ describe("music playlist route", () => {
     // Two tracks a page, out of a list `beforePage` can edit just before a page
     // is read. Later pages wait for release(), or the list's own loader would
     // read them all before Play is pressed.
-    function mockEditedPlaylist(beforePage: (offset: number, edit: Edit) => Promise<Response> | void) {
+    function mockEditedPlaylist(
+      beforePage: (offset: number, edit: Edit) => Promise<Response> | void,
+      routes: Record<string, StubApiRoute> = {},
+    ) {
       let ids = TITLES.map((_, index) => index + 1);
       let revision = 0;
       let release = () => {};
@@ -599,6 +602,7 @@ describe("music playlist route", () => {
             next_offset: offset + rows.length,
           };
         },
+        ...routes,
       });
       return { offsets, release };
     }
@@ -669,6 +673,38 @@ describe("music playlist route", () => {
 
       expect(await queuedIds()).toEqual(ids);
       expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    // More pages follow, so the list is still the virtual one.
+    it("removes the track whose menu is open when the rows move under it", async () => {
+      const user = userEvent.setup();
+      const removed: string[] = [];
+      const move = editOnce(2, [6, 1, 2, 3, 4, 5]);
+      const { release } = mockEditedPlaylist(
+        (offset, edit) => {
+          move(offset, edit);
+          if (offset === 4) return new Promise<Response>(() => {});
+        },
+        {
+          "DELETE /api/music/playlists/21/tracks/2": ({ path }) => {
+            removed.push(path);
+            return jsonResponse({ error: false, message: "Track removed" });
+          },
+        },
+      );
+
+      await renderRoute("/music/playlist/21");
+      await user.click(
+        await screen.findByRole("button", { name: "More actions for Borrowed Light" }),
+      );
+      const remove = await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
+      release();
+      await waitFor(() => expect(screen.getByText("Fathom")).toBeInTheDocument());
+      await user.click(remove);
+
+      await waitFor(() => {
+        expect(removed).toEqual(["/api/music/playlists/21/tracks/2"]);
+      });
     });
 
     it("counts each loaded track once when a page fails after an edit", async () => {

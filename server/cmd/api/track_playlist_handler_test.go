@@ -218,6 +218,10 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 				default:
 				}
 				page := decodePlaylistTracksPage(t, serveAs(t, app, fixtures.viewer.ID, http.MethodGet, playlistPath+"/tracks", ""))
+				if len(page.Tracks) != 2 {
+					t.Errorf("a page during the edits has %d tracks, want 2", len(page.Tracks))
+					return
+				}
 				known, seen := firstTracks.LoadOrStore(page.UpdatedAt, page.Tracks[0].ID)
 				if seen && known != page.Tracks[0].ID {
 					t.Errorf("revision %s starts with track %d and with track %d", page.UpdatedAt, known, page.Tracks[0].ID)

@@ -605,6 +605,10 @@ function VirtualizedPlaylistTracksList({
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
+  // Keyed by track: an edit made elsewhere can move the rows under an open menu.
+  // A list that is not whole yet can repeat a track.
+  const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
+
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,
     hasNextPage,
@@ -619,6 +623,9 @@ function VirtualizedPlaylistTracksList({
       count={tracks.length}
       // A removal can land before track_count catches up.
       setSize={Math.max(totalTracks, tracks.length)}
+      getItemKey={(index) =>
+        lastRowOf.get(tracks[index].id) === index ? tracks[index].id : `repeat-${index}`
+      }
       onChange={onChange}
       renderRow={(index) => {
         const track = tracks[index];
