@@ -300,6 +300,7 @@ export function createStreamWindowController() {
     // rebase: the report can be the old source's, which entering the next drops.
     const waitMs = recoveryAttempts > 0 ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs : 0;
     if (waitMs > 0 && (!budgetSpent() || lastRecoveryWasRebase)) {
+      cancelCapacityRetry();
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = null;
         // The viewer can have moved on during the wait.
@@ -312,7 +313,8 @@ export function createStreamWindowController() {
   };
 
   const capacityBusy = (retryAfterSec: number) => {
-    if (capacityTimer !== null || replacingLostSource()) return;
+    // A waiting recovery asks for the stream itself, where the viewer is.
+    if (capacityTimer !== null || recoveryTimer !== null || replacingLostSource()) return;
 
     if (capacityAttempts >= HLS_CAPACITY_RETRY_MAX_ATTEMPTS) {
       setView({ waitingForCapacity: false });
