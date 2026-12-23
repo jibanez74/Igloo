@@ -2175,6 +2175,10 @@ describe("VideoPlayer HLS seek reporting", () => {
     // Held: the element is still on its way to the older target.
     seek(4000);
     expect(target()).toBe(4000);
+    // The browser's own controls seek again.
+    setPlayhead(video, 60, true);
+    expect(target()).toBe(1050);
+    seekTo(video, 60);
 
     await settleSeeks();
     settleAt(video, 60);

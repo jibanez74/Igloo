@@ -87,6 +87,7 @@ export function createStreamWindowController() {
   // manifest requests).
   let recoveryAttempts = 0;
   let lastRecoveryAt = 0;
+  let lastRecoveryWasRebase = false;
   let recoveryTimer: number | null = null;
 
   const setView = (next: Partial<StreamWindowView>) => {
@@ -119,10 +120,13 @@ export function createStreamWindowController() {
     recoveryTimer = null;
   };
 
-  const countRecovery = () => {
+  const countRecovery = (rebase: boolean) => {
     recoveryAttempts += 1;
     lastRecoveryAt = Date.now();
+    lastRecoveryWasRebase = rebase;
   };
+
+  const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
 
   const resetRecovery = () => {
     recoveryAttempts = 0;
@@ -218,18 +222,21 @@ export function createStreamWindowController() {
     tryDirectPlayFallback("stall");
   };
 
+  const giveUpRecovery = () => {
+    decide({
+      kind: "give-up",
+      cause: "session-lost",
+      message:
+        "Playback session could not be recovered. Try reloading the page or choosing another quality.",
+    });
+  };
+
   const recover = (atSec: number) => {
-    if (recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS) {
-      decide({
-        kind: "give-up",
-        cause: "session-lost",
-        message:
-          "Playback session could not be recovered. Try reloading the page or choosing another quality.",
-      });
+    if (budgetSpent()) {
+      giveUpRecovery();
       return;
     }
-
-    countRecovery();
+    countRecovery(false);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
   };
@@ -244,10 +251,10 @@ export function createStreamWindowController() {
     }
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
-    // and dropping it left the player stalled. Giving up waits too: the report
-    // can be the old window's, and entering the next one drops it.
+    // and dropping it left the player stalled. Giving up waits only behind a
+    // rebase: the report can be the old window's, which entering the next drops.
     const waitMs = recoveryAttempts > 0 ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs : 0;
-    if (waitMs > 0) {
+    if (waitMs > 0 && (!budgetSpent() || lastRecoveryWasRebase)) {
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = null;
         // The viewer can have moved on during the wait.
@@ -290,7 +297,13 @@ export function createStreamWindowController() {
     if (!inputs?.viewer || switchedAway()) return;
     const sessionLost = recoveryTimer !== null;
     cancelRecoveryRetry();
-    if (sessionLost) countRecovery();
+    if (sessionLost) {
+      if (budgetSpent()) {
+        giveUpRecovery();
+        return;
+      }
+      countRecovery(true);
+    }
     decide({ kind: "rebase", atSec, sessionLost });
   };
 

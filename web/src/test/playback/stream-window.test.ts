@@ -164,6 +164,40 @@ describe("stream window session recovery", () => {
     expect(decisions.at(-1)).toMatchObject({ kind: "rebase" });
   });
 
+  it.each([
+    ["a player page", hlsViewer],
+    ["a watch room", null],
+  ])("gives up at once when the last reload fails in %s", (_name, viewer) => {
+    const { controller, decisions } = openWindow(viewer);
+
+    controller.sessionLost(42);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    }
+    controller.sessionLost(42);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("opens no more windows for a seek once the budget is spent", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+    }
+    controller.sessionLost(4_000);
+    controller.seekOutsideSession(8_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+    expect(decisions.filter(({ kind }) => kind !== "give-up")).toHaveLength(
+      HLS_SESSION_LOST_MAX_ATTEMPTS,
+    );
+  });
+
   it("spaces the next retry from a rebase that replaced a lost session", () => {
     const { controller, decisions, move } = openWindow();
 
@@ -196,13 +230,13 @@ describe("stream window session recovery", () => {
   it("schedules the next spaced retry after a spaced one has run", () => {
     const { controller, decisions } = openWindow();
 
-    controller.sessionLost(42);
-    controller.sessionLost(42);
+    controller.sessionLost(10);
+    controller.sessionLost(20);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
-    controller.sessionLost(42);
+    controller.sessionLost(30);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
-    expect(reloads(decisions)).toHaveLength(3);
+    expect(reloads(decisions).map(({ atSec }) => atSec)).toEqual([10, 42, 42]);
   });
 
   // The budget used to reset on every stream-window change, and a recovery

@@ -337,6 +337,11 @@ export default function VideoPlayer({
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
   };
 
+  const dropSeekRun = () => {
+    clearTimeoutRef(seekRunTimerRef);
+    seekRunRef.current = null;
+  };
+
   const startSeekRun = (run: SeekRun) => {
     seekRunRef.current = run;
     clearTimeoutRef(seekRunTimerRef);
@@ -354,14 +359,18 @@ export default function VideoPlayer({
     if (run?.held && pending) run.staleSeekSec = video.currentTime;
   };
 
-  const elementSeeking = (video: HTMLVideoElement) => {
-    const { currentTime, seekable } = video;
-    const staleSec = seekRunRef.current?.held ? seekRunRef.current.staleSeekSec : undefined;
+  const isDisownedSeek = ({ currentTime, seekable }: HTMLVideoElement) => {
+    const run = seekRunRef.current;
+    if (!run?.held || run.staleSeekSec === undefined) return false;
     // WebKit reads the time as written until it clamps it, just before the
     // event, to the end of a stream still growing.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    if (staleSec !== undefined && currentTime === Math.min(staleSec, seekableEnd)) return;
-    startSeekRun({ targetSec: titleTime(currentTime), held: false });
+    return currentTime === Math.min(run.staleSeekSec, seekableEnd);
+  };
+
+  const elementSeeking = (video: HTMLVideoElement) => {
+    if (isDisownedSeek(video)) return;
+    startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
   };
 
   useImperativeHandle(ref, () => ({
@@ -376,17 +385,15 @@ export default function VideoPlayer({
         disownPendingSeek(video);
         return;
       }
-      clearTimeoutRef(seekRunTimerRef);
-      seekRunRef.current = null;
+      dropSeekRun();
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
     },
     seekTargetSec: () => {
-      const run = seekRunRef.current;
       const video = videoRef.current;
       // A newer seek writes the element's time before its event; an element
       // emptied since reads 0, with `seeking` false.
-      if (video?.seeking && !run?.held) return titleTime(video.currentTime);
-      return run?.targetSec ?? null;
+      if (video?.seeking && !isDisownedSeek(video)) return titleTime(video.currentTime);
+      return seekRunRef.current?.targetSec ?? null;
     },
   }));
 
@@ -412,9 +419,7 @@ export default function VideoPlayer({
     reportHeldSeek();
     return () => {
       clearBufferingIndicator();
-      if (seekRunRef.current?.held) return;
-      clearTimeoutRef(seekRunTimerRef);
-      seekRunRef.current = null;
+      if (!seekRunRef.current?.held) dropSeekRun();
     };
   }, [src]);
 
@@ -987,10 +992,7 @@ export default function VideoPlayer({
               if (!video.seeking) run.staleSeekSec = undefined;
               return;
             }
-            if (!video.seeking) {
-              clearTimeoutRef(seekRunTimerRef);
-              seekRunRef.current = null;
-            }
+            if (!video.seeking) dropSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
