@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/database"
@@ -156,5 +159,51 @@ func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 	_, err = app.trackStreamFile(context.Background(), track.ID)
 	if err == nil {
 		t.Error("resolving a cascaded-deleted track succeeded; the stream cache outlived the row")
+	}
+}
+
+// A client that got a proper 404 or 415 is not a server error in the log.
+func TestStreamFailureLogLevel(t *testing.T) {
+	gone := func(t *testing.T, path string) {
+		must.NoErr(t, os.Remove(path))
+	}
+	unreadable := func(t *testing.T, path string) {
+		must.NoErr(t, os.Remove(path))
+		must.NoErr(t, os.Mkdir(path, 0o755))
+	}
+	for _, tt := range []struct {
+		name      string
+		route     string
+		damage    func(t *testing.T, path string)
+		status    int
+		wantLevel string
+	}{
+		{"track file gone", "/api/music/tracks/%d/stream", gone, http.StatusNotFound, "WARN"},
+		{"track with no WAV form", "/api/music/tracks/%d/stream?format=wav", nil, http.StatusUnsupportedMediaType, "WARN"},
+		{"track that cannot be read", "/api/music/tracks/%d/stream?format=wav", unreadable, http.StatusInternalServerError, "ERROR"},
+		{"movie file gone", "/api/movies/%d/stream", gone, http.StatusNotFound, "WARN"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			listener := createTestUser(t, app, "Listener", "listener@example.com", false)
+			track := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/flac", []byte("fLaC"))
+			id, path := track.ID, track.FilePath
+			if strings.HasPrefix(tt.route, "/api/movies/") {
+				movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", []byte("payload"))
+				id, path = movie.ID, movie.FilePath
+			}
+			if tt.damage != nil {
+				tt.damage(t, path)
+			}
+			var logs bytes.Buffer
+			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+			w := httptest.NewRecorder()
+			authenticatedRouter(t, app, listener.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf(tt.route, id), nil))
+
+			must.Status(t, w, tt.status)
+			must.Eq(t, "warnings", strings.Count(logs.String(), "level=WARN"), strings.Count(tt.wantLevel, "WARN"))
+			must.Eq(t, "errors", strings.Count(logs.String(), "level=ERROR"), strings.Count(tt.wantLevel, "ERROR"))
+		})
 	}
 }
