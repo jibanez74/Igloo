@@ -2555,7 +2555,7 @@ export interface paths {
         };
         /**
          * Direct-stream an audio track
-         * @description Serves the original file with its media MIME type, a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain.
+         * @description Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain.
          */
         get: operations["streamTrack"];
         put?: never;
@@ -2564,7 +2564,7 @@ export interface paths {
         options?: never;
         /**
          * Headers for a direct audio track stream
-         * @description Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.
+         * @description Identical to GET but returns headers only, with no response body. Serves the original file with its media MIME type, or with format=wav an AIFF track's samples as audio/wav, with a strong ETag, Last-Modified, byte ranges, and conditional request support. A matching If-None-Match returns 304; failed If-Match or If-Unmodified-Since returns empty 412. Range errors use text/plain. Content-Type describes the corresponding GET response, including application/json for handler/middleware errors or text/plain for range errors.
          */
         head: operations["streamTrackHead"];
         patch?: never;
@@ -7059,6 +7059,8 @@ export interface components {
         RangeHeader: string;
         /** @description HTTP date for cache revalidation when If-None-Match is absent. Returns bodyless 304 if the file has not changed; invalid dates are ignored. */
         IfModifiedSinceHeader: string;
+        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+        TrackFormatQuery: "wav";
         /** @description UUID that scopes one personal HLS playback session. */
         PlaybackSessionQuery: string;
         /** @description Opaque client-supplied value echoed into rewritten HLS asset URLs; not part of the session cache key. */
@@ -10768,7 +10770,10 @@ export interface operations {
     };
     streamTrack: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+                format?: components["parameters"]["TrackFormatQuery"];
+            };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */
                 Range?: components["parameters"]["RangeHeader"];
@@ -10797,13 +10802,17 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            415: components["responses"]["UnsupportedMediaType"];
             416: components["responses"]["RangeNotSatisfiable"];
             500: components["responses"]["InternalServerError"];
         };
     };
     streamTrackHead: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+                format?: components["parameters"]["TrackFormatQuery"];
+            };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */
                 Range?: components["parameters"]["RangeHeader"];
@@ -10896,6 +10905,13 @@ export interface operations {
                     ETag?: string;
                     /** @description File modification time as an HTTP date. */
                     "Last-Modified"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Media type cannot be converted or processed. No response body is sent for HEAD. */
+            415: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -8,6 +8,7 @@ import {
   PLAY_BLOCKED_EVENT,
   playMediaElement,
   toggleMediaPlayback,
+  trackSource,
   unplayableTrackMessage,
 } from "@/lib/audio-utils";
 import { PLAYBACK_BLOCKED_MESSAGE } from "@/lib/constants";
@@ -120,7 +121,8 @@ export default function AudioPlayer({
       ? PREVIOUS_TRACK_ARIA_LABEL
       : "Restart track";
   const playPauseAriaLabel = isPlaying ? "Pause" : "Play";
-  const streamUrl = track ? `/api/music/tracks/${track.id}/stream` : null;
+  const source = track ? trackSource(track) : null;
+  const streamUrl = source?.src;
 
   const seekBy = (offsetSeconds: number) => {
     const audio = audioRef.current;
@@ -228,8 +230,8 @@ export default function AudioPlayer({
     setIsSourceLoading(false);
     // The failure is what to say now, also once its retry's `loadstart` clears it.
     setIsStartBlocked(false);
-    if (!audio || !track) return;
-    const message = unplayableTrackMessage(audio, track.mime_type || undefined);
+    if (!audio || !source) return;
+    const message = unplayableTrackMessage(audio, source.type);
     setSourceError(message);
     announceNotPlaying(message);
   };
@@ -359,13 +361,7 @@ export default function AudioPlayer({
       {/* Audio-only music playback; captions do not apply. */}
       {/* react-doctor-disable-next-line react-doctor/media-has-caption */}
       <audio ref={audioRef} preload="metadata" className="hidden">
-        {streamUrl && (
-          <source
-            src={streamUrl}
-            type={track.mime_type || undefined}
-            onError={handlePlaybackFailure}
-          />
-        )}
+        {source && <source {...source} onError={handlePlaybackFailure} />}
       </audio>
       {/* Outside the dialog, so changes are announced while minimized. */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>

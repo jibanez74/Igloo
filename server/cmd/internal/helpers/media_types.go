@@ -1,6 +1,6 @@
 package helpers
 
-// Served as stored: an AIFF track plays only where the browser decodes AIFF.
+// Served as stored; an AIFF track also as WAV, for browsers without AIFF.
 var AudioMimeTypes = map[string]string{
 	"mp3":  "audio/mpeg",
 	"flac": "audio/flac",

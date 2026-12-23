@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -390,6 +391,41 @@ func TestTrackListsCarryTheStoredMimeType(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStreamTrackAsWAV(t *testing.T) {
+	app := setupTestApp(t)
+	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
+	handler := authenticatedRouter(t, app, listener.ID)
+	fetch := func(content string, query string, headers map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		track := seedStreamTestTrack(t, app, sql.NullInt64{}, []byte(content))
+		r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream%s", track.ID, query), nil)
+		for name, value := range headers {
+			r.Header.Set(name, value)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	// One 16-bit channel at 44.1 kHz, two samples.
+	aiff := "FORM\x00\x00\x00\x32AIFFCOMM\x00\x00\x00\x12\x00\x01\x00\x00\x00\x02\x00\x10\x40\x0e\xac\x44\x00\x00\x00\x00\x00\x00" +
+		"SSND\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04"
+
+	whole := fetch(aiff, "?format=wav", nil)
+	must.Status(t, whole, http.StatusOK)
+	must.Eq(t, "content type", whole.Header().Get("Content-Type"), "audio/wav")
+	must.Eq(t, "content length", whole.Header().Get("Content-Length"), "48")
+	must.Eq(t, "samples", whole.Body.String()[44:], "\x02\x01\x04\x03")
+
+	part := fetch(aiff, "?format=wav", map[string]string{"Range": "bytes=45-46"})
+	must.Status(t, part, http.StatusPartialContent)
+	must.Eq(t, "content range", part.Header().Get("Content-Range"), "bytes 45-46/48")
+	must.Eq(t, "part", part.Body.String(), "\x01\x04")
+
+	must.Eq(t, "stored file", fetch(aiff, "", nil).Body.String(), aiff)
+	must.Status(t, fetch("fLaC", "?format=wav", nil), http.StatusUnsupportedMediaType)
+	must.Status(t, fetch(aiff, "?format=mp3", nil), http.StatusBadRequest)
 }
 
 // The file delivery itself is covered for tracks by

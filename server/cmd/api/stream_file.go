@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"igloo/cmd/internal/aiff"
 	"igloo/cmd/internal/helpers"
 
 	"github.com/go-chi/chi/v5"
@@ -123,27 +124,64 @@ func strongFileETag(stat os.FileInfo) string {
 // Returns the failure so the caller logs it with its own context; nil means the
 // body was served.
 func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name string, contentType string) error {
-	file, err := os.Open(path)
+	file, stat, err := openMediaFile(w, path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			helpers.ErrorJSON(w, errors.New("media file not found"), http.StatusNotFound)
-			return err
-		}
-
-		helpers.ErrorJSON(w, errors.New("failed to open media file"))
 		return err
 	}
 	defer file.Close()
-
-	stat, err := file.Stat()
-	if err != nil {
-		helpers.ErrorJSON(w, errors.New("failed to read media file"))
-		return err
-	}
 
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("ETag", strongFileETag(stat))
 
 	http.ServeContent(w, r, name, stat.ModTime(), file)
 	return nil
+}
+
+// Like serveMediaFile, for the player of an AIFF track in a browser that plays
+// only WAV.
+func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name string) error {
+	file, stat, err := openMediaFile(w, path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	wav, err := aiff.WAV(file, stat.Size())
+	if err != nil {
+		if errors.Is(err, aiff.ErrUnsupported) {
+			helpers.ErrorJSON(w, errors.New("this track cannot be served as WAV"), http.StatusUnsupportedMediaType)
+			return err
+		}
+
+		helpers.ErrorJSON(w, errors.New("failed to read media file"))
+		return err
+	}
+
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("ETag", strongFileETag(stat))
+
+	http.ServeContent(w, r, name, stat.ModTime(), wav)
+	return nil
+}
+
+// Answers the request itself when it fails.
+func openMediaFile(w http.ResponseWriter, path string) (*os.File, os.FileInfo, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			helpers.ErrorJSON(w, errors.New("media file not found"), http.StatusNotFound)
+			return nil, nil, err
+		}
+
+		helpers.ErrorJSON(w, errors.New("failed to open media file"))
+		return nil, nil, err
+	}
+
+	stat, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		helpers.ErrorJSON(w, errors.New("failed to read media file"))
+		return nil, nil, err
+	}
+	return file, stat, nil
 }

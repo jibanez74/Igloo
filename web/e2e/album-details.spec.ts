@@ -20,6 +20,25 @@ import {
 // close buttons.
 const SM_VIEWPORT = { width: 640, height: 900 };
 
+/** 16-bit mono silence at 8 kHz. */
+function silentWav(seconds: number) {
+  const dataSize = seconds * 8000 * 2;
+  const wav = Buffer.alloc(44 + dataSize);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + dataSize, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000 * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(dataSize, 40);
+  return wav;
+}
+
 async function mockAlbumDetailsApi(page: Page, album = glacierSessions) {
   const likedTrackIds = new Set([101]);
 
@@ -153,11 +172,10 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
 });
 
 test("the player says which format the browser cannot play", async ({ page }) => {
-  // Chromium cannot decode AIFF (only Safari can), so it rejects the source
-  // by its type without fetching it.
+  // Chromium rejects a source of this type without fetching it.
   await mockAlbumDetailsApi(page, {
     ...glacierSessions,
-    tracks: glacierSessions.tracks.map(track => ({ ...track, mime_type: "audio/aiff" })),
+    tracks: glacierSessions.tracks.map(track => ({ ...track, mime_type: "audio/ac3" })),
   });
 
   await page.setViewportSize(VIEWPORTS.desktop);
@@ -165,13 +183,13 @@ test("the player says which format the browser cannot play", async ({ page }) =>
   await page.getByRole("button", { name: "Play Northern Drift" }).click();
 
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("AIFF audio isn't supported in this browser.")).toBeVisible();
+  await expect(dialog.getByText("AC3 audio isn't supported in this browser.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Play", exact: true })).toBeVisible();
 
   await dialog.getByRole("button", { name: "Minimize player (Escape)" }).click();
   const miniBar = page.getByRole("region", { name: "Audio player" });
   const failedTrack = miniBar.getByRole("button", {
-    name: "Expand player. Can't play Northern Drift. AIFF audio isn't supported in this browser.",
+    name: "Expand player. Can't play Northern Drift. AC3 audio isn't supported in this browser.",
   });
   await expect(failedTrack).toBeVisible();
 
@@ -200,13 +218,13 @@ test("the player says which format the browser cannot play", async ({ page }) =>
   // which is drawn over the end of the line.
   for (const viewport of [VIEWPORTS.phone, SM_VIEWPORT, VIEWPORTS.tablet]) {
     await page.setViewportSize(viewport);
-    const formatFits = await miniBar.getByText(/AIFF/).evaluate(line => {
+    const formatFits = await miniBar.getByText(/AC3/).evaluate(line => {
       const text = line.firstChild;
-      const at = text?.textContent?.indexOf("AIFF") ?? -1;
+      const at = text?.textContent?.indexOf("AC3") ?? -1;
       if (!text || at < 0) return false;
       const range = document.createRange();
       range.setStart(text, at);
-      range.setEnd(text, at + "AIFF".length);
+      range.setEnd(text, at + "AC3".length);
       const ellipsis = document.createElement("span");
       ellipsis.textContent = "…";
       line.append(ellipsis);
@@ -219,6 +237,25 @@ test("the player says which format the browser cannot play", async ({ page }) =>
     });
     expect(formatFits, `${viewport.width}px`).toBe(true);
   }
+});
+
+test("AIFF plays as WAV where the browser has no AIFF", async ({ page }) => {
+  await mockAlbumDetailsApi(page, {
+    ...glacierSessions,
+    tracks: glacierSessions.tracks.map(track => ({ ...track, mime_type: "audio/aiff" })),
+  });
+  await page.route("**/api/music/tracks/*/stream?format=wav", route =>
+    route.fulfill({ contentType: "audio/wav", body: silentWav(2) }),
+  );
+
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect
+    .poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime))
+    .toBeGreaterThan(0);
 });
 
 // The mini bar spans the full width over the fixed sidebar, whose footer

@@ -14,14 +14,14 @@ vi.mock("@/lib/api", async importOriginal => {
   return mockApiRequest(importOriginal, { [LIKED_TRACK_IDS_URL]: () => likedTrackIds() });
 });
 
-const AIFF_MESSAGE = "AIFF audio isn't supported in this browser.";
+const FORMAT_MESSAGE = "OGG audio isn't supported in this browser.";
 
 function track(overrides: Partial<TrackType> = {}): TrackType {
   return {
     id: 42,
     title: "Alabaster",
-    codec: "pcm_s16be",
-    mime_type: "audio/aiff",
+    codec: "vorbis",
+    mime_type: "audio/ogg",
     track_index: 1,
     duration: 180,
     disc: 1,
@@ -126,7 +126,7 @@ describe("AudioPlayer playback failures", () => {
   });
 
   it("names the format a rejected source cannot play, and stops loading", () => {
-    canPlay(type => (type === "audio/aiff" ? "" : "maybe"));
+    canPlay(type => (type === "audio/ogg" ? "" : "maybe"));
     const { audio, rejectSource, onPlayStateChange } = renderPlayer();
 
     fireEvent(audio, new Event("loadstart"));
@@ -134,17 +134,17 @@ describe("AudioPlayer playback failures", () => {
 
     rejectSource();
 
-    expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
+    expect(within(miniBar()).getByText(FORMAT_MESSAGE)).toBeInTheDocument();
     expect(within(miniBar()).queryByText("The Band")).not.toBeInTheDocument();
     expect(
       within(miniBar()).getByRole("button", {
-        name: `Expand player. Can't play Alabaster. ${AIFF_MESSAGE}`,
+        name: `Expand player. Can't play Alabaster. ${FORMAT_MESSAGE}`,
       }),
     ).toBeInTheDocument();
     expect(within(miniBar()).getByRole("button", { name: "Play" })).not.toHaveAttribute(
       "aria-busy",
     );
-    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${FORMAT_MESSAGE}`);
     expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
   });
 
@@ -155,7 +155,7 @@ describe("AudioPlayer playback failures", () => {
     rejectSource();
 
     expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
-    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${FORMAT_MESSAGE}`);
   });
 
   // The modal's hideOthers leaves aria-live regions exposed, so the player's
@@ -167,10 +167,10 @@ describe("AudioPlayer playback failures", () => {
     rejectSource();
 
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(AIFF_MESSAGE)).toBeInTheDocument();
+    expect(within(dialog).getByText(FORMAT_MESSAGE)).toBeInTheDocument();
     expect(within(dialog).getByText("The Band")).toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${AIFF_MESSAGE}`);
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${FORMAT_MESSAGE}`);
     expect(isInaccessible(liveRegion())).toBe(false);
   });
 
@@ -225,7 +225,7 @@ describe("AudioPlayer playback failures", () => {
     const { audio, rejectSource } = renderPlayer();
     await act(async () => {});
     rejectSource();
-    expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
+    expect(within(miniBar()).getByText(FORMAT_MESSAGE)).toBeInTheDocument();
 
     fireEvent(audio, new Event("loadstart"));
 
@@ -251,14 +251,14 @@ describe("AudioPlayer playback failures", () => {
     const { rejectSource, playTrack } = renderPlayer();
 
     rejectSource();
-    expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
+    expect(within(miniBar()).getByText(FORMAT_MESSAGE)).toBeInTheDocument();
 
     playTrack(secondTrack);
-    expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
+    expect(within(miniBar()).queryByText(FORMAT_MESSAGE)).not.toBeInTheDocument();
     expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
 
     playTrack(track());
-    expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
+    expect(within(miniBar()).queryByText(FORMAT_MESSAGE)).not.toBeInTheDocument();
   });
 
   it("keeps Next working, and Play on a failed track loads it again", async () => {
@@ -285,6 +285,6 @@ describe("AudioPlayer playback failures", () => {
 
     // The new load's loadstart clears the old failure.
     fireEvent(audio, new Event("loadstart"));
-    expect(within(miniBar()).queryByText(AIFF_MESSAGE)).not.toBeInTheDocument();
+    expect(within(miniBar()).queryByText(FORMAT_MESSAGE)).not.toBeInTheDocument();
   });
 });
