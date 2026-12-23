@@ -1536,8 +1536,10 @@ describe("movie play route Try again after a playback failure", () => {
     await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
 
     playAfterEnd(video, 0);
-    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+    const settle = () => act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+    await settle();
     await act(async () => open());
+    await settle();
 
     expect(router.navigate).toHaveBeenCalledOnce();
     expect(searchOf(router).start).toBe(10);
