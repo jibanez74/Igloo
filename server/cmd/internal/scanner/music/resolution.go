@@ -117,6 +117,12 @@ func (s *Scanner) resolveTrackFile(ctx context.Context, root string, file scanne
 
 	params.SortTitle = cmp.Or(tags.SortName, params.Title)
 	params.Container = file.Ext
+	isCompressibleAIFF := file.Ext == "aifc"
+	if isCompressibleAIFF {
+		// AIFF-C is AIFF with room for a compression type; tracks.container
+		// lists no name of its own for it.
+		params.Container = "aiff"
+	}
 	params.MimeType = helpers.AudioMimeTypes[file.Ext]
 
 	if info.Format.Duration != "" {
