@@ -191,6 +191,10 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	clientGone := r.Context().Err() != nil
+	if clientGone {
+		return
+	}
 	refreshed := app.HLS.refresh(key, session)
 	if !refreshed {
 		helpers.ErrorJSON(w, errors.New("session not found; request the manifest again"), http.StatusNotFound)
@@ -294,14 +298,15 @@ func awaitPlayPosition(
 	ticker := time.NewTicker(hlsSegmentPoll)
 	defer ticker.Stop()
 
-	for time.Now().Before(deadline) {
-		reached := reachesPlayPosition(session, playlist, playOffsetSec)
-		if reached {
-			break
-		}
+	for {
+		// First, since a live playlist would be reloaded after its FFmpeg is gone.
 		exited, _ := session.exitStatus()
 		if exited {
 			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+		}
+		reached := reachesPlayPosition(session, playlist, playOffsetSec)
+		if reached || !time.Now().Before(deadline) {
+			return playlist, nil
 		}
 
 		select {
@@ -314,7 +319,6 @@ func awaitPlayPosition(
 			playlist = rewriteLivePlaylist(livePlaylist, baseURL, querySuffix)
 		}
 	}
-	return playlist, nil
 }
 
 // Past the position, the player needs media until it reloads the playlist, up

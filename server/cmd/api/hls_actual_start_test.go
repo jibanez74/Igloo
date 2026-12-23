@@ -736,12 +736,21 @@ func publishedSegments(recorder *httptest.ResponseRecorder) int {
 func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 	p := newPlayPositionTest(t)
 	session, answered := p.fetchWaiting(t.Context(), t)
+	published := time.Now()
 	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10, 10)
 
-	recorder := <-answered
-	must.Status(t, recorder, http.StatusOK)
-	must.Eq(t, "segments", publishedSegments(recorder), 5)
-	must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
+	for _, recorder := range []*httptest.ResponseRecorder{<-answered, p.fetch(t.Context(), "&play_offset=10")} {
+		must.Status(t, recorder, http.StatusOK)
+		must.Eq(t, "segments", publishedSegments(recorder), 5)
+		must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
+	}
+	if waited := time.Since(published); waited > hlsLivePlaylistWait/2 {
+		t.Fatalf("answered %v after the position was reached", waited)
+	}
+
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	must.Eq(t, "written for a client that left", p.fetch(left, "&keepalive=1").Body.String(), "")
 
 	must.Status(t, p.fetch(t.Context(), "&play_offset=-1"), http.StatusBadRequest)
 }
@@ -880,10 +889,10 @@ func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 	}{
 		{"when the request is gone", canceled, &HLSSession{StartedAt: started}, early, "", context.Canceled},
 		{"when FFmpeg has finished", t.Context(), &HLSSession{StartedAt: started, Exited: true, FinalPlaylist: reached}, early, rewritePlaylistURLs(reached, "/", "?a"), nil},
+		{"when FFmpeg failed with enough output", t.Context(), &HLSSession{StartedAt: started, Exited: true, ExitErr: errors.New("exit status 1")}, reached, "", errHLSSessionFailed},
 		{"when the session was stopped", t.Context(), &HLSSession{StartedAt: started, Exited: true, ExpectedStop: true}, early, "", errHLSSessionNotFound},
 		{"when the playlist reaches it already", t.Context(), &HLSSession{StartedAt: started}, reached, reached, nil},
 		{"when the session is past its start", t.Context(), &HLSSession{StartedAt: started.Add(-hlsLivePlaylistWait)}, early, early, nil},
-		{"with what it has when the output cannot be read", t.Context(), &HLSSession{StartedAt: started.Add(100*time.Millisecond - hlsLivePlaylistWait)}, early, early, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -897,6 +906,19 @@ func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 				t.Fatal("waited for the deadline")
 			}
 		})
+	}
+}
+
+func TestAwaitPlayPosition_AnswersWithWhatItHasWhenTheOutputCannotBeRead(t *testing.T) {
+	const early = "#EXTINF:4,\nsegment_0.m4s\n"
+	session := &HLSSession{TempDir: t.TempDir(), StartedAt: time.Now().Add(4*hlsSegmentPoll - hlsLivePlaylistWait)}
+
+	asked := time.Now()
+	playlist, err := awaitPlayPosition(t.Context(), session, early, 10, "/", "?a")
+	must.NoErr(t, err)
+	must.Eq(t, "playlist", playlist, early)
+	if waited := time.Since(asked); waited < 2*hlsSegmentPoll || waited > hlsLivePlaylistWait/2 {
+		t.Fatalf("answered after %v", waited)
 	}
 }
 
