@@ -386,13 +386,18 @@ func (app *Application) cleanupHLSTempDirsAtStartup() {
 	stored, configured := app.CurrentSettings().TranscodeDir, app.Config.TranscodeDir
 	cleanupStaleHLSTempDirs(app.Logger, stored)
 	if configured != stored {
-		cleanupStaleHLSTempDirs(app.Logger, configured)
+		// Another server may use it now, so nothing goes there without a working lock.
+		sweepHLSTempDirs(app.Logger, configured, false)
 	}
 }
 
 // Startup only, before this server streams. The directories of another server's
 // live streams are locked and stay.
 func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string) {
+	sweepHLSTempDirs(logger, transcodeDir, true)
+}
+
+func sweepHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string, withoutLocks bool) {
 	if strings.TrimSpace(transcodeDir) == "" {
 		return
 	}
@@ -426,6 +431,16 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 		if err != nil {
 			logger.Warn("kept HLS temp dir that could not be locked", "path", dir, "error", err)
 			continue
+		}
+		if !withoutLocks {
+			// NFS on macOS grants every directory lock, so one counts only when it
+			// keeps a second one out.
+			second, err := lockHLSSessionDir(dir)
+			_ = second.Close()
+			if !errors.Is(err, syscall.EWOULDBLOCK) {
+				_ = lock.Close()
+				continue
+			}
 		}
 		// Without locks every directory goes: kept ones would fill the disk, a
 		// crash at a time.

@@ -217,6 +217,33 @@ func TestCleanupHLSTempDirsAtStartup_CleansTheStoredAndTheConfiguredDirectory(t 
 	must.NoErr(t, err)
 }
 
+// Once Settings has moved away, another server may stream in the configured
+// directory, and without working locks nothing tells its directories from
+// leftovers.
+func TestCleanupHLSTempDirsAtStartup_WithoutLocksLeavesTheConfiguredDirectoryAlone(t *testing.T) {
+	answers := map[string]error{
+		"no directory locks, as SMB on macOS":             syscall.EISDIR,
+		"every lock granted to everyone, as NFS on macOS": nil,
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, answer)
+			app := setupTestApp(t)
+			stored, configured := t.TempDir(), t.TempDir()
+			app.Config.TranscodeDir = configured
+			app.SetSettings(&database.Setting{TranscodeDir: stored})
+			inStored := makeHLSTestDir(t, stored, "igloo-hls-1")
+			inConfigured := makeHLSTestDir(t, configured, "igloo-hls-2")
+
+			app.cleanupHLSTempDirsAtStartup()
+
+			requireNoFile(t, inStored)
+			_, err := os.Stat(inConfigured)
+			must.NoErr(t, err)
+		})
+	}
+}
+
 func TestInitLogger_CreatesRuntimeLogsDirWhenFileLogging(t *testing.T) {
 	logsDir := filepath.Join(t.TempDir(), "logs")
 	app := &Application{

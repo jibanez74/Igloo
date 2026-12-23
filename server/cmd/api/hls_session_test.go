@@ -590,7 +590,7 @@ func TestStartHLSSession_DoesNotPlayFromADirectoryItCouldNotLock(t *testing.T) {
 // Such a filesystem behaves as it did before there were locks. SMB on macOS
 // answers EISDIR.
 func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
-	for _, refusal := range []error{syscall.ENOTSUP, syscall.EISDIR, syscall.EINVAL} {
+	for _, refusal := range []error{syscall.ENOTSUP, syscall.EISDIR, syscall.EINVAL, syscall.EACCES} {
 		t.Run(refusal.Error(), func(t *testing.T) {
 			refuseHLSSessionDirLocks(t, refusal)
 			app := setupTestApp(t)

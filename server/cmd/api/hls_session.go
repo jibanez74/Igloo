@@ -261,8 +261,9 @@ var flockHLSSessionDir = syscall.Flock
 
 // The lock tells every server's cleanup that the directory is in use. The kernel
 // drops it when the server dies, however that happens, and FFmpeg does not
-// inherit it. Both results are nil on a filesystem without directory locks; SMB
-// on macOS answers EISDIR.
+// inherit it. Both results are nil where directories cannot be locked: on some
+// filesystems (SMB on macOS answers EISDIR), or under a security policy that
+// denies it (EACCES).
 func lockHLSSessionDir(dir string) (*os.File, error) {
 	lock, err := os.Open(dir)
 	if err != nil {
