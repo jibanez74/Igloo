@@ -330,10 +330,11 @@ export default function VideoPlayer({
   const reportSeekRun = () => {
     clearTimeoutRef(seekRunTimerRef);
     const run = seekRunRef.current;
-    seekRunRef.current = null;
     if (!run) return;
-    // A held target was judged when it was chosen.
+    // A held target was judged when it was chosen. A run inside the session is
+    // kept until the element gets there: a media recovery can empty it first.
     if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
+    seekRunRef.current = null;
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
   };
 
@@ -1002,6 +1003,8 @@ export default function VideoPlayer({
             }
             // The old session's time must not move a held target back.
             if (seekRunRef.current?.held) return;
+            // An emptied element that plays again without repeating the seek.
+            if (!video.seeking && video.currentTime > 0) dropSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), video.currentTime > 0);
           }}
           onDurationChange={

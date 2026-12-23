@@ -418,9 +418,6 @@ function VideoPlaybackSession({
           navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up":
-          if (decision.cause === "session-lost") {
-            retryPositionRef.current = clampTime(decision.atSec);
-          }
           setPlaybackError(decision.message);
           return;
       }
@@ -727,7 +724,12 @@ function VideoPlaybackSession({
         setReportedProfile({ streamWindowKey: sessionWindowKey, profile })
       }
       onActualStart={handleActualHlsStart}
-      onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
+      onSeekOutsideSession={(sec) => {
+        const target = clampTime(sec);
+        // Kept for Try again, should the retries be spent.
+        retryPositionRef.current = target;
+        streamWindow.seekOutsideSession(target);
+      }}
     />
   );
 

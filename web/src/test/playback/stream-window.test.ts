@@ -192,11 +192,7 @@ describe("stream window session recovery", () => {
     controller.seekOutsideSession(8_000);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
-    expect(decisions.at(-1)).toMatchObject({
-      kind: "give-up",
-      cause: "session-lost",
-      atSec: 8_000,
-    });
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
     expect(decisions.filter(({ kind }) => kind !== "give-up")).toHaveLength(
       HLS_SESSION_LOST_MAX_ATTEMPTS,
     );
@@ -262,7 +258,6 @@ describe("stream window session recovery", () => {
       kind: "give-up",
       cause: "session-lost",
       message: expect.stringContaining("could not be recovered"),
-      atSec: 42,
     });
   });
 

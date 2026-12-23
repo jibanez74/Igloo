@@ -2185,13 +2185,21 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(target()).toBeNull();
   });
 
-  it("still knows an unsettled seek's target once a media recovery empties the element", async () => {
+  it.each([
+    ["at once", false],
+    ["after its report was due", true],
+  ])("still knows a seek's target when a media recovery empties the element %s", async (_name, late) => {
     const { video, playerRef } = await renderSessionPlayer();
 
     seekTo(video, 60);
+    if (late) await settleSeeks();
     setPlayhead(video, 0, false);
-
+    fireEvent(video, new Event("timeupdate"));
     expect(playerRef.current?.seekTargetSec()).toBe(1050);
+
+    setPlayhead(video, 5, false);
+    fireEvent(video, new Event("timeupdate"));
+    expect(playerRef.current?.seekTargetSec()).toBeNull();
   });
 
   it("no longer counts a seek as under way once it completes", async () => {

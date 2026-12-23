@@ -15,6 +15,7 @@ import {
   HLS_EFFECTIVE_PROFILE_HEADER,
   HLS_KEEPALIVE_QUERY_PARAM,
   HLS_SESSION_KEEPALIVE_INTERVAL_MS,
+  HLS_SESSION_LOST_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
@@ -1306,6 +1307,25 @@ describe("movie play route Try again after a playback failure", () => {
     await failAndRetry(MEDIA_ERR_DECODE);
 
     expect(searchOf(router).start).toBe(0);
+  });
+
+  // The failing player reports where its element is, which a held seek leaves alone.
+  it("restarts at a far seek the spent session retries gave up under", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    for (let attempt = 1; attempt <= HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      fireMediaError(video, MEDIA_ERR_NETWORK);
+      await waitFor(() => expect(manifestStarts(fetchMock)).toHaveLength(attempt + 1));
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    }
+    // The reload cleared the failure, so the keyboard works again.
+    stubVideo(video, "error", () => null);
+    watchTo(video, 610.2);
+    seekToStart(video);
+
+    await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
   });
 
   // The old window plays on until the URL's new start has rendered, and its

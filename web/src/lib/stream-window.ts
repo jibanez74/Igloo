@@ -28,8 +28,7 @@ export type StreamWindowDecision =
    * session needs a new stream even where the window already starts.
    */
   | { kind: "rebase"; atSec: number; sessionLost: boolean }
-  | { kind: "give-up"; cause: "player" | "capacity"; message: string }
-  | { kind: "give-up"; cause: "session-lost"; message: string; atSec: number };
+  | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
@@ -223,19 +222,18 @@ export function createStreamWindowController() {
     tryDirectPlayFallback("stall");
   };
 
-  const giveUpRecovery = (atSec: number) => {
+  const giveUpRecovery = () => {
     decide({
       kind: "give-up",
       cause: "session-lost",
       message:
         "Playback session could not be recovered. Try reloading the page or choosing another quality.",
-      atSec,
     });
   };
 
   const recover = (atSec: number) => {
     if (budgetSpent()) {
-      giveUpRecovery(atSec);
+      giveUpRecovery();
       return;
     }
     countRecovery(false);
@@ -301,7 +299,7 @@ export function createStreamWindowController() {
     cancelRecoveryRetry();
     if (sessionLost) {
       if (budgetSpent()) {
-        giveUpRecovery(atSec);
+        giveUpRecovery();
         return;
       }
       countRecovery(true);
