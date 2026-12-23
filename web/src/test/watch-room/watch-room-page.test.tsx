@@ -1665,6 +1665,42 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.currentTime).toBeLessThan(35 + MOVIE_SEEK_STEP_SEC);
   });
 
+  // A first load has no `emptied` before it.
+  it("keeps the playback under a seek made while the first source loads", async () => {
+    mockVideoController.readyState = 0;
+    renderRoomPage(guestRoom({ playback_mode: "720p_3mbps" }));
+    await screen.findByTestId("video-player");
+    const socket = await waitForSocket();
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 30)));
+    act(() => mockVideoController.setReadyState(1));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+  });
+
+  it("steps from a queued seek until the source has taken it", async () => {
+    await openHlsRoom(true);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    // Loaded, with the event that says so still to come.
+    mockVideoController.readyState = 1;
+    fireEvent.click(
+      screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(30));
+  });
+
   it("steps from where the room is during a media recovery", async () => {
     await openHlsRoom(true);
     const socket = FakeWebSocket.instances[0];

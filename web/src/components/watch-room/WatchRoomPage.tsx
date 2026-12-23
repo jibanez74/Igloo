@@ -122,7 +122,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     closeRoomConnection,
     sendPlaybackEvent,
     syncToPendingPlayback,
-    roomPosition,
+    playheadSec,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -222,12 +222,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       setPlaybackError(PLAYBACK_FAILED_MESSAGE);
     }
   };
-
-  // Before metadata the element reads 0, and the room can have moved on.
-  const playheadSec = (video: HTMLVideoElement) =>
-    video.readyState < HTMLMediaElement.HAVE_METADATA
-      ? (roomPosition() ?? currentTime)
-      : video.currentTime;
 
   const pauseVideo = () => {
     const video = videoRef.current;

@@ -610,9 +610,13 @@ export function useWatchRoomConnection({
     }
   };
 
-  const roomPosition = () => {
+  // A loading source is not yet where the room is: it takes the position in an
+  // event that comes after its metadata.
+  const playheadSec = (video: HTMLVideoElement) => {
+    const loading =
+      sourceLoadingRef.current || video.readyState < HTMLMediaElement.HAVE_METADATA;
     const snapshot = pendingPlaybackRef.current ?? roomPlaybackRef.current;
-    return snapshot ? projectedPosition(snapshot) : null;
+    return loading && snapshot ? projectedPosition(snapshot) : video.currentTime;
   };
 
   /** The socket's own room_deleted must not end it a second time. */
@@ -634,7 +638,7 @@ export function useWatchRoomConnection({
     closeRoomConnection,
     sendPlaybackEvent,
     syncToPendingPlayback,
-    roomPosition,
+    playheadSec,
     markRoomEndHandled,
   };
 }
