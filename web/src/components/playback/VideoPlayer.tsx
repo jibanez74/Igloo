@@ -282,6 +282,8 @@ export default function VideoPlayer({
   // viewer's latest seek wins whichever source it came from.
   const seekRunRef = useRef<SeekRun | null>(null);
   const seekRunTimerRef = useRef<number | null>(null);
+  // The element time of the seek that was pending when a run was last reported.
+  const reportedSeekSecRef = useRef<number | null>(null);
   // The timer reads current values.
   const seekReportRef = useRef({ onSeekOutsideSession, startSec });
   useEffect(() => {
@@ -349,6 +351,8 @@ export default function VideoPlayer({
     // A held target was judged when it was chosen. A run inside the session is
     // kept until the element gets there: a media recovery can empty it first.
     if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
+    const video = videoRef.current;
+    reportedSeekSecRef.current = video?.seeking ? video.currentTime : null;
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
     // After the report, which can end in giving up at this target.
     seekRunRef.current = null;
@@ -412,7 +416,10 @@ export default function VideoPlayer({
     },
     // An element emptied since reads 0, with `seeking` false.
     seekTargetSec: () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null,
-    unreportedSeekSec: () => seekRunRef.current?.targetSec ?? null,
+    unreportedSeekSec: () => {
+      const reported = videoRef.current?.currentTime === reportedSeekSecRef.current;
+      return (reported ? null : elementSeekSec()) ?? seekRunRef.current?.targetSec ?? null;
+    },
   }));
 
   const reportHeldSeek = useEffectEvent(() => {
@@ -422,6 +429,7 @@ export default function VideoPlayer({
   // The new source answers an element seek, one still without its event too.
   const dropAnsweredSeek = useEffectEvent(() => {
     clearTimeoutRef(seekRunTimerRef);
+    reportedSeekSecRef.current = null;
     if (!seekRunRef.current?.held || elementSeekSec() !== null) seekRunRef.current = null;
   });
 

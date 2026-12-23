@@ -1824,14 +1824,18 @@ describe("movie play route HEVC copy", () => {
       fireEvent.play(video);
       video.currentTime = 5;
       fireEvent.timeUpdate(video);
-      const seekTo = (titleSec: number) => {
+      // Its event comes a task after the write.
+      const writeSeek = (titleSec: number) => {
         seeking = true;
         video.currentTime = titleSec - 700;
+      };
+      const seekTo = (titleSec: number) => {
+        writeSeek(titleSec);
         fireEvent.seeking(video);
       };
       const shown = () =>
         screen.getByRole("slider", { name: /seek/i }).getAttribute("aria-valuetext");
-      return { ...route, sessionCheck, seekTo, shown };
+      return { ...route, sessionCheck, writeSeek, seekTo, shown };
     }
 
     it("recovers a loss reported before a newer seek came back", async () => {
@@ -1851,20 +1855,42 @@ describe("movie play route HEVC copy", () => {
       expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
     });
 
-    it("recovers at a seek back into the old window made meanwhile", async () => {
+    it.each([{ event: "before" }, { event: "after" }])(
+      "recovers at a seek back into the old window whose event comes $event the loss",
+      async ({ event }) => {
+        const { fetchMock, queryClient, router, video, sessionCheck, writeSeek, seekTo, shown } =
+          await openEarlyLanding();
+        sessionCheck.hold(queryClient);
+        seekTo(2900);
+        await waitFor(() => expect(shown()).toMatch(/^48 minutes 20 seconds of/));
+
+        writeSeek(750);
+        if (event === "before") fireEvent.seeking(video);
+        fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+        if (event === "after") fireEvent.seeking(video);
+        await sessionCheck.release();
+
+        await waitFor(() => expect(router.state.status).toBe("idle"));
+        expect(searchOf(router).start).toBe(750);
+        await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
+      },
+    );
+
+    it("opens a page seek's window though the element still has an older seek", async () => {
       const { fetchMock, queryClient, router, video, sessionCheck, seekTo, shown } =
         await openEarlyLanding();
       sessionCheck.hold(queryClient);
-      seekTo(2900);
-      await waitFor(() => expect(shown()).toMatch(/^48 minutes 20 seconds of/));
-
       seekTo(750);
+      seekToStart(video);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      expect(shown()).toMatch(/^0 seconds/);
+
       fireMediaError(video, 2); // MEDIA_ERR_NETWORK
       await sessionCheck.release();
 
       await waitFor(() => expect(router.state.status).toBe("idle"));
-      expect(searchOf(router).start).toBe(750);
-      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
+      expect(searchOf(router).start).toBe(0);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "0"]));
     });
 
     it("reloads the window for a seek that replaces its recovery", async () => {
