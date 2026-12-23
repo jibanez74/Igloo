@@ -1805,7 +1805,11 @@ describe("WatchRoomPageContent", () => {
     };
     if (echoed === "unloaded") await receiveEcho();
     mockVideoController.currentTime = 0;
-    mockVideoController.paused = reloaded;
+    if (reloaded) {
+      mockVideoController.paused = true;
+      emptyMedia();
+      await act(async () => started.reject(new DOMException("", "AbortError")));
+    }
     loadMedia();
     if (echoed === "loaded") await receiveEcho();
 
@@ -1815,7 +1819,10 @@ describe("WatchRoomPageContent", () => {
     expect(
       screen.getByRole("button", { name: reloaded ? "Play playback" : "Pause playback" }),
     ).toBeInTheDocument();
-    if (reloaded) return;
+    if (reloaded) {
+      expect(sent(FakeWebSocket.instances[0]).map(({ type }) => type)).not.toContain("play");
+      return;
+    }
 
     await act(async () => started.resolve());
     expect(lastSent(FakeWebSocket.instances[0])).toMatchObject({

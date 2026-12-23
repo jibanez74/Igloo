@@ -55,13 +55,15 @@ export function deferredResponse() {
   return deferred<Response>();
 }
 
-/** A promise the test resolves by hand, for anything that is not a `fetch` result. */
+/** A promise the test settles by hand, for anything that is not a `fetch` result. */
 export function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>(resolvePromise => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
     resolve = resolvePromise;
+    reject = rejectPromise;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 /** A request a `stubApi` route answers. */
