@@ -839,11 +839,18 @@ func TestHLSManifest_DoesNotWaitForThePlayPositionFromTheBeginning(t *testing.T)
 func TestHLSManifest_FailsWithoutWaitingForTheActualStart(t *testing.T) {
 	p := newPlayPositionTest(t)
 	failing := &HLSSession{Media: movieRef(p.movieID), OwnerUserID: 42, TempDir: t.TempDir(), CopyVideo: true, actualStartReady: make(chan struct{})}
-	p.app.HLS.sessions.Set(p.sessionKey(), failing, hlsPersonalSessionTTL)
+	p.app.HLS.sessions.Set(p.sessionKey(), failing, hlsPersonalSessionTTL/2)
+	expiration := func() int64 { return p.app.HLS.sessions.Items()[p.sessionKey()].Expiration }
+	seeded := expiration()
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() { answered <- p.fetch(t.Context(), "") }()
-	time.Sleep(50 * time.Millisecond)
+	// The request extends the session it found.
+	for giveUp := time.Now().Add(5 * time.Second); expiration() == seeded; time.Sleep(time.Millisecond) {
+		if time.Now().After(giveUp) {
+			t.Fatal("the request did not find the session")
+		}
+	}
 	failing.ExitMu.Lock()
 	failing.Exited = true
 	failing.ExitErr = errors.New("exit status 1")
@@ -857,7 +864,6 @@ func TestHLSManifest_FailsWithoutWaitingForTheActualStart(t *testing.T) {
 	}
 }
 
-// Its playlist is built again only when there can be more to serve.
 func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 	const early = "#EXTINF:4,\nsegment_0.m4s\n"
 	const reached = early + "#EXTINF:10,\nsegment_1.m4s\n#EXTINF:10,\nsegment_2.m4s\n"
@@ -869,18 +875,24 @@ func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 		ctx      context.Context
 		session  *HLSSession
 		playlist string
-		outdated bool
+		want     string
+		wantErr  error
 	}{
-		{"when the request is gone", canceled, &HLSSession{StartedAt: started}, early, true},
-		{"when FFmpeg has exited", t.Context(), &HLSSession{StartedAt: started, Exited: true}, early, true},
-		{"when the session is stopped", t.Context(), &HLSSession{StartedAt: started, ExpectedStop: true}, early, true},
-		{"when the playlist reaches it already", t.Context(), &HLSSession{StartedAt: started}, reached, false},
-		{"when the session is past its start", t.Context(), &HLSSession{StartedAt: started.Add(-hlsLivePlaylistWait)}, early, false},
+		{"when the request is gone", canceled, &HLSSession{StartedAt: started}, early, "", context.Canceled},
+		{"when FFmpeg has finished", t.Context(), &HLSSession{StartedAt: started, Exited: true, FinalPlaylist: reached}, early, rewritePlaylistURLs(reached, "/", "?a"), nil},
+		{"when the session was stopped", t.Context(), &HLSSession{StartedAt: started, Exited: true, ExpectedStop: true}, early, "", errHLSSessionNotFound},
+		{"when the playlist reaches it already", t.Context(), &HLSSession{StartedAt: started}, reached, reached, nil},
+		{"when the session is past its start", t.Context(), &HLSSession{StartedAt: started.Add(-hlsLivePlaylistWait)}, early, early, nil},
+		{"with what it has when the output cannot be read", t.Context(), &HLSSession{StartedAt: started.Add(100*time.Millisecond - hlsLivePlaylistWait)}, early, early, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.session.TempDir = t.TempDir()
-			must.Eq(t, "outdated", awaitPlayPosition(tt.ctx, tt.session, tt.playlist, 10), tt.outdated)
+			playlist, err := awaitPlayPosition(tt.ctx, tt.session, tt.playlist, 10, "/", "?a")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			must.Eq(t, "playlist", playlist, tt.want)
 			if time.Since(started) > hlsLivePlaylistWait/2 {
 				t.Fatal("waited for the deadline")
 			}

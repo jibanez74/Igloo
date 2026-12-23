@@ -173,13 +173,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 		playsPastStart := playOffsetSec > 0 && session.StartSec > 0 && session.CopyVideo && !refreshOnly
-		outdated := playsPastStart && awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec))
-		// A client that left keeps no session alive.
-		if r.Context().Err() != nil {
-			return
-		}
-		if outdated {
-			playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+		if playsPastStart {
+			playlist, err = awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec), baseURL, querySuffix)
 		}
 	}
 	if err != nil {
@@ -283,39 +278,43 @@ func readLiveHLSPlaylist(tempDir string) (string, error) {
 }
 
 // awaitPlayPosition waits until a copy-video session's output reaches where its
-// client starts to play, and reports whether playlist is outdated by then. A
-// player cannot seek past the end of a live playlist: it started there, seconds
-// early. Only a session that is starting is waited for: a player that plays
-// already needs what there is.
-func awaitPlayPosition(ctx context.Context, session *HLSSession, playlist string, playOffsetSec float64) bool {
+// client starts to play, and returns the playlist of that moment. A player
+// cannot seek past the end of a live playlist: it started there, seconds early.
+// Only a session that is starting is waited for: a player that plays already
+// needs what there is.
+func awaitPlayPosition(
+	ctx context.Context,
+	session *HLSSession,
+	playlist string,
+	playOffsetSec float64,
+	baseURL string,
+	querySuffix string,
+) (string, error) {
 	deadline := session.StartedAt.Add(hlsLivePlaylistWait)
 	ticker := time.NewTicker(hlsSegmentPoll)
 	defer ticker.Stop()
 
-	waited := false
 	for time.Now().Before(deadline) {
 		reached := reachesPlayPosition(session, playlist, playOffsetSec)
 		if reached {
-			return waited
+			break
 		}
 		exited, _ := session.exitStatus()
-		stopped := session.stopped()
-		if exited || stopped {
-			return true
+		if exited {
+			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
 
 		select {
 		case <-ctx.Done():
-			return true
+			return "", ctx.Err()
 		case <-ticker.C:
 		}
-		waited = true
-		current, err := readLiveHLSPlaylist(session.TempDir)
+		livePlaylist, err := readLiveHLSPlaylist(session.TempDir)
 		if err == nil {
-			playlist = current
+			playlist = rewriteLivePlaylist(livePlaylist, baseURL, querySuffix)
 		}
 	}
-	return waited
+	return playlist, nil
 }
 
 // Past the position, the player needs media until it reloads the playlist, up
@@ -405,7 +404,7 @@ func buildHLSPlaylistBody(
 		if session.CopyVideo {
 			livePlaylist, readErr := readLiveHLSPlaylist(session.TempDir)
 			if readErr == nil {
-				return rewritePlaylistURLs(startLivePlaylistAtBeginning(livePlaylist), baseURL, querySuffix), nil
+				return rewriteLivePlaylist(livePlaylist, baseURL, querySuffix), nil
 			}
 		} else {
 			initReady := segmentReady(session, helpers.HLS_INIT_FILENAME)

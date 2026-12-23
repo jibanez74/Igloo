@@ -71,6 +71,10 @@ func startLivePlaylistAtBeginning(playlist string) string {
 	return strings.Replace(playlist, "#EXTM3U", "#EXTM3U\n"+hlsStartAtBeginningTag, 1)
 }
 
+func rewriteLivePlaylist(playlist, baseURL, querySuffix string) string {
+	return rewritePlaylistURLs(startLivePlaylistAtBeginning(playlist), baseURL, querySuffix)
+}
+
 func rewritePlaylistURLs(playlist, baseURL, querySuffix string) string {
 	var b strings.Builder
 	for line := range strings.SplitSeq(playlist, "\n") {
