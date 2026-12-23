@@ -233,6 +233,8 @@ type MovieApiOptions = {
   remuxActualStart?: number;
   /** The remux session is gone when the first keepalive asks for it. */
   remuxSessionLost?: boolean;
+  /** The same for the 1080p session. */
+  transcodeSessionLost?: boolean;
   /** Answers `GET /api/auth/user` in place of the standard test user. */
   authUser?: () => unknown;
   /** Tolerates requests no route answers, for a test that leaves the player. */
@@ -288,10 +290,12 @@ function mockMovieApi(options: MovieApiOptions = {}) {
                 : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
             },
           }),
-    [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: () =>
-      new Response("#EXTM3U\n", {
-        headers: { "Content-Type": "application/vnd.apple.mpegurl" },
-      }),
+    [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: ({ search }) =>
+      options.transcodeSessionLost && search.has(HLS_KEEPALIVE_QUERY_PARAM)
+        ? new Response(null, { status: 404 })
+        : new Response("#EXTM3U\n", {
+            headers: { "Content-Type": "application/vnd.apple.mpegurl" },
+          }),
     [`GET /api/movies/${MOVIE_ID}/hls/720p_3mbps/playlist.m3u8`]: () =>
       new Response("#EXTM3U\n", {
         headers: { "Content-Type": "application/vnd.apple.mpegurl" },
@@ -1628,6 +1632,33 @@ describe("movie play route HEVC copy", () => {
     await act(async () => open());
   });
 
+  it("recovers a loss reported before a newer seek came back to the window", async () => {
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxActualStart: 700,
+    });
+    stubVideo(video, "duration", () => 6310);
+    fireEvent.durationChange(video);
+    video.currentTime = 5;
+    fireEvent(video, new Event("seeked"));
+    const open = holdNavigations(router);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 4000;
+    fireEvent.seeking(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    expect(screen.getByRole("slider", { name: /seek/i })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringMatching(/^1 hour 18 minutes 20 seconds of/),
+    );
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    video.currentTime = 200;
+    fireEvent.seeking(video);
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    await act(async () => open());
+  });
+
   it("keeps a far seek's target on screen while the old window plays on", async () => {
     const { router, video } = await openCopy();
     stubVideo(video, "duration", () => 6310);
@@ -1765,8 +1796,8 @@ describe("movie play route HEVC copy", () => {
     };
 
     /** Opens the HEVC copy at `start` through hls.js. */
-    async function openHlsJs(start = 900) {
-      mockMovieApi({ technical: hevcTechnicalDetails });
+    async function openHlsJs(start = 900, options: MovieApiOptions = {}) {
+      mockMovieApi({ technical: hevcTechnicalDetails, ...options });
       const { router } = await renderMovieRoute(playSearch("remux", start));
       const video = await movieVideo();
       await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
@@ -1918,6 +1949,24 @@ describe("movie play route HEVC copy", () => {
       act(() => hls.trigger("hlsError", fatalMediaError));
 
       await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(1500);
+    });
+
+    it("recovers a transcode lost before its first frame where the switch opened it", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { router, video, hls } = await openHlsJs(900, { transcodeSessionLost: true });
+      act(() => hls.trigger("hlsFragBuffered", {}));
+      video.currentTime = 510;
+      fireEvent.timeUpdate(video);
+      video.currentTime = 610.2;
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      video.currentTime = 0;
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_KEEPALIVE_INTERVAL_MS));
+
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(3));
       expect(searchOf(router).start).toBe(1500);
     });
 

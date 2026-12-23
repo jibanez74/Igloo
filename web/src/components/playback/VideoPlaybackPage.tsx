@@ -331,7 +331,10 @@ function VideoPlaybackSession({
     return clampPlaybackTime(value, durationRef.current, duration);
   };
 
-  const navigateToPlaybackPosition = (targetTimeSec: number, sessionLost = false) => {
+  const navigateToPlaybackPosition = (
+    targetTimeSec: number,
+    { sessionLost = false }: { sessionLost?: boolean } = {},
+  ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
     setPlayhead(clampedTargetTime);
     retryPositionRef.current = clampedTargetTime;
@@ -386,6 +389,7 @@ function VideoPlaybackSession({
     // start there, which for HLS is the rewind buffer before the URL start.
     const knownSec = before?.timeSec ?? retryPositionRef.current;
     const timeSec = knownSec !== null ? clampTime(knownSec) : null;
+    retryPositionRef.current = timeSec;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
@@ -416,13 +420,13 @@ function VideoPlaybackSession({
             setStreamReloadKey((prev) => prev + 1);
             return;
           }
-          navigateToPlaybackPosition(decision.atSec, true);
+          navigateToPlaybackPosition(decision.atSec, { sessionLost: true });
           return;
         case "rebase":
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec, decision.sessionLost);
+          navigateToPlaybackPosition(decision.atSec, decision);
           return;
         case "give-up": {
           // Try again opens at a seek the failed source never served.

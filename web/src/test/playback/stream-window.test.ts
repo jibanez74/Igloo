@@ -470,6 +470,28 @@ describe("stream window seeks outside the session", () => {
     expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
   });
 
+  // A source reports its loss once, and the newer seek can keep that source.
+  it("carries a loss reported while an earlier seek was leaving", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+    });
+
+    controller.seekOutsideSession(4000);
+    leaving = true;
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    controller.enterWindow("next");
+    controller.seekOutsideSession(5000);
+
+    expect(decisions).toEqual([
+      { kind: "rebase", atSec: 4000, sessionLost: false },
+      { kind: "rebase", atSec: 900, sessionLost: true },
+      { kind: "rebase", atSec: 5000, sessionLost: false },
+    ]);
+  });
+
   it("leaves a watch room's stream where the room put it", () => {
     const { controller, decisions } = openWindow(null);
 

@@ -91,6 +91,7 @@ export function createStreamWindowController() {
   let lastRecoveryAt = 0;
   let lastRecoveryWasRebase = false;
   let recoveryTimer: number | null = null;
+  let lostWhileLeaving = false;
 
   const setView = (next: Partial<StreamWindowView>) => {
     const merged = { ...view, ...next };
@@ -144,6 +145,7 @@ export function createStreamWindowController() {
   const enterWindow = (windowKey: string) => {
     // The old source's keepalive can report the loss after a rebase.
     cancelRecoveryRetry();
+    lostWhileLeaving = false;
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -244,7 +246,12 @@ export function createStreamWindowController() {
   };
 
   const sessionLost = (atSec: number) => {
-    if (switchedAway() || inputs?.viewer?.changingWindow()) return;
+    if (switchedAway()) return;
+    if (inputs?.viewer?.changingWindow()) {
+      // A source reports it once, and a newer seek can come back to this one.
+      lostWhileLeaving = true;
+      return;
+    }
     if (recoveryTimer !== null) return;
 
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
@@ -297,16 +304,16 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
-    const sessionLost = recoveryTimer !== null;
+    const retryWaiting = recoveryTimer !== null;
     cancelRecoveryRetry();
-    if (sessionLost) {
+    if (retryWaiting) {
       if (budgetSpent()) {
         giveUpRecovery();
         return;
       }
       countRecovery(true);
     }
-    decide({ kind: "rebase", atSec, sessionLost });
+    decide({ kind: "rebase", atSec, sessionLost: retryWaiting || lostWhileLeaving });
   };
 
   const subscribe = (listener: () => void) => {
