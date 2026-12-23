@@ -767,8 +767,14 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 			published := time.Now()
 			writeLiveHLSPlaylist(t, session.TempDir, tt.durations...)
 
-			for _, recorder := range []*httptest.ResponseRecorder{<-answered, p.fetch(t.Context(), "&play_offset="+tt.offset)} {
+			request := copyVideoManifestRequest(p.movieID)
+			request.URL.RawQuery += "&play_offset=" + tt.offset
+			reload := serveOpenAPIExchange(t, p.handler, "hlsManifest", request, http.StatusOK)
+			for _, recorder := range []*httptest.ResponseRecorder{<-answered, reload} {
 				must.Status(t, recorder, http.StatusOK)
+				if strings.Contains(recorder.Body.String(), hlsPlayOffsetQueryParam) {
+					t.Fatalf("the manifest's own URLs carry the play offset:\n%s", recorder.Body)
+				}
 				must.Eq(t, "segments", publishedSegments(recorder), len(tt.durations))
 				must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
 				for i := range tt.durations {
@@ -784,11 +790,19 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 
 func TestHLSManifest_WritesNothingForAClientThatLeft(t *testing.T) {
 	p := newPlayPositionTest(t)
-	must.Status(t, p.fetch(t.Context(), ""), http.StatusOK)
-
 	left, leave := context.WithCancel(t.Context())
+	session, answered := p.fetchWaiting(left, t)
+	// Before the next poll, which finds a lost session first.
 	leave()
-	must.Eq(t, "written for a client that left", p.fetch(left, "&keepalive=1").Body.String(), "")
+	session.ExitMu.Lock()
+	session.ExpectedStop = true
+	session.ExitMu.Unlock()
+	must.Eq(t, "written for the client that left", (<-answered).Body.String(), "")
+
+	session.ExitMu.Lock()
+	session.ExpectedStop = false
+	session.ExitMu.Unlock()
+	must.Eq(t, "written for a keepalive's client that left", p.fetch(left, "&keepalive=1").Body.String(), "")
 }
 
 func TestHLSManifest_RefusesAnInvalidPlayOffset(t *testing.T) {

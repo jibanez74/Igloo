@@ -176,10 +176,11 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 			playlist, err = awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec), baseURL, querySuffix)
 		}
 	}
+	clientGone := r.Context().Err() != nil
+	if clientGone {
+		return
+	}
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return
-		}
 		// A session stopped mid-wait (seek, stop) is an ordinary race, not a
 		// server fault.
 		lostSession := errors.Is(err, errHLSSessionNotFound)
@@ -190,10 +191,6 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	clientGone := r.Context().Err() != nil
-	if clientGone {
-		return
-	}
 	refreshed := app.HLS.refresh(key, session)
 	if !refreshed {
 		helpers.ErrorJSON(w, errors.New("session not found; request the manifest again"), http.StatusNotFound)
