@@ -242,6 +242,9 @@ func InitApp() (initializedApp *Application, err error) {
 		return nil, fmt.Errorf("failed to initialize ffmpeg: %v", err)
 	}
 	app.FFmpeg = ffmpegApp
+	for _, failure := range ffmpegApp.Capabilities().ProbeFailures {
+		app.Logger.Warn("ffmpeg check failed at startup", "check", failure.Check, "error", failure.Error)
+	}
 
 	if settings.TmdbKey.Valid {
 		tmdb, err := tmdb.New(settings.TmdbKey.String)

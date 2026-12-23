@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"igloo/cmd/internal/mediabin"
 )
 
 const metadataTimeout = 60 * time.Second
@@ -315,7 +317,7 @@ func (f *ffprobe) runMetadata(ctx context.Context, filePath string, args ...stri
 	probeCtx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(probeCtx, f.bin, args...)
+	cmd := mediabin.Command(probeCtx, f.bin, args...)
 
 	output, err := cmd.Output()
 	if err != nil {

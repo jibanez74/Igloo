@@ -427,19 +427,21 @@ func TestWatcherCatchesUpAfterLostEvents(t *testing.T) {
 	}
 }
 
-// lossyNotifier is the real inotify instance with a switch that drops its
-// events, as a full kernel queue does, so a test can stage what an overflow
-// hides.
+// lossyNotifier is the real inotify instance with a switch that holds its
+// events back, so a test can drop them, as a full kernel queue does, or pass
+// them on when it chooses.
 type lossyNotifier struct {
 	notifier
+	// out is unbuffered: a completed send means the session has read the event.
 	out    chan rawEvent
 	losing atomic.Bool
 	lost   chan rawEvent
+	closed chan struct{}
 }
 
 func newLossyNotifier(t *testing.T) (*lossyNotifier, func(*sync.WaitGroup) (notifier, error)) {
 	t.Helper()
-	l := &lossyNotifier{out: make(chan rawEvent, 4096), lost: make(chan rawEvent, 4096)}
+	l := &lossyNotifier{out: make(chan rawEvent), lost: make(chan rawEvent, 4096), closed: make(chan struct{})}
 	open := func(wait *sync.WaitGroup) (notifier, error) {
 		inner, err := newNotifier(wait)
 		if err != nil {
@@ -449,11 +451,15 @@ func newLossyNotifier(t *testing.T) (*lossyNotifier, func(*sync.WaitGroup) (noti
 		wait.Go(func() {
 			defer close(l.out)
 			for event := range inner.events() {
+				to := l.out
 				if l.losing.Load() {
-					l.lost <- event
-					continue
+					to = l.lost
 				}
-				l.out <- event
+				select {
+				case to <- event:
+				case <-l.closed:
+					return
+				}
 			}
 		})
 		return l, nil
@@ -463,18 +469,54 @@ func newLossyNotifier(t *testing.T) (*lossyNotifier, func(*sync.WaitGroup) (noti
 
 func (l *lossyNotifier) events() <-chan rawEvent { return l.out }
 
+func (l *lossyNotifier) close() error {
+	close(l.closed)
+	return l.notifier.close()
+}
+
 // lose drops events until one with want arrives.
 func (l *lossyNotifier) lose(t *testing.T, want op) {
 	t.Helper()
 	for {
-		select {
-		case event := <-l.lost:
-			if event.op&want != 0 {
-				return
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the expected event never arrived")
+		event := l.nextLost(t)
+		if event.op&want != 0 {
+			return
 		}
+	}
+}
+
+// pass hands the session the events held back while losing, until it has read
+// one with want.
+func (l *lossyNotifier) pass(t *testing.T, want op) {
+	t.Helper()
+	for {
+		event := l.nextLost(t)
+		l.send(t, event)
+		if event.op&want != 0 {
+			return
+		}
+	}
+}
+
+func (l *lossyNotifier) nextLost(t *testing.T) rawEvent {
+	t.Helper()
+	select {
+	case event := <-l.lost:
+		return event
+	case <-time.After(5 * time.Second):
+		t.Fatal("the expected event never arrived")
+		return rawEvent{}
+	}
+}
+
+// send returns once the session has read event, which it handles before it
+// reads anything else.
+func (l *lossyNotifier) send(t *testing.T, event rawEvent) {
+	t.Helper()
+	select {
+	case l.out <- event:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session never read the event")
 	}
 }
 
@@ -500,7 +542,7 @@ func TestWatcherFollowsDirectoriesMovedWhileEventsWereLost(t *testing.T) {
 	must.NoErr(t, err)
 	lossy.lose(t, opMovedFrom)
 	lossy.losing.Store(false)
-	lossy.out <- rawEvent{wd: -1, op: opOverflow}
+	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("a queue overflow must be followed by a catch-up")
 	}
@@ -1207,6 +1249,16 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 	}
 }
 
+// newGate is a gate for a notifier hook to wait on. The end of the test opens
+// it too, so a failure strands no setup walk.
+func newGate(t *testing.T) (<-chan struct{}, func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	return gate, release
+}
+
 // A directory created after the setup walk listed its parent is reported by
 // the parent's watch before the session registered it; the event is held and
 // applied once the setup lands, so the new directory is watched too.
@@ -1216,9 +1268,9 @@ func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
-	_, open := newHookedNotifier(func(path string) {
+	lossy, open := newHookedLossyNotifier(t, func(path string) {
 		if path == slow {
 			entered <- struct{}{}
 			<-gate
@@ -1227,10 +1279,11 @@ func TestWatcherWatchesADirectoryCreatedDuringTheSetupWalk(t *testing.T) {
 	fixture.watcher.open = open
 	fixture.watcher.Sync(true)
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup walk")
+	lossy.losing.Store(true)
 	scannertest.WriteFile(t, fixture.path("Late (2021)", "late.mkv"), "late")
-	// Let the create event reach the session before the setup lands.
-	time.Sleep(100 * time.Millisecond)
-	close(gate)
+	lossy.pass(t, opCreate)
+	lossy.losing.Store(false)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up first")
 	}
@@ -1257,7 +1310,7 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
 		if path == slow {
@@ -1272,17 +1325,10 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	scannertest.WriteFile(t, fixture.path("Lost (2021)", "lost.mkv"), "lost")
 	lossy.lose(t, opCreate)
 	lossy.losing.Store(false)
-	lossy.out <- rawEvent{wd: -1, op: opOverflow}
 	// A setup that lands before the overflow is read gets its own catch-up, and
 	// the one after the overflow then covers later.mkv.
-	deadline := time.Now().Add(5 * time.Second)
-	for len(lossy.out) > 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the session never read the overflow")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	close(gate)
+	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
 	}
@@ -1299,11 +1345,16 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 // comes first.
 func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
+	// Changes settle for longer than the test runs, so the removal is still
+	// pending when the overflow arrives; only the clock makes it due.
+	fixture.watcher.timing.settle, fixture.watcher.timing.maxBatch = time.Hour, time.Hour
+	var ahead atomic.Int64
+	fixture.watcher.deps.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	root, err := filepath.EvalSymlinks(fixture.root)
 	must.NoErr(t, err)
 	episode := filepath.Join(root, "Show (2020)", "ep.mkv")
 	scannertest.WriteFile(t, episode, "ep")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	var gated atomic.Bool
 	lossy, open := newHookedLossyNotifier(t, func(path string) {
@@ -1319,14 +1370,34 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	}
 
 	gated.Store(true)
+	lossy.losing.Store(true)
 	err = os.Remove(episode)
 	must.NoErr(t, err)
-	lossy.out <- rawEvent{wd: -1, op: opOverflow}
+	lossy.pass(t, opDelete)
+	lossy.losing.Store(false)
+	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup after the lost events")
-	fixture.scanner.quiet(t, 300*time.Millisecond)
-	close(gate)
+	// The session reads an event only once the dispatch before it is over: the
+	// first send waits out the dispatch under way, the third the one that ran at
+	// the moved clock, with any pending change long due.
+	dispatchLater := func() {
+		ignored := rawEvent{wd: -1, op: opAttrib}
+		lossy.send(t, ignored)
+		ahead.Add(int64(2 * time.Hour))
+		lossy.send(t, ignored)
+		lossy.send(t, ignored)
+	}
+	dispatchLater()
+	if len(fixture.scanner.calls) > 0 {
+		t.Fatalf("a run started before the catch-up: %+v", <-fixture.scanner.calls)
+	}
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("the catch-up must come before the held removal")
+	}
+	dispatchLater()
+	if len(fixture.scanner.calls) > 0 {
+		t.Fatalf("the removal seen before the lost events was applied: %+v", <-fixture.scanner.calls)
 	}
 }
 
@@ -1340,10 +1411,10 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	must.NoErr(t, err)
 	slow := filepath.Join(root, "Slow (2019)")
 	scannertest.WriteFile(t, filepath.Join(slow, "slow.mkv"), "slow")
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	var rootWalks atomic.Int32
-	_, open := newHookedNotifier(func(path string) {
+	lossy, open := newHookedLossyNotifier(t, func(path string) {
 		switch path {
 		case root:
 			rootWalks.Add(1)
@@ -1357,6 +1428,7 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 	fixture.watcher.open = open
 	fixture.watcher.Sync(true)
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup walk")
+	lossy.losing.Store(true)
 	// Two files written in turn, so the kernel cannot merge their events.
 	files := make([]*os.File, 2)
 	for i := range files {
@@ -1370,13 +1442,22 @@ func TestWatcherWalksOnceWhileACopyRunsDuringTheSetup(t *testing.T) {
 			must.NoErr(t, err)
 		}
 	}
-	// Let the events reach the session before the setup lands.
-	time.Sleep(200 * time.Millisecond)
-	close(gate)
+	for _, file := range files {
+		err = file.Close()
+		must.NoErr(t, err)
+		lossy.pass(t, opCloseWrite)
+	}
+	lossy.losing.Store(false)
+	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
 	}
-	fixture.scanner.quiet(t, 300*time.Millisecond)
+	// A second catch-up owed would run before this change.
+	scannertest.WriteFile(t, filepath.Join(root, "after.mkv"), "after")
+	got := fixture.scanner.next(t)
+	if got.CatchUp || !slices.Equal(got.Paths, []string{"after.mkv"}) {
+		t.Fatalf("after the catch-up: %+v", got)
+	}
 	if walks := rootWalks.Load(); walks != 1 {
 		t.Fatalf("the library was walked %d times", walks)
 	}
