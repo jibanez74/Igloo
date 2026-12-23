@@ -1670,6 +1670,39 @@ describe("movie play route HEVC copy", () => {
     expect(video.currentTime).toBe(10);
   });
 
+  // The switch goes back to the start the URL has kept all along.
+  it("starts a transcode where the viewer is, not at the start a retry brought", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "10"));
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    fireMediaError(video, 2);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 0;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
+    stubVideo(video, "seeking", () => false);
+    stubVideo(video, "error", () => null);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(0);
+    video.currentTime = 10;
+    fireEvent(video, new Event("seeked"));
+    fireEvent.timeUpdate(video);
+
+    vi.mocked(router.navigate).mockRestore();
+    fireMediaError(video, MEDIA_ERR_DECODE);
+    await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(4));
+    expect(searchOf(router).start).toBe(10);
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(10);
+    await act(async () => open());
+  });
+
   // The element has the newer seek before its event comes.
   it("recovers at a native seek made after a held one", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1688,6 +1721,29 @@ describe("movie play route HEVC copy", () => {
     stubVideo(video, "seeking", () => false);
     await act(() => vi.advanceTimersByTimeAsync(1000));
 
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
+  });
+
+  // The held seek is due while the recovery at the newer one still waits.
+  it("drops a held seek when the element already has a newer one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    stubVideo(video, "error", () => null);
+    const open = holdNavigations(router);
+    seekToStart(video);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    fireEvent.seeking(video);
+    await act(async () => open());
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
     expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
   });
 

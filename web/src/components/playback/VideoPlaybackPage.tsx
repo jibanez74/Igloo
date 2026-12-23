@@ -253,10 +253,14 @@ function VideoPlaybackSession({
   });
 
   // A retry reloads its window at once, so it brings its start ahead of the URL.
-  const [retryStart, setRetryStart] = useState<{ urlStartSec: number; startSec: number } | null>(
-    null,
-  );
-  if (retryStart && retryStart.urlStartSec !== playbackStartSec) setRetryStart(null);
+  const [retryStart, setRetryStart] = useState<{
+    windowKey: string;
+    urlStartSec: number;
+    startSec: number;
+  } | null>(null);
+  const retryPending =
+    retryStart?.windowKey === sessionWindowKey && retryStart.urlStartSec === playbackStartSec;
+  if (retryStart && !retryPending) setRetryStart(null);
 
   const status = derivePlaybackStatus({
     mediaNoun: kind,
@@ -362,7 +366,11 @@ function VideoPlaybackSession({
     const sameWindow = keepsWindow(clampedTargetTime);
     if (sessionLost && sameWindow) {
       setStreamReloadKey((prev) => prev + 1);
-      setRetryStart({ urlStartSec: playbackStartSec, startSec: nextStart });
+      setRetryStart({
+        windowKey: sessionWindowKey,
+        urlStartSec: playbackStartSec,
+        startSec: nextStart,
+      });
     }
 
     positionNavigationsRef.current += 1;

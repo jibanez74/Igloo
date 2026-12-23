@@ -327,10 +327,21 @@ export default function VideoPlayer({
       currentVideoTimeSec: fromSec,
     });
 
+  // Where the viewer's own seek takes the element, from the write on: its event
+  // comes a task later, and makes it the run.
+  const elementSeekSec = () => {
+    const video = videoRef.current;
+    return video?.seeking && !isDisownedSeek(video) ? titleTime(video.currentTime) : null;
+  };
+
   const reportSeekRun = () => {
     clearTimeoutRef(seekRunTimerRef);
     const run = seekRunRef.current;
     if (!run) return;
+    if (run.held && elementSeekSec() !== null) {
+      seekRunRef.current = null;
+      return;
+    }
     // A held target was judged when it was chosen. A run inside the session is
     // kept until the element gets there: a media recovery can empty it first.
     if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
@@ -390,13 +401,8 @@ export default function VideoPlayer({
       dropSeekRun();
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
     },
-    seekTargetSec: () => {
-      const video = videoRef.current;
-      // A newer seek writes the element's time before its event; an element
-      // emptied since reads 0, with `seeking` false.
-      if (video?.seeking && !isDisownedSeek(video)) return titleTime(video.currentTime);
-      return seekRunRef.current?.targetSec ?? null;
-    },
+    // An element emptied since reads 0, with `seeking` false.
+    seekTargetSec: () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null,
   }));
 
   const reportHeldSeek = useEffectEvent(() => {
@@ -406,9 +412,7 @@ export default function VideoPlayer({
   // The new source answers an element seek, one still without its event too.
   const dropAnsweredSeek = useEffectEvent(() => {
     clearTimeoutRef(seekRunTimerRef);
-    const video = videoRef.current;
-    const overtaken = !!video?.seeking && !isDisownedSeek(video);
-    if (!seekRunRef.current?.held || overtaken) seekRunRef.current = null;
+    if (!seekRunRef.current?.held || elementSeekSec() !== null) seekRunRef.current = null;
   });
 
   // At commit: a timer firing before the passive effects would reach the next
@@ -882,8 +886,7 @@ export default function VideoPlayer({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-    if (startSec <= 0) return;
+    if (!video || startSec <= 0) return;
     // hls.js owns the initial seek. Gated on source type: hlsRef is still null
     // on a fresh hls.js mount.
     if (isHlsSource && !browserCapabilities.nativeHls) return;
