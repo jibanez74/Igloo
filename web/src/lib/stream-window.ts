@@ -144,6 +144,10 @@ export function createStreamWindowController() {
     lastRecoveryWasRebase = rebase;
   };
 
+  const renewBudget = () => {
+    if (Date.now() - lastRecoveryAt >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+  };
+
   const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
 
   const forgetLoss = () => {
@@ -272,7 +276,7 @@ export function createStreamWindowController() {
     if (switchedAway()) return;
     sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
-    if (sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+    renewBudget();
     if (inputs?.viewer?.changingWindow() || recoveryTimer !== null) return;
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
@@ -325,6 +329,7 @@ export function createStreamWindowController() {
       recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();
     if (sessionLost && !lossCounted) {
+      renewBudget();
       if (budgetSpent()) {
         giveUpRecovery(atSec);
         return;

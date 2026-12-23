@@ -403,14 +403,17 @@ export default function VideoPlayer({
     if (seekRunRef.current?.held) reportSeekRun();
   });
 
-  // The new source answers an element seek. At commit: a timer firing before
-  // the passive effects would reach the next window's inputs.
-  useLayoutEffect(() => {
-    return () => {
-      clearTimeoutRef(seekRunTimerRef);
-      if (!seekRunRef.current?.held) seekRunRef.current = null;
-    };
-  }, [src]);
+  // The new source answers an element seek, one still without its event too.
+  const dropAnsweredSeek = useEffectEvent(() => {
+    clearTimeoutRef(seekRunTimerRef);
+    const video = videoRef.current;
+    const overtaken = !!video?.seeking && !isDisownedSeek(video);
+    if (!seekRunRef.current?.held || overtaken) seekRunRef.current = null;
+  });
+
+  // At commit: a timer firing before the passive effects would reach the next
+  // window's inputs.
+  useLayoutEffect(() => dropAnsweredSeek, [src]);
 
   // A held target is still the viewer's latest choice, so a reload reports it
   // at once rather than drop it; a mode switch ignores it, since this runs
@@ -451,10 +454,7 @@ export default function VideoPlayer({
     }
   });
 
-  const startedSrcRef = useRef<string | null>(null);
-
   const applyStartTime = useEffectEvent((video: HTMLVideoElement) => {
-    startedSrcRef.current = src;
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
     const start = elementStartSec();
     const nextTime = duration > 0 ? Math.min(start, duration) : start;
@@ -883,8 +883,7 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    // A source starts at 0 by itself, unless a later start was applied to it.
-    if (startSec <= 0 && startedSrcRef.current !== src) return;
+    if (startSec <= 0) return;
     // hls.js owns the initial seek. Gated on source type: hlsRef is still null
     // on a fresh hls.js mount.
     if (isHlsSource && !browserCapabilities.nativeHls) return;

@@ -1654,13 +1654,41 @@ describe("movie play route HEVC copy", () => {
 
     stubVideo(video, "seeking", () => false);
     fireEvent.loadedMetadata(video);
-    stubVideo(video, "readyState", () => 4);
-    expect(video.currentTime).toBe(8);
+    expect(video.currentTime).toBe(0);
     await act(async () => open());
 
     await waitFor(() => expect(searchOf(router).start).toBe(0));
     expect(video.currentTime).toBe(0);
     expect(manifestUrls(fetchMock)).toHaveLength(3);
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 960;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await waitFor(() => expect(windowStarts(fetchMock).at(-1)).toBe("950"));
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(10);
+  });
+
+  // The element has the newer seek before its event comes.
+  it("recovers at a native seek made after a held one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    stubVideo(video, "error", () => null);
+    seekToStart(video);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
+    stubVideo(video, "seeking", () => false);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
   });
 
   it("recovers at the playhead without opening the lost window again", async () => {
@@ -1928,6 +1956,33 @@ describe("movie play route HEVC copy", () => {
         paused = true;
       };
     }
+
+    it("opens a retry's window once when its start changes too", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { router, video, hls } = await openHlsJs(8);
+      const lost = {
+        type: "networkError",
+        details: "fragLoadError",
+        fatal: true,
+        response: { code: 404 },
+      };
+      act(() => hls.trigger("hlsError", lost));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      act(() => fakeHls.instances[1].trigger("hlsError", lost));
+      stubVideo(video, "seeking", () => true);
+      video.currentTime = 0;
+      fireEvent.seeking(video);
+      const open = holdNavigations(router);
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(3));
+      stubVideo(video, "seeking", () => false);
+
+      await act(async () => open());
+      await waitFor(() => expect(searchOf(router).start).toBe(0));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+
+      expect(fakeHls.instances).toHaveLength(3);
+    });
 
     // The recovery's reattach pauses the element without a `pause` event; a
     // second decode failure then switches to a transcode, which plays on only

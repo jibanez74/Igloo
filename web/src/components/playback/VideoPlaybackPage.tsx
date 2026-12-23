@@ -252,6 +252,12 @@ function VideoPlaybackSession({
     },
   });
 
+  // A retry reloads its window at once, so it brings its start ahead of the URL.
+  const [retryStart, setRetryStart] = useState<{ urlStartSec: number; startSec: number } | null>(
+    null,
+  );
+  if (retryStart && retryStart.urlStartSec !== playbackStartSec) setRetryStart(null);
+
   const status = derivePlaybackStatus({
     mediaNoun: kind,
     notFound,
@@ -354,7 +360,10 @@ function VideoPlaybackSession({
 
     const nextStart = Math.floor(clampedTargetTime);
     const sameWindow = keepsWindow(clampedTargetTime);
-    if (sessionLost && sameWindow) setStreamReloadKey((prev) => prev + 1);
+    if (sessionLost && sameWindow) {
+      setStreamReloadKey((prev) => prev + 1);
+      setRetryStart({ urlStartSec: playbackStartSec, startSec: nextStart });
+    }
 
     positionNavigationsRef.current += 1;
     leavingStreamUrlRef.current = sessionLost || !sameWindow ? streamUrl : null;
@@ -736,7 +745,7 @@ function VideoPlaybackSession({
       onNativeError={streamWindow.nativeError}
       onDecodeFailure={streamWindow.decodeFailure}
       subtitleTrack={subtitleInfo}
-      startSec={playbackStartSec}
+      startSec={retryStart?.startSec ?? playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
       onStartApplied={(sec) => reportPlayhead(sec, true)}
       onSessionLost={streamWindow.sessionLost}

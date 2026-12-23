@@ -542,6 +542,14 @@ describe("stream window seeks outside the session", () => {
     controller.sessionLost(42);
     controller.seekOutsideSession(900);
     expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 900, sessionLost: true });
+
+    // So is one whose seek comes that late.
+    controller.resetRecovery();
+    spendRecoveries();
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    controller.seekOutsideSession(950);
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 950, sessionLost: true });
   });
 
   it("counts a loss once, however many seeks its recovery is replaced by", () => {
