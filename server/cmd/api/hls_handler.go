@@ -173,8 +173,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 		playsPastStart := playOffsetSec > 0 && session.StartSec > 0 && session.CopyVideo && !refreshOnly
-		if playsPastStart {
-			awaitPlayPosition(r.Context(), session, float64(playOffsetSec))
+		outdated := playsPastStart && awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec))
+		if outdated {
 			playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
 	}
@@ -279,39 +279,45 @@ func readLiveHLSPlaylist(tempDir string) (string, error) {
 }
 
 // awaitPlayPosition waits until a copy-video session's output reaches where its
-// client starts to play. A player cannot seek past the end of a live playlist:
-// it started there, seconds early. Only a session that is starting is waited
-// for: a player that plays already needs what there is.
-func awaitPlayPosition(ctx context.Context, session *HLSSession, playOffsetSec float64) {
+// client starts to play, and reports whether playlist is outdated by then. A
+// player cannot seek past the end of a live playlist: it started there, seconds
+// early. Only a session that is starting is waited for: a player that plays
+// already needs what there is.
+func awaitPlayPosition(ctx context.Context, session *HLSSession, playlist string, playOffsetSec float64) bool {
 	deadline := session.StartedAt.Add(hlsLivePlaylistWait)
 	ticker := time.NewTicker(hlsSegmentPoll)
 	defer ticker.Stop()
 
+	waited := false
 	for time.Now().Before(deadline) {
+		reached := reachesPlayPosition(session, playlist, playOffsetSec)
+		if reached {
+			return waited
+		}
 		exited, _ := session.exitStatus()
 		stopped := session.stopped()
-		reached := reachesPlayPosition(session, playOffsetSec)
-		if exited || stopped || reached {
-			return
+		if exited || stopped {
+			return true
 		}
 
 		select {
 		case <-ctx.Done():
-			return
+			return true
 		case <-ticker.C:
 		}
+		waited = true
+		current, err := readLiveHLSPlaylist(session.TempDir)
+		if err == nil {
+			playlist = current
+		}
 	}
+	return waited
 }
 
 // Past the position, the player needs media until it reloads the playlist, up
 // to a target duration later.
-func reachesPlayPosition(session *HLSSession, playOffsetSec float64) bool {
+func reachesPlayPosition(session *HLSSession, playlist string, playOffsetSec float64) bool {
 	if session.measuringActualStart() {
-		return false
-	}
-
-	playlist, err := readLiveHLSPlaylist(session.TempDir)
-	if err != nil {
 		return false
 	}
 

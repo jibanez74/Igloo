@@ -661,7 +661,9 @@ func TestReachesPlayPosition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			session := &HLSSession{TempDir: t.TempDir(), StartSec: 1790, ActualStartSec: tt.landedSec, actualStartReady: tt.measuring}
 			writeLiveHLSPlaylist(t, session.TempDir, tt.durations...)
-			must.Eq(t, "reaches", reachesPlayPosition(session, 10), tt.want)
+			playlist, err := readLiveHLSPlaylist(session.TempDir)
+			must.NoErr(t, err)
+			must.Eq(t, "reaches", reachesPlayPosition(session, playlist, 10), tt.want)
 		})
 	}
 }
@@ -734,14 +736,42 @@ func publishedSegments(recorder *httptest.ResponseRecorder) int {
 func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 	p := newPlayPositionTest(t)
 	session, answered := p.fetchWaiting(t.Context(), t)
-	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10)
+	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10, 10)
 
 	recorder := <-answered
 	must.Status(t, recorder, http.StatusOK)
-	must.Eq(t, "segments", publishedSegments(recorder), 4)
+	must.Eq(t, "segments", publishedSegments(recorder), 5)
 	must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
 
 	must.Status(t, p.fetch(t.Context(), "&play_offset=-1"), http.StatusBadRequest)
+}
+
+// The landing says how much output the position takes, however late it is known.
+func TestHLSManifest_WaitsForThePlayPositionOfASlowLanding(t *testing.T) {
+	previousWait := hlsActualStartWait
+	hlsActualStartWait = 10 * time.Millisecond
+	t.Cleanup(func() { hlsActualStartWait = previousWait })
+	p := newPlayPositionTest(t)
+	hold, release := heldSeekLanding(t)
+	p.app.FFmpeg.(*fakeFFmpeg).seekLandingFunc = func(ctx context.Context, _ ffmpeg.SeekLandingParams) (float64, error) {
+		return hold(ctx, 1770)
+	}
+
+	session, answered := p.fetchWaiting(t.Context(), t)
+	// Enough from 1790, too little from 1770.
+	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10)
+	release()
+	awaitMeasurement(t, session)
+	select {
+	case recorder := <-answered:
+		t.Fatalf("manifest answered with %d segments, before the play position", publishedSegments(recorder))
+	case <-time.After(100 * time.Millisecond):
+	}
+	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10, 10)
+
+	recorder := <-answered
+	must.Eq(t, "segments", publishedSegments(recorder), 5)
+	must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
 }
 
 func TestHLSManifest_WaitsAgainWhenTheFirstLoadGaveUp(t *testing.T) {
@@ -821,24 +851,31 @@ func TestHLSManifest_FailsWithoutWaitingForTheActualStart(t *testing.T) {
 	}
 }
 
+// Its playlist is built again only when there can be more to serve.
 func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
+	const early = "#EXTINF:4,\nsegment_0.m4s\n"
+	const reached = early + "#EXTINF:10,\nsegment_1.m4s\n#EXTINF:10,\nsegment_2.m4s\n"
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
+	started := time.Now()
 	tests := []struct {
-		name    string
-		ctx     context.Context
-		session *HLSSession
+		name     string
+		ctx      context.Context
+		session  *HLSSession
+		playlist string
+		outdated bool
 	}{
-		{"when the request is gone", canceled, &HLSSession{}},
-		{"when FFmpeg has exited", t.Context(), &HLSSession{Exited: true}},
-		{"when the session is stopped", t.Context(), &HLSSession{ExpectedStop: true}},
+		{"when the request is gone", canceled, &HLSSession{StartedAt: started}, early, true},
+		{"when FFmpeg has exited", t.Context(), &HLSSession{StartedAt: started, Exited: true}, early, true},
+		{"when the session is stopped", t.Context(), &HLSSession{StartedAt: started, ExpectedStop: true}, early, true},
+		{"when the playlist reaches it already", t.Context(), &HLSSession{StartedAt: started}, reached, false},
+		{"when the session is past its start", t.Context(), &HLSSession{StartedAt: started.Add(-hlsLivePlaylistWait)}, early, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.session.TempDir = t.TempDir()
-			tt.session.StartedAt = time.Now()
-			awaitPlayPosition(tt.ctx, tt.session, 10)
-			if time.Since(tt.session.StartedAt) > hlsLivePlaylistWait/2 {
+			must.Eq(t, "outdated", awaitPlayPosition(tt.ctx, tt.session, tt.playlist, 10), tt.outdated)
+			if time.Since(started) > hlsLivePlaylistWait/2 {
 				t.Fatal("waited for the deadline")
 			}
 		})
