@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
@@ -8,15 +8,19 @@ import { stubMediaElement } from "../helpers/dom";
 import { queueTrack } from "../helpers/music";
 
 const TRACK_ID = 42;
-const TRACK_SECONDS = 200;
+const NEXT_TRACK_ID = 43;
 
 function PlayerHarness() {
   const { playTracks } = useAudioPlayerActions();
-  return <button onClick={() => playTracks([queueTrack(TRACK_ID)])}>start playback</button>;
+  return (
+    <button onClick={() => playTracks([queueTrack(TRACK_ID), queueTrack(NEXT_TRACK_ID)])}>
+      start playback
+    </button>
+  );
 }
 
-/** Plays a track from `progress` of its length and returns the plays it reports. */
-function startTrack(progress: number) {
+/** Starts a track of `duration` seconds; `hear` plays a part of it. */
+function startTrack(duration: number) {
   const plays: unknown[] = [];
   stubApi({
     "/api/music/tracks/liked-ids": { liked_track_ids: [] },
@@ -25,6 +29,12 @@ function startTrack(progress: number) {
       return { recorded: true };
     },
   });
+
+  // As a browser does: a load forgets what played of the track before.
+  let ranges: [start: number, end: number][] = [];
+  vi.mocked(HTMLMediaElement.prototype.load).mockImplementation(() => {
+    ranges = [];
+  });
   const { container } = renderWithQueryClient(
     <AudioPlayerProvider>
       <PlayerHarness />
@@ -32,44 +42,85 @@ function startTrack(progress: number) {
   );
   fireEvent.click(screen.getByRole("button", { name: "start playback" }));
   const audio = container.querySelector("audio")!;
-  Object.defineProperty(audio, "duration", { configurable: true, value: TRACK_SECONDS });
-  const reach = (part: number) =>
-    Object.defineProperty(audio, "currentTime", {
-      configurable: true,
-      value: TRACK_SECONDS * part,
-    });
-  reach(progress);
+  Object.defineProperty(audio, "duration", { configurable: true, value: duration });
+  Object.defineProperty(audio, "played", {
+    configurable: true,
+    get: () => ({
+      length: ranges.length,
+      start: (index: number) => ranges[index][0],
+      end: (index: number) => ranges[index][1],
+    }),
+  });
   fireEvent.play(audio);
-  return { plays, reach };
-}
 
-const playFor = (seconds: number) =>
-  act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+  const hear = (start: number, end: number) => {
+    ranges = [...ranges, [start, end]];
+    fireEvent.timeUpdate(audio);
+  };
+  return { audio, plays, hear };
+}
 
 describe("recording a play", () => {
   beforeEach(() => {
     stubMediaElement();
-    vi.useFakeTimers();
   });
 
-  it("records a track once it has played for 30 seconds, and only once", async () => {
-    const { plays } = startTrack(0.2);
+  it("records a track once 30 seconds of it were heard, and only once", () => {
+    const { plays, hear } = startTrack(200);
 
-    await playFor(25);
+    hear(0, 29.9);
     expect(plays).toEqual([]);
 
-    await playFor(60);
+    hear(29.9, 30.2);
+    hear(30.2, 200);
     expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 30 }]);
   });
 
-  it("records a track sooner once it reaches 80% of its length", async () => {
-    const { plays, reach } = startTrack(0.79);
+  it("records a track sooner once 80% of its length was heard", () => {
+    const { plays, hear } = startTrack(3);
 
-    await playFor(5);
+    hear(0, 2.3);
     expect(plays).toEqual([]);
 
-    reach(0.8);
-    await playFor(5);
-    expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 10 }]);
+    hear(2.3, 2.5);
+    expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 2 }]);
+  });
+
+  it("adds up what was heard before and after a pause or a seek", () => {
+    const { audio, plays, hear } = startTrack(200);
+
+    hear(0, 20);
+    fireEvent.pause(audio);
+    fireEvent.play(audio);
+    hear(180, 189);
+    expect(plays).toEqual([]);
+
+    hear(189, 191);
+    expect(plays).toEqual([{ track_id: TRACK_ID, duration_played: 31 }]);
+  });
+
+  it("does not take a seek to the end, or a track of unknown length, for a play", () => {
+    const { audio, plays, hear } = startTrack(200);
+    hear(190, 200);
+
+    Object.defineProperty(audio, "duration", { configurable: true, value: Number.NaN });
+    fireEvent.timeUpdate(audio);
+
+    expect(plays).toEqual([]);
+  });
+
+  it("counts the next track from its own start", () => {
+    const { plays, hear } = startTrack(200);
+    hear(0, 40);
+    fireEvent.click(screen.getByRole("button", { name: "Next track" }));
+
+    hear(0, 29);
+    expect(plays).toHaveLength(1);
+
+    hear(29, 31);
+    expect(plays).toEqual([
+      { track_id: TRACK_ID, duration_played: 40 },
+      { track_id: NEXT_TRACK_ID, duration_played: 31 },
+    ]);
   });
 });
