@@ -71,11 +71,18 @@ function ageSessionCheck(queryClient: QueryClient) {
     ?.setState({ dataUpdatedAt: Date.now() - 2 * 60_000 });
 }
 
+// What the failures under test log; anything else still fails the test.
+const EXPECTED_LOGS = /apiRequest failed: \/api\/auth\/user|ApiFailureError: 500|Error in route match|Error: crash/;
+
 describe("music while the shell's session check fails", () => {
   beforeEach(() => {
     stubMediaElement();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const level of ["error", "warn"] as const) {
+      const report = console[level];
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        if (!args.some(arg => EXPECTED_LOGS.test(String(arg)))) report(...args);
+      });
+    }
   });
 
   it.each([

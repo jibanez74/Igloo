@@ -1831,10 +1831,10 @@ is unknown or empty.
     checks instead, and shows the same card in the content area
     (`ShellLoadError`): replacing the shell would take the music player and its
     queue with it. The sidebar and header stay, even when the page is an
-    immersive one, and nothing of the page loads. Only a 401 means signed out, so a failure never
-    sends a signed-in reader to log in. No page has a boundary of its own, so
-    that card also catches one that fails to render ("Couldn’t load this
-    page.").
+    immersive one, and nothing of the page loads. Only a 401 means signed
+    out, so a failure never sends a signed-in reader to log in. No page has a
+    boundary of its own, so that card also catches one that fails to render
+    ("Couldn’t load this page.").
   - The session ends mid-visit (expired, revoked, the user deleted) → a 401
     from any request whose caller does not answer one itself
     (`handlesUnauthorized`: login, logout, the current password or PIN)
