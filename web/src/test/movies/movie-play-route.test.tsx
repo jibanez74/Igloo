@@ -1506,6 +1506,33 @@ describe("movie play route HEVC copy", () => {
     expect(searchOf(router).start).toBe(900);
   });
 
+  it("opens a seek the spent retries gave up on with Try again", async () => {
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubVideo(video, "seeking", () => true);
+    /** Loses the session again, and seeks before its retry comes due. */
+    const loseAndSeek = async (elementSec: number) => {
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      video.currentTime = elementSec;
+      fireEvent.seeking(video);
+      await act(() => vi.advanceTimersByTimeAsync(400));
+    };
+
+    await loseAndSeek(1110);
+    expect(searchOf(router).start).toBe(2000);
+    await loseAndSeek(1010);
+    expect(searchOf(router).start).toBe(3000);
+    await loseAndSeek(1010);
+    const alert = await screen.findByRole("alert");
+    expect(manifestUrls(fetchMock)).toHaveLength(4);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(searchOf(router).start).toBe(4000));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
+  });
+
   // Unplayed, the element reads its window's start, a rewind before the URL's.
   it("reloads at the URL start when a keepalive finds the session lost before a frame", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

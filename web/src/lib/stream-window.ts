@@ -28,7 +28,8 @@ export type StreamWindowDecision =
    * session needs a new stream even where the window already starts.
    */
   | { kind: "rebase"; atSec: number; sessionLost: boolean }
-  | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
+  | { kind: "give-up"; cause: "player" | "capacity"; message: string }
+  | { kind: "give-up"; cause: "session-lost"; message: string; atSec: number };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
@@ -138,8 +139,10 @@ export function createStreamWindowController() {
     inputs = next;
   };
 
-  /** The player for `windowKey` is now the live one. */
+  /** The player for `windowKey` is now the live one, on a source of its own. */
   const enterWindow = (windowKey: string) => {
+    // The old source's keepalive can report the loss after a rebase.
+    cancelRecoveryRetry();
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -148,8 +151,6 @@ export function createStreamWindowController() {
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
     cancelCapacityRetry();
-    // The old window's keepalive can report the loss after a rebase.
-    cancelRecoveryRetry();
     setView({ waitingForCapacity: false });
   };
 
@@ -222,18 +223,19 @@ export function createStreamWindowController() {
     tryDirectPlayFallback("stall");
   };
 
-  const giveUpRecovery = () => {
+  const giveUpRecovery = (atSec: number) => {
     decide({
       kind: "give-up",
       cause: "session-lost",
       message:
         "Playback session could not be recovered. Try reloading the page or choosing another quality.",
+      atSec,
     });
   };
 
   const recover = (atSec: number) => {
     if (budgetSpent()) {
-      giveUpRecovery();
+      giveUpRecovery(atSec);
       return;
     }
     countRecovery(false);
@@ -252,7 +254,7 @@ export function createStreamWindowController() {
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
     // and dropping it left the player stalled. Giving up waits only behind a
-    // rebase: the report can be the old window's, which entering the next drops.
+    // rebase: the report can be the old source's, which entering the next drops.
     const waitMs = recoveryAttempts > 0 ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs : 0;
     if (waitMs > 0 && (!budgetSpent() || lastRecoveryWasRebase)) {
       recoveryTimer = window.setTimeout(() => {
@@ -299,7 +301,7 @@ export function createStreamWindowController() {
     cancelRecoveryRetry();
     if (sessionLost) {
       if (budgetSpent()) {
-        giveUpRecovery();
+        giveUpRecovery(atSec);
         return;
       }
       countRecovery(true);

@@ -418,6 +418,9 @@ function VideoPlaybackSession({
           navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up":
+          if (decision.cause === "session-lost") {
+            retryPositionRef.current = clampTime(decision.atSec);
+          }
           setPlaybackError(decision.message);
           return;
       }
