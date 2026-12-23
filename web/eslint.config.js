@@ -446,7 +446,7 @@ export default defineConfig([
     files: [
       "src/components/ui/**/*.tsx",
       "src/components/playback/**/*.tsx",
-      "src/routes/_auth/trailer.tsx",
+      "src/routes/_auth/_session/trailer.tsx",
     ],
     rules: { "no-restricted-syntax": restrictedClassRule },
   },

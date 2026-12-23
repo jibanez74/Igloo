@@ -20,10 +20,10 @@ describe("immersive routes", () => {
       .sort();
 
     expect(immersive).toEqual([
-      "/_auth/movies/$id/play",
-      "/_auth/trailer",
-      "/_auth/tv-shows/$id/episodes/$episodeId/play",
-      "/_auth/watch-rooms/$id",
+      "/_auth/_session/movies/$id/play",
+      "/_auth/_session/trailer",
+      "/_auth/_session/tv-shows/$id/episodes/$episodeId/play",
+      "/_auth/_session/watch-rooms/$id",
     ]);
   });
 });

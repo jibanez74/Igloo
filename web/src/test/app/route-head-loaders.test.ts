@@ -4,17 +4,17 @@ import {
   playlistDetailsQueryOpts,
   watchRoomQueryOpts,
 } from "@/lib/query-opts";
-import { Route as MovieDetailsRoute } from "@/routes/_auth/movies/$id/index";
-import { Route as PlayMovieRoute } from "@/routes/_auth/movies/$id/play";
-import { Route as InTheatersRoute } from "@/routes/_auth/movies/in-theaters.$id";
-import { Route as MoviePlaylistRoute } from "@/routes/_auth/movies/playlist.$id";
-import { Route as AlbumRoute } from "@/routes/_auth/music/album.$id";
-import { Route as MusicianRoute } from "@/routes/_auth/music/musician.$id";
-import { Route as MusicPlaylistRoute } from "@/routes/_auth/music/playlist.$id";
-import { Route as TrailerRoute } from "@/routes/_auth/trailer";
-import { Route as ShowDetailsRoute } from "@/routes/_auth/tv-shows/$id/index";
-import { Route as PlayEpisodeRoute } from "@/routes/_auth/tv-shows/$id/episodes/$episodeId/play";
-import { Route as WatchRoomRoute } from "@/routes/_auth/watch-rooms/$id";
+import { Route as MovieDetailsRoute } from "@/routes/_auth/_session/movies/$id/index";
+import { Route as PlayMovieRoute } from "@/routes/_auth/_session/movies/$id/play";
+import { Route as InTheatersRoute } from "@/routes/_auth/_session/movies/in-theaters.$id";
+import { Route as MoviePlaylistRoute } from "@/routes/_auth/_session/movies/playlist.$id";
+import { Route as AlbumRoute } from "@/routes/_auth/_session/music/album.$id";
+import { Route as MusicianRoute } from "@/routes/_auth/_session/music/musician.$id";
+import { Route as MusicPlaylistRoute } from "@/routes/_auth/_session/music/playlist.$id";
+import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
+import { Route as ShowDetailsRoute } from "@/routes/_auth/_session/tv-shows/$id/index";
+import { Route as PlayEpisodeRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
+import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import { apiSuccess, stubApi } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 

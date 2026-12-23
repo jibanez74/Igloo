@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async importOriginal => {
 // The shell asks the router one thing: whether a matched route wants the
 // window to itself. Each test answers through this.
 const matchedRoutes = vi.hoisted(() => ({
-  current: [{ staticData: {} }] as { staticData: { immersive?: boolean } }[],
+  current: [{ staticData: {} }] as { status: string; staticData: { immersive?: boolean } }[],
 }));
 
 vi.mock("@tanstack/react-router", async () =>
@@ -91,12 +91,15 @@ function PlayerHarness() {
 
 describe("AppShell", () => {
   beforeEach(() => {
-    matchedRoutes.current = [{ staticData: {} }];
+    matchedRoutes.current = [{ status: "success", staticData: {} }];
   });
 
   it("steps aside for a route that asks for the whole window", () => {
     // The parent route asks for nothing; the matched player route does.
-    matchedRoutes.current = [{ staticData: {} }, { staticData: { immersive: true } }];
+    matchedRoutes.current = [
+      { status: "success", staticData: {} },
+      { status: "success", staticData: { immersive: true } },
+    ];
 
     render(
       <AppShell>
@@ -122,6 +125,19 @@ describe("AppShell", () => {
     expect(
       within(main).getByRole("heading", { name: "Casino Royale" }),
     ).toBeInTheDocument();
+  });
+
+  // The page is not what shows yet: its guard's card, or its retry, is.
+  it.each(["error", "pending"])("stays while the guard above such a route is %s", status => {
+    matchedRoutes.current = [
+      { status, staticData: {} },
+      { status: "pending", staticData: { immersive: true } },
+    ];
+
+    render(<AppShell />);
+
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.getByRole("search")).toBeInTheDocument();
   });
 
   it("renders one protected app shell around route content", () => {

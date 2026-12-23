@@ -8,7 +8,7 @@ import {
 } from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, pagedList } from "./e2e-api";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
-import { fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
+import { fulfillEmptyTrackStream, mockApi, silentWav } from "./e2e-mock-api";
 import {
   AURORA_PINES_ID,
   GLACIER_SESSIONS_ID,
@@ -304,10 +304,9 @@ test("a slow auth re-check on navigation keeps the shell and the current page", 
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
 
-  // Once the session check is a minute old, _auth's beforeLoad checks again
-  // before the navigation. Its pendingComponent is the boot splash, which
-  // must stay a boot-only view: a retained _auth match keeps rendering while
-  // the check is in flight.
+  // Once the session check is a minute old, _session's beforeLoad checks again
+  // before the navigation. The shell and the page must stay up meanwhile, with
+  // neither the boot splash nor a pending view.
   await ageSessionCheck(page, start);
   const authCheck = await gateRoute(page, "**/api/auth/user");
   await page.getByRole("link", { name: "Aurora Pines" }).first().click();
@@ -328,7 +327,7 @@ test("a slow auth re-check on navigation keeps the shell and the current page", 
 // nor a route chunk. The shell's error card must not depend on one (in the
 // production build a failed chunk makes the router reload the page onto the
 // browser's offline screen).
-test("an unreachable server on navigation shows the shell's load error, and Try again recovers", async ({
+test("an unreachable server on navigation shows the shell's load error and keeps the music, and Try again recovers", async ({
   page,
   browserIssues,
 }) => {
@@ -345,12 +344,31 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
         text.startsWith("ApiFailureError: ")),
   });
   await mockAlbumDetailsApi(page);
+  await page.route(/\/api\/music\/tracks\/\d+\/stream$/, route =>
+    route.fulfill({ contentType: "audio/wav", body: silentWav(120) }),
+  );
   const start = new Date();
   await page.clock.install({ time: start });
 
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+  // Marked, so a player that was replaced does not count as the same one.
+  await page.locator("audio").evaluate(audio => audio.setAttribute("data-first-player", ""));
+  const playhead = () =>
+    page.locator("audio[data-first-player]").evaluate((audio: HTMLAudioElement) =>
+      audio.paused ? 0 : audio.currentTime,
+    );
+  const expectMusicToPlayOn = async () => {
+    const before = await playhead();
+    expect(before).toBeGreaterThan(0);
+    await expect.poll(playhead).toBeGreaterThan(before);
+  };
+  await expect.poll(playhead).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Minimize player (Escape)" }).click();
+  const miniBar = page.getByRole("region", { name: "Audio player" });
+  await expect(miniBar).toBeVisible();
 
   // The session check that fails first is the one the guard waits for once
   // the last check is a minute old.
@@ -364,6 +382,8 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
 
   await expect(page.getByRole("alert")).toHaveText("Couldn’t load Igloo.");
   await expect(page).toHaveURL(/\/tv-shows/);
+  await expect(miniBar).toBeVisible();
+  await expectMusicToPlayOn();
 
   await page.unroute("**/*");
   serverDown = false;
@@ -384,6 +404,8 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
   await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "TV Show Library" })).toBeVisible();
   await expect(page.getByText("Couldn’t load Igloo.")).toHaveCount(0);
+  await expect(miniBar).toBeVisible();
+  await expectMusicToPlayOn();
 });
 
 test("album details holds its layout at every breakpoint", async ({ page }) => {

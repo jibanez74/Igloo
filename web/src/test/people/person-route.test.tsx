@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { Route } from "@/routes/_auth/people/$id";
+import { Route } from "@/routes/_auth/_session/people/$id";
 import type { PersonData } from "@/types/people";
 import { jsonResponse, stubApi } from "../helpers/api";
 import { personProfile, personTitle } from "../helpers/people";

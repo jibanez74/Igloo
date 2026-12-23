@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { WatchRoomPage as WatchRoomPageContent } from "@/components/watch-room/WatchRoomPage";
-import { Route as WatchRoomRoute } from "@/routes/_auth/watch-rooms/$id";
+import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import {
   HLS_CAPACITY_RETRY_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MAX_ATTEMPTS,

@@ -1,32 +1,20 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
-import { redirect, Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
-import { authUserQueryOpts, signedInUser } from "@/lib/query-opts";
-import { ApiFailureError } from "@/lib/is-api-failure";
+import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
+import { authUserQueryOpts } from "@/lib/query-opts";
+import { requireSession } from "@/lib/require-session";
+import { isShellMounted, trackShellMounted } from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import AppLoadingScreen, { AppLoadError } from "@/components/app/AppLoadingScreen";
 
 export const Route = createFileRoute("/_auth")({
+  // Boot only. With the shell up a failure here would replace it, and the music
+  // player with it, so `_session` checks inside it.
   beforeLoad: async ({ context, location }) => {
-    const res = await signedInUser(context.queryClient);
-
-    if (!res.error) return;
-
-    if (res.status === 401) {
-      // Like a logout: the login page skips asking and forgets the session's
-      // cache.
-      throw redirect({
-        to: "/login",
-        search: { redirect: location.href },
-        state: (previous) => ({ ...previous, loggedOut: true }),
-      });
-    }
-
-    // No answer (offline, server down): a signed-in reader must not log in
-    // again.
-    throw new ApiFailureError(res);
+    if (!isShellMounted()) await requireSession(context.queryClient, location.href);
   },
   // Boot waits before the shell exists, so this route keeps the splash.
   pendingComponent: AppLoadingScreen,
@@ -45,6 +33,7 @@ function AuthLayout() {
 
 function AuthShell() {
   useSignOutOnSessionExpiry();
+  useEffect(trackShellMounted, []);
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({

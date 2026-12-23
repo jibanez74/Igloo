@@ -201,7 +201,7 @@ async function refreshMovieDetails(
     { queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey },
     { cancelRefetch: false },
   );
-  await router.invalidate({ filter: match => match.routeId === "/_auth/movies/$id/" });
+  await router.invalidate({ filter: match => match.routeId === "/_auth/_session/movies/$id/" });
 }
 
 function TmdbTab({ movieId, movie, onOpenChange }: {

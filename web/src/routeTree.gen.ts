@@ -12,30 +12,31 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as AuthIndexRouteImport } from './routes/_auth/index'
-import { Route as AuthSplatRouteImport } from './routes/_auth/$'
-import { Route as AuthSettingsRouteRouteImport } from './routes/_auth/settings/route'
-import { Route as AuthTrailerRouteImport } from './routes/_auth/trailer'
-import { Route as AuthMoviesIndexRouteImport } from './routes/_auth/movies/index'
-import { Route as AuthMusicIndexRouteImport } from './routes/_auth/music/index'
-import { Route as AuthPeopleIdRouteImport } from './routes/_auth/people/$id'
-import { Route as AuthSearchIndexRouteImport } from './routes/_auth/search/index'
-import { Route as AuthSettingsIndexRouteImport } from './routes/_auth/settings/index'
-import { Route as AuthSettingsAccountRouteImport } from './routes/_auth/settings/account'
-import { Route as AuthSettingsLibrariesRouteImport } from './routes/_auth/settings/libraries'
-import { Route as AuthSettingsPlaybackRouteImport } from './routes/_auth/settings/playback'
-import { Route as AuthSettingsUsersRouteImport } from './routes/_auth/settings/users'
-import { Route as AuthTvShowsIndexRouteImport } from './routes/_auth/tv-shows/index'
-import { Route as AuthWatchRoomsIdRouteImport } from './routes/_auth/watch-rooms/$id'
-import { Route as AuthMoviesIdIndexRouteImport } from './routes/_auth/movies/$id/index'
-import { Route as AuthMoviesIdPlayRouteImport } from './routes/_auth/movies/$id/play'
-import { Route as AuthMoviesInTheatersIdRouteImport } from './routes/_auth/movies/in-theaters.$id'
-import { Route as AuthMoviesPlaylistIdRouteImport } from './routes/_auth/movies/playlist.$id'
-import { Route as AuthMusicAlbumIdRouteImport } from './routes/_auth/music/album.$id'
-import { Route as AuthMusicMusicianIdRouteImport } from './routes/_auth/music/musician.$id'
-import { Route as AuthMusicPlaylistIdRouteImport } from './routes/_auth/music/playlist.$id'
-import { Route as AuthTvShowsIdIndexRouteImport } from './routes/_auth/tv-shows/$id/index'
-import { Route as AuthTvShowsIdEpisodesEpisodeIdPlayRouteImport } from './routes/_auth/tv-shows/$id/episodes/$episodeId/play'
+import { Route as AuthSessionRouteRouteImport } from './routes/_auth/_session/route'
+import { Route as AuthSessionIndexRouteImport } from './routes/_auth/_session/index'
+import { Route as AuthSessionSplatRouteImport } from './routes/_auth/_session/$'
+import { Route as AuthSessionSettingsRouteRouteImport } from './routes/_auth/_session/settings/route'
+import { Route as AuthSessionTrailerRouteImport } from './routes/_auth/_session/trailer'
+import { Route as AuthSessionMoviesIndexRouteImport } from './routes/_auth/_session/movies/index'
+import { Route as AuthSessionMusicIndexRouteImport } from './routes/_auth/_session/music/index'
+import { Route as AuthSessionPeopleIdRouteImport } from './routes/_auth/_session/people/$id'
+import { Route as AuthSessionSearchIndexRouteImport } from './routes/_auth/_session/search/index'
+import { Route as AuthSessionSettingsIndexRouteImport } from './routes/_auth/_session/settings/index'
+import { Route as AuthSessionSettingsAccountRouteImport } from './routes/_auth/_session/settings/account'
+import { Route as AuthSessionSettingsLibrariesRouteImport } from './routes/_auth/_session/settings/libraries'
+import { Route as AuthSessionSettingsPlaybackRouteImport } from './routes/_auth/_session/settings/playback'
+import { Route as AuthSessionSettingsUsersRouteImport } from './routes/_auth/_session/settings/users'
+import { Route as AuthSessionTvShowsIndexRouteImport } from './routes/_auth/_session/tv-shows/index'
+import { Route as AuthSessionWatchRoomsIdRouteImport } from './routes/_auth/_session/watch-rooms/$id'
+import { Route as AuthSessionMoviesIdIndexRouteImport } from './routes/_auth/_session/movies/$id/index'
+import { Route as AuthSessionMoviesIdPlayRouteImport } from './routes/_auth/_session/movies/$id/play'
+import { Route as AuthSessionMoviesInTheatersIdRouteImport } from './routes/_auth/_session/movies/in-theaters.$id'
+import { Route as AuthSessionMoviesPlaylistIdRouteImport } from './routes/_auth/_session/movies/playlist.$id'
+import { Route as AuthSessionMusicAlbumIdRouteImport } from './routes/_auth/_session/music/album.$id'
+import { Route as AuthSessionMusicMusicianIdRouteImport } from './routes/_auth/_session/music/musician.$id'
+import { Route as AuthSessionMusicPlaylistIdRouteImport } from './routes/_auth/_session/music/playlist.$id'
+import { Route as AuthSessionTvShowsIdIndexRouteImport } from './routes/_auth/_session/tv-shows/$id/index'
+import { Route as AuthSessionTvShowsIdEpisodesEpisodeIdPlayRouteImport } from './routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play'
 
 const AuthRouteRoute = AuthRouteRouteImport.update({
   id: '/_auth',
@@ -51,212 +52,229 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthIndexRoute = AuthIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthSessionRouteRoute = AuthSessionRouteRouteImport.update({
+  id: '/_session',
   getParentRoute: () => AuthRouteRoute,
 } as any)
-const AuthSplatRoute = AuthSplatRouteImport.update({
+const AuthSessionIndexRoute = AuthSessionIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthSessionRouteRoute,
+} as any)
+const AuthSessionSplatRoute = AuthSessionSplatRouteImport.update({
   id: '/$',
   path: '/$',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthSettingsRouteRoute = AuthSettingsRouteRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthTrailerRoute = AuthTrailerRouteImport.update({
+const AuthSessionSettingsRouteRoute =
+  AuthSessionSettingsRouteRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionTrailerRoute = AuthSessionTrailerRouteImport.update({
   id: '/trailer',
   path: '/trailer',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthMoviesIndexRoute = AuthMoviesIndexRouteImport.update({
+const AuthSessionMoviesIndexRoute = AuthSessionMoviesIndexRouteImport.update({
   id: '/movies/',
   path: '/movies/',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthMusicIndexRoute = AuthMusicIndexRouteImport.update({
+const AuthSessionMusicIndexRoute = AuthSessionMusicIndexRouteImport.update({
   id: '/music/',
   path: '/music/',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthPeopleIdRoute = AuthPeopleIdRouteImport.update({
+const AuthSessionPeopleIdRoute = AuthSessionPeopleIdRouteImport.update({
   id: '/people/$id',
   path: '/people/$id',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthSearchIndexRoute = AuthSearchIndexRouteImport.update({
+const AuthSessionSearchIndexRoute = AuthSessionSearchIndexRouteImport.update({
   id: '/search/',
   path: '/search/',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthSettingsIndexRoute = AuthSettingsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AuthSettingsRouteRoute,
-} as any)
-const AuthSettingsAccountRoute = AuthSettingsAccountRouteImport.update({
-  id: '/account',
-  path: '/account',
-  getParentRoute: () => AuthSettingsRouteRoute,
-} as any)
-const AuthSettingsLibrariesRoute = AuthSettingsLibrariesRouteImport.update({
-  id: '/libraries',
-  path: '/libraries',
-  getParentRoute: () => AuthSettingsRouteRoute,
-} as any)
-const AuthSettingsPlaybackRoute = AuthSettingsPlaybackRouteImport.update({
-  id: '/playback',
-  path: '/playback',
-  getParentRoute: () => AuthSettingsRouteRoute,
-} as any)
-const AuthSettingsUsersRoute = AuthSettingsUsersRouteImport.update({
-  id: '/users',
-  path: '/users',
-  getParentRoute: () => AuthSettingsRouteRoute,
-} as any)
-const AuthTvShowsIndexRoute = AuthTvShowsIndexRouteImport.update({
+const AuthSessionSettingsIndexRoute =
+  AuthSessionSettingsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthSessionSettingsRouteRoute,
+  } as any)
+const AuthSessionSettingsAccountRoute =
+  AuthSessionSettingsAccountRouteImport.update({
+    id: '/account',
+    path: '/account',
+    getParentRoute: () => AuthSessionSettingsRouteRoute,
+  } as any)
+const AuthSessionSettingsLibrariesRoute =
+  AuthSessionSettingsLibrariesRouteImport.update({
+    id: '/libraries',
+    path: '/libraries',
+    getParentRoute: () => AuthSessionSettingsRouteRoute,
+  } as any)
+const AuthSessionSettingsPlaybackRoute =
+  AuthSessionSettingsPlaybackRouteImport.update({
+    id: '/playback',
+    path: '/playback',
+    getParentRoute: () => AuthSessionSettingsRouteRoute,
+  } as any)
+const AuthSessionSettingsUsersRoute =
+  AuthSessionSettingsUsersRouteImport.update({
+    id: '/users',
+    path: '/users',
+    getParentRoute: () => AuthSessionSettingsRouteRoute,
+  } as any)
+const AuthSessionTvShowsIndexRoute = AuthSessionTvShowsIndexRouteImport.update({
   id: '/tv-shows/',
   path: '/tv-shows/',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthWatchRoomsIdRoute = AuthWatchRoomsIdRouteImport.update({
+const AuthSessionWatchRoomsIdRoute = AuthSessionWatchRoomsIdRouteImport.update({
   id: '/watch-rooms/$id',
   path: '/watch-rooms/$id',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthMoviesIdIndexRoute = AuthMoviesIdIndexRouteImport.update({
-  id: '/movies/$id/',
-  path: '/movies/$id/',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthMoviesIdPlayRoute = AuthMoviesIdPlayRouteImport.update({
+const AuthSessionMoviesIdIndexRoute =
+  AuthSessionMoviesIdIndexRouteImport.update({
+    id: '/movies/$id/',
+    path: '/movies/$id/',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionMoviesIdPlayRoute = AuthSessionMoviesIdPlayRouteImport.update({
   id: '/movies/$id/play',
   path: '/movies/$id/play',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthMoviesInTheatersIdRoute = AuthMoviesInTheatersIdRouteImport.update({
-  id: '/movies/in-theaters/$id',
-  path: '/movies/in-theaters/$id',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthMoviesPlaylistIdRoute = AuthMoviesPlaylistIdRouteImport.update({
-  id: '/movies/playlist/$id',
-  path: '/movies/playlist/$id',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthMusicAlbumIdRoute = AuthMusicAlbumIdRouteImport.update({
+const AuthSessionMoviesInTheatersIdRoute =
+  AuthSessionMoviesInTheatersIdRouteImport.update({
+    id: '/movies/in-theaters/$id',
+    path: '/movies/in-theaters/$id',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionMoviesPlaylistIdRoute =
+  AuthSessionMoviesPlaylistIdRouteImport.update({
+    id: '/movies/playlist/$id',
+    path: '/movies/playlist/$id',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionMusicAlbumIdRoute = AuthSessionMusicAlbumIdRouteImport.update({
   id: '/music/album/$id',
   path: '/music/album/$id',
-  getParentRoute: () => AuthRouteRoute,
+  getParentRoute: () => AuthSessionRouteRoute,
 } as any)
-const AuthMusicMusicianIdRoute = AuthMusicMusicianIdRouteImport.update({
-  id: '/music/musician/$id',
-  path: '/music/musician/$id',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthMusicPlaylistIdRoute = AuthMusicPlaylistIdRouteImport.update({
-  id: '/music/playlist/$id',
-  path: '/music/playlist/$id',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthTvShowsIdIndexRoute = AuthTvShowsIdIndexRouteImport.update({
-  id: '/tv-shows/$id/',
-  path: '/tv-shows/$id/',
-  getParentRoute: () => AuthRouteRoute,
-} as any)
-const AuthTvShowsIdEpisodesEpisodeIdPlayRoute =
-  AuthTvShowsIdEpisodesEpisodeIdPlayRouteImport.update({
+const AuthSessionMusicMusicianIdRoute =
+  AuthSessionMusicMusicianIdRouteImport.update({
+    id: '/music/musician/$id',
+    path: '/music/musician/$id',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionMusicPlaylistIdRoute =
+  AuthSessionMusicPlaylistIdRouteImport.update({
+    id: '/music/playlist/$id',
+    path: '/music/playlist/$id',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionTvShowsIdIndexRoute =
+  AuthSessionTvShowsIdIndexRouteImport.update({
+    id: '/tv-shows/$id/',
+    path: '/tv-shows/$id/',
+    getParentRoute: () => AuthSessionRouteRoute,
+  } as any)
+const AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute =
+  AuthSessionTvShowsIdEpisodesEpisodeIdPlayRouteImport.update({
     id: '/tv-shows/$id/episodes/$episodeId/play',
     path: '/tv-shows/$id/episodes/$episodeId/play',
-    getParentRoute: () => AuthRouteRoute,
+    getParentRoute: () => AuthSessionRouteRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AuthIndexRoute
+  '/': typeof AuthSessionIndexRoute
   '/gallery': typeof GalleryRoute
   '/login': typeof LoginRoute
-  '/settings': typeof AuthSettingsRouteRouteWithChildren
-  '/$': typeof AuthSplatRoute
-  '/trailer': typeof AuthTrailerRoute
-  '/people/$id': typeof AuthPeopleIdRoute
-  '/settings/account': typeof AuthSettingsAccountRoute
-  '/settings/libraries': typeof AuthSettingsLibrariesRoute
-  '/settings/playback': typeof AuthSettingsPlaybackRoute
-  '/settings/users': typeof AuthSettingsUsersRoute
-  '/watch-rooms/$id': typeof AuthWatchRoomsIdRoute
-  '/movies/': typeof AuthMoviesIndexRoute
-  '/music/': typeof AuthMusicIndexRoute
-  '/search/': typeof AuthSearchIndexRoute
-  '/settings/': typeof AuthSettingsIndexRoute
-  '/tv-shows/': typeof AuthTvShowsIndexRoute
-  '/movies/$id/play': typeof AuthMoviesIdPlayRoute
-  '/movies/in-theaters/$id': typeof AuthMoviesInTheatersIdRoute
-  '/movies/playlist/$id': typeof AuthMoviesPlaylistIdRoute
-  '/music/album/$id': typeof AuthMusicAlbumIdRoute
-  '/music/musician/$id': typeof AuthMusicMusicianIdRoute
-  '/music/playlist/$id': typeof AuthMusicPlaylistIdRoute
-  '/movies/$id/': typeof AuthMoviesIdIndexRoute
-  '/tv-shows/$id/': typeof AuthTvShowsIdIndexRoute
-  '/tv-shows/$id/episodes/$episodeId/play': typeof AuthTvShowsIdEpisodesEpisodeIdPlayRoute
+  '/settings': typeof AuthSessionSettingsRouteRouteWithChildren
+  '/$': typeof AuthSessionSplatRoute
+  '/trailer': typeof AuthSessionTrailerRoute
+  '/people/$id': typeof AuthSessionPeopleIdRoute
+  '/settings/account': typeof AuthSessionSettingsAccountRoute
+  '/settings/libraries': typeof AuthSessionSettingsLibrariesRoute
+  '/settings/playback': typeof AuthSessionSettingsPlaybackRoute
+  '/settings/users': typeof AuthSessionSettingsUsersRoute
+  '/watch-rooms/$id': typeof AuthSessionWatchRoomsIdRoute
+  '/movies/': typeof AuthSessionMoviesIndexRoute
+  '/music/': typeof AuthSessionMusicIndexRoute
+  '/search/': typeof AuthSessionSearchIndexRoute
+  '/settings/': typeof AuthSessionSettingsIndexRoute
+  '/tv-shows/': typeof AuthSessionTvShowsIndexRoute
+  '/movies/$id/play': typeof AuthSessionMoviesIdPlayRoute
+  '/movies/in-theaters/$id': typeof AuthSessionMoviesInTheatersIdRoute
+  '/movies/playlist/$id': typeof AuthSessionMoviesPlaylistIdRoute
+  '/music/album/$id': typeof AuthSessionMusicAlbumIdRoute
+  '/music/musician/$id': typeof AuthSessionMusicMusicianIdRoute
+  '/music/playlist/$id': typeof AuthSessionMusicPlaylistIdRoute
+  '/movies/$id/': typeof AuthSessionMoviesIdIndexRoute
+  '/tv-shows/$id/': typeof AuthSessionTvShowsIdIndexRoute
+  '/tv-shows/$id/episodes/$episodeId/play': typeof AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof AuthSessionIndexRoute
   '/gallery': typeof GalleryRoute
   '/login': typeof LoginRoute
-  '/$': typeof AuthSplatRoute
-  '/trailer': typeof AuthTrailerRoute
-  '/': typeof AuthIndexRoute
-  '/people/$id': typeof AuthPeopleIdRoute
-  '/settings/account': typeof AuthSettingsAccountRoute
-  '/settings/libraries': typeof AuthSettingsLibrariesRoute
-  '/settings/playback': typeof AuthSettingsPlaybackRoute
-  '/settings/users': typeof AuthSettingsUsersRoute
-  '/watch-rooms/$id': typeof AuthWatchRoomsIdRoute
-  '/movies': typeof AuthMoviesIndexRoute
-  '/music': typeof AuthMusicIndexRoute
-  '/search': typeof AuthSearchIndexRoute
-  '/settings': typeof AuthSettingsIndexRoute
-  '/tv-shows': typeof AuthTvShowsIndexRoute
-  '/movies/$id/play': typeof AuthMoviesIdPlayRoute
-  '/movies/in-theaters/$id': typeof AuthMoviesInTheatersIdRoute
-  '/movies/playlist/$id': typeof AuthMoviesPlaylistIdRoute
-  '/music/album/$id': typeof AuthMusicAlbumIdRoute
-  '/music/musician/$id': typeof AuthMusicMusicianIdRoute
-  '/music/playlist/$id': typeof AuthMusicPlaylistIdRoute
-  '/movies/$id': typeof AuthMoviesIdIndexRoute
-  '/tv-shows/$id': typeof AuthTvShowsIdIndexRoute
-  '/tv-shows/$id/episodes/$episodeId/play': typeof AuthTvShowsIdEpisodesEpisodeIdPlayRoute
+  '/$': typeof AuthSessionSplatRoute
+  '/trailer': typeof AuthSessionTrailerRoute
+  '/people/$id': typeof AuthSessionPeopleIdRoute
+  '/settings/account': typeof AuthSessionSettingsAccountRoute
+  '/settings/libraries': typeof AuthSessionSettingsLibrariesRoute
+  '/settings/playback': typeof AuthSessionSettingsPlaybackRoute
+  '/settings/users': typeof AuthSessionSettingsUsersRoute
+  '/watch-rooms/$id': typeof AuthSessionWatchRoomsIdRoute
+  '/movies': typeof AuthSessionMoviesIndexRoute
+  '/music': typeof AuthSessionMusicIndexRoute
+  '/search': typeof AuthSessionSearchIndexRoute
+  '/settings': typeof AuthSessionSettingsIndexRoute
+  '/tv-shows': typeof AuthSessionTvShowsIndexRoute
+  '/movies/$id/play': typeof AuthSessionMoviesIdPlayRoute
+  '/movies/in-theaters/$id': typeof AuthSessionMoviesInTheatersIdRoute
+  '/movies/playlist/$id': typeof AuthSessionMoviesPlaylistIdRoute
+  '/music/album/$id': typeof AuthSessionMusicAlbumIdRoute
+  '/music/musician/$id': typeof AuthSessionMusicMusicianIdRoute
+  '/music/playlist/$id': typeof AuthSessionMusicPlaylistIdRoute
+  '/movies/$id': typeof AuthSessionMoviesIdIndexRoute
+  '/tv-shows/$id': typeof AuthSessionTvShowsIdIndexRoute
+  '/tv-shows/$id/episodes/$episodeId/play': typeof AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_auth': typeof AuthRouteRouteWithChildren
   '/gallery': typeof GalleryRoute
   '/login': typeof LoginRoute
-  '/_auth/settings': typeof AuthSettingsRouteRouteWithChildren
-  '/_auth/$': typeof AuthSplatRoute
-  '/_auth/trailer': typeof AuthTrailerRoute
-  '/_auth/': typeof AuthIndexRoute
-  '/_auth/people/$id': typeof AuthPeopleIdRoute
-  '/_auth/settings/account': typeof AuthSettingsAccountRoute
-  '/_auth/settings/libraries': typeof AuthSettingsLibrariesRoute
-  '/_auth/settings/playback': typeof AuthSettingsPlaybackRoute
-  '/_auth/settings/users': typeof AuthSettingsUsersRoute
-  '/_auth/watch-rooms/$id': typeof AuthWatchRoomsIdRoute
-  '/_auth/movies/': typeof AuthMoviesIndexRoute
-  '/_auth/music/': typeof AuthMusicIndexRoute
-  '/_auth/search/': typeof AuthSearchIndexRoute
-  '/_auth/settings/': typeof AuthSettingsIndexRoute
-  '/_auth/tv-shows/': typeof AuthTvShowsIndexRoute
-  '/_auth/movies/$id/play': typeof AuthMoviesIdPlayRoute
-  '/_auth/movies/in-theaters/$id': typeof AuthMoviesInTheatersIdRoute
-  '/_auth/movies/playlist/$id': typeof AuthMoviesPlaylistIdRoute
-  '/_auth/music/album/$id': typeof AuthMusicAlbumIdRoute
-  '/_auth/music/musician/$id': typeof AuthMusicMusicianIdRoute
-  '/_auth/music/playlist/$id': typeof AuthMusicPlaylistIdRoute
-  '/_auth/movies/$id/': typeof AuthMoviesIdIndexRoute
-  '/_auth/tv-shows/$id/': typeof AuthTvShowsIdIndexRoute
-  '/_auth/tv-shows/$id/episodes/$episodeId/play': typeof AuthTvShowsIdEpisodesEpisodeIdPlayRoute
+  '/_auth/_session': typeof AuthSessionRouteRouteWithChildren
+  '/_auth/_session/settings': typeof AuthSessionSettingsRouteRouteWithChildren
+  '/_auth/_session/$': typeof AuthSessionSplatRoute
+  '/_auth/_session/trailer': typeof AuthSessionTrailerRoute
+  '/_auth/_session/': typeof AuthSessionIndexRoute
+  '/_auth/_session/people/$id': typeof AuthSessionPeopleIdRoute
+  '/_auth/_session/settings/account': typeof AuthSessionSettingsAccountRoute
+  '/_auth/_session/settings/libraries': typeof AuthSessionSettingsLibrariesRoute
+  '/_auth/_session/settings/playback': typeof AuthSessionSettingsPlaybackRoute
+  '/_auth/_session/settings/users': typeof AuthSessionSettingsUsersRoute
+  '/_auth/_session/watch-rooms/$id': typeof AuthSessionWatchRoomsIdRoute
+  '/_auth/_session/movies/': typeof AuthSessionMoviesIndexRoute
+  '/_auth/_session/music/': typeof AuthSessionMusicIndexRoute
+  '/_auth/_session/search/': typeof AuthSessionSearchIndexRoute
+  '/_auth/_session/settings/': typeof AuthSessionSettingsIndexRoute
+  '/_auth/_session/tv-shows/': typeof AuthSessionTvShowsIndexRoute
+  '/_auth/_session/movies/$id/play': typeof AuthSessionMoviesIdPlayRoute
+  '/_auth/_session/movies/in-theaters/$id': typeof AuthSessionMoviesInTheatersIdRoute
+  '/_auth/_session/movies/playlist/$id': typeof AuthSessionMoviesPlaylistIdRoute
+  '/_auth/_session/music/album/$id': typeof AuthSessionMusicAlbumIdRoute
+  '/_auth/_session/music/musician/$id': typeof AuthSessionMusicMusicianIdRoute
+  '/_auth/_session/music/playlist/$id': typeof AuthSessionMusicPlaylistIdRoute
+  '/_auth/_session/movies/$id/': typeof AuthSessionMoviesIdIndexRoute
+  '/_auth/_session/tv-shows/$id/': typeof AuthSessionTvShowsIdIndexRoute
+  '/_auth/_session/tv-shows/$id/episodes/$episodeId/play': typeof AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -289,11 +307,11 @@ export interface FileRouteTypes {
     | '/tv-shows/$id/episodes/$episodeId/play'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/'
     | '/gallery'
     | '/login'
     | '/$'
     | '/trailer'
-    | '/'
     | '/people/$id'
     | '/settings/account'
     | '/settings/libraries'
@@ -319,30 +337,31 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/gallery'
     | '/login'
-    | '/_auth/settings'
-    | '/_auth/$'
-    | '/_auth/trailer'
-    | '/_auth/'
-    | '/_auth/people/$id'
-    | '/_auth/settings/account'
-    | '/_auth/settings/libraries'
-    | '/_auth/settings/playback'
-    | '/_auth/settings/users'
-    | '/_auth/watch-rooms/$id'
-    | '/_auth/movies/'
-    | '/_auth/music/'
-    | '/_auth/search/'
-    | '/_auth/settings/'
-    | '/_auth/tv-shows/'
-    | '/_auth/movies/$id/play'
-    | '/_auth/movies/in-theaters/$id'
-    | '/_auth/movies/playlist/$id'
-    | '/_auth/music/album/$id'
-    | '/_auth/music/musician/$id'
-    | '/_auth/music/playlist/$id'
-    | '/_auth/movies/$id/'
-    | '/_auth/tv-shows/$id/'
-    | '/_auth/tv-shows/$id/episodes/$episodeId/play'
+    | '/_auth/_session'
+    | '/_auth/_session/settings'
+    | '/_auth/_session/$'
+    | '/_auth/_session/trailer'
+    | '/_auth/_session/'
+    | '/_auth/_session/people/$id'
+    | '/_auth/_session/settings/account'
+    | '/_auth/_session/settings/libraries'
+    | '/_auth/_session/settings/playback'
+    | '/_auth/_session/settings/users'
+    | '/_auth/_session/watch-rooms/$id'
+    | '/_auth/_session/movies/'
+    | '/_auth/_session/music/'
+    | '/_auth/_session/search/'
+    | '/_auth/_session/settings/'
+    | '/_auth/_session/tv-shows/'
+    | '/_auth/_session/movies/$id/play'
+    | '/_auth/_session/movies/in-theaters/$id'
+    | '/_auth/_session/movies/playlist/$id'
+    | '/_auth/_session/music/album/$id'
+    | '/_auth/_session/music/musician/$id'
+    | '/_auth/_session/music/playlist/$id'
+    | '/_auth/_session/movies/$id/'
+    | '/_auth/_session/tv-shows/$id/'
+    | '/_auth/_session/tv-shows/$id/episodes/$episodeId/play'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -374,239 +393,260 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_auth/': {
-      id: '/_auth/'
+    '/_auth/_session': {
+      id: '/_auth/_session'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthSessionRouteRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/_session/': {
+      id: '/_auth/_session/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof AuthIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/$': {
-      id: '/_auth/$'
+    '/_auth/_session/$': {
+      id: '/_auth/_session/$'
       path: '/$'
       fullPath: '/$'
-      preLoaderRoute: typeof AuthSplatRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionSplatRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/settings': {
-      id: '/_auth/settings'
+    '/_auth/_session/settings': {
+      id: '/_auth/_session/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof AuthSettingsRouteRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsRouteRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/trailer': {
-      id: '/_auth/trailer'
+    '/_auth/_session/trailer': {
+      id: '/_auth/_session/trailer'
       path: '/trailer'
       fullPath: '/trailer'
-      preLoaderRoute: typeof AuthTrailerRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionTrailerRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/movies/': {
-      id: '/_auth/movies/'
+    '/_auth/_session/movies/': {
+      id: '/_auth/_session/movies/'
       path: '/movies'
       fullPath: '/movies/'
-      preLoaderRoute: typeof AuthMoviesIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMoviesIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/music/': {
-      id: '/_auth/music/'
+    '/_auth/_session/music/': {
+      id: '/_auth/_session/music/'
       path: '/music'
       fullPath: '/music/'
-      preLoaderRoute: typeof AuthMusicIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMusicIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/people/$id': {
-      id: '/_auth/people/$id'
+    '/_auth/_session/people/$id': {
+      id: '/_auth/_session/people/$id'
       path: '/people/$id'
       fullPath: '/people/$id'
-      preLoaderRoute: typeof AuthPeopleIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionPeopleIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/search/': {
-      id: '/_auth/search/'
+    '/_auth/_session/search/': {
+      id: '/_auth/_session/search/'
       path: '/search'
       fullPath: '/search/'
-      preLoaderRoute: typeof AuthSearchIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionSearchIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/settings/': {
-      id: '/_auth/settings/'
+    '/_auth/_session/settings/': {
+      id: '/_auth/_session/settings/'
       path: '/'
       fullPath: '/settings/'
-      preLoaderRoute: typeof AuthSettingsIndexRouteImport
-      parentRoute: typeof AuthSettingsRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsIndexRouteImport
+      parentRoute: typeof AuthSessionSettingsRouteRoute
     }
-    '/_auth/settings/account': {
-      id: '/_auth/settings/account'
+    '/_auth/_session/settings/account': {
+      id: '/_auth/_session/settings/account'
       path: '/account'
       fullPath: '/settings/account'
-      preLoaderRoute: typeof AuthSettingsAccountRouteImport
-      parentRoute: typeof AuthSettingsRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsAccountRouteImport
+      parentRoute: typeof AuthSessionSettingsRouteRoute
     }
-    '/_auth/settings/libraries': {
-      id: '/_auth/settings/libraries'
+    '/_auth/_session/settings/libraries': {
+      id: '/_auth/_session/settings/libraries'
       path: '/libraries'
       fullPath: '/settings/libraries'
-      preLoaderRoute: typeof AuthSettingsLibrariesRouteImport
-      parentRoute: typeof AuthSettingsRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsLibrariesRouteImport
+      parentRoute: typeof AuthSessionSettingsRouteRoute
     }
-    '/_auth/settings/playback': {
-      id: '/_auth/settings/playback'
+    '/_auth/_session/settings/playback': {
+      id: '/_auth/_session/settings/playback'
       path: '/playback'
       fullPath: '/settings/playback'
-      preLoaderRoute: typeof AuthSettingsPlaybackRouteImport
-      parentRoute: typeof AuthSettingsRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsPlaybackRouteImport
+      parentRoute: typeof AuthSessionSettingsRouteRoute
     }
-    '/_auth/settings/users': {
-      id: '/_auth/settings/users'
+    '/_auth/_session/settings/users': {
+      id: '/_auth/_session/settings/users'
       path: '/users'
       fullPath: '/settings/users'
-      preLoaderRoute: typeof AuthSettingsUsersRouteImport
-      parentRoute: typeof AuthSettingsRouteRoute
+      preLoaderRoute: typeof AuthSessionSettingsUsersRouteImport
+      parentRoute: typeof AuthSessionSettingsRouteRoute
     }
-    '/_auth/tv-shows/': {
-      id: '/_auth/tv-shows/'
+    '/_auth/_session/tv-shows/': {
+      id: '/_auth/_session/tv-shows/'
       path: '/tv-shows'
       fullPath: '/tv-shows/'
-      preLoaderRoute: typeof AuthTvShowsIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionTvShowsIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/watch-rooms/$id': {
-      id: '/_auth/watch-rooms/$id'
+    '/_auth/_session/watch-rooms/$id': {
+      id: '/_auth/_session/watch-rooms/$id'
       path: '/watch-rooms/$id'
       fullPath: '/watch-rooms/$id'
-      preLoaderRoute: typeof AuthWatchRoomsIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionWatchRoomsIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/movies/$id/': {
-      id: '/_auth/movies/$id/'
+    '/_auth/_session/movies/$id/': {
+      id: '/_auth/_session/movies/$id/'
       path: '/movies/$id'
       fullPath: '/movies/$id/'
-      preLoaderRoute: typeof AuthMoviesIdIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMoviesIdIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/movies/$id/play': {
-      id: '/_auth/movies/$id/play'
+    '/_auth/_session/movies/$id/play': {
+      id: '/_auth/_session/movies/$id/play'
       path: '/movies/$id/play'
       fullPath: '/movies/$id/play'
-      preLoaderRoute: typeof AuthMoviesIdPlayRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMoviesIdPlayRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/movies/in-theaters/$id': {
-      id: '/_auth/movies/in-theaters/$id'
+    '/_auth/_session/movies/in-theaters/$id': {
+      id: '/_auth/_session/movies/in-theaters/$id'
       path: '/movies/in-theaters/$id'
       fullPath: '/movies/in-theaters/$id'
-      preLoaderRoute: typeof AuthMoviesInTheatersIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMoviesInTheatersIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/movies/playlist/$id': {
-      id: '/_auth/movies/playlist/$id'
+    '/_auth/_session/movies/playlist/$id': {
+      id: '/_auth/_session/movies/playlist/$id'
       path: '/movies/playlist/$id'
       fullPath: '/movies/playlist/$id'
-      preLoaderRoute: typeof AuthMoviesPlaylistIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMoviesPlaylistIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/music/album/$id': {
-      id: '/_auth/music/album/$id'
+    '/_auth/_session/music/album/$id': {
+      id: '/_auth/_session/music/album/$id'
       path: '/music/album/$id'
       fullPath: '/music/album/$id'
-      preLoaderRoute: typeof AuthMusicAlbumIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMusicAlbumIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/music/musician/$id': {
-      id: '/_auth/music/musician/$id'
+    '/_auth/_session/music/musician/$id': {
+      id: '/_auth/_session/music/musician/$id'
       path: '/music/musician/$id'
       fullPath: '/music/musician/$id'
-      preLoaderRoute: typeof AuthMusicMusicianIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMusicMusicianIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/music/playlist/$id': {
-      id: '/_auth/music/playlist/$id'
+    '/_auth/_session/music/playlist/$id': {
+      id: '/_auth/_session/music/playlist/$id'
       path: '/music/playlist/$id'
       fullPath: '/music/playlist/$id'
-      preLoaderRoute: typeof AuthMusicPlaylistIdRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionMusicPlaylistIdRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/tv-shows/$id/': {
-      id: '/_auth/tv-shows/$id/'
+    '/_auth/_session/tv-shows/$id/': {
+      id: '/_auth/_session/tv-shows/$id/'
       path: '/tv-shows/$id'
       fullPath: '/tv-shows/$id/'
-      preLoaderRoute: typeof AuthTvShowsIdIndexRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionTvShowsIdIndexRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
-    '/_auth/tv-shows/$id/episodes/$episodeId/play': {
-      id: '/_auth/tv-shows/$id/episodes/$episodeId/play'
+    '/_auth/_session/tv-shows/$id/episodes/$episodeId/play': {
+      id: '/_auth/_session/tv-shows/$id/episodes/$episodeId/play'
       path: '/tv-shows/$id/episodes/$episodeId/play'
       fullPath: '/tv-shows/$id/episodes/$episodeId/play'
-      preLoaderRoute: typeof AuthTvShowsIdEpisodesEpisodeIdPlayRouteImport
-      parentRoute: typeof AuthRouteRoute
+      preLoaderRoute: typeof AuthSessionTvShowsIdEpisodesEpisodeIdPlayRouteImport
+      parentRoute: typeof AuthSessionRouteRoute
     }
   }
 }
 
-interface AuthSettingsRouteRouteChildren {
-  AuthSettingsAccountRoute: typeof AuthSettingsAccountRoute
-  AuthSettingsLibrariesRoute: typeof AuthSettingsLibrariesRoute
-  AuthSettingsPlaybackRoute: typeof AuthSettingsPlaybackRoute
-  AuthSettingsUsersRoute: typeof AuthSettingsUsersRoute
-  AuthSettingsIndexRoute: typeof AuthSettingsIndexRoute
+interface AuthSessionSettingsRouteRouteChildren {
+  AuthSessionSettingsAccountRoute: typeof AuthSessionSettingsAccountRoute
+  AuthSessionSettingsLibrariesRoute: typeof AuthSessionSettingsLibrariesRoute
+  AuthSessionSettingsPlaybackRoute: typeof AuthSessionSettingsPlaybackRoute
+  AuthSessionSettingsUsersRoute: typeof AuthSessionSettingsUsersRoute
+  AuthSessionSettingsIndexRoute: typeof AuthSessionSettingsIndexRoute
 }
 
-const AuthSettingsRouteRouteChildren: AuthSettingsRouteRouteChildren = {
-  AuthSettingsAccountRoute: AuthSettingsAccountRoute,
-  AuthSettingsLibrariesRoute: AuthSettingsLibrariesRoute,
-  AuthSettingsPlaybackRoute: AuthSettingsPlaybackRoute,
-  AuthSettingsUsersRoute: AuthSettingsUsersRoute,
-  AuthSettingsIndexRoute: AuthSettingsIndexRoute,
+const AuthSessionSettingsRouteRouteChildren: AuthSessionSettingsRouteRouteChildren =
+  {
+    AuthSessionSettingsAccountRoute: AuthSessionSettingsAccountRoute,
+    AuthSessionSettingsLibrariesRoute: AuthSessionSettingsLibrariesRoute,
+    AuthSessionSettingsPlaybackRoute: AuthSessionSettingsPlaybackRoute,
+    AuthSessionSettingsUsersRoute: AuthSessionSettingsUsersRoute,
+    AuthSessionSettingsIndexRoute: AuthSessionSettingsIndexRoute,
+  }
+
+const AuthSessionSettingsRouteRouteWithChildren =
+  AuthSessionSettingsRouteRoute._addFileChildren(
+    AuthSessionSettingsRouteRouteChildren,
+  )
+
+interface AuthSessionRouteRouteChildren {
+  AuthSessionSettingsRouteRoute: typeof AuthSessionSettingsRouteRouteWithChildren
+  AuthSessionSplatRoute: typeof AuthSessionSplatRoute
+  AuthSessionTrailerRoute: typeof AuthSessionTrailerRoute
+  AuthSessionIndexRoute: typeof AuthSessionIndexRoute
+  AuthSessionPeopleIdRoute: typeof AuthSessionPeopleIdRoute
+  AuthSessionWatchRoomsIdRoute: typeof AuthSessionWatchRoomsIdRoute
+  AuthSessionMoviesIndexRoute: typeof AuthSessionMoviesIndexRoute
+  AuthSessionMusicIndexRoute: typeof AuthSessionMusicIndexRoute
+  AuthSessionSearchIndexRoute: typeof AuthSessionSearchIndexRoute
+  AuthSessionTvShowsIndexRoute: typeof AuthSessionTvShowsIndexRoute
+  AuthSessionMoviesIdPlayRoute: typeof AuthSessionMoviesIdPlayRoute
+  AuthSessionMoviesInTheatersIdRoute: typeof AuthSessionMoviesInTheatersIdRoute
+  AuthSessionMoviesPlaylistIdRoute: typeof AuthSessionMoviesPlaylistIdRoute
+  AuthSessionMusicAlbumIdRoute: typeof AuthSessionMusicAlbumIdRoute
+  AuthSessionMusicMusicianIdRoute: typeof AuthSessionMusicMusicianIdRoute
+  AuthSessionMusicPlaylistIdRoute: typeof AuthSessionMusicPlaylistIdRoute
+  AuthSessionMoviesIdIndexRoute: typeof AuthSessionMoviesIdIndexRoute
+  AuthSessionTvShowsIdIndexRoute: typeof AuthSessionTvShowsIdIndexRoute
+  AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute: typeof AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute
 }
 
-const AuthSettingsRouteRouteWithChildren =
-  AuthSettingsRouteRoute._addFileChildren(AuthSettingsRouteRouteChildren)
+const AuthSessionRouteRouteChildren: AuthSessionRouteRouteChildren = {
+  AuthSessionSettingsRouteRoute: AuthSessionSettingsRouteRouteWithChildren,
+  AuthSessionSplatRoute: AuthSessionSplatRoute,
+  AuthSessionTrailerRoute: AuthSessionTrailerRoute,
+  AuthSessionIndexRoute: AuthSessionIndexRoute,
+  AuthSessionPeopleIdRoute: AuthSessionPeopleIdRoute,
+  AuthSessionWatchRoomsIdRoute: AuthSessionWatchRoomsIdRoute,
+  AuthSessionMoviesIndexRoute: AuthSessionMoviesIndexRoute,
+  AuthSessionMusicIndexRoute: AuthSessionMusicIndexRoute,
+  AuthSessionSearchIndexRoute: AuthSessionSearchIndexRoute,
+  AuthSessionTvShowsIndexRoute: AuthSessionTvShowsIndexRoute,
+  AuthSessionMoviesIdPlayRoute: AuthSessionMoviesIdPlayRoute,
+  AuthSessionMoviesInTheatersIdRoute: AuthSessionMoviesInTheatersIdRoute,
+  AuthSessionMoviesPlaylistIdRoute: AuthSessionMoviesPlaylistIdRoute,
+  AuthSessionMusicAlbumIdRoute: AuthSessionMusicAlbumIdRoute,
+  AuthSessionMusicMusicianIdRoute: AuthSessionMusicMusicianIdRoute,
+  AuthSessionMusicPlaylistIdRoute: AuthSessionMusicPlaylistIdRoute,
+  AuthSessionMoviesIdIndexRoute: AuthSessionMoviesIdIndexRoute,
+  AuthSessionTvShowsIdIndexRoute: AuthSessionTvShowsIdIndexRoute,
+  AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute:
+    AuthSessionTvShowsIdEpisodesEpisodeIdPlayRoute,
+}
+
+const AuthSessionRouteRouteWithChildren =
+  AuthSessionRouteRoute._addFileChildren(AuthSessionRouteRouteChildren)
 
 interface AuthRouteRouteChildren {
-  AuthSettingsRouteRoute: typeof AuthSettingsRouteRouteWithChildren
-  AuthSplatRoute: typeof AuthSplatRoute
-  AuthTrailerRoute: typeof AuthTrailerRoute
-  AuthIndexRoute: typeof AuthIndexRoute
-  AuthPeopleIdRoute: typeof AuthPeopleIdRoute
-  AuthWatchRoomsIdRoute: typeof AuthWatchRoomsIdRoute
-  AuthMoviesIndexRoute: typeof AuthMoviesIndexRoute
-  AuthMusicIndexRoute: typeof AuthMusicIndexRoute
-  AuthSearchIndexRoute: typeof AuthSearchIndexRoute
-  AuthTvShowsIndexRoute: typeof AuthTvShowsIndexRoute
-  AuthMoviesIdPlayRoute: typeof AuthMoviesIdPlayRoute
-  AuthMoviesInTheatersIdRoute: typeof AuthMoviesInTheatersIdRoute
-  AuthMoviesPlaylistIdRoute: typeof AuthMoviesPlaylistIdRoute
-  AuthMusicAlbumIdRoute: typeof AuthMusicAlbumIdRoute
-  AuthMusicMusicianIdRoute: typeof AuthMusicMusicianIdRoute
-  AuthMusicPlaylistIdRoute: typeof AuthMusicPlaylistIdRoute
-  AuthMoviesIdIndexRoute: typeof AuthMoviesIdIndexRoute
-  AuthTvShowsIdIndexRoute: typeof AuthTvShowsIdIndexRoute
-  AuthTvShowsIdEpisodesEpisodeIdPlayRoute: typeof AuthTvShowsIdEpisodesEpisodeIdPlayRoute
+  AuthSessionRouteRoute: typeof AuthSessionRouteRouteWithChildren
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
-  AuthSettingsRouteRoute: AuthSettingsRouteRouteWithChildren,
-  AuthSplatRoute: AuthSplatRoute,
-  AuthTrailerRoute: AuthTrailerRoute,
-  AuthIndexRoute: AuthIndexRoute,
-  AuthPeopleIdRoute: AuthPeopleIdRoute,
-  AuthWatchRoomsIdRoute: AuthWatchRoomsIdRoute,
-  AuthMoviesIndexRoute: AuthMoviesIndexRoute,
-  AuthMusicIndexRoute: AuthMusicIndexRoute,
-  AuthSearchIndexRoute: AuthSearchIndexRoute,
-  AuthTvShowsIndexRoute: AuthTvShowsIndexRoute,
-  AuthMoviesIdPlayRoute: AuthMoviesIdPlayRoute,
-  AuthMoviesInTheatersIdRoute: AuthMoviesInTheatersIdRoute,
-  AuthMoviesPlaylistIdRoute: AuthMoviesPlaylistIdRoute,
-  AuthMusicAlbumIdRoute: AuthMusicAlbumIdRoute,
-  AuthMusicMusicianIdRoute: AuthMusicMusicianIdRoute,
-  AuthMusicPlaylistIdRoute: AuthMusicPlaylistIdRoute,
-  AuthMoviesIdIndexRoute: AuthMoviesIdIndexRoute,
-  AuthTvShowsIdIndexRoute: AuthTvShowsIdIndexRoute,
-  AuthTvShowsIdEpisodesEpisodeIdPlayRoute:
-    AuthTvShowsIdEpisodesEpisodeIdPlayRoute,
+  AuthSessionRouteRoute: AuthSessionRouteRouteWithChildren,
 }
 
 const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(

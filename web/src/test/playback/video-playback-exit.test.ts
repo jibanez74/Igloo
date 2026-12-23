@@ -278,7 +278,7 @@ describe("playback exit synchronization", () => {
 
   it("only bypasses synchronization within the same playback pathname", () => {
     const current = {
-      routeId: "/_auth/movies/$id/play",
+      routeId: "/_auth/_session/movies/$id/play",
       pathname: "/movies/7/play",
     };
 
@@ -291,7 +291,7 @@ describe("playback exit synchronization", () => {
     ).toBe(false);
     expect(
       staysOnCurrentPlayback(current, {
-        routeId: "/_auth/",
+        routeId: "/_auth/_session/",
         pathname: "/",
       }),
     ).toBe(false);
@@ -299,7 +299,7 @@ describe("playback exit synchronization", () => {
     // Two episodes of one show share a route id; only the pathname tells
     // them apart, and moving between them must save the first one's progress.
     const episode = {
-      routeId: "/_auth/tv-shows/$id/episodes/$episodeId/play",
+      routeId: "/_auth/_session/tv-shows/$id/episodes/$episodeId/play",
       pathname: "/tv-shows/401/episodes/70101/play",
     };
     expect(staysOnCurrentPlayback(episode, episode)).toBe(true);

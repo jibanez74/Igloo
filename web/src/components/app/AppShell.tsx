@@ -16,7 +16,12 @@ function handleSkipToContent() {
 export default function AppShell({ children }: PropsWithChildren) {
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
   const immersive = useMatches({
-    select: matches => matches.some(match => match.staticData.immersive === true),
+    select: matches => {
+      const page = matches.findIndex(match => match.staticData.immersive === true);
+      // Behind a failed session check, or its retry, the error card shows
+      // instead of it.
+      return page !== -1 && matches.slice(0, page).every(match => match.status === "success");
+    },
   });
 
   if (immersive) {
