@@ -567,7 +567,7 @@ describe("music playlist route", () => {
     // Two tracks a page, out of a list `beforePage` can edit just before a page
     // is read. Later pages wait for release(), or the list's own loader would
     // read them all before Play is pressed.
-    function mockEditedPlaylist(beforePage: (offset: number, edit: Edit) => Response | void) {
+    function mockEditedPlaylist(beforePage: (offset: number, edit: Edit) => Promise<Response> | void) {
       let ids = TITLES.map((_, index) => index + 1);
       let revision = 0;
       let release = () => {};
