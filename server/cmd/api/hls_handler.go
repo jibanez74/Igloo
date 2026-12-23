@@ -115,9 +115,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 
 	query := r.URL.Query()
 	playOffsetSec := 0
-	playOffsetRaw := query.Get(hlsPlayOffsetQueryParam)
-	if playOffsetRaw != "" {
-		offset, err := strconv.Atoi(playOffsetRaw)
+	if query.Has(hlsPlayOffsetQueryParam) {
+		offset, err := strconv.Atoi(query.Get(hlsPlayOffsetQueryParam))
 		if err != nil || offset < 0 {
 			helpers.ErrorJSON(w, errors.New("invalid play_offset"), http.StatusBadRequest)
 			return
@@ -300,6 +299,9 @@ func awaitPlayPosition(
 
 	for {
 		// First, since a live playlist would be reloaded after its FFmpeg is gone.
+		if session.stopped() {
+			return "", errHLSSessionNotFound
+		}
 		exited, _ := session.exitStatus()
 		if exited {
 			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)

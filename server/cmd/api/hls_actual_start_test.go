@@ -700,6 +700,19 @@ func (p *playPositionTest) fetch(ctx context.Context, query string) *httptest.Re
 	return recorder
 }
 
+// Requests the asset at the URL the manifest gives it.
+func (p *playPositionTest) fetchAsset(manifest *httptest.ResponseRecorder, name string) *httptest.ResponseRecorder {
+	recorder := httptest.NewRecorder()
+	for line := range strings.Lines(manifest.Body.String()) {
+		if strings.Contains(line, name) {
+			p.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, strings.TrimSpace(line), nil))
+			return recorder
+		}
+	}
+	recorder.WriteHeader(http.StatusNotFound)
+	return recorder
+}
+
 func (p *playPositionTest) sessionKey() string {
 	return HLSSessionKey(hlsRequestParams{Media: movieRef(p.movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 1790}, 42)
 }
@@ -743,6 +756,7 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 		must.Status(t, recorder, http.StatusOK)
 		must.Eq(t, "segments", publishedSegments(recorder), 5)
 		must.Eq(t, "actual start", recorder.Header().Get(hlsActualStartHeader), "1770.000")
+		must.Status(t, p.fetchAsset(recorder, "segment_0.m4s"), http.StatusOK)
 	}
 	if waited := time.Since(published); waited > hlsLivePlaylistWait/2 {
 		t.Fatalf("answered %v after the position was reached", waited)
@@ -752,7 +766,9 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 	leave()
 	must.Eq(t, "written for a client that left", p.fetch(left, "&keepalive=1").Body.String(), "")
 
-	must.Status(t, p.fetch(t.Context(), "&play_offset=-1"), http.StatusBadRequest)
+	for _, invalid := range []string{"-1", ""} {
+		must.Status(t, p.fetch(t.Context(), "&play_offset="+invalid), http.StatusBadRequest)
+	}
 }
 
 // The landing says how much output the position takes, however late it is known.
@@ -890,7 +906,7 @@ func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 		{"when the request is gone", canceled, &HLSSession{StartedAt: started}, early, "", context.Canceled},
 		{"when FFmpeg has finished", t.Context(), &HLSSession{StartedAt: started, Exited: true, FinalPlaylist: reached}, early, rewritePlaylistURLs(reached, "/", "?a"), nil},
 		{"when FFmpeg failed with enough output", t.Context(), &HLSSession{StartedAt: started, Exited: true, ExitErr: errors.New("exit status 1")}, reached, "", errHLSSessionFailed},
-		{"when the session was stopped", t.Context(), &HLSSession{StartedAt: started, Exited: true, ExpectedStop: true}, early, "", errHLSSessionNotFound},
+		{"when the session was stopped and its FFmpeg still runs", t.Context(), &HLSSession{StartedAt: started, ExpectedStop: true}, early, "", errHLSSessionNotFound},
 		{"when the playlist reaches it already", t.Context(), &HLSSession{StartedAt: started}, reached, reached, nil},
 		{"when the session is past its start", t.Context(), &HLSSession{StartedAt: started.Add(-hlsLivePlaylistWait)}, early, early, nil},
 	}
