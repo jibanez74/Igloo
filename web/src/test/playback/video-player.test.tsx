@@ -2421,6 +2421,23 @@ describe("VideoPlayer held seek and its stream window", () => {
     expect(decisions).toHaveLength(1);
   });
 
+  it("keeps a far seek whose event comes as the next window commits", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    playerRef.current?.leaveWindow();
+    setPlayhead(video, 3010, true);
+
+    rerender({
+      src: `${sessionSrc}&change=1`,
+      // Not fireEvent: its own act, nested in the render's, warns.
+      duringCommit: () => {
+        video.dispatchEvent(new Event("seeking"));
+        setPlayhead(video, 0);
+      },
+    });
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+  });
+
   it("drops an element seek whose timer fires as the next window commits", async () => {
     const { decisions, rerender, video } = await renderHarness();
     setPlayhead(video, 3010, true);

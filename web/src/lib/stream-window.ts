@@ -225,6 +225,8 @@ export function createStreamWindowController() {
     // First: the switched-to render, which declares no copy, can commit while
     // the failed player still reports.
     if (hevcFallbackAttempted) return true;
+    // A source about to be replaced for its lost session says nothing of the mode.
+    if (sourceLost && inputs?.viewer?.changingWindow()) return false;
     const mode = inputs?.viewer?.hevcCopyFallbackMode;
     if (!mode) return false;
     hevcFallbackAttempted = true;

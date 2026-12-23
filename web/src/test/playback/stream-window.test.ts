@@ -846,6 +846,31 @@ describe("stream window HEVC copy fallback", () => {
     ]);
   });
 
+  it("switches the mode of a source that fails while a seek leaves it", () => {
+    const { controller, decisions } = openWindow({ ...hevcCopyViewer, changingWindow: () => true });
+
+    controller.decodeFailure();
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+  });
+
+  it("keeps the mode when a lost source fails on its way out", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({ ...hevcCopyViewer, changingWindow: () => leaving });
+    controller.sessionLost(42);
+    leaving = true;
+
+    controller.nativeError(MEDIA_ERR_DECODE);
+    controller.playerError("decode");
+
+    expect(decisions).toEqual([
+      { kind: "reload", atSec: 42 },
+      { kind: "give-up", cause: "player", message: "decode" },
+    ]);
+  });
+
   it("re-arms when the stream window changes", () => {
     const { controller, decisions, move } = openWindow(hevcCopyViewer);
 

@@ -407,6 +407,8 @@ export default function VideoPlayer({
 
   const elementSeeking = (video: HTMLVideoElement) => {
     const run = seekRunRef.current;
+    // The target a source change kept, whose event has only now come.
+    if (run?.held && run.targetSec === titleTime(video.currentTime)) return;
     if (run && isDisownedSeek(video)) {
       // Where WebKit left it: the stream's end grows past it while it seeks.
       run.staleSeekSec = video.currentTime;

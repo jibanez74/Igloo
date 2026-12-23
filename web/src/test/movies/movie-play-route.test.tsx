@@ -1638,7 +1638,10 @@ describe("movie play route HEVC copy", () => {
     expect(windowStarts(fetchMock)).toEqual(["890", "890", "0"]);
   });
 
-  it("opens a recovery's window though the old stream fails meanwhile", async () => {
+  it.each([
+    ["is aborted", 1], // MEDIA_ERR_ABORTED
+    ["no longer decodes", MEDIA_ERR_DECODE],
+  ])("opens a recovery's window in its mode though the old stream %s meanwhile", async (_name, code) => {
     const { fetchMock, router, video } = await openCopy();
     const open = holdNavigations(router);
     stubVideo(video, "readyState", () => 4);
@@ -1646,11 +1649,12 @@ describe("movie play route HEVC copy", () => {
     fireMediaError(video, 2); // MEDIA_ERR_NETWORK
     await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
 
-    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+    fireMediaError(video, code);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => open());
 
     await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "950"]));
+    expect(searchOf(router).mode).toBe("remux");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
