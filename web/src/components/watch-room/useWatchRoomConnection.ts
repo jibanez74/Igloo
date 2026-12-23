@@ -251,13 +251,18 @@ export function useWatchRoomConnection({
     }
   });
 
+  // A queued state says whether this viewer's Play is newer than its pause.
+  const playWaits = () => {
+    const pending = pendingPlaybackRef.current;
+    return pending ? pending.overtakenByPlay === true : videoRef.current?.paused === false;
+  };
+
   const followRoom = useEffectEvent(
     async (playback: WatchRoomPlaybackStateType, echo = false) => {
       // The echo of this viewer's seek repeats a pause that a Play still
       // waiting has overtaken; a pause that is new came from another member.
       const overtakenByPlay =
-        echo && roomPlaybackRef.current?.state.paused === true &&
-        videoRef.current?.paused === false;
+        echo && roomPlaybackRef.current?.state.paused === true && playWaits();
       const snapshot = { state: playback, receivedAt: Date.now() };
       pendingPlaybackRef.current = { ...snapshot, overtakenByPlay };
       roomPlaybackRef.current = snapshot;
@@ -579,7 +584,7 @@ export function useWatchRoomConnection({
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     pendingPlaybackRef.current =
       video && (owesPlay || sourceReady(video) < needed)
-        ? { ...pressed, overtakenByPlay: !video.paused }
+        ? { ...pressed, overtakenByPlay: playWaits() }
         : null;
   };
 

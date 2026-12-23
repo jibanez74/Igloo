@@ -1722,14 +1722,16 @@ describe("WatchRoomPageContent", () => {
     act(() => mockVideoController.setReadyState(4));
     expect(mockVideoController.readyState).toBe(1);
 
+    const caughtUpSec = mockVideoController.currentTime;
     fireEvent.click(
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
-    clock.mockRestore();
     reload.mockImplementation(() => {});
     loadMedia();
 
     await waitFor(() => expect(mockVideoController.paused).toBe(false));
+    expect(mockVideoController.currentTime).toBe(caughtUpSec + MOVIE_SEEK_STEP_SEC);
+    clock.mockRestore();
   });
 
   it("steps from a queued seek until the source has taken it", async () => {
@@ -2024,6 +2026,31 @@ describe("WatchRoomPageContent", () => {
       type: "play",
       position_sec: target,
     });
+  });
+
+  it("lets a seek keep another member's Pause that is newer than a waiting Play", async () => {
+    await openHlsRoom(true);
+    emptyMedia();
+    stubPlay(() => {
+      mockVideoController.paused = false;
+      return new Promise<void>(() => {});
+    });
+    fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
+
+    const socket = FakeWebSocket.instances[0];
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 30)));
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 30)));
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    const target = 30 + MOVIE_SEEK_STEP_SEC;
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
+    expect(mockVideoController.paused).toBe(true);
+    expect(sent(socket).map(({ type }) => type)).not.toContain("play");
   });
 
   // The `emptied` event is queued: a Play pressed after the reset runs first.
