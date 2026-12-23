@@ -1,12 +1,5 @@
 import BrandMark from "@/components/app/BrandMark";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
@@ -108,8 +101,7 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
     void router.invalidate();
   };
 
-  // A layout effect: a slow retry hides the card instead of unmounting it.
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (retryHeldFocus && document.activeElement === document.body) retryRef.current?.focus();
   }, []);
 
