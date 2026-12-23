@@ -23,9 +23,18 @@ export type StreamWindowDecision =
     }
   /** Request the stream again; at `atSec` when its session was lost there. */
   | { kind: "reload"; atSec: number | null }
-  /** Open a window at `atSec`: the seek left what this session can serve. */
-  | { kind: "rebase"; atSec: number }
-  | { kind: "give-up"; cause: "player" | "session-lost" | "capacity"; message: string };
+  /**
+   * Open a window at `atSec`: the seek left what this session can serve. A lost
+   * session needs a new stream even where the window already starts.
+   */
+  | { kind: "rebase"; atSec: number; sessionLost: boolean }
+  /** `atSec` is a seek that came with it, for the next try. */
+  | {
+      kind: "give-up";
+      cause: "player" | "session-lost" | "capacity";
+      message: string;
+      atSec?: number;
+    };
 
 /** A viewer's own stream; a watch room's stream has none of this. */
 export type ViewerStreamInputs = {
@@ -35,6 +44,14 @@ export type ViewerStreamInputs = {
   directAvailable: boolean;
   /** Set only for a stream that declared an HEVC copy. */
   hevcCopyFallbackMode: StreamModeId | undefined;
+  /** The next window was asked for, and the old one still reports. */
+  changingWindow: () => boolean;
+  /** Whether a seek to `atSec` stays with the source that plays now. */
+  keepsWindow: (atSec: number) => boolean;
+  /** A seek the player has yet to serve or, in a changing window, to report. */
+  pendingSeekSec: () => number | null;
+  /** Where the viewer is, or is seeking to. */
+  positionSec: () => number;
 };
 
 /** The committed render's facts; `enterWindow` moves the window itself. */
@@ -82,7 +99,15 @@ export function createStreamWindowController() {
   // manifest requests).
   let recoveryAttempts = 0;
   let lastRecoveryAt = 0;
+  let lastRecoveryWasRebase = false;
   let recoveryTimer: number | null = null;
+  // Until the next source is entered: one reports its loss once, and a newer
+  // seek can come back to it.
+  let sourceLost = false;
+  let lossCounted = false;
+  // The whole second, as the URL has it, where the next source for a lost one
+  // opens. The player still reports the seek this was taken from.
+  let recoveringAtSec: number | null = null;
 
   const setView = (next: Partial<StreamWindowView>) => {
     const merged = { ...view, ...next };
@@ -102,6 +127,9 @@ export function createStreamWindowController() {
 
   const switchedAway = () => switchedFromKey !== null;
 
+  // The next source answers what this one still reports, but for a newer seek.
+  const replacingLostSource = () => sourceLost && !!inputs?.viewer?.changingWindow();
+
   const cancelCapacityRetry = () => {
     if (capacityTimer === null) return;
     window.clearTimeout(capacityTimer);
@@ -114,18 +142,42 @@ export function createStreamWindowController() {
     recoveryTimer = null;
   };
 
+  const countRecovery = (rebase: boolean) => {
+    lossCounted = true;
+    recoveryAttempts += 1;
+    lastRecoveryAt = Date.now();
+    lastRecoveryWasRebase = rebase;
+    // The recovery asks for the stream again itself.
+    cancelCapacityRetry();
+  };
+
+  const renewBudget = () => {
+    if (Date.now() - lastRecoveryAt >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+  };
+
+  const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
+
+  const forgetLoss = () => {
+    cancelRecoveryRetry();
+    sourceLost = false;
+    lossCounted = false;
+    recoveringAtSec = null;
+  };
+
   const resetRecovery = () => {
     recoveryAttempts = 0;
     lastRecoveryAt = 0;
-    cancelRecoveryRetry();
+    forgetLoss();
   };
 
   const sync = (next: StreamWindowInputs) => {
     inputs = next;
   };
 
-  /** The player for `windowKey` is now the live one. */
+  /** The player for `windowKey` is now the live one, on a source of its own. */
   const enterWindow = (windowKey: string) => {
+    // The old source's keepalive can report the loss after a rebase.
+    forgetLoss();
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -178,6 +230,7 @@ export function createStreamWindowController() {
     // First: the switched-to render, which declares no copy, can commit while
     // the failed player still reports.
     if (hevcFallbackAttempted) return true;
+    if (replacingLostSource()) return false;
     const mode = inputs?.viewer?.hevcCopyFallbackMode;
     if (!mode) return false;
     hevcFallbackAttempted = true;
@@ -206,39 +259,52 @@ export function createStreamWindowController() {
     tryDirectPlayFallback("stall");
   };
 
+  const giveUpRecovery = (atSec?: number) => {
+    decide({
+      kind: "give-up",
+      cause: "session-lost",
+      atSec,
+      message:
+        "Playback session could not be recovered. Try reloading the page or choosing another quality.",
+    });
+  };
+
   const recover = (atSec: number) => {
-    recoveryAttempts += 1;
-    lastRecoveryAt = Date.now();
+    // Here, since a device that slept can fire a waiting retry's timer late.
+    renewBudget();
+    if (budgetSpent()) {
+      giveUpRecovery();
+      return;
+    }
+    countRecovery(false);
+    recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
   };
 
   const sessionLost = (atSec: number) => {
     if (switchedAway()) return;
-    if (recoveryTimer !== null) return;
-
+    sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
-    if (recoveryAttempts > 0 && sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) {
-      recoveryAttempts = 0;
-    }
-
-    if (recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS) {
-      decide({
-        kind: "give-up",
-        cause: "session-lost",
-        message:
-          "Playback session could not be recovered. Try reloading the page or choosing another quality.",
-      });
+    const viewer = inputs?.viewer;
+    if (viewer?.changingWindow()) {
+      // The next source answers the loss, but not a seek newer than itself.
+      const seekSec = viewer.pendingSeekSec();
+      if (seekSec !== null) seekOutsideSession(seekSec);
       return;
     }
+    if (recoveryTimer !== null) return;
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
-    // and dropping it left the player stalled.
+    // and dropping it left the player stalled. Giving up waits only behind a
+    // rebase: the report can be the old source's, which entering the next drops.
     const waitMs = recoveryAttempts > 0 ? HLS_SESSION_LOST_MIN_INTERVAL_MS - sinceLastAttemptMs : 0;
-    if (waitMs > 0) {
+    if (waitMs > 0 && (!budgetSpent() || lastRecoveryWasRebase)) {
+      cancelCapacityRetry();
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = null;
-        recover(atSec);
+        // The viewer can have moved on during the wait.
+        recover(inputs?.viewer?.positionSec() ?? atSec);
       }, waitMs);
       return;
     }
@@ -247,7 +313,8 @@ export function createStreamWindowController() {
   };
 
   const capacityBusy = (retryAfterSec: number) => {
-    if (capacityTimer !== null) return;
+    // A waiting recovery asks for the stream itself, where the viewer is.
+    if (capacityTimer !== null || recoveryTimer !== null || replacingLostSource()) return;
 
     if (capacityAttempts >= HLS_CAPACITY_RETRY_MAX_ATTEMPTS) {
       setView({ waitingForCapacity: false });
@@ -259,10 +326,10 @@ export function createStreamWindowController() {
       return;
     }
 
-    capacityAttempts += 1;
     setView({ waitingForCapacity: true });
     capacityTimer = window.setTimeout(() => {
       capacityTimer = null;
+      capacityAttempts += 1;
       decide({ kind: "reload", atSec: null });
     }, retryAfterSec * 1000);
   };
@@ -275,7 +342,21 @@ export function createStreamWindowController() {
   /** A settled seek the player's HLS session cannot serve. */
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
-    decide({ kind: "rebase", atSec });
+    const startSec = Math.floor(atSec);
+    if (startSec === recoveringAtSec) return;
+    recoveringAtSec = sourceLost ? startSec : null;
+    const sessionLost =
+      recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
+    cancelRecoveryRetry();
+    if (sessionLost && !lossCounted) {
+      renewBudget();
+      if (budgetSpent()) {
+        giveUpRecovery(atSec);
+        return;
+      }
+      countRecovery(true);
+    }
+    decide({ kind: "rebase", atSec, sessionLost });
   };
 
   const subscribe = (listener: () => void) => {

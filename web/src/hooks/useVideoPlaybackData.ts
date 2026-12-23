@@ -134,15 +134,17 @@ export function useVideoPlaybackData({
     transcodeModes.length > 0
       ? getDefaultPlaybackSettings(transcodeModes, userPlaybackPrefs).mode
       : undefined;
-  const streamUrl = buildStreamUrl(
-    media,
-    resolvedMode,
-    streamAudioTrack,
-    playbackStartSec,
-    streamReloadKey,
-    playbackSessionId,
-    hlsVideoCodecs,
-  );
+  const streamUrlAt = (startSec: number) =>
+    buildStreamUrl(
+      media,
+      resolvedMode,
+      streamAudioTrack,
+      startSec,
+      streamReloadKey,
+      playbackSessionId,
+      hlsVideoCodecs,
+    );
+  const streamUrl = streamUrlAt(playbackStartSec);
   const modeLabel = playbackModeLabel(resolvedMode, techLoaded ? audioStreams : undefined);
   const modeUnavailable = availableModes !== null && availableModes.length === 0;
   const directPlayAvailable = availableModes?.some((m) => m.id === "direct") ?? false;
@@ -223,6 +225,7 @@ export function useVideoPlaybackData({
     requestedHlsStartSec,
     actualHlsStartSec,
     streamUrl,
+    streamUrlAt,
     subtitleInfo,
     playbackTiming,
     mediaDurationSec,

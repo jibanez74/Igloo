@@ -33,6 +33,9 @@ function viewer(overrides: Partial<Viewer> = {}): Viewer {
     media: { kind: "movie", id: 7 },
     playbackSessionId: SESSION_ID,
     videoRef: { current: document.createElement("video") },
+    changingWindow: () => false,
+    keepsWindow: () => true,
+    pendingSeekSec: () => null,
     positionSec: () => 900,
     resolvedMode: "720p_3mbps",
     techLoaded: true,
@@ -200,6 +203,22 @@ describe("useStreamWindow view", () => {
     expect(decisions).toEqual([]);
   });
 
+  // A rebase to the window's own start changes the stream's URL alone.
+  it("drops the old source's late loss report once the same window reloads", async () => {
+    const { result, rerender, decisions, initialProps } = renderStreamWindow();
+    act(() => {
+      result.current.sessionLost(900);
+      result.current.sessionLost(900);
+      result.current.seekOutsideSession(600);
+      result.current.sessionLost(900);
+    });
+
+    rerender({ ...initialProps, streamUrl: `${HLS_URL}&reload=2` });
+    await advance(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 600, sessionLost: true });
+  });
+
   it("counts every recovery attempt", () => {
     const { result, decisions } = renderStreamWindow();
 
@@ -289,7 +308,7 @@ describe("useStreamWindow window change", () => {
     act(() => {
       result.current.seekOutsideSession(4000);
     });
-    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 4000 });
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 4000, sessionLost: false });
   });
 });
 

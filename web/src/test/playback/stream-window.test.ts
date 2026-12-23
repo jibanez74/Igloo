@@ -26,6 +26,10 @@ const hlsViewer: ViewerStreamInputs = {
   techLoaded: true,
   directAvailable: true,
   hevcCopyFallbackMode: undefined,
+  changingWindow: () => false,
+  keepsWindow: () => true,
+  pendingSeekSec: () => null,
+  positionSec: () => 42,
 };
 
 const directViewer: ViewerStreamInputs = {
@@ -98,14 +102,157 @@ describe("stream window session recovery", () => {
 
     controller.sessionLost(42);
     vi.advanceTimersByTime(500);
-    controller.sessionLost(50);
-    controller.sessionLost(51);
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(reloads(decisions)).toHaveLength(2);
+  });
+
+  it("reloads where the viewer is once a waiting retry comes due", () => {
+    let positionSec = 42;
+    const { controller, decisions } = openWindow({ ...hlsViewer, positionSec: () => positionSec });
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    positionSec = 60;
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
     expect(decisions).toEqual([
       { kind: "reload", atSec: 42 },
-      { kind: "reload", atSec: 50 },
+      { kind: "reload", atSec: 60 },
     ]);
+  });
+
+  it("drops a waiting retry once a seek opens another window", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(4_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions).toEqual([
+      { kind: "reload", atSec: 42 },
+      { kind: "rebase", atSec: 4_000, sessionLost: true },
+    ]);
+  });
+
+  it("counts a rebase that replaces a lost session as its retry", () => {
+    const { controller, decisions, move } = openWindow({ ...hlsViewer, keepsWindow: () => false });
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      const target = 4_000 * attempt;
+      controller.sessionLost(42);
+      controller.seekOutsideSession(target);
+      move({ windowKey: `movie:1:720p:0:session:${target}` });
+    }
+    controller.sessionLost(4_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("tries again when the wait to give up outlasts the incident", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
+    }
+    controller.sessionLost(42);
+    vi.setSystemTime(Date.now() + HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "reload" });
+  });
+
+  it("lets the last attempt's window play when the old one reports late", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
+    }
+    controller.sessionLost(42);
+    move({ windowKey: "movie:1:720p:0:session:4000" });
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "rebase" });
+  });
+
+  it.each([
+    ["a player page", hlsViewer],
+    ["a watch room", null],
+  ])("gives up at once when the last reload fails in %s", (_name, viewer) => {
+    const { controller, decisions } = openWindow(viewer);
+
+    controller.sessionLost(42);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    }
+    controller.sessionLost(42);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("opens no more windows for a seek once the budget is spent", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
+    }
+    controller.sessionLost(4_000);
+    controller.seekOutsideSession(8_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+    expect(decisions.filter(({ kind }) => kind !== "give-up")).toHaveLength(
+      HLS_SESSION_LOST_MAX_ATTEMPTS,
+    );
+  });
+
+  it("spaces the next retry from a rebase that replaced a lost session", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS - 500);
+    controller.seekOutsideSession(4_000);
+    move({ windowKey: "movie:1:720p:0:session:4000" });
+    controller.sessionLost(4_000);
+
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS - 1);
+    expect(reloads(decisions)).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(reloads(decisions)).toHaveLength(2);
+  });
+
+  it("drops the old window's late loss report once another window is entered", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.sessionLost(42);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(4_000);
+    controller.sessionLost(42);
+    move({ windowKey: "movie:1:720p:0:session:4000" });
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(reloads(decisions)).toHaveLength(1);
   });
 
   it("schedules the next spaced retry after a spaced one has run", () => {
@@ -117,8 +264,7 @@ describe("stream window session recovery", () => {
     controller.sessionLost(30);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
-    expect(decisions.map((decision) => "atSec" in decision && decision.atSec))
-      .toEqual([10, 20, 30]);
+    expect(reloads(decisions).map(({ atSec }) => atSec)).toEqual([10, 42, 42]);
   });
 
   // The budget used to reset on every stream-window change, and a recovery
@@ -324,6 +470,77 @@ describe("stream window capacity retry", () => {
     controller.manifestLoaded();
     expect(listener).toHaveBeenCalledOnce();
   });
+
+  it("ignores a busy server's answer to a lost source on its way out", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({ ...hlsViewer, changingWindow: () => leaving });
+    for (let attempt = 0; attempt < HLS_CAPACITY_RETRY_MAX_ATTEMPTS; attempt += 1) {
+      controller.capacityBusy(1);
+      vi.advanceTimersByTime(1000);
+    }
+    controller.manifestLoaded();
+    decisions.length = 0;
+    controller.sessionLost(42);
+    leaving = true;
+
+    controller.capacityBusy(1);
+    vi.advanceTimersByTime(1000);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
+  it.each(["before", "after"])(
+    "leaves the stream and the last retry to a waiting recovery when the limit is reported %s the loss",
+    (order) => {
+      const { controller, decisions } = openWindow({ ...hlsViewer, positionSec: () => 910 });
+      for (let i = 1; i < HLS_CAPACITY_RETRY_MAX_ATTEMPTS; i++) {
+        controller.capacityBusy(1);
+        vi.advanceTimersByTime(1_000);
+      }
+      controller.sessionLost(900);
+      controller.enterWindow(HLS_WINDOW);
+      decisions.length = 0;
+
+      if (order === "before") controller.capacityBusy(1);
+      controller.sessionLost(906);
+      if (order === "after") controller.capacityBusy(1);
+      vi.advanceTimersByTime(60_000);
+      expect(decisions).toEqual([{ kind: "reload", atSec: 910 }]);
+
+      controller.enterWindow(HLS_WINDOW);
+      controller.capacityBusy(1);
+      vi.advanceTimersByTime(1_000);
+      expect(decisions.at(-1)).toEqual({ kind: "reload", atSec: null });
+    },
+  );
+
+  it("drops a waiting retry when a seek comes back to the window whose session was lost", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+      keepsWindow: () => true,
+    });
+    controller.capacityBusy(5);
+    leaving = true;
+    controller.sessionLost(42);
+
+    controller.seekOutsideSession(600);
+    vi.advanceTimersByTime(5_000);
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 600, sessionLost: true }]);
+  });
+
+  it("drops a waiting retry when the session's recovery reloads", () => {
+    const { controller, decisions } = openWindow();
+    controller.capacityBusy(5);
+
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(5000);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+  });
 });
 
 describe("stream window dispose", () => {
@@ -348,7 +565,142 @@ describe("stream window seeks outside the session", () => {
 
     controller.seekOutsideSession(4000);
 
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+  });
+
+  // A source reports its loss once, and the newer seek can keep that source.
+  it("carries a loss reported while an earlier seek was leaving", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+    });
+
+    controller.seekOutsideSession(4000);
+    leaving = true;
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    controller.enterWindow("next");
+    controller.seekOutsideSession(5000);
+
+    expect(decisions).toEqual([
+      { kind: "rebase", atSec: 4000, sessionLost: false },
+      { kind: "rebase", atSec: 900, sessionLost: true },
+      { kind: "rebase", atSec: 5000, sessionLost: false },
+    ]);
+  });
+
+  // The next window is on its way, and the old source still reports.
+  it("answers its loss once, and at once for a seek newer than the change", () => {
+    let leaving = false;
+    let pendingSeekSec: number | null = null;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+      pendingSeekSec: () => pendingSeekSec,
+      keepsWindow: () => false,
+    });
+    const reportRepeatedly = () => {
+      for (let report = 0; report <= HLS_SESSION_LOST_MAX_ATTEMPTS; report++) {
+        controller.sessionLost(42);
+      }
+    };
+
+    controller.sessionLost(800.9);
+    leaving = true;
+    // The browser clamped the seek, within the second the URL names.
+    pendingSeekSec = 800.8;
+    reportRepeatedly();
+    expect(decisions).toEqual([{ kind: "reload", atSec: 800.9 }]);
+
+    pendingSeekSec = 750;
+    reportRepeatedly();
+    expect(decisions.slice(1)).toEqual([{ kind: "rebase", atSec: 750, sessionLost: false }]);
+  });
+
+  it("opens another window without spending the recoveries of the lost one", () => {
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => true,
+      keepsWindow: () => false,
+    });
+    controller.sessionLost(42);
+
+    const targets = Array.from({ length: HLS_SESSION_LOST_MAX_ATTEMPTS + 2 }, (_, i) => 4000 + i);
+    for (const target of targets) controller.seekOutsideSession(target);
+
+    expect(decisions).toEqual(
+      targets.map((atSec) => ({ kind: "rebase", atSec, sessionLost: false })),
+    );
+  });
+
+  it("gives up at the seek when the lost window's recoveries are spent", () => {
+    vi.useFakeTimers();
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+    });
+    const spendRecoveries = () => {
+      leaving = false;
+      for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+        controller.sessionLost(42);
+        controller.enterWindow(HLS_WINDOW);
+        vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+      }
+      leaving = true;
+    };
+    spendRecoveries();
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost", atSec: 900 });
+
+    // A loss long after them is a new incident.
+    controller.enterWindow(HLS_WINDOW);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 900, sessionLost: true });
+
+    // So is one whose seek comes that late.
+    controller.resetRecovery();
+    spendRecoveries();
+    controller.sessionLost(42);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    controller.seekOutsideSession(950);
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 950, sessionLost: true });
+  });
+
+  it("counts a loss once, however many seeks its recovery is replaced by", () => {
+    const { controller, decisions } = openWindow();
+    controller.sessionLost(42);
+
+    for (let seek = 0; seek <= HLS_SESSION_LOST_MAX_ATTEMPTS; seek++) {
+      controller.seekOutsideSession(900 + seek);
+    }
+
+    expect(decisions.slice(1).map((decision) => decision.kind)).toEqual(
+      Array(HLS_SESSION_LOST_MAX_ATTEMPTS + 1).fill("rebase"),
+    );
+    expect(decisions.at(-1)).toMatchObject({ sessionLost: true });
+  });
+
+  it("forgets a loss it gave up on when the viewer tries again", () => {
+    vi.useFakeTimers();
+    const { controller, decisions } = openWindow();
+    for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+      controller.sessionLost(42);
+      controller.enterWindow(HLS_WINDOW);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    }
+    controller.sessionLost(42);
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up" });
+
+    // The same window can open again under the same URL.
+    controller.resetRecovery();
+    controller.seekOutsideSession(900);
+
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 900, sessionLost: false });
   });
 
   it("leaves a watch room's stream where the room put it", () => {
@@ -562,6 +914,31 @@ describe("stream window HEVC copy fallback", () => {
 
     expect(decisions).toEqual([
       { kind: "give-up", cause: "player", message: "network" },
+    ]);
+  });
+
+  it("switches the mode of a source that fails while a seek leaves it", () => {
+    const { controller, decisions } = openWindow({ ...hevcCopyViewer, changingWindow: () => true });
+
+    controller.decodeFailure();
+
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+    ]);
+  });
+
+  it("keeps the mode when a lost source fails on its way out", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({ ...hevcCopyViewer, changingWindow: () => leaving });
+    controller.sessionLost(42);
+    leaving = true;
+
+    controller.nativeError(MEDIA_ERR_DECODE);
+    controller.playerError("decode");
+
+    expect(decisions).toEqual([
+      { kind: "reload", atSec: 42 },
+      { kind: "give-up", cause: "player", message: "decode" },
     ]);
   });
 

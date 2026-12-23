@@ -43,6 +43,15 @@ export type VideoPlayerHandle = {
    * the element stays put and `onSeekOutsideSession` follows.
    */
   seek: (sec: number) => void;
+  /** Where a seek still under way ends; null without one. */
+  seekTargetSec: () => number | null;
+  /**
+   * The same, for a seek `onSeekOutsideSession` has not been told of, one that
+   * landed since `leaveWindow` included.
+   */
+  unreportedSeekSec: () => number | null;
+  /** The page opens another window, for a position newer than the seeks so far. */
+  leaveWindow: () => void;
 };
 
 /**
@@ -278,6 +287,12 @@ export default function VideoPlayer({
   // viewer's latest seek wins whichever source it came from.
   const seekRunRef = useRef<SeekRun | null>(null);
   const seekRunTimerRef = useRef<number | null>(null);
+  // The element time of the seek that was pending when a run was last reported.
+  const reportedSeekSecRef = useRef<number | null>(null);
+  const seekLandedRef = useRef(false);
+  // The seek under way when the page left the window: the next source answers
+  // it, and none made since.
+  const answeredSeekSecRef = useRef<number | null | undefined>(undefined);
   // The timer reads current values.
   const seekReportRef = useRef({ onSeekOutsideSession, startSec });
   useEffect(() => {
@@ -325,14 +340,43 @@ export default function VideoPlayer({
       currentVideoTimeSec: fromSec,
     });
 
+  // Where the viewer's own seek takes the element, from the write on: its event
+  // comes a task later, and makes it the run.
+  const elementSeekSec = () => {
+    const video = videoRef.current;
+    return video?.seeking && !isDisownedSeek(video) ? titleTime(video.currentTime) : null;
+  };
+
   const reportSeekRun = () => {
     clearTimeoutRef(seekRunTimerRef);
     const run = seekRunRef.current;
-    seekRunRef.current = null;
     if (!run) return;
-    // A held target was judged when it was chosen.
+    // The element's `seeking` for a newer write has yet to come.
+    const elementSec = elementSeekSec();
+    if (elementSec !== null && (run.held || elementSec !== run.targetSec)) {
+      startSeekRun({ targetSec: elementSec, held: false });
+      return;
+    }
+    // A held target was judged when it was chosen. A run inside the session is
+    // kept until the element gets there: a media recovery can empty it first.
     if (!run.held && !outsideSession(run.targetSec, restingSec())) return;
+    const video = videoRef.current;
+    reportedSeekSecRef.current = video?.seeking ? video.currentTime : null;
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
+    // After the report, which can end in giving up at this target.
+    seekRunRef.current = null;
+  };
+
+  const dropSeekRun = () => {
+    clearTimeoutRef(seekRunTimerRef);
+    seekRunRef.current = null;
+  };
+
+  /** The element is where its seek took it. `timeupdate` says so before `seeked`. */
+  const landSeekRun = () => {
+    reportedSeekSecRef.current = null;
+    if (seekRunRef.current) seekLandedRef.current = true;
+    dropSeekRun();
   };
 
   const startSeekRun = (run: SeekRun) => {
@@ -352,15 +396,29 @@ export default function VideoPlayer({
     if (run?.held && pending) run.staleSeekSec = video.currentTime;
   };
 
-  const elementSeeking = (video: HTMLVideoElement) => {
-    const { currentTime, seekable } = video;
-    const staleSec = seekRunRef.current?.held ? seekRunRef.current.staleSeekSec : undefined;
+  const isDisownedSeek = ({ currentTime, seekable }: HTMLVideoElement) => {
+    const run = seekRunRef.current;
+    if (!run?.held || run.staleSeekSec === undefined) return false;
     // WebKit reads the time as written until it clamps it, just before the
     // event, to the end of a stream still growing.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    if (staleSec !== undefined && currentTime === Math.min(staleSec, seekableEnd)) return;
-    startSeekRun({ targetSec: titleTime(currentTime), held: false });
+    return [run.staleSeekSec, Math.min(run.staleSeekSec, seekableEnd)].includes(currentTime);
   };
+
+  const elementSeeking = (video: HTMLVideoElement) => {
+    const run = seekRunRef.current;
+    // The target a source change kept, whose event has only now come.
+    if (run?.held && run.targetSec === titleTime(video.currentTime)) return;
+    if (run && isDisownedSeek(video)) {
+      // Where WebKit left it: the stream's end grows past it while it seeks.
+      run.staleSeekSec = video.currentTime;
+      return;
+    }
+    startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
+  };
+
+  // An element emptied since reads 0, with `seeking` false.
+  const seekTargetSec = () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null;
 
   useImperativeHandle(ref, () => ({
     seek: (sec: number) => {
@@ -374,11 +432,18 @@ export default function VideoPlayer({
         disownPendingSeek(video);
         return;
       }
-      if (seekRunRef.current?.held) {
-        clearTimeoutRef(seekRunTimerRef);
-        seekRunRef.current = null;
-      }
+      dropSeekRun();
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
+    },
+    seekTargetSec,
+    unreportedSeekSec: () => {
+      const reported = videoRef.current?.currentTime === reportedSeekSecRef.current;
+      const seekSec = (reported ? null : elementSeekSec()) ?? seekRunRef.current?.targetSec;
+      return seekSec ?? (seekLandedRef.current ? restingSec() : null);
+    },
+    leaveWindow: () => {
+      seekLandedRef.current = false;
+      answeredSeekSecRef.current = seekTargetSec();
     },
   }));
 
@@ -386,14 +451,25 @@ export default function VideoPlayer({
     if (seekRunRef.current?.held) reportSeekRun();
   });
 
-  // The new source answers an element seek. At commit: a timer firing before
-  // the passive effects would reach the next window's inputs.
-  useLayoutEffect(() => {
-    return () => {
-      clearTimeoutRef(seekRunTimerRef);
-      if (!seekRunRef.current?.held) seekRunRef.current = null;
-    };
-  }, [src]);
+  // The new source answers an element seek, one still without its event too,
+  // but for a far one made since the page left the window.
+  const dropAnsweredSeek = useEffectEvent(() => {
+    const targetSec = seekTargetSec();
+    const answeredSec = answeredSeekSecRef.current;
+    clearTimeoutRef(seekRunTimerRef);
+    reportedSeekSecRef.current = null;
+    answeredSeekSecRef.current = undefined;
+    seekLandedRef.current = false;
+    if (seekRunRef.current?.held && elementSeekSec() === null) return;
+    const newer =
+      targetSec !== null && answeredSec !== undefined && targetSec !== answeredSec &&
+      outsideSession(targetSec, restingSec());
+    seekRunRef.current = newer ? { targetSec, held: true } : null;
+  });
+
+  // At commit: a timer firing before the passive effects would reach the next
+  // window's inputs.
+  useLayoutEffect(() => dropAnsweredSeek, [src]);
 
   // A held target is still the viewer's latest choice, so a reload reports it
   // at once rather than drop it; a mode switch ignores it, since this runs
@@ -404,9 +480,7 @@ export default function VideoPlayer({
     reportHeldSeek();
     return () => {
       clearBufferingIndicator();
-      if (seekRunRef.current?.held) return;
-      clearTimeoutRef(seekRunTimerRef);
-      seekRunRef.current = null;
+      if (!seekRunRef.current?.held) dropSeekRun();
     };
   }, [src]);
 
@@ -979,6 +1053,7 @@ export default function VideoPlayer({
               if (!video.seeking) run.staleSeekSec = undefined;
               return;
             }
+            if (!video.seeking) landSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
@@ -988,6 +1063,8 @@ export default function VideoPlayer({
             }
             // The old session's time must not move a held target back.
             if (seekRunRef.current?.held) return;
+            // An emptied element can also play again without repeating the seek.
+            if (!video.seeking && video.currentTime > 0) landSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), video.currentTime > 0);
           }}
           onDurationChange={

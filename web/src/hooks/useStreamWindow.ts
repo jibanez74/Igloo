@@ -19,8 +19,6 @@ type ViewerStream = Omit<ViewerStreamInputs, "isHls"> & {
   media: PlaybackMediaRef;
   playbackSessionId: string;
   videoRef: RefObject<HTMLVideoElement | null>;
-  /** Where the viewer is, for a session the keepalive finds lost. */
-  positionSec: () => number;
 };
 
 type StreamWindowOptions = {
@@ -61,10 +59,10 @@ export function useStreamWindow({
 
   // Passive, so the window changes in the flush that tears the old player
   // down: until then its reports, a settling seek among them, are still the
-  // failed stream's.
+  // failed stream's. A reload changes the URL alone.
   useEffect(() => {
     controller.enterWindow(windowKey);
-  }, [controller, windowKey]);
+  }, [controller, windowKey, streamUrl]);
 
   useEffect(() => {
     return () => {

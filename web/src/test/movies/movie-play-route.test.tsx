@@ -13,6 +13,9 @@ import {
   AUTH_USER_KEY,
   HLS_ACTUAL_START_HEADER,
   HLS_EFFECTIVE_PROFILE_HEADER,
+  HLS_KEEPALIVE_QUERY_PARAM,
+  HLS_SESSION_KEEPALIVE_INTERVAL_MS,
+  HLS_SESSION_LOST_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
@@ -228,6 +231,10 @@ type MovieApiOptions = {
   remuxProfile?: string;
   /** The X-Igloo-Actual-Start the remux manifest answers with. */
   remuxActualStart?: number;
+  /** The remux session is gone when the first keepalive asks for it. */
+  remuxSessionLost?: boolean;
+  /** The same for the 1080p session. */
+  transcodeSessionLost?: boolean;
   /** Answers `GET /api/auth/user` in place of the standard test user. */
   authUser?: () => unknown;
   /** Tolerates requests no route answers, for a test that leaves the player. */
@@ -269,22 +276,26 @@ function mockMovieApi(options: MovieApiOptions = {}) {
           updated_at: null,
         },
     // Native HLS preflights the manifest before handing it to the element.
-    [`GET /api/movies/${MOVIE_ID}/hls/remux/playlist.m3u8`]: () =>
-      new Response("#EXTM3U\n", {
-        headers: {
-          "Content-Type": "application/vnd.apple.mpegurl",
-          ...(options.remuxProfile
-            ? { [HLS_EFFECTIVE_PROFILE_HEADER]: options.remuxProfile }
-            : {}),
-          ...(options.remuxActualStart === undefined
-            ? {}
-            : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
-        },
-      }),
-    [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: () =>
-      new Response("#EXTM3U\n", {
-        headers: { "Content-Type": "application/vnd.apple.mpegurl" },
-      }),
+    [`GET /api/movies/${MOVIE_ID}/hls/remux/playlist.m3u8`]: ({ search }) =>
+      options.remuxSessionLost && search.has(HLS_KEEPALIVE_QUERY_PARAM)
+        ? new Response(null, { status: 404 })
+        : new Response("#EXTM3U\n", {
+            headers: {
+              "Content-Type": "application/vnd.apple.mpegurl",
+              ...(options.remuxProfile
+                ? { [HLS_EFFECTIVE_PROFILE_HEADER]: options.remuxProfile }
+                : {}),
+              ...(options.remuxActualStart === undefined
+                ? {}
+                : { [HLS_ACTUAL_START_HEADER]: String(options.remuxActualStart) }),
+            },
+          }),
+    [`GET /api/movies/${MOVIE_ID}/hls/1080p_8mbps/playlist.m3u8`]: ({ search }) =>
+      options.transcodeSessionLost && search.has(HLS_KEEPALIVE_QUERY_PARAM)
+        ? new Response(null, { status: 404 })
+        : new Response("#EXTM3U\n", {
+            headers: { "Content-Type": "application/vnd.apple.mpegurl" },
+          }),
     [`GET /api/movies/${MOVIE_ID}/hls/720p_3mbps/playlist.m3u8`]: () =>
       new Response("#EXTM3U\n", {
         headers: { "Content-Type": "application/vnd.apple.mpegurl" },
@@ -303,6 +314,12 @@ function requestsTo(
       requestURL(input) === path && (init?.method ?? "GET") === method,
   );
 }
+
+/** The positions saved to the server, in order. */
+const savedPositions = (fetchMock: ReturnType<typeof mockMovieApi>) =>
+  requestsTo(fetchMock, PROGRESS_PATH, "PUT").map(
+    ([, init]) => JSON.parse(String(init?.body)).progress_sec,
+  );
 
 const prerollRegion = () =>
   screen.queryByRole("region", { name: "Trailers before the movie" });
@@ -329,6 +346,45 @@ function stubVideo(video: HTMLVideoElement, name: string, get: () => unknown) {
 function seekToStart(video: HTMLVideoElement) {
   stubVideo(video, "readyState", () => 4);
   fireEvent.keyDown(document.body, { key: "Home" });
+}
+
+/** Makes the next session check ask the server again. */
+function expireSessionCheck(queryClient: QueryClient) {
+  queryClient
+    .getQueryCache()
+    .find({ queryKey: [AUTH_USER_KEY] })!
+    .setState({ dataUpdatedAt: 0 });
+}
+
+/** A server that keeps the next session check, and so a navigation, waiting. */
+function slowSessionCheck() {
+  let held: Promise<Response> | null = null;
+  let answer = () => {};
+  return {
+    authUser: () => held ?? jsonResponse(authUser()),
+    hold(queryClient: QueryClient) {
+      held = new Promise((resolve) => {
+        answer = () => resolve(jsonResponse(authUser()));
+      });
+      expireSessionCheck(queryClient);
+    },
+    release: () =>
+      act(async () => {
+        held = null;
+        answer();
+      }),
+  };
+}
+
+/** Keeps navigations waiting, as a slow session check does. Returns the release. */
+function holdNavigations(router: Awaited<ReturnType<typeof renderMovieRoute>>["router"]) {
+  const navigate = router.navigate.bind(router);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(router, "navigate").mockImplementation((options) =>
+    released.then(() => navigate(options)),
+  );
+  return release;
 }
 
 describe("movie play route trailer pre-roll", () => {
@@ -1002,14 +1058,6 @@ describe("movie play route Try again after a playback failure", () => {
     return { ...route, video };
   }
 
-  /** Makes the next session check ask the server again. */
-  function expireSessionCheck(queryClient: QueryClient) {
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: [AUTH_USER_KEY] })!
-      .setState({ dataUpdatedAt: 0 });
-  }
-
   /** Fails `video` with `code` and presses Try again on the error it raises. */
   async function failAndPressTryAgain(video: HTMLVideoElement, code: number) {
     fireMediaError(video, code);
@@ -1144,24 +1192,17 @@ describe("movie play route Try again after a playback failure", () => {
   // The session check is a wait the press did not have before; Back during it
   // must not have the position written onto the page the viewer went to.
   it("drops the retry when the viewer leaves during the session check", async () => {
-    let held: Promise<Response> | null = null;
-    let release!: () => void;
+    const sessionCheck = slowSessionCheck();
     const { queryClient, router, video } = await openDirect({
-      authUser: () => held ?? jsonResponse(authUser()),
+      authUser: sessionCheck.authUser,
       onUnhandled: () => {},
     });
-    held = new Promise((resolve) => {
-      release = () => resolve(jsonResponse(authUser()));
-    });
-    expireSessionCheck(queryClient);
+    sessionCheck.hold(queryClient);
 
     await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
     fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/movies"));
-    await act(async () => {
-      held = null;
-      release();
-    });
+    await sessionCheck.release();
 
     // Let a late navigation land if there were one.
     await act(async () => {});
@@ -1172,15 +1213,11 @@ describe("movie play route Try again after a playback failure", () => {
 
   // History can also move to another start of the same film meanwhile.
   it("keeps a start the viewer moved to during the session check", async () => {
-    let held: Promise<Response> | null = null;
-    let release!: () => void;
+    const sessionCheck = slowSessionCheck();
     const { queryClient, router, video } = await openDirect({
-      authUser: () => held ?? jsonResponse(authUser()),
+      authUser: sessionCheck.authUser,
     });
-    held = new Promise((resolve) => {
-      release = () => resolve(jsonResponse(authUser()));
-    });
-    expireSessionCheck(queryClient);
+    sessionCheck.hold(queryClient);
 
     await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
     // The navigation's own guard joins the held check, so it commits
@@ -1189,9 +1226,8 @@ describe("movie play route Try again after a playback failure", () => {
       to: ".",
       search: (prev: Record<string, unknown>) => ({ ...prev, start: 1200 }),
     } as never);
+    await sessionCheck.release();
     await act(async () => {
-      held = null;
-      release();
       await moved;
     });
 
@@ -1302,6 +1338,25 @@ describe("movie play route Try again after a playback failure", () => {
     expect(searchOf(router).start).toBe(0);
   });
 
+  // The failing player reports where its element is, which a held seek leaves alone.
+  it("restarts at a far seek the spent session retries gave up under", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    for (let attempt = 1; attempt <= HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      fireMediaError(video, MEDIA_ERR_NETWORK);
+      await waitFor(() => expect(manifestStarts(fetchMock)).toHaveLength(attempt + 1));
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    }
+    // The reload cleared the failure, so the keyboard works again.
+    stubVideo(video, "error", () => null);
+    watchTo(video, 610.2);
+    seekToStart(video);
+
+    await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+  });
+
   // The old window plays on until the URL's new start has rendered, and its
   // reports came after the target was recorded.
   it("keeps a far seek's target over the old window's last reports", async () => {
@@ -1359,12 +1414,15 @@ describe("movie play route HEVC copy", () => {
   }
 
   /** Opens a remux at 900, of the HEVC file unless `options` say otherwise. */
-  async function openCopy(options: MovieApiOptions = { technical: hevcTechnicalDetails }) {
+  async function openCopy(
+    options: MovieApiOptions = { technical: hevcTechnicalDetails },
+    path = REMUX_900,
+  ) {
     const fetchMock = mockMovieApi(options);
-    const { router } = await renderMovieRoute(REMUX_900);
+    const { queryClient, router } = await renderMovieRoute(path);
     const video = await movieVideo();
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(1));
-    return { fetchMock, router, video };
+    return { fetchMock, queryClient, router, video };
   }
 
   it("declares HEVC on a remux of an HEVC file the browser decodes", async () => {
@@ -1446,6 +1504,628 @@ describe("movie play route HEVC copy", () => {
     );
     expect(searchOf(router).mode).toBe("1080p_8mbps");
     expect(manifestUrls(fetchMock)).toHaveLength(3);
+  });
+
+  // Element times: the session opens at 890, a rewind before the URL start.
+  it.each([
+    { seek: "still settling", waitedMs: HLS_SESSION_LOST_MIN_INTERVAL_MS - 200, toSec: 2010, start: 2900 },
+    { seek: "that already rebased", waitedMs: 100, toSec: 2010, start: 2900, onlyRebase: true },
+    { seek: "the dead session cannot finish", waitedMs: 100, toSec: 70, start: 960 },
+  ])("keeps a native seek $seek when a waiting session retry comes due", async ({
+    waitedMs,
+    toSec,
+    start,
+    onlyRebase = false,
+  }) => {
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await act(() => vi.advanceTimersByTimeAsync(waitedMs));
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = toSec;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS + 300));
+
+    expect(searchOf(router).start).toBe(start);
+    // A retry that fired after the rebase would open one more window.
+    if (onlyRebase) expect(manifestUrls(fetchMock)).toHaveLength(3);
+  });
+
+  // The rebase replaces the waiting retry, and changes no stream URL here.
+  it("reopens a lost session once for a seek to its window's start", async () => {
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxActualStart: 700,
+    });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    video.currentTime = 5;
+    fireEvent(video, new Event("seeked"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 200;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
+
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
+    expect(searchOf(router).start).toBe(900);
+  });
+
+  it.each([
+    { seek: "outside the window", elementSec: 1010, opensAt: 4000 },
+    { seek: "outside the window, emptied since,", elementSec: 1010, opensAt: 4000, emptied: true },
+    { seek: "inside the window", elementSec: 70, opensAt: 3060 },
+  ])("opens a seek $seek the spent retries gave up on with Try again", async ({
+    elementSec,
+    opensAt,
+    emptied = false,
+  }) => {
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubVideo(video, "seeking", () => true);
+    /** Loses the session again, and seeks before its retry comes due. */
+    const loseAndSeek = async (elementSec: number, emptied = false) => {
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      video.currentTime = elementSec;
+      fireEvent.seeking(video);
+      if (emptied) {
+        stubVideo(video, "seeking", () => false);
+        video.currentTime = 0;
+      }
+      await act(() => vi.advanceTimersByTimeAsync(400));
+    };
+
+    await loseAndSeek(1110);
+    expect(searchOf(router).start).toBe(2000);
+    await loseAndSeek(1010);
+    expect(searchOf(router).start).toBe(3000);
+    await loseAndSeek(elementSec, emptied);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    const alert = await screen.findByRole("alert");
+    expect(manifestUrls(fetchMock)).toHaveLength(4);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(searchOf(router).start).toBe(opensAt));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
+  });
+
+  const windowStarts = (fetchMock: ReturnType<typeof mockMovieApi>) =>
+    manifestUrls(fetchMock).map((url) => url.searchParams.get("start"));
+
+  // A reload of the same window opens it again without waiting for the URL.
+  it("recovers a second loss while the first recovery's URL is still changing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    const open = holdNavigations(router);
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    video.currentTime = 70;
+    fireEvent(video, new Event("seeked"));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await act(async () => open());
+
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]));
+  });
+
+  it("opens a held seek once when a waiting recovery takes it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    // The keyboard works again.
+    stubVideo(video, "error", () => null);
+    seekToStart(video);
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    await waitFor(() => expect(windowStarts(fetchMock).at(-1)).toBe("0"));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "0"]);
+  });
+
+  it.each([
+    ["is aborted", 1], // MEDIA_ERR_ABORTED
+    ["no longer decodes", MEDIA_ERR_DECODE],
+  ])("opens a recovery's window in its mode though the old stream %s meanwhile", async (_name, code) => {
+    const { fetchMock, router, video } = await openCopy();
+    const open = holdNavigations(router);
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 70;
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, code);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => open());
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "950"]));
+    expect(searchOf(router).mode).toBe("remux");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the old stream's error at once while the change waits offline", async () => {
+    const { router, video } = await openCopy();
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    onlineManager.setOnline(false);
+    onTestFinished(() => onlineManager.setOnline(true));
+    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/interrupted/);
+    await act(async () => open());
+  });
+
+  it("shows the old stream's error once the change away from it fails", async () => {
+    const { router, video } = await openCopy();
+    let fail = () => {};
+    vi.spyOn(router, "navigate").mockReturnValue(new Promise((resolve) => (fail = resolve)));
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => fail());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/interrupted/);
+  });
+
+  // The copy runs half a second past the 6000 seconds the title is given.
+  it.each(["a waiting recovery", "a loss"])(
+    "opens one window for a seek past the title's end that %s takes",
+    async (taker) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { fetchMock, router, video } = await openCopy();
+      stubVideo(video, "readyState", () => 4);
+      if (taker === "a waiting recovery") {
+        video.currentTime = 10;
+        fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+        await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+        fireMediaError(video, 2);
+        await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+      }
+      const open = holdNavigations(router);
+      video.currentTime = 5110.5;
+      fireEvent.seeking(video);
+      if (taker === "a loss") fireMediaError(video, 2);
+
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+
+      expect(router.navigate).toHaveBeenCalledOnce();
+      await act(async () => open());
+      await waitFor(() => expect(searchOf(router).start).toBe(6000));
+    },
+  );
+
+  // The seek is still settling when the recovery's stream takes over.
+  it.each([
+    { seek: "a far one", elementSec: 2110, start: 3000, windows: ["890", "890", "896", "2990"] },
+    { seek: "the one the recovery took", elementSec: 16, start: 906, windows: ["890", "890", "896"] },
+  ])("opens $seek made while a recovery's URL changes", async ({ elementSec, start, windows }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 10;
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    video.currentTime = 16;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    expect(router.navigate).toHaveBeenCalledOnce();
+
+    video.currentTime = elementSec;
+    fireEvent.seeking(video);
+    await act(async () => open());
+
+    await waitFor(() => expect(searchOf(router).start).toBe(start));
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(windows));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(windowStarts(fetchMock)).toEqual(windows);
+  });
+
+  it("reloads a window once when its start loses a fraction with the session", async () => {
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "900.5"));
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(searchOf(router).start).toBe(900));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    expect(manifestUrls(fetchMock).map((url) => url.searchParams.get("play_offset"))).toEqual([
+      "11",
+      "10",
+    ]);
+  });
+
+  // Both starts open the same window, whose reload does not wait for the URL.
+  it("starts at zero for a seek there that a waiting recovery takes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "8"));
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    fireMediaError(video, 2);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 0;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
+
+    stubVideo(video, "seeking", () => false);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(0);
+    await act(async () => open());
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    expect(video.currentTime).toBe(0);
+    expect(manifestUrls(fetchMock)).toHaveLength(3);
+
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 960;
+    fireEvent.seeking(video);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await waitFor(() => expect(windowStarts(fetchMock).at(-1)).toBe("950"));
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(10);
+  });
+
+  // The switch goes back to the start the URL has kept all along.
+  it("starts a transcode where the viewer is, not at the start a retry brought", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "10"));
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    fireMediaError(video, 2);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 0;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
+    stubVideo(video, "seeking", () => false);
+    stubVideo(video, "error", () => null);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(0);
+    video.currentTime = 10;
+    fireEvent(video, new Event("seeked"));
+    fireEvent.timeUpdate(video);
+
+    vi.mocked(router.navigate).mockRestore();
+    fireMediaError(video, MEDIA_ERR_DECODE);
+    await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(4));
+    expect(searchOf(router).start).toBe(10);
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(10);
+    await act(async () => open());
+  });
+
+  // The element has the newer seek before its event comes.
+  it("recovers at a native seek made after a held one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    stubVideo(video, "error", () => null);
+    seekToStart(video);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
+    stubVideo(video, "seeking", () => false);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
+  });
+
+  it("opens a recovery once though the lost source reports again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await act(async () => open());
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "950"]));
+    expect(router.navigate).toHaveBeenCalledOnce();
+  });
+
+  // The older seek is due while the recovery at the newer one still waits.
+  it.each([
+    { older: "held", seekFirst: seekToStart },
+    {
+      older: "native",
+      seekFirst: (video: HTMLVideoElement) => {
+        stubVideo(video, "seeking", () => true);
+        video.currentTime = 2000;
+        fireEvent.seeking(video);
+      },
+    },
+  ])("drops a $older seek when the element already has a newer one", async ({ seekFirst }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+    stubVideo(video, "error", () => null);
+    const open = holdNavigations(router);
+    seekFirst(video);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 70;
+
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    fireEvent.seeking(video);
+    await act(async () => open());
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
+    expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]);
+  });
+
+  it("recovers at the playhead without opening the lost window again", async () => {
+    const { fetchMock, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 110;
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "990"]));
+  });
+
+  // Such a seek leaves the stream URL as it is, so its source stays up.
+  it("recovers a loss that comes while a seek to the window's start settles", async () => {
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxActualStart: 700,
+    });
+    video.currentTime = 5;
+    fireEvent(video, new Event("seeked"));
+    const open = holdNavigations(router);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 200;
+    fireEvent.seeking(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    await act(async () => open());
+  });
+
+  describe("a native seek whose window waits on a session check", () => {
+    /** Plays at 705 of 6000 in a window asked for at 890 that landed at 700. */
+    async function openEarlyLanding() {
+      const sessionCheck = slowSessionCheck();
+      const route = await openCopy({
+        technical: hevcTechnicalDetails,
+        remuxActualStart: 700,
+        authUser: sessionCheck.authUser,
+      });
+      const { video } = route;
+      let seeking = false;
+      stubVideo(video, "seeking", () => seeking);
+      stubVideo(video, "readyState", () => 4);
+      stubVideo(video, "duration", () => 5300);
+      fireEvent.durationChange(video);
+      stubVideo(video, "paused", () => false);
+      fireEvent.play(video);
+      video.currentTime = 5;
+      fireEvent.timeUpdate(video);
+      // Its event comes a task after the write.
+      const writeSeek = (titleSec: number) => {
+        seeking = true;
+        video.currentTime = titleSec - 700;
+      };
+      const seekTo = (titleSec: number) => {
+        writeSeek(titleSec);
+        fireEvent.seeking(video);
+      };
+      const landSeek = () => {
+        seeking = false;
+        fireEvent.timeUpdate(video);
+        fireEvent.seeked(video);
+      };
+      const shown = () =>
+        screen.getByRole("slider", { name: /seek/i }).getAttribute("aria-valuetext");
+      return { ...route, sessionCheck, writeSeek, seekTo, landSeek, shown };
+    }
+
+    it("recovers a loss reported before a newer seek came back", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(4700);
+      await waitFor(() => expect(shown()).toMatch(/^1 hour 18 minutes 20 seconds of/));
+
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      seekTo(900);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(900);
+      expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
+    });
+
+    it.each([{ seek: "written" }, { seek: "under way" }, { seek: "done" }])(
+      "recovers at a seek back into the old window that is $seek when the session is lost",
+      async ({ seek }) => {
+        const route = await openEarlyLanding();
+        const { fetchMock, queryClient, router, video, sessionCheck, shown } = route;
+        const { writeSeek, seekTo, landSeek } = route;
+        sessionCheck.hold(queryClient);
+        seekTo(2900);
+        await waitFor(() => expect(shown()).toMatch(/^48 minutes 20 seconds of/));
+
+        writeSeek(750);
+        if (seek !== "written") fireEvent.seeking(video);
+        if (seek === "done") landSeek();
+        fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+        if (seek === "written") fireEvent.seeking(video);
+        await sessionCheck.release();
+
+        await waitFor(() => expect(router.state.status).toBe("idle"));
+        expect(searchOf(router).start).toBe(750);
+        await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
+      },
+    );
+
+    it.each([
+      { older: "the element still has an older seek", landed: false },
+      { older: "an older seek landed before it", landed: true },
+    ])("opens a page seek's window though $older", async ({ landed }) => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, landSeek, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(750);
+      if (landed) landSeek();
+      seekToStart(video);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      expect(shown()).toMatch(/^0 seconds/);
+
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(0);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "0"]));
+    });
+
+    it("reloads the window for a seek that replaces its recovery", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      // Recovers at 705, before what this window was asked for.
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      expect(windowStarts(fetchMock)).toEqual(["890"]);
+
+      seekTo(900);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+      await sessionCheck.release();
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(900);
+      expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
+    });
+
+    it("tells a seek to an earlier target again from the one that landed", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, writeSeek, seekTo, landSeek } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(750);
+      seekToStart(video);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      landSeek();
+      video.currentTime = 60;
+      fireEvent.timeUpdate(video);
+
+      writeSeek(750);
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(750);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
+    });
+
+    it("does not save the target as watched", async () => {
+      const { fetchMock, queryClient, video, sessionCheck, seekTo, shown } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(6000);
+      await waitFor(() => expect(shown()).toMatch(/^1 hour 40 minutes of/));
+
+      fireEvent.pause(video);
+
+      await waitFor(() => expect(savedPositions(fetchMock)).toEqual([705]));
+      await sessionCheck.release();
+    });
+  });
+
+  it("keeps a far seek's target on screen while the old window plays on", async () => {
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "duration", () => 6310);
+    fireEvent.durationChange(video);
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    video.currentTime = 110;
+    fireEvent.timeUpdate(video);
+
+    expect(screen.getByRole("slider", { name: /seek/i })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringMatching(/^0 seconds/),
+    );
+    fireEvent.pause(video);
+    await waitFor(() => expect(savedPositions(fetchMock)).toEqual([1000]));
+    await act(async () => open());
+  });
+
+  // The old window reports until the next one's URL has rendered, which can
+  // wait on a session check.
+  it("leaves a far seek alone when the old window's session is lost meanwhile", async () => {
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 1070;
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    expect(router.navigate).toHaveBeenCalledOnce();
+    open();
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+  });
+
+  // Unplayed, the element reads its window's start, a rewind before the URL's.
+  it("reloads at the URL start when a keepalive finds the session lost before a frame", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxSessionLost: true,
+    });
+    fireEvent.timeUpdate(video);
+
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_KEEPALIVE_INTERVAL_MS));
+
+    await waitFor(() =>
+      expect(manifestUrls(fetchMock).some((url) => url.searchParams.has("reload"))).toBe(true),
+    );
+    expect(searchOf(router).start).toBe(900);
   });
 
   it("recovers lost sessions again on coming back to the failed window", async () => {
@@ -1532,8 +2212,8 @@ describe("movie play route HEVC copy", () => {
     };
 
     /** Opens the HEVC copy at `start` through hls.js. */
-    async function openHlsJs(start = 900) {
-      mockMovieApi({ technical: hevcTechnicalDetails });
+    async function openHlsJs(start = 900, options: MovieApiOptions = {}) {
+      mockMovieApi({ technical: hevcTechnicalDetails, ...options });
       const { router } = await renderMovieRoute(playSearch("remux", start));
       const video = await movieVideo();
       await waitFor(() => expect(fakeHls.instances).toHaveLength(1));
@@ -1549,6 +2229,33 @@ describe("movie play route HEVC copy", () => {
         paused = true;
       };
     }
+
+    it("opens a retry's window once when its start changes too", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { router, video, hls } = await openHlsJs(8);
+      const lost = {
+        type: "networkError",
+        details: "fragLoadError",
+        fatal: true,
+        response: { code: 404 },
+      };
+      act(() => hls.trigger("hlsError", lost));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      act(() => fakeHls.instances[1].trigger("hlsError", lost));
+      stubVideo(video, "seeking", () => true);
+      video.currentTime = 0;
+      fireEvent.seeking(video);
+      const open = holdNavigations(router);
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(3));
+      stubVideo(video, "seeking", () => false);
+
+      await act(async () => open());
+      await waitFor(() => expect(searchOf(router).start).toBe(0));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+
+      expect(fakeHls.instances).toHaveLength(3);
+    });
 
     // The recovery's reattach pauses the element without a `pause` event; a
     // second decode failure then switches to a transcode, which plays on only
@@ -1685,6 +2392,24 @@ describe("movie play route HEVC copy", () => {
       act(() => hls.trigger("hlsError", fatalMediaError));
 
       await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(1500);
+    });
+
+    it("recovers a transcode lost before its first frame where the switch opened it", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { router, video, hls } = await openHlsJs(900, { transcodeSessionLost: true });
+      act(() => hls.trigger("hlsFragBuffered", {}));
+      video.currentTime = 510;
+      fireEvent.timeUpdate(video);
+      video.currentTime = 610.2;
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      video.currentTime = 0;
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_KEEPALIVE_INTERVAL_MS));
+
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(3));
       expect(searchOf(router).start).toBe(1500);
     });
 

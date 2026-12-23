@@ -26,6 +26,7 @@ import {
   createPlaybackSessionId,
   derivePlaybackStatus,
   displayedMediaDuration,
+  hlsStartTimeSec,
   isInterruptedPlayError,
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
@@ -152,6 +153,7 @@ function VideoPlaybackSession({
   // Position navigations still to render. Until then the old source plays
   // on, and its reports must not replace the position just chosen.
   const positionNavigationsRef = useRef(0);
+  const leavingStreamUrlRef = useRef<string | null>(null);
   const retryPendingRef = useRef(false);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
@@ -167,6 +169,12 @@ function VideoPlaybackSession({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  // From a stream already being replaced: shown only if that stream stays.
+  const [leavingError, setLeavingError] = useState<{
+    streamUrl: string;
+    message: string;
+    stays: boolean;
+  } | null>(null);
   const [ended, setEnded] = useState(false);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
@@ -232,6 +240,7 @@ function VideoPlaybackSession({
     playbackStartSec,
     requestedHlsStartSec,
     streamUrl,
+    streamUrlAt,
     subtitleInfo,
     playbackTiming,
     mediaDurationSec,
@@ -249,6 +258,21 @@ function VideoPlaybackSession({
       void onNavigateSearch((prev) => ({ ...prev, ...playbackSettingsToPlaySearch(settings) }));
     },
   });
+
+  // A retry reloads its window at once, so it brings its start ahead of the URL.
+  const [retryStart, setRetryStart] = useState<{
+    windowKey: string;
+    urlStartSec: number;
+    startSec: number;
+  } | null>(null);
+  const retryStartUsed =
+    retryStart?.windowKey !== sessionWindowKey || retryStart.urlStartSec !== playbackStartSec;
+  if (retryStart && retryStartUsed) setRetryStart(null);
+
+  if (leavingError && (leavingError.stays || leavingError.streamUrl !== streamUrl)) {
+    setLeavingError(null);
+    if (leavingError.streamUrl === streamUrl) setPlaybackError(leavingError.message);
+  }
 
   const status = derivePlaybackStatus({
     mediaNoun: kind,
@@ -274,17 +298,22 @@ function VideoPlaybackSession({
   const playerMounted = status.kind === "ready" && movieSurfaceMounted;
   const upNextOpen = ended && !!upNext && !upNextDismissed;
 
-  // The ref is read between renders; always written together.
+  // The ref is read between renders, and saved as the watch progress.
   const setPlayhead = (timeSec: number) => {
     currentTimeRef.current = timeSec;
     setCurrentTime(timeSec);
   };
 
+  // The old window stays up, and reports, until the next one's URL renders.
+  const changingWindow = () =>
+    positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
+
   const reportPlayhead = (timeSec: number, moved: boolean) => {
-    setPlayhead(timeSec);
-    if (moved && positionNavigationsRef.current === 0) {
-      retryPositionRef.current = timeSec;
-    }
+    // The old window still plays, while the seek bar shows where the next opens.
+    currentTimeRef.current = timeSec;
+    if (changingWindow()) return;
+    setCurrentTime(timeSec);
+    if (moved) retryPositionRef.current = timeSec;
   };
 
   const retractUpNext = () => {
@@ -326,11 +355,17 @@ function VideoPlaybackSession({
     return clampPlaybackTime(value, durationRef.current, duration);
   };
 
+  const keepsWindow = (timeSec: number) =>
+    hlsStartTimeSec(isHlsPlayback, Math.floor(clampTime(timeSec))) ===
+    Math.floor(requestedHlsStartSec);
+
   const navigateToPlaybackPosition = (
     targetTimeSec: number,
-    options?: { forceReload?: boolean },
+    { sessionLost = false }: { sessionLost?: boolean } = {},
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
+    // Shown, but not in the ref the progress saver reads: nothing played there.
+    setCurrentTime(clampedTargetTime);
     retryPositionRef.current = clampedTargetTime;
     const video = videoRef.current;
     const shouldResumePlayback = !!video && !video.paused && !video.ended;
@@ -339,11 +374,20 @@ function VideoPlaybackSession({
       pendingAutoPlayOnLoadRef.current = true;
     }
 
-    if (options?.forceReload) {
+    const nextStart = Math.floor(clampedTargetTime);
+    const sameUrl = streamUrlAt(nextStart) === streamUrl;
+    if (sessionLost && sameUrl) {
       setStreamReloadKey((prev) => prev + 1);
+      setRetryStart({
+        windowKey: sessionWindowKey,
+        urlStartSec: playbackStartSec,
+        startSec: nextStart,
+      });
     }
 
     positionNavigationsRef.current += 1;
+    leavingStreamUrlRef.current = sessionLost || !sameUrl ? streamUrl : null;
+    playerRef.current?.leaveWindow();
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -351,9 +395,11 @@ function VideoPlaybackSession({
         audioTrack: resolvedAudioTrack,
         subtitleTrack: resolvedSubtitleTrack,
       }),
-      start: Math.floor(clampedTargetTime),
+      start: nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
+      if (positionNavigationsRef.current > 0) return;
+      setLeavingError((error) => error && { ...error, stays: true });
     });
   };
 
@@ -381,6 +427,7 @@ function VideoPlaybackSession({
     // start there, which for HLS is the rewind buffer before the URL start.
     const knownSec = before?.timeSec ?? retryPositionRef.current;
     const timeSec = knownSec !== null ? clampTime(knownSec) : null;
+    retryPositionRef.current = timeSec;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
     if (cause === "direct-play" || wasPlaying) {
       pendingAutoPlayOnLoadRef.current = true;
@@ -390,6 +437,15 @@ function VideoPlaybackSession({
       mode,
       start: timeSec !== null ? Math.floor(timeSec) : (prev.start ?? 0),
     }));
+  };
+
+  // A seek the old window is left with is older than the change, unless it has
+  // yet to be reported.
+  const pendingSeekSec = () => {
+    const player = playerRef.current;
+    if (!player) return null;
+    const seekSec = changingWindow() ? player.unreportedSeekSec() : player.seekTargetSec();
+    return seekSec !== null ? clampTime(seekSec) : null;
   };
 
   const streamWindow = useStreamWindow({
@@ -407,24 +463,36 @@ function VideoPlaybackSession({
             setStreamReloadKey((prev) => prev + 1);
             return;
           }
-          navigateToPlaybackPosition(decision.atSec, { forceReload: true });
+          navigateToPlaybackPosition(decision.atSec, { sessionLost: true });
           return;
         case "rebase":
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec);
+          navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
-        case "give-up":
+        case "give-up": {
+          // Offline the change waits for the network, with nothing to show for it.
+          if (decision.cause === "player" && changingWindow() && onlineManager.isOnline()) {
+            setLeavingError({ streamUrl, message: decision.message, stays: false });
+            return;
+          }
+          // Try again opens at a seek the failed source never served.
+          const seekSec = decision.atSec ?? pendingSeekSec();
+          if (seekSec !== null) retryPositionRef.current = seekSec;
           setPlaybackError(decision.message);
           return;
+        }
       }
     },
     viewer: {
       media,
       playbackSessionId,
       videoRef,
-      positionSec: () => currentTimeRef.current,
+      positionSec: () => pendingSeekSec() ?? retryPositionRef.current ?? start,
+      changingWindow,
+      pendingSeekSec,
+      keepsWindow,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,
@@ -711,10 +779,10 @@ function VideoPlaybackSession({
       onNativeError={streamWindow.nativeError}
       onDecodeFailure={streamWindow.decodeFailure}
       subtitleTrack={subtitleInfo}
-      startSec={playbackStartSec}
+      startSec={retryStart?.startSec ?? playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
       onStartApplied={(sec) => reportPlayhead(sec, true)}
-      onSessionLost={streamWindow.sessionLost}
+      onSessionLost={(sec) => streamWindow.sessionLost(clampTime(sec))}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
       onEffectiveProfile={(profile) =>

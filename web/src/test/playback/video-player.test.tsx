@@ -1657,7 +1657,7 @@ async function renderSessionPlayer(props: Partial<PlayerProps> = {}) {
       playerRef.current?.seek(sec);
     });
   };
-  return { ...result, onSeekOutsideSession, seek };
+  return { ...result, onSeekOutsideSession, playerRef, seek };
 }
 
 describe("VideoPlayer title time", () => {
@@ -2113,16 +2113,20 @@ describe("VideoPlayer HLS seek reporting", () => {
 
   // WebKit reads the time as written, then clamps it before the event.
   it("keeps a held target when an earlier seek is clamped to the end of the stream", async () => {
-    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    const { video, seek, playerRef, onSeekOutsideSession } = await renderSessionPlayer();
+    let streamEnd = 12.5;
     Object.defineProperty(video, "seekable", {
       configurable: true,
-      value: { length: 1, start: () => 0, end: () => 12.5 },
+      value: { length: 1, start: () => 0, end: () => streamEnd },
     });
 
     seek(1050);
     setPlayhead(video, 60, true);
     seek(4000);
+    expect(playerRef.current?.seekTargetSec()).toBe(4000);
     seekTo(video, 12.5);
+    streamEnd = 16.5;
+    expect(playerRef.current?.seekTargetSec()).toBe(4000);
     await settleSeeks();
 
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
@@ -2154,6 +2158,71 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
     await settleSeeks();
     expect(onSeekOutsideSession).toHaveBeenCalledOnce();
+  });
+
+  it("says where a seek under way ends", async () => {
+    const { video, seek, playerRef } = await renderSessionPlayer();
+    const target = () => playerRef.current?.seekTargetSec();
+    expect(target()).toBeNull();
+
+    seekTo(video, 60);
+    await settleSeeks();
+    expect(target()).toBe(1050);
+
+    // A newer seek counts at once, before the element's `seeking` event.
+    seekTo(video, 70);
+    setPlayhead(video, 80, true);
+    expect(target()).toBe(1070);
+    seek(1000);
+    expect(target()).toBe(1000);
+
+    // Held: the element is still on its way to the older target.
+    seek(4000);
+    expect(target()).toBe(4000);
+    // The browser's own controls seek again.
+    setPlayhead(video, 60, true);
+    expect(target()).toBe(1050);
+    seekTo(video, 60);
+
+    await settleSeeks();
+    settleAt(video, 60);
+    expect(target()).toBeNull();
+  });
+
+  it.each([
+    ["at once", false],
+    ["after its report was due", true],
+  ])("still knows a seek's target when a media recovery empties the element %s", async (_name, late) => {
+    const { video, playerRef } = await renderSessionPlayer();
+
+    seekTo(video, 60);
+    if (late) await settleSeeks();
+    setPlayhead(video, 0, false);
+    fireEvent(video, new Event("timeupdate"));
+    expect(playerRef.current?.seekTargetSec()).toBe(1050);
+
+    setPlayhead(video, 5, false);
+    fireEvent(video, new Event("timeupdate"));
+    expect(playerRef.current?.seekTargetSec()).toBeNull();
+  });
+
+  it("no longer counts a seek as under way once it completes", async () => {
+    const { video, playerRef } = await renderSessionPlayer();
+
+    seekTo(video, 60);
+    settleAt(video, 60);
+
+    expect(playerRef.current?.seekTargetSec()).toBeNull();
+  });
+
+  it("drops an unsettled far seek once the page seeks inside the session", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seekTo(video, 4000);
+    seek(1050);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
   it("drops a held target on unmount", async () => {
@@ -2226,6 +2295,9 @@ describe("VideoPlayer held seek and its stream window", () => {
         media: { kind: "movie", id: 1 },
         playbackSessionId: "uuid",
         videoRef,
+        changingWindow: () => false,
+        keepsWindow: () => true,
+        pendingSeekSec: () => null,
         positionSec: () => 1000,
         resolvedMode: "remux",
         techLoaded: true,
@@ -2273,7 +2345,7 @@ describe("VideoPlayer held seek and its stream window", () => {
         playerRef.current?.seek(sec);
       });
     };
-    return { decisions, rerender, video, hold };
+    return { decisions, playerRef, rerender, video, hold };
   }
 
   it("drops a seek held when the stream switches mode", async () => {
@@ -2297,7 +2369,7 @@ describe("VideoPlayer held seek and its stream window", () => {
 
     rerender({ src: `${sessionSrc}&reload=1` });
 
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000 }]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
   });
 
   // Passive effects run after paint, so the old source's timer can fire once
@@ -2317,6 +2389,53 @@ describe("VideoPlayer held seek and its stream window", () => {
     await advance(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([]);
+  });
+
+  // hls.js makes short seeks of its own to get a stalled stream going.
+  it("reports only a far seek made since the page left the window", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    const seekTo = (sec: number) => {
+      setPlayhead(video, sec, true);
+      fireEvent(video, new Event("seeking"));
+    };
+    const change = (count: number) =>
+      rerender({
+        src: `${sessionSrc}&change=${count}`,
+        // As the element does when its source goes.
+        duringCommit: () => setPlayhead(video, 0),
+      });
+
+    playerRef.current?.leaveWindow();
+    seekTo(11);
+    change(1);
+    expect(decisions).toEqual([]);
+
+    playerRef.current?.leaveWindow();
+    seekTo(3010);
+    change(2);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+
+    // Nobody left this window, so the change is not a seek's.
+    seekTo(4010);
+    change(3);
+    expect(decisions).toHaveLength(1);
+  });
+
+  it("keeps a far seek whose event comes as the next window commits", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    playerRef.current?.leaveWindow();
+    setPlayhead(video, 3010, true);
+
+    rerender({
+      src: `${sessionSrc}&change=1`,
+      // Not fireEvent: its own act, nested in the render's, warns.
+      duringCommit: () => {
+        video.dispatchEvent(new Event("seeking"));
+        setPlayhead(video, 0);
+      },
+    });
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
   });
 
   it("drops an element seek whose timer fires as the next window commits", async () => {
