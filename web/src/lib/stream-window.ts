@@ -326,10 +326,10 @@ export function createStreamWindowController() {
       return;
     }
 
-    capacityAttempts += 1;
     setView({ waitingForCapacity: true });
     capacityTimer = window.setTimeout(() => {
       capacityTimer = null;
+      capacityAttempts += 1;
       decide({ kind: "reload", atSec: null });
     }, retryAfterSec * 1000);
   };

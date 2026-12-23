@@ -491,21 +491,46 @@ describe("stream window capacity retry", () => {
   });
 
   it.each(["before", "after"])(
-    "leaves the stream to a waiting recovery when the limit is reported %s the loss",
+    "leaves the stream and the last retry to a waiting recovery when the limit is reported %s the loss",
     (order) => {
       const { controller, decisions } = openWindow({ ...hlsViewer, positionSec: () => 910 });
+      for (let i = 1; i < HLS_CAPACITY_RETRY_MAX_ATTEMPTS; i++) {
+        controller.capacityBusy(1);
+        vi.advanceTimersByTime(1_000);
+      }
       controller.sessionLost(900);
-      controller.enterWindow(`${HLS_WINDOW}#2`);
+      controller.enterWindow(HLS_WINDOW);
       decisions.length = 0;
 
       if (order === "before") controller.capacityBusy(1);
       controller.sessionLost(906);
       if (order === "after") controller.capacityBusy(1);
       vi.advanceTimersByTime(60_000);
-
       expect(decisions).toEqual([{ kind: "reload", atSec: 910 }]);
+
+      controller.enterWindow(HLS_WINDOW);
+      controller.capacityBusy(1);
+      vi.advanceTimersByTime(1_000);
+      expect(decisions.at(-1)).toEqual({ kind: "reload", atSec: null });
     },
   );
+
+  it("drops a waiting retry when a seek comes back to the window whose session was lost", () => {
+    let leaving = false;
+    const { controller, decisions } = openWindow({
+      ...hlsViewer,
+      changingWindow: () => leaving,
+      keepsWindow: () => true,
+    });
+    controller.capacityBusy(5);
+    leaving = true;
+    controller.sessionLost(42);
+
+    controller.seekOutsideSession(600);
+    vi.advanceTimersByTime(5_000);
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 600, sessionLost: true }]);
+  });
 
   it("drops a waiting retry when the session's recovery reloads", () => {
     const { controller, decisions } = openWindow();
