@@ -2212,6 +2212,10 @@ describe("WatchRoomPageContent", () => {
       FakeWebSocket.instances[0].emitMessage(playback("playback_changed", false, 60)),
     );
     expect(mockVideoController.currentTime).toBe(60);
+    // Queued before that seek, so not a place that could be played.
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("canplay"));
+    });
 
     const loadsAfter = (seconds: number) => {
       clock.mockReturnValue(now + seconds * 1000);
@@ -2615,6 +2619,28 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual([]);
     });
 
+    it("forgets a waiting Play that a reload dropped", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      const { started } = await pressPlayWithoutData();
+      mockVideoController.paused = true;
+      emptyMedia();
+      await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+      loadMedia();
+      stubPlay(async () => {
+        mockVideoController.paused = false;
+      });
+      await act(async () => socket.emitMessage(playback("playback_changed", false, 50)));
+      expect(mockVideoController.paused).toBe(false);
+
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 55, { connected_user_ids: [1, 2] })),
+      );
+      expect(mockVideoController.paused).toBe(true);
+    });
+
     // Plays the room from 50 s with both members in it.
     async function openPlayingRoom() {
       vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -2646,6 +2672,21 @@ describe("WatchRoomPageContent", () => {
       await act(async () => next.emitMessage(answer(next, false, 71.5)));
       expect(mockVideoController.currentTime).toBe(71.5);
       expect(mockVideoController.paused).toBe(false);
+    });
+
+    it("sends a seek made just before the snapshot once", async () => {
+      const socket = await openPlayingRoom();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () => forward().click());
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", false, 60, { connected_user_ids: [1, 2] })),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+      });
+
+      expect(sent(next)).toEqual([{ type: "seek", position_sec: 60 }]);
     });
 
     it("sends a Pause again that went into a dead link, and not one the room answered", async () => {
