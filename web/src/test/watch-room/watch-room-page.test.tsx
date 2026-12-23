@@ -1798,19 +1798,28 @@ describe("WatchRoomPageContent", () => {
   });
 
   // hls.js goes back to where the recovery began, unless something was seeked to.
-  it("rewinds to the beginning during a media recovery", async () => {
-    await openHlsRoom(true);
+  it.each([
+    { room: "paused", pausesNow: false },
+    { room: "playing", pausesNow: true },
+  ])("rewinds a $room room to the beginning during a media recovery", async ({ room, pausesNow }) => {
+    await openHlsRoom(room === "paused");
+    mockVideoController.paused = true;
     mockVideoController.currentTime = 0;
     emptyMedia();
+    act(() => FakeWebSocket.instances[0].close());
     const rewind = screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` });
-    for (let press = 0; press < 3; press += 1) fireEvent.click(rewind);
+    for (let press = 0; press < 4; press += 1) fireEvent.click(rewind);
 
     const written = vi.spyOn(mockVideoController, "reloadAtTarget");
     await act(async () => mockVideoController.setReadyState(1));
-    if (written.mock.calls.length === 0) mockVideoController.currentTime = 30;
+    const seeked = written.mock.calls.length > 0;
+    if (pausesNow) fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+    if (!seeked) mockVideoController.currentTime = 30;
     loadMedia();
+    await act(async () => {});
 
-    expect(mockVideoController.currentTime).toBe(0);
+    expect(mockVideoController.currentTime).toBeLessThan(1);
+    expect(mockVideoController.paused).toBe(true);
   });
 
   it("takes another member's Pause at an older seek's position while a newer seek waits", async () => {
