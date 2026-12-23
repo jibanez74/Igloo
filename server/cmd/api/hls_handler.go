@@ -380,7 +380,8 @@ func buildHLSPlaylistBody(
 	deadline := time.Now().Add(hlsLivePlaylistWait)
 	for {
 		// onExit publishes FinalPlaylist before marking the session exited, so
-		// checking it first closes the race with a session finishing here.
+		// reading the exit first closes the race with a session finishing here.
+		exited, exitErr := session.exitStatus()
 		finalPlaylist := session.currentFinalPlaylist()
 		if finalPlaylist != "" {
 			if !hasPlayableSegment(finalPlaylist) {
@@ -392,10 +393,9 @@ func buildHLSPlaylistBody(
 		// Checked before the live file, which outlives its process: an exit
 		// here means nothing is publishable, and the live EVENT playlist would
 		// be reloaded forever.
-		exited, exitErr := session.exitStatus()
 		if exited {
 			// A stop Igloo asked for is a lost session, not a failed one:
-			// clients rebase on a 404, while a manifest 500 is terminal.
+			// clients rebase on a 404, but only retry a manifest 500.
 			if session.stopped() {
 				return "", errHLSSessionNotFound
 			}

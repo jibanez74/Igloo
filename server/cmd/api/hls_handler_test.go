@@ -551,6 +551,34 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
+	// The exit queues for the lock behind the first of the build's two reads.
+	// Taking it back once makes the mutex starve, which serves waiters in turn.
+	t.Run("a session that finishes between the two reads is served", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+		session.ExitMu.Lock()
+
+		built := make(chan error, 1)
+		go func() {
+			_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+			built <- err
+		}()
+		time.Sleep(20 * time.Millisecond)
+		go func() {
+			session.ExitMu.Lock()
+			session.FinalPlaylist = "#EXTM3U\n#EXTINF:4,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
+			session.Exited = true
+			session.ExitMu.Unlock()
+		}()
+		time.Sleep(20 * time.Millisecond)
+		session.ExitMu.Unlock()
+		session.ExitMu.Lock()
+		time.Sleep(20 * time.Millisecond)
+		session.ExitMu.Unlock()
+
+		err := <-built
+		must.NoErr(t, err, "the stream that finished")
+	})
+
 	t.Run("copy-video that exited with an error reports a failed session", func(t *testing.T) {
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
 		session.Exited = true
