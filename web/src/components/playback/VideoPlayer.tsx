@@ -935,8 +935,9 @@ export default function VideoPlayer({
           poster={posterUrl || undefined}
           playsInline
           aria-label={`Video player for ${title}`}
-          onPlay={() => {
-            if (mediaRecoverySnapshotRef.current) {
+          onPlay={(e) => {
+            // A Pause can overtake the event, and fires its own.
+            if (!e.currentTarget.paused && mediaRecoverySnapshotRef.current) {
               mediaRecoverySnapshotRef.current.playing = true;
             }
             onPlay?.();

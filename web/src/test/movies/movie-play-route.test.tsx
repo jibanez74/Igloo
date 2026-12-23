@@ -1621,6 +1621,22 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
+    it("stays paused after a late `play` event that a newer Pause overtook", async () => {
+      const { router, video, hls } = await openHlsJs();
+      startPlaying(video)();
+      fireEvent.pause(video);
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      fireEvent.play(video);
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
+      playSpy().mockClear();
+      reportCanPlay(video);
+      expect(playSpy()).not.toHaveBeenCalled();
+    });
+
     it("plays the transcode after a pause and a newer Play during recovery", async () => {
       const { router, video, hls } = await openHlsJs();
       startPlaying(video);
