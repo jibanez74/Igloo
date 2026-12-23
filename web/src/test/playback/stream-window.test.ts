@@ -141,9 +141,11 @@ describe("stream window session recovery", () => {
     const { controller, decisions } = openWindow();
 
     controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
     for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
       controller.sessionLost(42);
       controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
     }
     controller.sessionLost(4_000);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
@@ -155,9 +157,11 @@ describe("stream window session recovery", () => {
     const { controller, decisions, move } = openWindow();
 
     controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
     for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
       controller.sessionLost(42);
       controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
     }
     controller.sessionLost(42);
     move({ windowKey: "movie:1:720p:0:session:4000" });
@@ -186,9 +190,11 @@ describe("stream window session recovery", () => {
     const { controller, decisions } = openWindow();
 
     controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
     for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
       controller.sessionLost(42);
       controller.seekOutsideSession(4_000);
+      controller.enterWindow(HLS_WINDOW);
     }
     controller.sessionLost(4_000);
     controller.seekOutsideSession(8_000);
@@ -204,6 +210,7 @@ describe("stream window session recovery", () => {
     const { controller, decisions, move } = openWindow();
 
     controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
     controller.sessionLost(42);
     vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS - 500);
     controller.seekOutsideSession(4_000);
@@ -515,16 +522,40 @@ describe("stream window seeks outside the session", () => {
       ...hlsViewer,
       changingWindow: () => leaving,
     });
-    for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
-      controller.sessionLost(42);
-      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
-    }
-    leaving = true;
+    const spendRecoveries = () => {
+      leaving = false;
+      for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+        controller.sessionLost(42);
+        controller.enterWindow(HLS_WINDOW);
+        vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+      }
+      leaving = true;
+    };
+    spendRecoveries();
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost", atSec: 900 });
+
+    // A loss long after them is a new incident.
+    controller.enterWindow(HLS_WINDOW);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS);
+    controller.sessionLost(42);
+    controller.seekOutsideSession(900);
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 900, sessionLost: true });
+  });
+
+  it("counts a loss once, however many seeks its recovery is replaced by", () => {
+    const { controller, decisions } = openWindow();
     controller.sessionLost(42);
 
-    controller.seekOutsideSession(900);
+    for (let seek = 0; seek <= HLS_SESSION_LOST_MAX_ATTEMPTS; seek++) {
+      controller.seekOutsideSession(900 + seek);
+    }
 
-    expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost", atSec: 900 });
+    expect(decisions.slice(1).map((decision) => decision.kind)).toEqual(
+      Array(HLS_SESSION_LOST_MAX_ATTEMPTS + 1).fill("rebase"),
+    );
+    expect(decisions.at(-1)).toMatchObject({ sessionLost: true });
   });
 
   it("leaves a watch room's stream where the room put it", () => {

@@ -99,7 +99,10 @@ export function createStreamWindowController() {
   let lastRecoveryAt = 0;
   let lastRecoveryWasRebase = false;
   let recoveryTimer: number | null = null;
-  let lostWhileLeaving = false;
+  // Until the next source is entered: one reports its loss once, and a newer
+  // seek can come back to it.
+  let sourceLost = false;
+  let lossCounted = false;
 
   const setView = (next: Partial<StreamWindowView>) => {
     const merged = { ...view, ...next };
@@ -132,6 +135,7 @@ export function createStreamWindowController() {
   };
 
   const countRecovery = (rebase: boolean) => {
+    lossCounted = true;
     recoveryAttempts += 1;
     lastRecoveryAt = Date.now();
     lastRecoveryWasRebase = rebase;
@@ -153,7 +157,8 @@ export function createStreamWindowController() {
   const enterWindow = (windowKey: string) => {
     // The old source's keepalive can report the loss after a rebase.
     cancelRecoveryRetry();
-    lostWhileLeaving = false;
+    sourceLost = false;
+    lossCounted = false;
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -256,17 +261,10 @@ export function createStreamWindowController() {
 
   const sessionLost = (atSec: number) => {
     if (switchedAway()) return;
-    if (inputs?.viewer?.changingWindow()) {
-      // A source reports it once, and a newer seek can come back to this one.
-      lostWhileLeaving = true;
-      return;
-    }
-    if (recoveryTimer !== null) return;
-
+    sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
-    if (recoveryAttempts > 0 && sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) {
-      recoveryAttempts = 0;
-    }
+    if (sinceLastAttemptMs >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+    if (inputs?.viewer?.changingWindow() || recoveryTimer !== null) return;
 
     // Spaced, not dropped: a report that arrives too soon is the next failure,
     // and dropping it left the player stalled. Giving up waits only behind a
@@ -314,9 +312,9 @@ export function createStreamWindowController() {
   const seekOutsideSession = (atSec: number) => {
     if (!inputs?.viewer || switchedAway()) return;
     const sessionLost =
-      recoveryTimer !== null || (lostWhileLeaving && inputs.viewer.keepsWindow(atSec));
+      recoveryTimer !== null || (sourceLost && inputs.viewer.keepsWindow(atSec));
     cancelRecoveryRetry();
-    if (sessionLost) {
+    if (sessionLost && !lossCounted) {
       if (budgetSpent()) {
         giveUpRecovery(atSec);
         return;

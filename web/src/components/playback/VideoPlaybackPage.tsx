@@ -276,7 +276,7 @@ function VideoPlaybackSession({
   const playerMounted = status.kind === "ready" && movieSurfaceMounted;
   const upNextOpen = ended && !!upNext && !upNextDismissed;
 
-  // The ref is read between renders; always written together.
+  // The ref is read between renders, and saved as the watch progress.
   const setPlayhead = (timeSec: number) => {
     currentTimeRef.current = timeSec;
     setCurrentTime(timeSec);
@@ -287,8 +287,10 @@ function VideoPlaybackSession({
     positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    // The old window still plays, while the seek bar shows where the next opens.
+    currentTimeRef.current = timeSec;
     if (changingWindow()) return;
-    setPlayhead(timeSec);
+    setCurrentTime(timeSec);
     if (moved) retryPositionRef.current = timeSec;
   };
 

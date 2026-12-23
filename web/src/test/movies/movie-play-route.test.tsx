@@ -1658,6 +1658,7 @@ describe("movie play route HEVC copy", () => {
       const { video } = route;
       let seeking = false;
       stubVideo(video, "seeking", () => seeking);
+      stubVideo(video, "readyState", () => 4);
       stubVideo(video, "duration", () => 5300);
       fireEvent.durationChange(video);
       stubVideo(video, "paused", () => false);
@@ -1691,6 +1692,23 @@ describe("movie play route HEVC copy", () => {
       expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
     });
 
+    it("reloads the window for a seek that replaces its recovery", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      // Recovers at 705, before what this window was asked for.
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      expect(windowStarts(fetchMock)).toEqual(["890"]);
+
+      seekTo(900);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+      await sessionCheck.release();
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(900);
+      expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
+    });
+
     it("does not save the target as watched", async () => {
       const { fetchMock, queryClient, video, sessionCheck, seekTo, shown } =
         await openEarlyLanding();
@@ -1706,9 +1724,11 @@ describe("movie play route HEVC copy", () => {
   });
 
   it("keeps a far seek's target on screen while the old window plays on", async () => {
-    const { router, video } = await openCopy();
+    const { fetchMock, router, video } = await openCopy();
     stubVideo(video, "duration", () => 6310);
     fireEvent.durationChange(video);
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
     const open = holdNavigations(router);
     seekToStart(video);
     await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
@@ -1720,6 +1740,8 @@ describe("movie play route HEVC copy", () => {
       "aria-valuetext",
       expect.stringMatching(/^0 seconds/),
     );
+    fireEvent.pause(video);
+    await waitFor(() => expect(savedPositions(fetchMock)).toEqual([1000]));
     await act(async () => open());
   });
 
