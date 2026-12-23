@@ -8,8 +8,9 @@ import (
 // How WebVTT markup begins, as a browser reads it: a start or end tag of one
 // of its names, up to the character that ends the name, or a timestamp, here
 // from the ":" after its first number, which is hours when another ":" follows
-// the minutes. FFmpeg's encoder writes <i>, <b> and <u> itself, and its SubRip
-// decoder passes on a tag with a class and a timestamp as the text they were.
+// the minutes. FFmpeg's encoder writes <i>, <b> and <u> itself, and the SubRip
+// decoder of an upstream FFmpeg passes on a tag with a class and a timestamp as
+// the text they were.
 var (
 	webvttTagHead         = regexp.MustCompile(`^</?(?:c|i|b|u|v|lang|ruby|rt)[ \t\f\r\n.>]`)
 	webvttTimestampTail   = regexp.MustCompile(`^:[0-5]\d\.\d{3}`)
@@ -20,11 +21,12 @@ var (
 // much of the text and no more, so its cost does not grow with the cue.
 const webvttTagWindow = 16
 
-// FFmpeg's WebVTT encoder writes cue text as it decoded it, so a "<" that was
-// text in the source reaches the browser as the start of a tag, and the text up
-// to the next ">" is not shown. Escapes every "<" in cue text that does not
-// begin WebVTT markup. "&" is left alone: a source may carry character
-// references, which the browser already reads as the source meant.
+// The WebVTT encoder of an upstream FFmpeg writes cue text as it decoded it, so
+// a "<" that was text in the source reaches the browser as the start of a tag,
+// and the text up to the next ">" is not shown. Escapes every "<" in cue text
+// that does not begin WebVTT markup. Igloo's FFmpeg writes "&lt;" itself, and
+// its output is returned as it is. "&" is left alone: a source may carry
+// character references, which the browser already reads as the source meant.
 func EscapeWebVTTText(raw []byte) []byte {
 	// Most tracks have none, and are served without a look at their lines.
 	hasBracket := bytes.IndexByte(raw, '<') >= 0
