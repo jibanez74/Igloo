@@ -338,6 +338,17 @@ function seekToStart(video: HTMLVideoElement) {
   fireEvent.keyDown(document.body, { key: "Home" });
 }
 
+/** Keeps navigations waiting, as a slow session check does. Returns the release. */
+function holdNavigations(router: Awaited<ReturnType<typeof renderMovieRoute>>["router"]) {
+  const navigate = router.navigate.bind(router);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(router, "navigate").mockImplementation((options) =>
+    released.then(() => navigate(options)),
+  );
+  return release;
+}
+
 describe("movie play route trailer pre-roll", () => {
   beforeEach(() => {
     stubMediaElement();
@@ -1566,18 +1577,10 @@ describe("movie play route HEVC copy", () => {
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
   });
 
-  /** Keeps navigations waiting, as a slow session check does. Returns the release. */
-  function holdNavigations(router: Awaited<ReturnType<typeof openCopy>>["router"]) {
-    const navigate = router.navigate.bind(router);
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    vi.spyOn(router, "navigate").mockImplementation((options) =>
-      released.then(() => navigate(options)),
-    );
-    return release;
-  }
+  const windowStarts = (fetchMock: ReturnType<typeof mockMovieApi>) =>
+    manifestUrls(fetchMock).map((url) => url.searchParams.get("start"));
 
-  // The reload opens the next source without waiting for the URL.
+  // A reload of the same window opens it again without waiting for the URL.
   it("recovers a second loss while the first recovery's URL is still changing", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { fetchMock, router, video } = await openCopy();
@@ -1585,11 +1588,62 @@ describe("movie play route HEVC copy", () => {
 
     fireMediaError(video, 2); // MEDIA_ERR_NETWORK
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    video.currentTime = 70;
+    fireEvent(video, new Event("seeked"));
     fireMediaError(video, 2);
     await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    await act(async () => open());
 
-    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
-    open();
+    await waitFor(() => expect(searchOf(router).start).toBe(960));
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890", "950"]));
+  });
+
+  it("recovers at the playhead without opening the lost window again", async () => {
+    const { fetchMock, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 110;
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "990"]));
+  });
+
+  // Such a seek leaves the stream URL as it is, so its source stays up.
+  it("recovers a loss that comes while a seek to the window's start settles", async () => {
+    const { fetchMock, router, video } = await openCopy({
+      technical: hevcTechnicalDetails,
+      remuxActualStart: 700,
+    });
+    video.currentTime = 5;
+    fireEvent(video, new Event("seeked"));
+    const open = holdNavigations(router);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 200;
+    fireEvent.seeking(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    await act(async () => open());
+  });
+
+  it("keeps a far seek's target on screen while the old window plays on", async () => {
+    const { router, video } = await openCopy();
+    stubVideo(video, "duration", () => 6310);
+    fireEvent.durationChange(video);
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    video.currentTime = 110;
+    fireEvent.timeUpdate(video);
+
+    expect(screen.getByRole("slider", { name: /seek/i })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringMatching(/^0 seconds/),
+    );
+    await act(async () => open());
   });
 
   // The old window reports until the next one's URL has rendered, which can

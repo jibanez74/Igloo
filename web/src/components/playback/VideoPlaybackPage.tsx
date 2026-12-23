@@ -26,6 +26,7 @@ import {
   createPlaybackSessionId,
   derivePlaybackStatus,
   displayedMediaDuration,
+  hlsStartTimeSec,
   isInterruptedPlayError,
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
@@ -281,11 +282,14 @@ function VideoPlaybackSession({
     setCurrentTime(timeSec);
   };
 
+  // The old window stays up, and reports, until the next one's URL renders.
+  const changingWindow = () =>
+    positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
+
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    if (changingWindow()) return;
     setPlayhead(timeSec);
-    if (moved && positionNavigationsRef.current === 0) {
-      retryPositionRef.current = timeSec;
-    }
+    if (moved) retryPositionRef.current = timeSec;
   };
 
   const retractUpNext = () => {
@@ -327,11 +331,9 @@ function VideoPlaybackSession({
     return clampPlaybackTime(value, durationRef.current, duration);
   };
 
-  const navigateToPlaybackPosition = (
-    targetTimeSec: number,
-    options?: { forceReload?: boolean; sessionLost?: boolean },
-  ) => {
+  const navigateToPlaybackPosition = (targetTimeSec: number, sessionLost = false) => {
     const clampedTargetTime = clampTime(targetTimeSec);
+    setPlayhead(clampedTargetTime);
     retryPositionRef.current = clampedTargetTime;
     const video = videoRef.current;
     const shouldResumePlayback = !!video && !video.paused && !video.ended;
@@ -341,13 +343,12 @@ function VideoPlaybackSession({
     }
 
     const nextStart = Math.floor(clampedTargetTime);
-    // The stream URL has whole seconds within the title, a link's start may not.
-    if (options?.forceReload || (options?.sessionLost && nextStart === Math.floor(clampTime(start)))) {
-      setStreamReloadKey((prev) => prev + 1);
-    }
+    const sameWindow =
+      hlsStartTimeSec(isHlsPlayback, nextStart) === Math.floor(requestedHlsStartSec);
+    if (sessionLost && sameWindow) setStreamReloadKey((prev) => prev + 1);
 
     positionNavigationsRef.current += 1;
-    leavingStreamUrlRef.current = streamUrl;
+    leavingStreamUrlRef.current = sessionLost || !sameWindow ? streamUrl : null;
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -396,9 +397,6 @@ function VideoPlaybackSession({
     }));
   };
 
-  // A reload can open the next source before its navigation settles.
-  const changingWindow = () =>
-    positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
   // A seek the old window is left with is older than the change.
   const pendingSeekSec = () =>
     changingWindow() ? null : (playerRef.current?.seekTargetSec() ?? null);
@@ -418,13 +416,13 @@ function VideoPlaybackSession({
             setStreamReloadKey((prev) => prev + 1);
             return;
           }
-          navigateToPlaybackPosition(decision.atSec, { forceReload: true });
+          navigateToPlaybackPosition(decision.atSec, true);
           return;
         case "rebase":
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
+          navigateToPlaybackPosition(decision.atSec, decision.sessionLost);
           return;
         case "give-up": {
           // Try again opens at a seek the failed source never served.
