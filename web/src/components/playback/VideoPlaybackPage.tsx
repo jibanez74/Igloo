@@ -375,6 +375,7 @@ function VideoPlaybackSession({
 
     positionNavigationsRef.current += 1;
     leavingStreamUrlRef.current = sessionLost || !sameWindow ? streamUrl : null;
+    playerRef.current?.leaveWindow();
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({

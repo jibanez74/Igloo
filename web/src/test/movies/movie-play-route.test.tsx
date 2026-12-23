@@ -1833,9 +1833,13 @@ describe("movie play route HEVC copy", () => {
         writeSeek(titleSec);
         fireEvent.seeking(video);
       };
+      const landSeek = () => {
+        seeking = false;
+        fireEvent.seeked(video);
+      };
       const shown = () =>
         screen.getByRole("slider", { name: /seek/i }).getAttribute("aria-valuetext");
-      return { ...route, sessionCheck, writeSeek, seekTo, shown };
+      return { ...route, sessionCheck, writeSeek, seekTo, landSeek, shown };
     }
 
     it("recovers a loss reported before a newer seek came back", async () => {
@@ -1855,19 +1859,21 @@ describe("movie play route HEVC copy", () => {
       expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
     });
 
-    it.each([{ event: "before" }, { event: "after" }])(
-      "recovers at a seek back into the old window whose event comes $event the loss",
-      async ({ event }) => {
-        const { fetchMock, queryClient, router, video, sessionCheck, writeSeek, seekTo, shown } =
-          await openEarlyLanding();
+    it.each([{ seek: "written" }, { seek: "under way" }, { seek: "done" }])(
+      "recovers at a seek back into the old window that is $seek when the session is lost",
+      async ({ seek }) => {
+        const route = await openEarlyLanding();
+        const { fetchMock, queryClient, router, video, sessionCheck, shown } = route;
+        const { writeSeek, seekTo, landSeek } = route;
         sessionCheck.hold(queryClient);
         seekTo(2900);
         await waitFor(() => expect(shown()).toMatch(/^48 minutes 20 seconds of/));
 
         writeSeek(750);
-        if (event === "before") fireEvent.seeking(video);
+        if (seek !== "written") fireEvent.seeking(video);
+        if (seek === "done") landSeek();
         fireMediaError(video, 2); // MEDIA_ERR_NETWORK
-        if (event === "after") fireEvent.seeking(video);
+        if (seek === "written") fireEvent.seeking(video);
         await sessionCheck.release();
 
         await waitFor(() => expect(router.state.status).toBe("idle"));
@@ -1876,11 +1882,15 @@ describe("movie play route HEVC copy", () => {
       },
     );
 
-    it("opens a page seek's window though the element still has an older seek", async () => {
-      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, shown } =
+    it.each([
+      { older: "the element still has an older seek", landed: false },
+      { older: "an older seek landed before it", landed: true },
+    ])("opens a page seek's window though $older", async ({ landed }) => {
+      const { fetchMock, queryClient, router, video, sessionCheck, seekTo, landSeek, shown } =
         await openEarlyLanding();
       sessionCheck.hold(queryClient);
       seekTo(750);
+      if (landed) landSeek();
       seekToStart(video);
       await waitFor(() => expect(router.state.status).toBe("pending"));
       expect(shown()).toMatch(/^0 seconds/);

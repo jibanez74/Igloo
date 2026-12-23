@@ -45,8 +45,13 @@ export type VideoPlayerHandle = {
   seek: (sec: number) => void;
   /** Where a seek still under way ends; null without one. */
   seekTargetSec: () => number | null;
-  /** The same, for a seek `onSeekOutsideSession` has not been told of. */
+  /**
+   * The same, for a seek `onSeekOutsideSession` has not been told of, one that
+   * landed since `leaveWindow` included.
+   */
   unreportedSeekSec: () => number | null;
+  /** The page opens another window, for a position newer than the seeks so far. */
+  leaveWindow: () => void;
 };
 
 /**
@@ -284,6 +289,7 @@ export default function VideoPlayer({
   const seekRunTimerRef = useRef<number | null>(null);
   // The element time of the seek that was pending when a run was last reported.
   const reportedSeekSecRef = useRef<number | null>(null);
+  const seekLandedRef = useRef(false);
   // The timer reads current values.
   const seekReportRef = useRef({ onSeekOutsideSession, startSec });
   useEffect(() => {
@@ -418,7 +424,11 @@ export default function VideoPlayer({
     seekTargetSec: () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null,
     unreportedSeekSec: () => {
       const reported = videoRef.current?.currentTime === reportedSeekSecRef.current;
-      return (reported ? null : elementSeekSec()) ?? seekRunRef.current?.targetSec ?? null;
+      const seekSec = (reported ? null : elementSeekSec()) ?? seekRunRef.current?.targetSec;
+      return seekSec ?? (seekLandedRef.current ? restingSec() : null);
+    },
+    leaveWindow: () => {
+      seekLandedRef.current = false;
     },
   }));
 
@@ -430,6 +440,7 @@ export default function VideoPlayer({
   const dropAnsweredSeek = useEffectEvent(() => {
     clearTimeoutRef(seekRunTimerRef);
     reportedSeekSecRef.current = null;
+    seekLandedRef.current = false;
     if (!seekRunRef.current?.held || elementSeekSec() !== null) seekRunRef.current = null;
   });
 
@@ -1019,7 +1030,10 @@ export default function VideoPlayer({
               if (!video.seeking) run.staleSeekSec = undefined;
               return;
             }
-            if (!video.seeking) dropSeekRun();
+            if (!video.seeking) {
+              if (run) seekLandedRef.current = true;
+              dropSeekRun();
+            }
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {

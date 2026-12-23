@@ -536,11 +536,12 @@ describe("stream window seeks outside the session", () => {
     });
     controller.sessionLost(42);
 
-    for (let seek = 0; seek <= HLS_SESSION_LOST_MAX_ATTEMPTS; seek++) {
-      controller.seekOutsideSession(4000);
-    }
+    const targets = Array.from({ length: HLS_SESSION_LOST_MAX_ATTEMPTS + 2 }, (_, i) => 4000 + i);
+    for (const target of targets) controller.seekOutsideSession(target);
 
-    expect(new Set(decisions.map((decision) => decision.kind))).toEqual(new Set(["rebase"]));
+    expect(decisions).toEqual(
+      targets.map((atSec) => ({ kind: "rebase", atSec, sessionLost: false })),
+    );
   });
 
   it("gives up at the seek when the lost window's recoveries are spent", () => {
