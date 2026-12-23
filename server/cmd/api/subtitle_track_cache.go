@@ -28,12 +28,12 @@ const (
 	subtitleTrackExtractTimeout     = 3 * time.Hour
 	subtitleTrackCacheExt           = ".mkv"
 	subtitleTrackWebVTTExt          = ".vtt"
-	// Raise it when Igloo's FFmpeg writes WebVTT another way, so that WebVTT
-	// kept from the build before is converted again.
-	subtitleTrackWebVTTRevision = "-r2"
-	subtitleTrackSubRipSuffix   = "-srt"
-	subtitleTrackCutShortExt    = ".cut"
-	subtitleTrackTempExt        = ".tmp"
+	// Raise it when Igloo's FFmpeg writes WebVTT or SubRip another way, so that
+	// what the build before converted is converted again.
+	subtitleTrackConversionRevision = "-r3"
+	subtitleTrackSubRipSuffix       = "-srt"
+	subtitleTrackCutShortExt        = ".cut"
+	subtitleTrackTempExt            = ".tmp"
 )
 
 // Far above any real track; keeps a copy from eating the transcode directory's
@@ -86,10 +86,10 @@ func subtitleTrackCacheDir(transcodeRoot string, kind mediaKind, fileID int64) s
 func subtitleTrackCachePath(transcodeRoot string, ref subtitleTrackRef, info fs.FileInfo) string {
 	form := subtitleTrackCacheExt
 	if ref.ConvertToSubRip {
-		form = subtitleTrackSubRipSuffix + subtitleTrackCacheExt
+		form = subtitleTrackSubRipSuffix + subtitleTrackConversionRevision + subtitleTrackCacheExt
 	}
 	if ref.AsWebVTT {
-		form = subtitleTrackWebVTTRevision + subtitleTrackWebVTTExt
+		form = subtitleTrackConversionRevision + subtitleTrackWebVTTExt
 	}
 	source := scanner.FingerprintOf(info)
 	name := fmt.Sprintf("%d-%d-%d-%d-%s-%s%s",
