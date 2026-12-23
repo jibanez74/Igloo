@@ -708,6 +708,22 @@ describe("music playlist route", () => {
       expect(offsets).toEqual([0, 2, 0, 2, 4]);
     });
 
+    it("starts over again when a second edit lands while it starts over", async () => {
+      const orders = [[2, 1, 3, 4, 5, 6], [6, 1, 4, 3, 2, 5]];
+      const ids = orders[1];
+      const { offsets, release } = mockEditedPlaylist((offset, edit) => {
+        const next = offset === 2 ? orders.shift() : undefined;
+        if (next) edit(next);
+      });
+
+      await startPlayAll();
+      release();
+
+      expect(await queuedIds()).toEqual(ids);
+      await expectListed(ids);
+      expect(offsets).toEqual([0, 2, 0, 2, 0, 2, 4]);
+    });
+
     it("gives up while the edits keep coming, and loads the rest on Try again", async () => {
       const user = userEvent.setup();
       let editing = true;

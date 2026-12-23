@@ -257,6 +257,7 @@ func TestPlaylists_LastEditedFirstWithinOneSecond(t *testing.T) {
 				must.Status(t, w, wantStatus, method+" "+path)
 			}
 
+			write(http.MethodPut, fmt.Sprintf("%s/%d", kind.lists, kind.older), `{"name":"Renamed"}`, http.StatusOK)
 			write(http.MethodPost, kind.lists, `{"name":"Newer"}`, http.StatusCreated)
 			newer := listed()[0]
 			assertOrder(t, "after a create", listed(), []int64{newer, kind.older})

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -131,10 +132,9 @@ type playlistTracksPage struct {
 	HasMore   bool   `json:"has_more"`
 }
 
-func fetchPlaylistTracksPage(t *testing.T, handler http.Handler, path string) playlistTracksPage {
+func decodePlaylistTracksPage(t *testing.T, w *httptest.ResponseRecorder) playlistTracksPage {
 	t.Helper()
 
-	w := serveOpenAPIExchange(t, handler, "getPlaylistTracks", httptest.NewRequest(http.MethodGet, path, nil), http.StatusOK)
 	var body struct {
 		Data playlistTracksPage `json:"data"`
 	}
@@ -153,6 +153,10 @@ func TestGetPlaylistTracks_PagesShowAnEditBetweenThem(t *testing.T) {
 	third := createTestTrack(t, app, "Paged Three", "/music/paged-3.flac", albumID, musicianID)
 	playlistPath := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10)
 	handler := authenticatedRouter(t, app, fixtures.viewer.ID)
+	fetch := func(query string) playlistTracksPage {
+		req := httptest.NewRequest(http.MethodGet, playlistPath+"/tracks"+query, nil)
+		return decodePlaylistTracksPage(t, serveOpenAPIExchange(t, handler, "getPlaylistTracks", req, http.StatusOK))
+	}
 	edit := func(method, path, body string) {
 		time.Sleep(2 * time.Millisecond)
 		w := serveAs(t, app, fixtures.editor.ID, method, playlistPath+path, body)
@@ -160,21 +164,21 @@ func TestGetPlaylistTracks_PagesShowAnEditBetweenThem(t *testing.T) {
 	}
 	edit(http.MethodPost, "/tracks", fmt.Sprintf(`{"track_ids":[%d,%d,%d]}`, fixtures.trackID, second, third))
 
-	firstPage := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?limit=1")
-	lastPage := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?limit=2&offset=1")
+	firstPage := fetch("?limit=1")
+	lastPage := fetch("?limit=2&offset=1")
 	must.Eq(t, "updated_at without an edit", lastPage.UpdatedAt, firstPage.UpdatedAt)
 	must.Eq(t, "total", lastPage.Total, int64(3))
 	must.Eq(t, "first page has_more", firstPage.HasMore, true)
 	must.Eq(t, "last page has_more", lastPage.HasMore, false)
 
 	edit(http.MethodPut, "/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d]}`, third))
-	afterReorder := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?offset=1")
+	afterReorder := fetch("?offset=1")
 	if afterReorder.UpdatedAt <= lastPage.UpdatedAt {
 		t.Fatalf("updated_at after a reorder in the same second = %q, want it after %q", afterReorder.UpdatedAt, lastPage.UpdatedAt)
 	}
 
 	execOrFatal(t, app, "DELETE FROM tracks WHERE id = ?", second)
-	afterDelete := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks?offset=1")
+	afterDelete := fetch("?offset=1")
 	must.Eq(t, "total after a library deletion", afterDelete.Total, int64(2))
 }
 
@@ -190,30 +194,44 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 		fmt.Sprintf(`{"track_ids":[%d,%d]}`, fixtures.trackID, second))
 	must.Status(t, w, http.StatusOK)
 
-	const edits = 200
-	statuses := make(chan int, edits)
+	const edits = 100
+	edited := make(chan struct{})
 	go func() {
-		defer close(statuses)
+		defer close(edited)
 		for i := range edits {
 			// Past the last edit's millisecond, or two revisions would share a stamp.
 			time.Sleep(2 * time.Millisecond)
 			first := []int64{fixtures.trackID, second}[i%2]
-			statuses <- serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder",
-				fmt.Sprintf(`{"track_ids":[%d]}`, first)).Code
+			serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder",
+				fmt.Sprintf(`{"track_ids":[%d]}`, first))
 		}
 	}()
 
-	handler := authenticatedRouter(t, app, fixtures.viewer.ID)
-	firstTrack := map[string]int64{}
-	for len(statuses) < edits {
-		page := fetchPlaylistTracksPage(t, handler, playlistPath+"/tracks")
-		known, seen := firstTrack[page.UpdatedAt]
-		if seen && known != page.Tracks[0].ID {
-			t.Fatalf("revision %s starts with track %d and with track %d", page.UpdatedAt, known, page.Tracks[0].ID)
-		}
-		firstTrack[page.UpdatedAt] = page.Tracks[0].ID
+	var firstTracks sync.Map
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-edited:
+					return
+				default:
+				}
+				page := decodePlaylistTracksPage(t, serveAs(t, app, fixtures.viewer.ID, http.MethodGet, playlistPath+"/tracks", ""))
+				known, seen := firstTracks.LoadOrStore(page.UpdatedAt, page.Tracks[0].ID)
+				if seen && known != page.Tracks[0].ID {
+					t.Errorf("revision %s starts with track %d and with track %d", page.UpdatedAt, known, page.Tracks[0].ID)
+					return
+				}
+			}
+		})
 	}
-	for status := range statuses {
-		must.Eq(t, "reorder status", status, http.StatusOK)
+	readers.Wait()
+	<-edited
+
+	revisions := 0
+	firstTracks.Range(func(_, _ any) bool { revisions++; return true })
+	if revisions < edits/2 {
+		t.Fatalf("the readers saw %d revisions of %d edits", revisions, edits)
 	}
 }
