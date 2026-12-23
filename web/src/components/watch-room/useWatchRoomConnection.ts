@@ -108,8 +108,9 @@ export function useWatchRoomConnection({
   const roomEndHandledRef = useRef(false);
   const openedOnceRef = useRef(false);
   const pendingPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
-  // Not the ready state: a seek takes a loaded element back to its metadata.
-  const sourceLoadingRef = useRef(false);
+  // How far the events handled say the source has loaded: the ready state is
+  // ahead of them, and a seek takes it back.
+  const sourceReadyRef = useRef<number>(HTMLMediaElement.HAVE_NOTHING);
   const pendingEchoesRef = useRef<PendingEcho[]>([]);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
@@ -515,16 +516,19 @@ export function useWatchRoomConnection({
       pendingPlaybackRef.current = roomPlaybackRef.current;
     }
 
-    sourceLoadingRef.current = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+    sourceReadyRef.current = video.readyState;
     const handleReady = (event: Event) => {
-      if (event.type === "canplay") sourceLoadingRef.current = false;
+      sourceReadyRef.current =
+        event.type === "canplay"
+          ? HTMLMediaElement.HAVE_FUTURE_DATA
+          : HTMLMediaElement.HAVE_METADATA;
       void flushPendingPlayback();
     };
     // An hls.js media-error recovery reattaches the same stream in place: the
     // element is left paused, with no `pause` event and no new URL. Playing
     // by the time the queued event runs, the viewer pressed Play since.
     const handleEmptied = () => {
-      sourceLoadingRef.current = true;
+      sourceReadyRef.current = HTMLMediaElement.HAVE_NOTHING;
       if (video.paused && !pendingPlaybackRef.current && roomPlaybackRef.current) {
         pendingPlaybackRef.current = roomPlaybackRef.current;
       }
@@ -539,6 +543,11 @@ export function useWatchRoomConnection({
       video.removeEventListener("emptied", handleEmptied);
     };
   }, [streamUrl, videoRef]);
+
+  const sourceReady = (video: HTMLVideoElement) =>
+    video.readyState < HTMLMediaElement.HAVE_METADATA
+      ? HTMLMediaElement.HAVE_NOTHING
+      : sourceReadyRef.current;
 
   /**
    * The press is the room's state now. A source not loaded far enough takes it
@@ -557,12 +566,9 @@ export function useWatchRoomConnection({
     roomPlaybackRef.current = pressed;
 
     const video = videoRef.current;
-    const needed =
-      video?.paused && !paused && sourceLoadingRef.current
-        ? HTMLMediaElement.HAVE_FUTURE_DATA
-        : HTMLMediaElement.HAVE_METADATA;
+    const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
     pendingPlaybackRef.current =
-      video && video.readyState < needed
+      video && sourceReady(video) < needed
         ? { ...pressed, overtakenByPlay: !video.paused }
         : null;
   };
@@ -613,10 +619,10 @@ export function useWatchRoomConnection({
   // A loading source is not yet where the room is: it takes the position in an
   // event that comes after its metadata.
   const playheadSec = (video: HTMLVideoElement) => {
-    const loading =
-      sourceLoadingRef.current || video.readyState < HTMLMediaElement.HAVE_METADATA;
+    if (sourceReady(video) >= HTMLMediaElement.HAVE_FUTURE_DATA) return video.currentTime;
+    if (pendingSeekRef.current !== null) return pendingSeekRef.current;
     const snapshot = pendingPlaybackRef.current ?? roomPlaybackRef.current;
-    return loading && snapshot ? projectedPosition(snapshot) : video.currentTime;
+    return snapshot ? projectedPosition(snapshot) : video.currentTime;
   };
 
   /** The socket's own room_deleted must not end it a second time. */

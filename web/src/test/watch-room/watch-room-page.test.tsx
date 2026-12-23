@@ -1701,6 +1701,61 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(mockVideoController.currentTime).toBe(30));
   });
 
+  it("keeps a queued seek under a Pause pressed before the source reports its metadata", async () => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    mockVideoController.readyState = 1;
+    fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+    mockVideoController.readyState = 0;
+    loadMedia();
+
+    await waitFor(() =>
+      expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(30 + MOVIE_SEEK_STEP_SEC),
+    );
+    expect(mockVideoController.paused).toBe(true);
+  });
+
+  it("steps from a seek not sent yet when another member pauses during a media recovery", async () => {
+    await openHlsRoom(true);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, 40)));
+    fireEvent.click(forward);
+
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 60 }));
+  });
+
+  it("steps from where a playing room has got to while the source waits for data", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    mockVideoController.paused = true;
+    mockVideoController.currentTime = 0;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    const { position_sec: target } = lastSent(socket) as { position_sec: number };
+    expect(target).toBeGreaterThanOrEqual(35 + MOVIE_SEEK_STEP_SEC);
+  });
+
   it("steps from where the room is during a media recovery", async () => {
     await openHlsRoom(true);
     const socket = FakeWebSocket.instances[0];
@@ -1780,7 +1835,6 @@ describe("WatchRoomPageContent", () => {
       const { position_sec: target } = lastSent(socket) as { position_sec: number };
       mockVideoController.readyState = 1;
       await act(async () => socket.emitMessage(playback("playback_changed", false, target)));
-      mockVideoController.readyState = 1;
       act(() => socket.close());
     }
     fireEvent.click(forward);

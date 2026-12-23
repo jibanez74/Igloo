@@ -384,12 +384,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             isImmersiveViewport={isImmersiveViewport}
             onError={handlePlayerError}
             onPlayingChange={setPlaying}
-            onTimeUpdate={(timeSec) => {
+            onTimeUpdate={() => {
               // An emptied source reads 0, and the seek bar would jump there.
               const video = videoRef.current;
-              if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
-                setCurrentTime(timeSec);
-              }
+              if (video) setCurrentTime(playheadSec(video));
             }}
             onDurationChange={setDuration}
             onEnded={() => {

@@ -1584,7 +1584,7 @@ describe("movie play route HEVC copy", () => {
     });
 
     // The browser's own controls (native fullscreen, PiP) pause the element
-    // without the page's Pause.
+    // without the page's Pause. A hidden page's viewer has only PiP for it.
     it.each([
       { name: "a viewer's pause", paused: true, hidden: false, pip: false, plays: false },
       { name: "a viewer's pause in a hidden page's PiP", paused: true, hidden: true, pip: true, plays: false },
