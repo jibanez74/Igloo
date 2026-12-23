@@ -14,6 +14,7 @@ import {
   HLS_ACTUAL_START_HEADER,
   HLS_EFFECTIVE_PROFILE_HEADER,
   HLS_KEEPALIVE_QUERY_PARAM,
+  HLS_SEEK_SETTLE_MS,
   HLS_SESSION_KEEPALIVE_INTERVAL_MS,
   HLS_SESSION_LOST_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MIN_INTERVAL_MS,
@@ -1082,6 +1083,12 @@ describe("movie play route Try again after a playback failure", () => {
       .map((url) => url.searchParams.get("start"));
   }
 
+  function savedPositions(fetchMock: ReturnType<typeof mockMovieApi>) {
+    return fetchMock.mock.calls
+      .filter(([input, init]) => requestURL(input) === PROGRESS_PATH && init?.method === "PUT")
+      .map(([, init]) => JSON.parse(String(init?.body)).progress_sec);
+  }
+
   async function openRemux(options?: MovieApiOptions) {
     capabilities.nativeHls = true;
     const fetchMock = mockMovieApi(options);
@@ -1355,6 +1362,159 @@ describe("movie play route Try again after a playback failure", () => {
     await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
 
     await waitFor(() => expect(searchOf(router).start).toBe(0));
+  });
+
+  /**
+   * Play right after the end, with the element at `fromSec` by then. Browsers
+   * differ on whether `seeking` comes before `play`.
+   */
+  function playAfterEnd(
+    video: HTMLVideoElement,
+    fromSec: number,
+    { paused = false, seekingLast = false } = {},
+  ) {
+    let seeking = false;
+    stubVideo(video, "seeking", () => seeking);
+    stubVideo(video, "readyState", () => 4);
+    act(() => {
+      video.dispatchEvent(new Event("ended"));
+      video.currentTime = fromSec;
+      seeking = true;
+      stubVideo(video, "paused", () => paused);
+      for (const type of seekingLast ? ["play", "seeking"] : ["seeking", "play"]) {
+        video.dispatchEvent(new Event(type));
+      }
+      seeking = false;
+      video.dispatchEvent(new Event("seeked"));
+    });
+    // Nothing of the next source is loaded yet.
+    stubVideo(video, "readyState", () => 0);
+  }
+
+  // The element starts over where its session does.
+  it.each([
+    ["seeking, then play", false],
+    ["play, then seeking", true],
+  ])("replays the title from its beginning after the end: %s", async (_name, seekingLast) => {
+    const { fetchMock, router, video } = await openRemux();
+    stubVideo(video, "duration", () => 6310);
+    fireEvent.durationChange(video);
+    playAfterEnd(video, 0, { seekingLast });
+
+    expect(screen.getByRole("slider", { name: /seek/i })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringMatching(/^0 seconds of/),
+    );
+    expect(searchOf(router).start).toBe(900);
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
+    playSpy().mockClear();
+    reportCanPlay(video);
+    await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["overtakes the press", true],
+    ["comes while the beginning opens", false],
+  ])("opens the beginning paused when a Pause %s", async (_name, overtakes) => {
+    const { fetchMock, router, video } = await openRemux();
+    const open = holdNavigations(router);
+    const pause = () => {
+      stubVideo(video, "paused", () => true);
+      fireEvent.pause(video);
+    };
+    playAfterEnd(video, 0, { paused: overtakes });
+    if (overtakes) pause();
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    // The old window's last word is not where the viewer is.
+    fireEvent.timeUpdate(video);
+    if (!overtakes) pause();
+    await act(async () => open());
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
+    expect(savedPositions(fetchMock)).not.toContain(890);
+
+    playSpy().mockClear();
+    reportCanPlay(video);
+    // As long as a carried Play takes to arrive, and then some.
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(playSpy()).not.toHaveBeenCalled();
+  });
+
+  // hls.js applies a resume's start after the first Play can arrive.
+  it("keeps the resume position of a first Play at the window's start", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    video.currentTime = 0;
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SEEK_SETTLE_MS));
+
+    expect(searchOf(router).start).toBe(900);
+    expect(manifestStarts(fetchMock)).toEqual(["890"]);
+  });
+
+  it("plays on from a native seek back made after the end", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    playAfterEnd(video, 30);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SEEK_SETTLE_MS));
+
+    expect(searchOf(router).start).toBe(900);
+    expect(manifestStarts(fetchMock)).toEqual(["890"]);
+  });
+
+  it("plays a title on from its first second after the end", async () => {
+    const { video } = await openDirect();
+    playAfterEnd(video, 0.8);
+
+    expect(video.currentTime).toBe(0.8);
+  });
+
+  function endOldWindow(video: HTMLVideoElement) {
+    stubVideo(video, "paused", () => true);
+    stubVideo(video, "ended", () => true);
+    fireEvent.pause(video);
+    fireEvent.ended(video);
+    stubVideo(video, "ended", () => false);
+    stubVideo(video, "readyState", () => 0);
+  }
+
+  // The old window plays on until the next one opens, and can end meanwhile.
+  it("plays a far seek on when the old window ends before the next opens", async () => {
+    const { router, video } = await openRemux();
+    stubVideo(video, "paused", () => false);
+    const open = holdNavigations(router);
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    endOldWindow(video);
+    playSpy().mockClear();
+    open();
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    reportCanPlay(video);
+    await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+  });
+
+  it("keeps a far seek's target when Play comes before its window has loaded", async () => {
+    const { fetchMock, router, video } = await openRemux();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const open = holdNavigations(router);
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 1310;
+    fireEvent.seeking(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    endOldWindow(video);
+    await act(async () => open());
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "2190"]));
+
+    stubVideo(video, "seeking", () => false);
+    video.currentTime = 0;
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SEEK_SETTLE_MS));
+
+    expect(searchOf(router).start).toBe(2200);
   });
 
   // The old window plays on until the URL's new start has rendered, and its

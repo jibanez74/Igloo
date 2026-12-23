@@ -176,6 +176,8 @@ function VideoPlaybackSession({
     stays: boolean;
   } | null>(null);
   const [ended, setEnded] = useState(false);
+  // Read by a Play that can come before the next render, or in the next window.
+  const endedStreamUrlRef = useRef<string | null>(null);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
   // Pre-roll only for a movie opened from the beginning; the movie stays
@@ -317,6 +319,7 @@ function VideoPlaybackSession({
   };
 
   const retractUpNext = () => {
+    endedStreamUrlRef.current = null;
     setEnded(false);
     setUpNextDismissed(false);
   };
@@ -753,20 +756,30 @@ function VideoPlaybackSession({
       isFullscreen={chromeFullscreenMode}
       onError={streamWindow.playerError}
       onPlay={() => {
+        const video = videoRef.current;
+        // Played again after its end, the element starts over where its session
+        // does, not where the title does. Before the paused return: a Pause that
+        // overtook the press leaves the title open at its beginning.
+        const restarted =
+          endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
+        if (restarted && requestedHlsStartSec > 0) seek(0);
         // Any Play dismisses Up Next, even one paused again since.
         retractUpNext();
         // A `play` queued before a Pause arrives after it; the element's state
         // is the one to show.
-        if (videoRef.current?.paused) return;
+        if (video?.paused) return;
         viewerPausedRef.current = false;
         setPlaying(true);
       }}
       onPause={() => {
+        // The next window opens paused too, unless this one only reached its end.
+        if (!videoRef.current?.ended) pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         void handlePauseSave();
       }}
       onEnded={() => {
         setPlaying(false);
+        endedStreamUrlRef.current = streamUrl;
         setEnded(true);
         void handleEndedSave();
       }}
