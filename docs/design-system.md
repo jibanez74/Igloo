@@ -2066,8 +2066,8 @@ require the full playback test pass.
   expanded view under the artist. The player's own live region announces it in
   both views (the modal's `hideOthers` leaves `aria-live` regions exposed), and
   the "Paused" that follows does not replace it. Any play control (the
-  player's, a track row, the media keys) loads the track again; nothing skips
-  ahead on its own. Every track row carries the
+  player's, a track row, the media keys) starts the track again, loading a
+  failed one afresh first; nothing skips ahead on its own. Every track row carries the
   `TrackActionsMenu` (Add to Playlist, which opens the shared
   `AddToPlaylistDialog` of §3.2, then the links that lead somewhere
   else: an album row offers "Go to Artist", a musician row "Go to Album"),

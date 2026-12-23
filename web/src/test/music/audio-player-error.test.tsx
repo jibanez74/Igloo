@@ -191,6 +191,7 @@ describe("AudioPlayer playback failures", () => {
     const { audio, onPlayStateChange } = renderPlayer();
     await act(async () => {});
     fireEvent(audio, new Event("loadstart"));
+    fireEvent(audio, new Event("canplay"));
 
     expect(within(miniBar()).getByText(PLAYBACK_BLOCKED_MESSAGE)).toBeInTheDocument();
     expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${PLAYBACK_BLOCKED_MESSAGE}`);
