@@ -328,7 +328,7 @@ test("a slow auth re-check on navigation keeps the shell and the current page", 
 // nor a route chunk. The shell's error card must not depend on one (in the
 // production build a failed chunk makes the router reload the page onto the
 // browser's offline screen).
-test("an unreachable server on navigation shows the shell's load error, and Try again recovers", async ({
+test("an unreachable server on navigation shows the shell's load error and keeps the music, and Try again recovers", async ({
   page,
   browserIssues,
 }) => {
@@ -351,6 +351,10 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
+  await page.getByRole("button", { name: "Play Northern Drift" }).click();
+  await page.getByRole("button", { name: "Minimize player (Escape)" }).click();
+  const miniBar = page.getByRole("region", { name: "Audio player" });
+  await expect(miniBar).toBeVisible();
 
   // The session check that fails first is the one the guard waits for once
   // the last check is a minute old.
@@ -364,6 +368,7 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
 
   await expect(page.getByRole("alert")).toHaveText("Couldn’t load Igloo.");
   await expect(page).toHaveURL(/\/tv-shows/);
+  await expect(miniBar).toBeVisible();
 
   await page.unroute("**/*");
   serverDown = false;
@@ -384,6 +389,7 @@ test("an unreachable server on navigation shows the shell's load error, and Try 
   await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "TV Show Library" })).toBeVisible();
   await expect(page.getByText("Couldn’t load Igloo.")).toHaveCount(0);
+  await expect(miniBar).toBeVisible();
 });
 
 test("album details holds its layout at every breakpoint", async ({ page }) => {

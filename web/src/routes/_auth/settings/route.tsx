@@ -33,7 +33,7 @@ const SETTINGS_HEAD = routeHead(
 export const Route = createFileRoute("/_auth/settings")({
   head: () => SETTINGS_HEAD,
   beforeLoad: async ({ context, location }) => {
-    // The shell's guard just read this entry and stops on any failure.
+    // The shell's guard just read this entry, and a failure is the shell's to show.
     const authData = await loadStatic(context.queryClient, authUserQueryOpts());
     if (authData.error) return;
 
