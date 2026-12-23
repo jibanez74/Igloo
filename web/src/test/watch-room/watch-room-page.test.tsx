@@ -1703,15 +1703,35 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(mockVideoController.currentTime).toBe(60));
   });
 
+  it("takes another member's Pause at an older seek's position while a newer seek waits", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+    fireEvent.click(forward);
+    await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+    const { position_sec: target } = lastSent(socket) as { position_sec: number };
+    fireEvent.click(forward);
+    await act(async () => socket.emitMessage(playback("playback_changed", true, target)));
+
+    expect(mockVideoController.paused).toBe(true);
+    await waitFor(() =>
+      expect((lastSent(socket) as { position_sec: number }).position_sec).toBeGreaterThan(target),
+    );
+  });
+
   // The browser's own controls pause one viewer without the room.
-  it("leaves a viewer who paused alone paused after a seek", async () => {
+  it("leaves a viewer who paused alone paused after two quick seeks", async () => {
     await openHlsRoom(false);
     mockVideoController.paused = true;
     const plays = mockVideoController.playCalls;
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-    );
+    fireEvent.click(forward);
+    fireEvent.click(forward);
     loadMedia();
     await act(async () => {});
 
