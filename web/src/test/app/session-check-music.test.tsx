@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
-import { apiFailure, jsonResponse, stubApi, type StubApiRequest } from "../helpers/api";
+import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { queueTrack, trackListItem } from "../helpers/music";
@@ -44,9 +44,9 @@ async function playMusic() {
     // The pages the tests move to are not what they check.
     { shell: true, onUnhandled: () => {} },
   );
-  const server: { answer?: () => Promise<Response> } = {};
+  const server: { answer?: (input: RequestInfo | URL) => Promise<Response> } = {};
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
-    server.answer ? server.answer() : api(input, init),
+    server.answer ? server.answer(input) : api(input, init),
   );
   const view = await renderRoute("/music?tab=tracks");
   fireEvent.click(await screen.findByRole("button", { name: "Shuffle all tracks" }));
@@ -74,7 +74,13 @@ describe("music while the shell's session check fails", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it("keeps the player, and Try again opens the page", async () => {
+  it.each([
+    ["Try again", () => fireEvent.click(screen.getByRole("button", { name: "Try again" }))],
+    [
+      "the sidebar",
+      () => fireEvent.click(screen.getAllByRole("link", { name: "TV Shows" })[0]),
+    ],
+  ])("keeps the player, and %s opens the page once the server is back", async (_name, reopen) => {
     const { router, queryClient, server, audio } = await playMusic();
     ageSessionCheck(queryClient);
     server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
@@ -85,16 +91,33 @@ describe("music while the shell's session check fails", () => {
     expect(alert).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
-    // The failure is cached over the user by now, and the page's own over its data.
+    // The failure is cached over the user by now.
     await act(() => router.navigate({ to: "/tv-shows" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
     server.answer = undefined;
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    reopen();
     expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
     expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull();
     expect(document.querySelector("audio")).toBe(audio);
+  });
+
+  it("shows the failure without waiting for the page's own requests", async () => {
+    const { router, queryClient, server } = await playMusic();
+    ageSessionCheck(queryClient);
+    const asked: string[] = [];
+    server.answer = input => {
+      asked.push(requestURL(input));
+      return asked.length === 1
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : new Promise(() => {});
+    };
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(asked).toEqual(["/api/auth/user"]);
   });
 
   it("keeps the sidebar and header when the page has none of its own", async () => {

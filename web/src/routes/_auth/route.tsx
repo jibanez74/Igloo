@@ -11,7 +11,7 @@ import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import AppLoadingScreen, { AppLoadError, ShellLoadError } from "@/components/app/AppLoadingScreen";
 
 export const Route = createFileRoute("/_auth")({
-  beforeLoad: async ({ context, location, preload }) => {
+  beforeLoad: async ({ context, location }) => {
     const res = await signedInUser(context.queryClient);
 
     if (!res.error) return { sessionUnchecked: false };
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/_auth")({
     // No answer (offline, server down): a signed-in reader must not log in
     // again. A shell that is up shows the failure itself: the error component
     // would replace it, and the music player with it.
-    if (isShellMounted() && !preload) return { sessionUnchecked: true };
+    if (isShellMounted()) return { sessionUnchecked: true };
     throw new ApiFailureError(res);
   },
   // Boot waits before the shell exists, so this route keeps the splash.

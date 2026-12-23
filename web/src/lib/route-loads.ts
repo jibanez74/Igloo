@@ -1,4 +1,6 @@
 import type { QueryClient, QueryExecuteOptions, QueryKey } from "@tanstack/react-query";
+import { ApiFailureError, isApiFailure } from "@/lib/is-api-failure";
+import { authUserQueryOpts } from "@/lib/query-opts";
 
 type LoaderCause = "enter" | "stay" | "preload";
 
@@ -25,10 +27,16 @@ async function settle(load: Promise<unknown>) {
   }
 }
 
-/** A loader's read: cached data of any age, a fetch only when there is none. */
-export function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
+/**
+ * A loader's read: cached data of any age, a fetch only when there is none.
+ * With the session unchecked the shell shows its error card in the page's
+ * place: the loads would delay the card, and cache failures for the page.
+ */
+export async function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
   queryClient: QueryClient,
   options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
 ) {
+  const session = queryClient.getQueryData(authUserQueryOpts().queryKey);
+  if (isApiFailure(session)) throw new ApiFailureError(session);
   return queryClient.query({ ...options, staleTime: "static" });
 }

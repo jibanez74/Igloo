@@ -1830,7 +1830,7 @@ is unknown or empty.
     shell is up, a later check that fails shows the same card in the content
     area instead (`ShellLoadError`): the error component would replace the
     shell, and the music player and its queue with it. The sidebar and header
-    stay, an immersive page's too. Only a 401 means signed out, so a failure
+    stay, even on an immersive page. Only a 401 means signed out, so a failure
     never sends a signed-in reader to log in. No route inside the shell has its
     own boundary, so `AppLoadError` also catches a page that fails to render
     ("Couldn’t load this page.").
