@@ -36,8 +36,8 @@ type RoomPlaybackSnapshot = {
   receivedAt: number;
   /** A pending local Play overtook it: only its position still applies. */
   overtakenByPlay?: boolean;
-  /** A press the room never got: its position waits instead of moving on. */
-  offline?: boolean;
+  /** A press the room has yet to get: its position waits instead of moving on. */
+  unsent?: boolean;
 };
 
 type PendingEcho = { type: WatchRoomPlaybackEventType; positionSec: number; sentAt: number };
@@ -64,8 +64,8 @@ type UseWatchRoomConnectionOptions = {
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
 
-function projectedPosition({ state, receivedAt, offline }: RoomPlaybackSnapshot) {
-  if (state.paused || offline) return state.position_sec;
+function projectedPosition({ state, receivedAt, unsent }: RoomPlaybackSnapshot) {
+  if (state.paused || unsent) return state.position_sec;
   return state.position_sec + (Date.now() - receivedAt) / 1000;
 }
 
@@ -251,6 +251,9 @@ export function useWatchRoomConnection({
     const applied = await applyPlaybackState(adjustedPlayback, pending.overtakenByPlay === true);
     if (applied && pendingPlaybackRef.current === pending) {
       pendingPlaybackRef.current = null;
+      if (pending.unsent && roomPlaybackRef.current?.state === pending.state) {
+        roomPlaybackRef.current = { state: pending.state, receivedAt: Date.now() };
+      }
     }
   });
 
@@ -282,6 +285,11 @@ export function useWatchRoomConnection({
     socket.send(JSON.stringify({ type, position_sec: positionSec }));
 
     const now = Date.now();
+    const pending = pendingPlaybackRef.current;
+    if (pending?.unsent) {
+      pending.unsent = false;
+      pending.receivedAt = now;
+    }
     pendingEchoesRef.current = [
       ...liveEchoes(now),
       { type, positionSec, sentAt: now },
@@ -587,11 +595,7 @@ export function useWatchRoomConnection({
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     pendingPlaybackRef.current =
       video && (owesPlay || sourceReady(video) < needed)
-        ? {
-            ...pressed,
-            overtakenByPlay: playWaits(),
-            offline: socketRef.current?.readyState !== WebSocket.OPEN,
-          }
+        ? { ...pressed, overtakenByPlay: playWaits(), unsent: true }
         : null;
   };
 

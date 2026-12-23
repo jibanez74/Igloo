@@ -1734,27 +1734,43 @@ describe("WatchRoomPageContent", () => {
     clock.mockRestore();
   });
 
-  // The room never got a seek made offline, and goes on from one it got.
+  // The room goes on from a seek once it has got it.
   it.each([
-    { made: "offline", loadSec: 0 },
-    { made: "live", loadSec: 8 },
-  ])("adds $loadSec of 8 s of loading to a seek made $made", async ({ made, loadSec }) => {
+    { sent: "while offline", loadSec: 0 },
+    { sent: "as the socket closes", loadSec: 0 },
+    { sent: "to the room", loadSec: 8 },
+  ])("moves a seek made $sent on by $loadSec of the 8 s its source loads", async ({
+    sent: sentWhen,
+    loadSec,
+  }) => {
     await openHlsRoom(false);
-    if (made === "offline") act(() => FakeWebSocket.instances[0].close());
+    const socket = FakeWebSocket.instances[0];
+    if (sentWhen === "while offline") act(() => socket.close());
     mockVideoController.paused = true;
     emptyMedia();
     act(() => mockVideoController.setReadyState(1));
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-    const startedAt = mockVideoController.currentTime;
+    const target = mockVideoController.currentTime + MOVIE_SEEK_STEP_SEC;
     fireEvent.click(
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
+    if (sentWhen === "as the socket closes") act(() => socket.close());
+    if (loadSec > 0) await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+
     clock.mockReturnValue(now + 8_000);
     act(() => mockVideoController.setReadyState(4));
-
     await waitFor(() => expect(mockVideoController.paused).toBe(false));
-    expect(mockVideoController.currentTime).toBe(startedAt + MOVIE_SEEK_STEP_SEC + loadSec);
+    expect(mockVideoController.currentTime).toBe(target + loadSec);
+    if (loadSec === 0) expect(sent(socket).map(({ type }) => type)).not.toContain("seek");
+
+    // Ten seconds of playback later, the source is lost again.
+    clock.mockReturnValue(now + 18_000);
+    mockVideoController.paused = true;
+    emptyMedia();
+    mockVideoController.currentTime = 0;
+    loadMedia();
+    await waitFor(() => expect(mockVideoController.currentTime).toBe(target + loadSec + 10));
     clock.mockRestore();
   });
 
