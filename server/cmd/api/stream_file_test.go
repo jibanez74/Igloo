@@ -172,16 +172,16 @@ func TestStreamFailureLogLevel(t *testing.T) {
 		must.NoErr(t, os.Mkdir(path, 0o755))
 	}
 	for _, tt := range []struct {
-		name      string
-		route     string
-		damage    func(t *testing.T, path string)
-		status    int
-		wantLevel string
+		name             string
+		route            string
+		damage           func(t *testing.T, path string)
+		status           int
+		warnings, errors int
 	}{
-		{"track file gone", "/api/music/tracks/%d/stream", gone, http.StatusNotFound, "WARN"},
-		{"track with no WAV form", "/api/music/tracks/%d/stream?format=wav", nil, http.StatusUnsupportedMediaType, "WARN"},
-		{"track that cannot be read", "/api/music/tracks/%d/stream?format=wav", unreadable, http.StatusInternalServerError, "ERROR"},
-		{"movie file gone", "/api/movies/%d/stream", gone, http.StatusNotFound, "WARN"},
+		{"track file gone", "/api/music/tracks/%d/stream", gone, http.StatusNotFound, 1, 0},
+		{"track with no WAV form", "/api/music/tracks/%d/stream?format=wav", nil, http.StatusUnsupportedMediaType, 1, 0},
+		{"track that cannot be read", "/api/music/tracks/%d/stream?format=wav", unreadable, http.StatusInternalServerError, 0, 1},
+		{"movie file gone", "/api/movies/%d/stream", gone, http.StatusNotFound, 1, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupTestApp(t)
@@ -202,8 +202,8 @@ func TestStreamFailureLogLevel(t *testing.T) {
 			authenticatedRouter(t, app, listener.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf(tt.route, id), nil))
 
 			must.Status(t, w, tt.status)
-			must.Eq(t, "warnings", strings.Count(logs.String(), "level=WARN"), strings.Count(tt.wantLevel, "WARN"))
-			must.Eq(t, "errors", strings.Count(logs.String(), "level=ERROR"), strings.Count(tt.wantLevel, "ERROR"))
+			must.Eq(t, "warnings", strings.Count(logs.String(), "level=WARN"), tt.warnings)
+			must.Eq(t, "errors", strings.Count(logs.String(), "level=ERROR"), tt.errors)
 		})
 	}
 }

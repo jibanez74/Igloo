@@ -109,6 +109,19 @@ describe("recording a play", () => {
     expect(plays).toEqual([]);
   });
 
+  it("counts nothing more after a pause or a restart of a counted track", () => {
+    const { audio, plays, hear } = startTrack(200);
+    hear(0, 31);
+
+    fireEvent.pause(audio);
+    fireEvent.play(audio);
+    hear(31, 70);
+    fireEvent.keyDown(document.body, { key: "r" });
+    hear(0, 40);
+
+    expect(plays).toHaveLength(1);
+  });
+
   it("does not count an empty track", () => {
     const { audio, plays } = startTrack(0);
 
