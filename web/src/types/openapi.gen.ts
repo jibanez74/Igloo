@@ -4905,8 +4905,6 @@ export interface components {
              * @description Seconds listened. Added unchanged to the listening totals; defaults to 0.
              */
             duration_played?: number;
-            /** @description Whether the track played to the end. Stored in the play history only; defaults to false. */
-            completed?: boolean;
         };
         RecordedPlayData: {
             recorded: boolean;

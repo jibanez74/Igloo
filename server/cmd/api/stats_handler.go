@@ -12,7 +12,6 @@ import (
 type RecordPlayEventRequest struct {
 	TrackID        int64 `json:"track_id"`
 	DurationPlayed int64 `json:"duration_played"`
-	Completed      bool  `json:"completed"`
 }
 
 func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +58,6 @@ func (app *Application) recordTrackPlay(ctx context.Context, userID int64, req R
 			UserID:         userID,
 			TrackID:        req.TrackID,
 			DurationPlayed: req.DurationPlayed,
-			Completed:      req.Completed,
 		})
 		if err != nil {
 			return err

@@ -16895,10 +16895,6 @@
             "format": "int64",
             "minimum": 0,
             "description": "Seconds listened. Added unchanged to the listening totals; defaults to 0."
-          },
-          "completed": {
-            "type": "boolean",
-            "description": "Whether the track played to the end. Stored in the play history only; defaults to false."
           }
         },
         "additionalProperties": false

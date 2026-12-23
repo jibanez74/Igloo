@@ -2,11 +2,10 @@
 INSERT INTO user_play_history (
   user_id,
   track_id,
-  duration_played,
-  completed
+  duration_played
 )
 VALUES
-  (?, ?, ?, ?);
+  (?, ?, ?);
 
 -- name: UpsertUserTrackStats :exec
 INSERT INTO user_track_stats (

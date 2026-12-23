@@ -15,7 +15,7 @@ import { albumDetailsQueryOpts } from "@/lib/query-opts";
 import { showInfo } from "@/lib/toast-helpers";
 
 const MINIMUM_PLAY_SECONDS = 30;
-const COMPLETION_THRESHOLD = 0.8;
+const MINIMUM_PLAY_FRACTION = 0.8;
 const PLAY_CHECK_INTERVAL_MS = 5000;
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
@@ -115,14 +115,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
       const elapsedSeconds = (Date.now() - startTime) / 1000;
       const progress = audio.duration > 0 ? audio.currentTime / audio.duration : 0;
-      const isCompleted = progress >= COMPLETION_THRESHOLD;
 
-      if (elapsedSeconds >= MINIMUM_PLAY_SECONDS || isCompleted) {
+      if (elapsedSeconds >= MINIMUM_PLAY_SECONDS || progress >= MINIMUM_PLAY_FRACTION) {
         hasRecordedPlayRef.current = true;
 
         const sendPlayEvent = async () => {
           try {
-            await recordPlayEvent(trackId, Math.floor(elapsedSeconds), isCompleted);
+            await recordPlayEvent(trackId, Math.floor(elapsedSeconds));
           } catch {
             // Silently fail - don't interrupt playback for stats.
           }

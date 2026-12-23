@@ -431,27 +431,20 @@ const recordPlayEvent = `-- name: RecordPlayEvent :exec
 INSERT INTO user_play_history (
   user_id,
   track_id,
-  duration_played,
-  completed
+  duration_played
 )
 VALUES
-  (?, ?, ?, ?)
+  (?, ?, ?)
 `
 
 type RecordPlayEventParams struct {
 	UserID         int64 `json:"user_id"`
 	TrackID        int64 `json:"track_id"`
 	DurationPlayed int64 `json:"duration_played"`
-	Completed      bool  `json:"completed"`
 }
 
 func (q *Queries) RecordPlayEvent(ctx context.Context, arg RecordPlayEventParams) error {
-	_, err := q.exec(ctx, q.recordPlayEventStmt, recordPlayEvent,
-		arg.UserID,
-		arg.TrackID,
-		arg.DurationPlayed,
-		arg.Completed,
-	)
+	_, err := q.exec(ctx, q.recordPlayEventStmt, recordPlayEvent, arg.UserID, arg.TrackID, arg.DurationPlayed)
 	return err
 }
 

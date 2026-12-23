@@ -494,14 +494,10 @@ export const getShuffleTracks = (
 export const toggleLikeTrack = (trackId: number) =>
   apiRequest<TrackLikeToggleResponseType>(`/api/music/tracks/${trackId}/like`, { method: "POST" });
 
-export const recordPlayEvent = (
-  trackId: number,
-  durationPlayed: number,
-  completed: boolean,
-) =>
+export const recordPlayEvent = (trackId: number, durationPlayed: number) =>
   apiRequest<RecordedPlayResponseType>("/api/music/user-stats/play", {
     method: "POST",
-    body: { track_id: trackId, duration_played: durationPlayed, completed },
+    body: { track_id: trackId, duration_played: durationPlayed },
   });
 
 export const createPlaylist = (data: CreatePlaylistRequest) =>
