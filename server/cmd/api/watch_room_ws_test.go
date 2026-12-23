@@ -1913,7 +1913,22 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			if !app.WatchRoomHub.connect(room.ID, client) {
 				t.Fatal("connect refused")
 			}
-			<-client.send // the snapshot
+			// Both events are queued before the call that sends them returns.
+			expectQueued := func(want string) {
+				t.Helper()
+				select {
+				case data := <-client.send:
+					var event watchRoomWSTestEvent
+					err := json.Unmarshal(data, &event)
+					must.NoErr(t, err)
+					if event.Type != want {
+						t.Fatalf("event = %q, want %q", event.Type, want)
+					}
+				default:
+					t.Fatalf("the socket was sent nothing, want %q", want)
+				}
+			}
+			expectQueued("room_snapshot")
 
 			tc.change(t, app, room.ID, guest.ID)
 
@@ -1921,12 +1936,7 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			if app.watchRoomSocketStillAllowed(req, client) {
 				t.Fatal("the socket was still allowed")
 			}
-			var event watchRoomWSTestEvent
-			err := json.Unmarshal(<-client.send, &event)
-			must.NoErr(t, err)
-			if event.Type != tc.want {
-				t.Fatalf("event = %q, want %q", event.Type, tc.want)
-			}
+			expectQueued(tc.want)
 			select {
 			case <-client.done:
 			default:
