@@ -1094,12 +1094,6 @@ describe("movie play route Try again after a playback failure", () => {
       .map((url) => url.searchParams.get("start"));
   }
 
-  function savedPositions(fetchMock: ReturnType<typeof mockMovieApi>) {
-    return fetchMock.mock.calls
-      .filter(([input, init]) => requestURL(input) === PROGRESS_PATH && init?.method === "PUT")
-      .map(([, init]) => JSON.parse(String(init?.body)).progress_sec);
-  }
-
   async function openRemux({
     startAt = 900,
     ...options
@@ -1474,6 +1468,32 @@ describe("movie play route Try again after a playback failure", () => {
     // As long as a carried Play takes to arrive, and then some.
     await act(() => new Promise((done) => setTimeout(done, 100)));
     expect(playSpy()).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["nothing of the old window after a second Home", [6000]],
+    ["where a seek of the element's landed", [6000, 952]],
+  ])("saves %s while the beginning opens", async (name, saved) => {
+    const { fetchMock, router, video } = await openRemux();
+    const open = holdNavigations(router);
+    playAfterEnd(video, 0);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    if (name.includes("Home")) {
+      seekToStart(video);
+      await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+      video.currentTime = 2;
+    } else {
+      video.currentTime = 60;
+      fireEvent.seeking(video);
+      fireEvent.seeked(video);
+      video.currentTime = 62;
+    }
+    fireEvent.timeUpdate(video);
+    fireEvent.pause(video);
+    await act(async () => open());
+
+    expect(savedPositions(fetchMock)).toEqual(saved);
   });
 
   it("saves where the viewer was when a seek had replaced the replay", async () => {

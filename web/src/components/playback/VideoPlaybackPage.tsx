@@ -178,6 +178,7 @@ function VideoPlaybackSession({
   const [ended, setEnded] = useState(false);
   // A Play can read it before the next render; one in a later window must not count.
   const endedStreamUrlRef = useRef<string | null>(null);
+  // The window a replay leaves, until it reports with no change under way.
   const replayedStreamUrlRef = useRef<string | null>(null);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
@@ -314,8 +315,16 @@ function VideoPlaybackSession({
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
     const changing = changingWindow();
-    // Played again after its end, the old window starts over: no progress to save.
-    if (changing && replayedStreamUrlRef.current === streamUrl) return;
+    if (!changing) {
+      replayedStreamUrlRef.current = null;
+    } else if (
+      replayedStreamUrlRef.current === streamUrl &&
+      (playerRef.current?.unreportedSeekSec() ?? null) === null
+    ) {
+      // Played again after its end, the old window starts over: nothing to save
+      // before the viewer seeks in it.
+      return;
+    }
     // The old window still plays, while the seek bar shows where the next opens.
     currentTimeRef.current = timeSec;
     if (changing) return;
@@ -576,7 +585,6 @@ function VideoPlaybackSession({
     if (!player) return;
     const t = clampTime(newTime);
 
-    replayedStreamUrlRef.current = null;
     // Seeking off the end means staying: the countdown must not fire.
     retractUpNext();
 
