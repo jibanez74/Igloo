@@ -769,7 +769,7 @@ function VideoPlaybackSession({
         // overtook the press leaves the title open at its beginning.
         const restarted =
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (restarted && actualHlsStartSec > 0) {
+        if (restarted && actualHlsStartSec > 0 && !changingWindow()) {
           seek(0);
           replayedStreamUrlRef.current = streamUrl;
         }
@@ -788,8 +788,8 @@ function VideoPlaybackSession({
         void handlePauseSave();
       }}
       onEnded={() => {
-        // The viewer has left for another window of the title.
-        if (changingWindow()) return;
+        // The window a replay leaves can reach its end again.
+        if (replayedStreamUrlRef.current === streamUrl) return;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
         setEnded(true);

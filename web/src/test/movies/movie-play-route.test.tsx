@@ -1470,7 +1470,7 @@ describe("movie play route Try again after a playback failure", () => {
     expect(playSpy()).not.toHaveBeenCalled();
   });
 
-  it("saves nothing of the old window, whatever moves it while the beginning opens", async () => {
+  it("saves nothing of the old window, whatever moves or ends it while the beginning opens", async () => {
     const { fetchMock, router, video } = await openRemux();
     const open = holdNavigations(router);
     playAfterEnd(video, 0);
@@ -1526,6 +1526,21 @@ describe("movie play route Try again after a playback failure", () => {
     fireEvent.pause(video);
     await waitFor(() => expect(savedPositions(fetchMock)).toEqual([6000, 3000]));
     await act(async () => open());
+  });
+
+  it("opens where a seek went when the old window ends meanwhile", async () => {
+    const { router, video } = await openRemux();
+    const open = holdNavigations(router);
+    seekToStart(video);
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    playAfterEnd(video, 0);
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+    await act(async () => open());
+
+    expect(router.navigate).toHaveBeenCalledOnce();
+    expect(searchOf(router).start).toBe(10);
   });
 
   // hls.js applies a resume's start after the first Play can arrive.
