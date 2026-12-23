@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, noop, queryOptions } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { AdminUserType, AuthUser } from "@/types/user";
 import type {
   AlbumDetailsResponseType,
@@ -600,20 +600,67 @@ export function playlistDetailsQueryOpts(id: number) {
   );
 }
 
+type PlaylistTracksPageParam = PlaylistTracksResponseType | null;
+
+const PLAYLIST_TRACKS_MAX_RESTARTS = 2;
+
+// The total too: a track deleted from the library leaves updated_at alone.
+function isSamePlaylistRevision(a: PlaylistTracksResponseType, b: PlaylistTracksResponseType) {
+  return a.updated_at === b.updated_at && a.total === b.total;
+}
+
+function currentPlaylistPages(
+  data: InfiniteData<PlaylistTracksResponseType, PlaylistTracksPageParam>,
+) {
+  const latest = data.pages[data.pages.length - 1];
+  return { ...data, pages: data.pages.filter(page => isSamePlaylistRevision(page, latest)) };
+}
+
+/**
+ * Pages go by offset, so an edit between two of them would skip or repeat
+ * tracks. The page that finds the playlist changed holds every row from the
+ * start instead, and `select` drops the pages before it.
+ */
 export function playlistTracksInfiniteQueryOpts(
   playlistId: number,
   pageSize = PLAYLIST_TRACKS_PAGE_SIZE,
 ) {
   return infiniteQueryOptions({
     queryKey: [PLAYLIST_TRACKS_KEY, playlistId, pageSize],
-    queryFn: async ({ pageParam, signal }) =>
-      unwrapApiData(
-        await getOffsetPage<PlaylistTracksResponseType>(
-          `/api/music/playlists/${playlistId}/tracks`, pageSize, pageParam, signal,
-        ),
-      ),
-    initialPageParam: 0,
-    getNextPageParam: lastPage => lastPage.has_more ? lastPage.next_offset : undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const reached = pageParam?.next_offset ?? 0;
+      let previous = pageParam;
+      let tracks: PlaylistTracksResponseType["tracks"] = [];
+      let restarts = 0;
+
+      while (true) {
+        const page: PlaylistTracksResponseType = unwrapApiData(
+          await getOffsetPage<PlaylistTracksResponseType>(
+            `/api/music/playlists/${playlistId}/tracks`,
+            pageSize,
+            previous?.next_offset ?? 0,
+            signal,
+          ),
+        );
+
+        if (previous && !isSamePlaylistRevision(previous, page)) {
+          if (restarts === PLAYLIST_TRACKS_MAX_RESTARTS) {
+            throw new Error("The playlist kept changing while it loaded.");
+          }
+          restarts += 1;
+          previous = null;
+          tracks = [];
+          continue;
+        }
+
+        previous = page;
+        tracks = [...tracks, ...page.tracks];
+        if (!page.has_more || page.next_offset > reached) return { ...page, tracks };
+      }
+    },
+    initialPageParam: null as PlaylistTracksPageParam,
+    getNextPageParam: lastPage => lastPage.has_more ? lastPage : undefined,
+    select: currentPlaylistPages,
     enabled: playlistId > 0,
     ...INFINITE_LIST_CACHE,
   });

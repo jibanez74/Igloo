@@ -558,6 +558,176 @@ describe("music playlist route", () => {
     });
   });
 
+  describe("an edit made elsewhere while the pages load", () => {
+    const TITLES = ["Alabaster", "Borrowed Light", "Cinder", "Driftwood", "Ember", "Fathom"];
+    const PAGE_ROWS = 2;
+
+    type Edit = (ids: number[], options?: { keepUpdatedAt: boolean }) => void;
+
+    // Two tracks a page, out of a list `beforePage` can edit just before a page
+    // is read. Later pages wait for release(), or the list's own loader would
+    // read them all before Play is pressed.
+    function mockEditedPlaylist(beforePage: (offset: number, edit: Edit) => Response | void) {
+      let ids = TITLES.map((_, index) => index + 1);
+      let revision = 0;
+      let release = () => {};
+      const released = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      const offsets: number[] = [];
+      const mock = roadTrip(
+        {},
+        TITLES.map((title, index) => playlistTrack({ id: index + 1, title, position: index })),
+      );
+      mockPlaylistFetch(mock, {
+        "/api/music/playlists/21/tracks": async ({ search }) => {
+          const offset = Number(search.get("offset"));
+          offsets.push(offset);
+          if (offset > 0) await released;
+          const reply = beforePage(offset, (next, options) => {
+            ids = next;
+            if (!options?.keepUpdatedAt) revision += 1;
+          });
+          if (reply) return reply;
+
+          const rows = ids.slice(offset, offset + PAGE_ROWS);
+          return {
+            tracks: rows.map(id => mock.tracks[id - 1]),
+            total: ids.length,
+            updated_at: `2026-12-23 10:00:00.00${revision}`,
+            has_more: offset + rows.length < ids.length,
+            next_offset: offset + rows.length,
+          };
+        },
+      });
+      return { offsets, release };
+    }
+
+    const editOnce = (at: number, ids: number[], options?: { keepUpdatedAt: boolean }) => {
+      let edited = false;
+      return (offset: number, edit: Edit) => {
+        if (offset !== at || edited) return;
+        edited = true;
+        edit(ids, options);
+      };
+    };
+
+    const startPlayAll = async () => {
+      const user = userEvent.setup();
+      audioPlayerActionsMock.playTracks.mockReturnValueOnce(7);
+      const view = await renderRoute("/music/playlist/21");
+      expect(await screen.findByText("Alabaster")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Play all 6 tracks" }));
+      return view;
+    };
+
+    const queuedIds = async () => {
+      await waitFor(() => {
+        expect(audioPlayerActionsMock.extendQueue).toHaveBeenCalledTimes(1);
+      });
+      return audioPlayerActionsMock.extendQueue.mock.calls[0][0].map(track => track.id);
+    };
+
+    const expectListed = (ids: number[]) =>
+      waitFor(() => {
+        const rows = screen.getAllByText(new RegExp(`^(${TITLES.join("|")})$`));
+        expect(rows.map(row => row.textContent)).toEqual(ids.map(id => TITLES[id - 1]));
+      });
+
+    it.each([
+      { edit: "a removal", ids: [2, 3, 4, 5, 6] },
+      { edit: "a reorder", ids: [6, 1, 4, 3, 2, 5] },
+      // The scanner drops a deleted file's track without touching the playlist.
+      {
+        edit: "a track deleted from the library",
+        ids: [1, 3, 4, 5, 6],
+        options: { keepUpdatedAt: true },
+      },
+    ])("lists and queues the whole playlist once, in its new order, after $edit", async ({
+      ids,
+      options,
+    }) => {
+      const { offsets, release } = mockEditedPlaylist(editOnce(4, ids, options));
+
+      await startPlayAll();
+      release();
+
+      expect(await queuedIds()).toEqual(ids);
+      await expectListed(ids);
+      // The page that met the edit, then every row again from the start.
+      expect(offsets).toEqual([0, 2, 4, 0, 2, 4]);
+      expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    it("queues the edited playlist after the reader leaves the page", async () => {
+      const ids = [6, 1, 4, 3, 2, 5];
+      const { release } = mockEditedPlaylist(editOnce(4, ids));
+
+      const { unmount } = await startPlayAll();
+      unmount();
+      release();
+
+      expect(await queuedIds()).toEqual(ids);
+      expect(showActionFailedMock).not.toHaveBeenCalled();
+    });
+
+    it("counts each loaded track once when a page fails after an edit", async () => {
+      // Alabaster moves from the first page to the second.
+      const move = editOnce(2, [2, 3, 1, 4, 5, 6]);
+      const { release } = mockEditedPlaylist((offset, edit) => {
+        move(offset, edit);
+        if (offset === 4) return jsonResponse(apiFailure("tracks query failed"), 503);
+      });
+
+      await startPlayAll();
+      release();
+
+      expect(await queuedIds()).toEqual([2, 3, 1, 4]);
+      expect(showActionFailedMock).toHaveBeenCalledWith(
+        "play playlist",
+        "Only 4 of 6 tracks could be loaded.",
+      );
+    });
+
+    it("reads the list again when an edit lands while it is refetched", async () => {
+      let refetching = false;
+      const ids = [2, 3, 4, 5, 6];
+      const removal = editOnce(2, ids);
+      const { offsets, release } = mockEditedPlaylist((offset, edit) => {
+        if (refetching) removal(offset, edit);
+      });
+      release();
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await expectListed([1, 2, 3, 4, 5, 6]);
+      offsets.length = 0;
+      refetching = true;
+
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await expectListed(ids);
+      expect(offsets).toEqual([0, 2, 0, 2, 4]);
+    });
+
+    it("gives up while the edits keep coming, and loads the rest on Try again", async () => {
+      const user = userEvent.setup();
+      let editing = true;
+      const { offsets, release } = mockEditedPlaylist((offset, edit) => {
+        if (editing && offset > 0) edit([1, 2, 3, 4, 5, 6]);
+      });
+      release();
+
+      await renderRoute("/music/playlist/21");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more tracks.");
+      expect(offsets).toEqual([0, 2, 0, 2, 0, 2]);
+      await expectListed([1, 2]);
+
+      editing = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await expectListed([1, 2, 3, 4, 5, 6]);
+    });
+  });
+
   it("reports a refused track removal instead of confirming it", async () => {
     const user = userEvent.setup();
     mockPlaylistFetch(roadTrip(), {
