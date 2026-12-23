@@ -74,7 +74,7 @@ type VideoPlayerProps = {
   isFullscreen?: boolean;
   onError: (message: string) => void;
   onPlay?: () => void;
-  /** `byViewer` is false for a pause the browser makes, as in the background. */
+  /** `byViewer` is false for a pause in the background, which the browser makes. */
   onPause?: (byViewer: boolean) => void;
   onEnded?: () => void;
   /**

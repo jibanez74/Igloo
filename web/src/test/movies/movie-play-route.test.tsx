@@ -1478,12 +1478,14 @@ describe("movie play route Try again after a playback failure", () => {
 
     seekToStart(video);
     await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
-    // A jump of hls.js's over a buffer gap.
+    // An element seek, as hls.js makes over a buffer gap.
     video.currentTime = 2;
     fireEvent.seeking(video);
     fireEvent.seeked(video);
     fireEvent.timeUpdate(video);
     fireEvent.pause(video);
+    // A short tail reaches its end again.
+    fireEvent.ended(video);
     await act(async () => open());
 
     expect(savedPositions(fetchMock)).toEqual([6000]);

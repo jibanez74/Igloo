@@ -788,6 +788,8 @@ function VideoPlaybackSession({
         void handlePauseSave();
       }}
       onEnded={() => {
+        // The viewer has left for another window of the title.
+        if (changingWindow()) return;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
         setEnded(true);
