@@ -59,6 +59,8 @@ type UseWatchRoomConnectionOptions = {
   selfUserId: number | null;
   movieTitle: string;
   streamUrl: string;
+  /** Its playlist is still being written, so its end is not the title's. */
+  streamGrowing: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
   onCurrentTimeChange: (time: number) => void;
   onPlayingChange: (playing: boolean) => void;
@@ -100,6 +102,7 @@ export function useWatchRoomConnection({
   selfUserId,
   movieTitle,
   streamUrl,
+  streamGrowing,
   videoRef,
   onCurrentTimeChange,
   onPlayingChange,
@@ -199,7 +202,8 @@ export function useWatchRoomConnection({
    */
   const roomAheadSec = (video: HTMLVideoElement) => {
     const pending = pendingPlaybackRef.current;
-    const roomSec = pending ? projectedPosition(pending.room) : 0;
+    if (!streamGrowing || !pending) return null;
+    const roomSec = projectedPosition(pending.room);
     return roomSec > video.duration ? roomSec : null;
   };
 
@@ -216,7 +220,7 @@ export function useWatchRoomConnection({
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
       // Followed to the stream's end, and on from there as that grows.
       const reachableTime = video.duration < targetTime ? video.duration : targetTime;
-      const waiting = targetTime - reachableTime > tolerance;
+      const waiting = streamGrowing && targetTime - reachableTime > tolerance;
       waitsForStreamRef.current = waiting;
       const drift = Math.abs(video.currentTime - reachableTime);
       // hls.js goes back to where a recovery began, unless it sees a seek.
@@ -602,6 +606,10 @@ export function useWatchRoomConnection({
     };
   }, [streamUrl, videoRef]);
 
+  useEffect(() => {
+    if (!streamGrowing && waitsForStreamRef.current) void flushPendingPlayback();
+  }, [streamGrowing]);
+
   const sourceReady = (video: HTMLVideoElement) =>
     video.readyState < HTMLMediaElement.HAVE_METADATA
       ? HTMLMediaElement.HAVE_NOTHING
@@ -610,8 +618,9 @@ export function useWatchRoomConnection({
   /**
    * The press is the room's state now. A source not loaded far enough takes it
    * once it is: the element drops a seek before its metadata and plays only
-   * with data, and the echo may never come. A paused one that has played was
-   * paused by its viewer alone, and stays so.
+   * with data, and the echo may never come. The same goes for a stream that
+   * ends before the press. A paused one that has played was paused by its
+   * viewer alone, and stays so.
    */
   const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     let paused = roomPlaybackRef.current?.state.paused ?? true;
@@ -620,7 +629,9 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
-    const held = !!video && (owesPlay || sourceReady(video) < needed);
+    const held =
+      !!video &&
+      (owesPlay || sourceReady(video) < needed || (streamGrowing && positionSec > video.duration));
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),

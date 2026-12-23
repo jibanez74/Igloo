@@ -54,6 +54,7 @@ type MockVideoPlayerProps = {
   onDurationChange?: (duration: number) => void;
   onSessionLost?: (currentTime: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
+  onStreamGrowing?: (growing: boolean) => void;
   subtitleTrack?: { url: string; label: string; srclang: string } | null;
 };
 
@@ -1613,11 +1614,15 @@ describe("WatchRoomPageContent", () => {
   });
 
   describe("in a copied stream that has not reached the room yet", () => {
+    const reportGrowing = (growing: boolean) =>
+      act(() => lastVideoPlayerProps.current?.onStreamGrowing?.(growing));
+
     const waitAtStreamEnd = async (paused: boolean) => {
       mockVideoController.duration = 80;
       mockVideoController.clampsSeeks = true;
       renderRoomPage(guestRoom({ playback_mode: "remux" }));
       await screen.findByTestId("video-player");
+      reportGrowing(true);
       const socket = await waitForSocket();
       socket.emitMessage(playback("room_snapshot", paused, 178));
       await waitFor(() => expect(mockVideoController.currentTime).toBe(80));
@@ -1720,6 +1725,7 @@ describe("WatchRoomPageContent", () => {
       mockVideoController.clampsSeeks = true;
       mockVideoController.duration = 80;
       emptyMedia();
+      reportGrowing(true);
       loadMedia();
       await waitFor(() => expect(mockVideoController.currentTime).toBe(80));
 
@@ -1729,6 +1735,89 @@ describe("WatchRoomPageContent", () => {
       expect(pause?.type).toBe("pause");
       expect(pause?.position_sec).toBeGreaterThanOrEqual(300);
       expect(pause?.position_sec).toBeLessThan(302);
+    });
+
+    it("counts a second rewind from the first, and goes there as the stream grows", async () => {
+      const socket = await waitAtStreamEnd(true);
+      const rewind = screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` });
+
+      fireEvent.click(rewind);
+      fireEvent.click(rewind);
+
+      const target = 178 - 2 * MOVIE_SEEK_STEP_SEC;
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+      // No echo came back.
+      growStream(220);
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
+    });
+
+    // The browser starts a play at the end of a finished stream over.
+    const stubRestart = () =>
+      stubPlay(async () => {
+        mockVideoController.paused = false;
+        mockVideoController.currentTime = 0;
+        mockVideoController.element?.dispatchEvent(new Event("canplay"));
+      });
+
+    const openFinishedFilm = async () => {
+      mockVideoController.duration = 100;
+      mockVideoController.clampsSeeks = true;
+      renderRoomPage(guestRoom({ playback_mode: "remux" }));
+      await screen.findByTestId("video-player");
+      reportGrowing(false);
+      return waitForSocket();
+    };
+
+    it("starts a finished film over although the room is paused just past its end", async () => {
+      const socket = await openFinishedFilm();
+      socket.emitMessage(playback("room_snapshot", true, 100.3));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(100));
+      stubRestart();
+
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
+    });
+
+    it("starts a finished film over when its clock ended just past its duration", async () => {
+      const socket = await openFinishedFilm();
+      socket.emitMessage(playback("room_snapshot", true, 90));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(90));
+      mockVideoController.currentTime = 100.01;
+      act(() => mockVideoController.onEnded?.());
+      stubRestart();
+
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await waitFor(() => expect(sent(socket)).toHaveLength(2));
+      expect(sent(socket)[1]).toEqual({ type: "play", position_sec: 0 });
+      expect(mockVideoController.currentTime).toBe(0);
+    });
+
+    it("rewinds from a finished film's end while the room's clock runs past it", async () => {
+      const socket = await openFinishedFilm();
+      stubPlay(async () => {
+        throw new DOMException("play blocked", "NotAllowedError");
+      });
+      socket.emitMessage(playback("room_snapshot", false, 105));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(100));
+
+      fireEvent.click(screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }));
+
+      const target = 100 - MOVIE_SEEK_STEP_SEC;
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+    });
+
+    it("stops waiting once the stream is finished", async () => {
+      const socket = await waitAtStreamEnd(true);
+      reportGrowing(false);
+      await act(async () => {});
+      stubRestart();
+
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
+      expect(mockVideoController.currentTime).toBe(0);
     });
 
     it("puts a forgotten room back where it was, not where the stream ends", async () => {

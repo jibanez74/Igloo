@@ -84,6 +84,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
+  const [streamGrowing, setStreamGrowing] = useState(false);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -130,6 +131,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     selfUserId,
     movieTitle,
     streamUrl,
+    streamGrowing,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -385,6 +387,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onSessionLost={streamWindow.sessionLost}
             onCapacityBusy={streamWindow.capacityBusy}
             onManifestLoaded={streamWindow.manifestLoaded}
+            onStreamGrowing={setStreamGrowing}
             videoRef={videoRef}
             playing={playing}
             currentTime={currentTime}
@@ -603,6 +606,7 @@ type WatchRoomPlayerPanelProps = {
   onSessionLost: (currentTime: number) => void;
   onCapacityBusy: (retryAfterSec: number) => void;
   onManifestLoaded: () => void;
+  onStreamGrowing: (growing: boolean) => void;
   onError: (error: string) => void;
   onPlayingChange: (playing: boolean) => void;
   onTimeUpdate: (time: number) => void;
@@ -635,6 +639,7 @@ function WatchRoomPlayerPanel({
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
+  onStreamGrowing,
   onError,
   onPlayingChange,
   onTimeUpdate,
@@ -677,6 +682,7 @@ function WatchRoomPlayerPanel({
           onSessionLost={onSessionLost}
           onCapacityBusy={onCapacityBusy}
           onManifestLoaded={onManifestLoaded}
+          onStreamGrowing={onStreamGrowing}
         />
         {waitingForCapacity && (
           <p
