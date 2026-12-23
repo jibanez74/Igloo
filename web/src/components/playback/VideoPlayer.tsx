@@ -31,7 +31,11 @@ import {
 } from "@/lib/constants";
 import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
-import { releaseResponseBody, shouldRebaseHlsSession } from "@/lib/video-playback";
+import {
+  hlsManifestUrl,
+  releaseResponseBody,
+  shouldRebaseHlsSession,
+} from "@/lib/video-playback";
 import { clearTimeoutRef, cn } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
 
@@ -551,6 +555,7 @@ export default function VideoPlayer({
   );
 
   const currentSessionStartSec = useEffectEvent(() => sessionStartSec);
+  const manifestUrl = useEffectEvent(() => hlsManifestUrl(src, sessionStartSec, startSec));
 
   const needsNativeManifestPreflight =
     isHlsSource &&
@@ -655,7 +660,7 @@ export default function VideoPlayer({
           }
         };
 
-        hls.loadSource(src);
+        hls.loadSource(manifestUrl());
         hls.attachMedia(video);
         // Not earlier: attaching (ManagedMediaSource calls load()) aborts a
         // pending play.
@@ -843,7 +848,7 @@ export default function VideoPlayer({
             networkRecoveryTimer = window.setTimeout(() => {
               // Without a manifest startLoad() has nothing to resume.
               if (manifestDetails.includes(data.details)) {
-                hls.loadSource(src);
+                hls.loadSource(manifestUrl());
               } else {
                 restartLoad();
               }
@@ -903,7 +908,7 @@ export default function VideoPlayer({
 
         // A stalled manifest connection would leave native playback sourceless.
         timeoutId = window.setTimeout(() => controller.abort(), HLS_JS_LOAD_TIMEOUT_MS);
-        const response = await fetch(src, { credentials: "include", signal: controller.signal });
+        const response = await fetch(manifestUrl(), { credentials: "include", signal: controller.signal });
         window.clearTimeout(timeoutId);
         await releaseResponseBody(response);
         if (cancelled) return;
