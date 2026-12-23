@@ -201,7 +201,7 @@ func TestCachedSubtitleTrack_DoesNotServeWebVTTKeptFromAnEarlierBuild(t *testing
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
 	ref := testTrackRef(movieID, sourcePath)
 	ref.AsWebVTT = true
-	earlierPath := strings.Replace(expectedCachePath(t, app, ref), subtitleTrackWebVTTRevision, "", 1)
+	earlierPath := strings.TrimSuffix(expectedCachePath(t, app, ref), subtitleTrackWebVTTRevision+subtitleTrackWebVTTExt) + subtitleTrackWebVTTExt
 	writeCachedTrack(t, earlierPath, time.Now())
 
 	served := app.cachedSubtitleTrack(ref)
