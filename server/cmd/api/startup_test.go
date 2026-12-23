@@ -48,6 +48,112 @@ func TestCleanupStaleHLSTempDirsSkipsBlankDirectory(t *testing.T) {
 	}
 }
 
+func makeHLSTestDir(t *testing.T, elem ...string) string {
+	t.Helper()
+	dir := filepath.Join(elem...)
+	err := os.MkdirAll(dir, 0o755)
+	must.NoErr(t, err, "create directory")
+	return dir
+}
+
+func TestCleanupStaleHLSTempDirs_TakesThePathLiterally(t *testing.T) {
+	for _, name := range []string{"tv [4k]", "open [bracket", "star*", "question?", `back\slash`, "with space"} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			app := setupTestApp(t)
+			root := filepath.Join(parent, name)
+			stale := makeHLSTestDir(t, root, "igloo-hls-1234567890")
+			neighbours := []string{
+				makeHLSTestDir(t, parent, "starfish", "igloo-hls-1"),
+				makeHLSTestDir(t, parent, "questions", "igloo-hls-2"),
+				makeHLSTestDir(t, parent, "tv 4", "igloo-hls-3"),
+			}
+
+			cleanupStaleHLSTempDirs(app.Logger, root)
+
+			requireNoFile(t, stale)
+			for _, neighbour := range neighbours {
+				_, err := os.Stat(neighbour)
+				must.NoErr(t, err, "a neighbouring directory was removed")
+			}
+		})
+	}
+}
+
+func TestCleanupStaleHLSTempDirs_RemovesOnlyWhatIglooMade(t *testing.T) {
+	app := setupTestApp(t)
+	root := t.TempDir()
+	stale := makeHLSTestDir(t, root, "igloo-hls-4294967295")
+	err := os.WriteFile(filepath.Join(stale, "segment_0.m4s"), []byte("segment"), 0o644)
+	must.NoErr(t, err)
+	// Its lock cannot be read, as on a filesystem without locks.
+	unlockable := makeHLSTestDir(t, root, "igloo-hls-4")
+	err = os.Chmod(unlockable, 0)
+	must.NoErr(t, err)
+
+	target := makeHLSTestDir(t, t.TempDir(), "igloo-hls-5")
+	link := filepath.Join(root, "igloo-hls-6")
+	err = os.Symlink(target, link)
+	must.NoErr(t, err)
+	file := filepath.Join(root, "igloo-hls-7")
+	err = os.WriteFile(file, nil, 0o644)
+	must.NoErr(t, err)
+	kept := []string{
+		target, link, file,
+		makeHLSTestDir(t, root, "igloo-hls-"),
+		makeHLSTestDir(t, root, "igloo-hls-backup"),
+		makeHLSTestDir(t, root, "igloo-hls-12-old"),
+		makeHLSTestDir(t, root, "my-igloo-hls-8"),
+		makeHLSTestDir(t, root, "9"),
+		makeHLSTestDir(t, root, "nested", "igloo-hls-10"),
+		makeHLSTestDir(t, root, subtitleTrackCacheDirName),
+	}
+
+	cleanupStaleHLSTempDirs(app.Logger, root)
+
+	requireNoFile(t, stale)
+	requireNoFile(t, unlockable)
+	for _, path := range kept {
+		_, err := os.Lstat(path)
+		must.NoErr(t, err, "the cleanup removed what Igloo did not make")
+	}
+}
+
+// The configured directory of a server that keeps its streams elsewhere often
+// does not exist, and must not log a warning on every start.
+func TestCleanupStaleHLSTempDirs_WarnsOnlyOfADirectoryItCannotList(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	missing := filepath.Join(t.TempDir(), "missing")
+
+	cleanupStaleHLSTempDirs(logger, missing)
+	must.Eq(t, "log for a missing directory", logs.String(), "")
+
+	err := os.WriteFile(missing, nil, 0o644)
+	must.NoErr(t, err)
+	cleanupStaleHLSTempDirs(logger, missing)
+	if !strings.Contains(logs.String(), "failed to list stale HLS temp dirs") {
+		t.Fatalf("log for a file in the directory's place = %q, want a warning", logs.String())
+	}
+}
+
+func TestCleanupHLSTempDirsAtStartup_CleansTheStoredAndTheConfiguredDirectory(t *testing.T) {
+	app := setupTestApp(t)
+	stored, configured, unrelated := t.TempDir(), t.TempDir(), t.TempDir()
+	app.Config.TranscodeDir = configured
+	app.SetSettings(&database.Setting{TranscodeDir: stored})
+	inStored := makeHLSTestDir(t, stored, "igloo-hls-1")
+	inConfigured := makeHLSTestDir(t, configured, "igloo-hls-2")
+	inUnrelated := makeHLSTestDir(t, unrelated, "igloo-hls-3")
+
+	app.cleanupHLSTempDirsAtStartup()
+
+	requireNoFile(t, inStored)
+	requireNoFile(t, inConfigured)
+	_, err := os.Stat(inUnrelated)
+	must.NoErr(t, err)
+}
+
 func TestInitLogger_CreatesRuntimeLogsDirWhenFileLogging(t *testing.T) {
 	logsDir := filepath.Join(t.TempDir(), "logs")
 	app := &Application{

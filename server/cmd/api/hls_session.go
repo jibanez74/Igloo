@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -40,6 +41,8 @@ const (
 	// A seek waits on the window it supersedes, whose FFmpeg dies within
 	// milliseconds, so the exit check runs at that scale.
 	hlsSessionExitPoll = 5 * time.Millisecond
+
+	hlsSessionDirPrefix = "igloo-hls-"
 )
 
 // Fields with no guard noted are set before the session is published and
@@ -91,6 +94,8 @@ type HLSSession struct {
 	FirstServeOnce  sync.Once
 	// Nil when throttling is off; its methods accept a nil receiver.
 	throttle *hlsThrottle
+	// Held until TempDir is removed; nil when it could not be taken.
+	dirLock *os.File
 }
 
 func (s *HLSSession) setActualStartSec(startSec float64) {
@@ -248,7 +253,25 @@ func cleanupHLSSession(session *HLSSession) {
 				)
 			}
 		}
+		_ = session.dirLock.Close()
 	})
+}
+
+// The lock tells every server's cleanup that the directory is in use. The kernel
+// drops it when the server dies, however that happens, and FFmpeg does not
+// inherit it.
+func lockHLSSessionDir(dir string) (*os.File, error) {
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return lock, nil
 }
 
 func stopHLSSession(session *HLSSession) {
@@ -398,9 +421,16 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 	skipStartPad := explicit && !measureStart && (streams == nil || !streams.CanPadFrom(startSec))
 
-	tempDir, err := os.MkdirTemp(transcodeRoot, "igloo-hls-*")
+	tempDir, err := os.MkdirTemp(transcodeRoot, hlsSessionDirPrefix+"*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+	}
+	dirLock, err := lockHLSSessionDir(tempDir)
+	if err != nil {
+		app.Logger.Warn("could not lock hls temp dir; another server on this transcode directory could remove it",
+			"temp_dir", tempDir,
+			"error", err,
+		)
 	}
 
 	releaseTranscode := func() {}
@@ -415,6 +445,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 					"error", removeErr,
 				)
 			}
+			_ = dirLock.Close()
 			return nil, err
 		}
 	}
@@ -463,6 +494,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		// was asked to. Copy-video cannot and is measured.
 		ActualStartSec: actualStartSec,
 		StartedAt:      startedAt,
+		dirLock:        dirLock,
 	}
 	// Rooms never rebase a seek into a new session, so a far seek there needs
 	// output FFmpeg has already run ahead to write. Copy-video serves FFmpeg's

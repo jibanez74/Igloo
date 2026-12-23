@@ -222,7 +222,7 @@ func InitApp() (initializedApp *Application, err error) {
 	}
 
 	settings := app.CurrentSettings()
-	cleanupStaleHLSTempDirs(app.Logger, settings.TranscodeDir)
+	app.cleanupHLSTempDirsAtStartup()
 
 	err = app.InitDefaultUser(ctx)
 	if err != nil {

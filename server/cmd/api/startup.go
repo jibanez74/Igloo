@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -377,24 +379,59 @@ func (app *Application) InitSession() {
 	app.Logger.Info("session manager initialized successfully", "cookie_secure", sessionManager.Cookie.Secure)
 }
 
+// Streams that began before Settings moved the transcode directory still write to
+// the old one, and a crash leaves them there. The configured directory is where
+// the first move leads away from.
+func (app *Application) cleanupHLSTempDirsAtStartup() {
+	stored, configured := app.CurrentSettings().TranscodeDir, app.Config.TranscodeDir
+	cleanupStaleHLSTempDirs(app.Logger, stored)
+	if configured != stored {
+		cleanupStaleHLSTempDirs(app.Logger, configured)
+	}
+}
+
+// Startup only, before this server streams. The directories of another server's
+// live streams are locked and stay.
 func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string) {
 	if strings.TrimSpace(transcodeDir) == "" {
 		return
 	}
 
-	pattern := filepath.Join(transcodeDir, "igloo-hls-*")
-	matches, err := filepath.Glob(pattern)
+	entries, err := os.ReadDir(transcodeDir)
 	if err != nil {
-		logger.Warn("failed to glob stale HLS temp dirs", "error", err)
+		missing := errors.Is(err, os.ErrNotExist)
+		if !missing {
+			logger.Warn("failed to list stale HLS temp dirs", "path", transcodeDir, "error", err)
+		}
 		return
 	}
-	for _, dir := range matches {
+
+	removed, inUse := 0, 0
+	for _, entry := range entries {
+		suffix, prefixed := strings.CutPrefix(entry.Name(), hlsSessionDirPrefix)
+		_, suffixErr := strconv.ParseUint(suffix, 10, 32)
+		madeByIgloo := prefixed && suffixErr == nil && entry.IsDir()
+		if !madeByIgloo {
+			continue
+		}
+
+		dir := filepath.Join(transcodeDir, entry.Name())
+		lock, err := lockHLSSessionDir(dir)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			inUse++
+			continue
+		}
+		// Any other error leaves the owner unknown. Keeping those would fill the
+		// disk, a crash at a time, on a filesystem without directory locks.
 		err = os.RemoveAll(dir)
+		_ = lock.Close()
 		if err != nil {
 			logger.Warn("failed to remove stale HLS temp dir", "path", dir, "error", err)
+			continue
 		}
+		removed++
 	}
-	if len(matches) > 0 {
-		logger.Info("cleaned up stale HLS temp dirs from previous run", "count", len(matches))
+	if removed > 0 || inUse > 0 {
+		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "in_use", inUse)
 	}
 }

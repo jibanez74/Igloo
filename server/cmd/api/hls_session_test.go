@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -511,6 +512,46 @@ func TestHLSPlaylistFrameRate(t *testing.T) {
 				t.Fatalf("hlsPlaylistFrameRate(rate=%v, avg=%q) = %v, want %v", tt.frameRate, tt.avgFrameRate.String, got, tt.want)
 			}
 		})
+	}
+}
+
+// Two servers can share a transcode directory: a development one beside the
+// real one, or one started twice by mistake.
+func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing.T) {
+	app := setupTestApp(t)
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture), hlsRunPlan(safeRemuxFixture)}}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	start := func(startSec int) *HLSSession {
+		session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, startSec, false)
+		must.NoErr(t, err, "start a session")
+		return session
+	}
+	live, dead := start(0), start(20)
+	defer cleanupHLSSession(live)
+
+	// A process the server started while the locks were held, still running
+	// after it died, as FFmpeg is on macOS.
+	orphan := exec.Command("sleep", "60")
+	err := orphan.Start()
+	must.NoErr(t, err, "start the orphan")
+	defer func() {
+		_ = orphan.Process.Kill()
+		_ = orphan.Wait()
+	}()
+	err = dead.dirLock.Close()
+	must.NoErr(t, err, "the kernel closes a dead server's files")
+
+	cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
+
+	_, err = os.Stat(live.TempDir)
+	must.NoErr(t, err, "the cleanup removed a live session's directory")
+	requireNoFile(t, dead.TempDir)
+
+	cleanupHLSSession(live)
+	requireNoFile(t, live.TempDir)
+	_, err = live.dirLock.Stat()
+	if !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("lock after the session ended: %v, want it closed", err)
 	}
 }
 
