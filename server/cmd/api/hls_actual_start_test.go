@@ -758,15 +758,20 @@ func TestHLSManifest_WaitsForThePlayPositionOfASlowLanding(t *testing.T) {
 	}
 
 	session, answered := p.fetchWaiting(t.Context(), t)
+	stillWaits := func() {
+		t.Helper()
+		select {
+		case recorder := <-answered:
+			t.Fatalf("manifest answered with %d segments, before the play position", publishedSegments(recorder))
+		case <-time.After(4 * hlsSegmentPoll):
+		}
+	}
 	// Enough from 1790, too little from 1770.
 	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10)
+	stillWaits()
 	release()
 	awaitMeasurement(t, session)
-	select {
-	case recorder := <-answered:
-		t.Fatalf("manifest answered with %d segments, before the play position", publishedSegments(recorder))
-	case <-time.After(100 * time.Millisecond):
-	}
+	stillWaits()
 	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10, 10)
 
 	recorder := <-answered
@@ -785,7 +790,8 @@ func TestHLSManifest_WaitsAgainWhenTheFirstLoadGaveUp(t *testing.T) {
 		t.Fatalf("the keepalive waited %v", waited)
 	}
 	leave()
-	<-gone
+	left := <-gone
+	must.Eq(t, "written for the client that left", left.Body.String(), "")
 
 	session, answered := p.fetchWaiting(t.Context(), t)
 	writeLiveHLSPlaylist(t, session.TempDir, 10, 10, 10, 10)

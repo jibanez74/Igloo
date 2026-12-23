@@ -174,6 +174,10 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 
 		playsPastStart := playOffsetSec > 0 && session.StartSec > 0 && session.CopyVideo && !refreshOnly
 		outdated := playsPastStart && awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec))
+		// A client that left keeps no session alive.
+		if r.Context().Err() != nil {
+			return
+		}
 		if outdated {
 			playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
