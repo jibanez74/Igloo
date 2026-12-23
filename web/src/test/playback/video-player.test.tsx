@@ -2181,6 +2181,25 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(target()).toBeNull();
   });
 
+  it("still knows an unsettled seek's target once a media recovery empties the element", async () => {
+    const { video, playerRef } = await renderSessionPlayer();
+
+    seekTo(video, 60);
+    setPlayhead(video, 0, false);
+
+    expect(playerRef.current?.seekTargetSec()).toBe(1050);
+  });
+
+  it("drops an unsettled far seek once the page seeks inside the session", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+
+    seekTo(video, 4000);
+    seek(1050);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
   it("drops a held target on unmount", async () => {
     const { seek, unmount, onSeekOutsideSession } = await renderSessionPlayer();
 
