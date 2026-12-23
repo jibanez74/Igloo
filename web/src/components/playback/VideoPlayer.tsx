@@ -369,6 +369,13 @@ export default function VideoPlayer({
     seekRunRef.current = null;
   };
 
+  /** The element is where its seek took it. `timeupdate` says so before `seeked`. */
+  const landSeekRun = () => {
+    reportedSeekSecRef.current = null;
+    if (seekRunRef.current) seekLandedRef.current = true;
+    dropSeekRun();
+  };
+
   const startSeekRun = (run: SeekRun) => {
     seekRunRef.current = run;
     clearTimeoutRef(seekRunTimerRef);
@@ -1030,10 +1037,7 @@ export default function VideoPlayer({
               if (!video.seeking) run.staleSeekSec = undefined;
               return;
             }
-            if (!video.seeking) {
-              if (run) seekLandedRef.current = true;
-              dropSeekRun();
-            }
+            if (!video.seeking) landSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
@@ -1043,8 +1047,8 @@ export default function VideoPlayer({
             }
             // The old session's time must not move a held target back.
             if (seekRunRef.current?.held) return;
-            // An emptied element that plays again without repeating the seek.
-            if (!video.seeking && video.currentTime > 0) dropSeekRun();
+            // An emptied element can also play again without repeating the seek.
+            if (!video.seeking && video.currentTime > 0) landSeekRun();
             onTimeUpdate?.(titleTime(video.currentTime), video.currentTime > 0);
           }}
           onDurationChange={

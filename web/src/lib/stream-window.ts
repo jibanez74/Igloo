@@ -264,7 +264,7 @@ export function createStreamWindowController() {
   };
 
   const recover = (atSec: number) => {
-    // Again when a wait is over: a device that slept fires its timers late.
+    // Here, since a device that slept can fire a waiting retry's timer late.
     renewBudget();
     if (budgetSpent()) {
       giveUpRecovery();

@@ -1638,6 +1638,19 @@ describe("movie play route HEVC copy", () => {
     expect(windowStarts(fetchMock)).toEqual(["890", "890", "0"]);
   });
 
+  it("reloads a window once when its start loses a fraction with the session", async () => {
+    const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "900.5"));
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+
+    await waitFor(() => expect(searchOf(router).start).toBe(900));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    expect(manifestUrls(fetchMock).map((url) => url.searchParams.get("play_offset"))).toEqual([
+      "11",
+      "10",
+    ]);
+  });
+
   // Both starts open the same window, whose reload does not wait for the URL.
   it("starts at zero for a seek there that a waiting recovery takes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1835,6 +1848,7 @@ describe("movie play route HEVC copy", () => {
       };
       const landSeek = () => {
         seeking = false;
+        fireEvent.timeUpdate(video);
         fireEvent.seeked(video);
       };
       const shown = () =>
@@ -1918,6 +1932,26 @@ describe("movie play route HEVC copy", () => {
       await waitFor(() => expect(router.state.status).toBe("idle"));
       expect(searchOf(router).start).toBe(900);
       expect(windowStarts(fetchMock)).toEqual(["890", "890"]);
+    });
+
+    it("tells a seek to an earlier target again from the one that landed", async () => {
+      const { fetchMock, queryClient, router, video, sessionCheck, writeSeek, seekTo, landSeek } =
+        await openEarlyLanding();
+      sessionCheck.hold(queryClient);
+      seekTo(750);
+      seekToStart(video);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      landSeek();
+      video.currentTime = 60;
+      fireEvent.timeUpdate(video);
+
+      writeSeek(750);
+      fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+      await sessionCheck.release();
+
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      expect(searchOf(router).start).toBe(750);
+      await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "740"]));
     });
 
     it("does not save the target as watched", async () => {

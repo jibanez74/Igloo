@@ -234,6 +234,7 @@ function VideoPlaybackSession({
     playbackStartSec,
     requestedHlsStartSec,
     streamUrl,
+    streamUrlAt,
     subtitleInfo,
     playbackTiming,
     mediaDurationSec,
@@ -363,8 +364,8 @@ function VideoPlaybackSession({
     }
 
     const nextStart = Math.floor(clampedTargetTime);
-    const sameWindow = keepsWindow(clampedTargetTime);
-    if (sessionLost && sameWindow) {
+    const sameUrl = streamUrlAt(nextStart) === streamUrl;
+    if (sessionLost && sameUrl) {
       setStreamReloadKey((prev) => prev + 1);
       setRetryStart({
         windowKey: sessionWindowKey,
@@ -374,7 +375,7 @@ function VideoPlaybackSession({
     }
 
     positionNavigationsRef.current += 1;
-    leavingStreamUrlRef.current = sessionLost || !sameWindow ? streamUrl : null;
+    leavingStreamUrlRef.current = sessionLost || !sameUrl ? streamUrl : null;
     playerRef.current?.leaveWindow();
     void onNavigateSearch((prev) => ({
       ...prev,
