@@ -1470,7 +1470,7 @@ describe("movie play route Try again after a playback failure", () => {
     expect(playSpy()).not.toHaveBeenCalled();
   });
 
-  it("saves nothing of the old window after a second Home", async () => {
+  it("saves nothing of the old window, whatever moves it while the beginning opens", async () => {
     const { fetchMock, router, video } = await openRemux();
     const open = holdNavigations(router);
     playAfterEnd(video, 0);
@@ -1478,7 +1478,10 @@ describe("movie play route Try again after a playback failure", () => {
 
     seekToStart(video);
     await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+    // A jump of hls.js's over a buffer gap.
     video.currentTime = 2;
+    fireEvent.seeking(video);
+    fireEvent.seeked(video);
     fireEvent.timeUpdate(video);
     fireEvent.pause(video);
     await act(async () => open());
