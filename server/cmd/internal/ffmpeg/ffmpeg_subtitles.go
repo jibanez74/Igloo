@@ -210,8 +210,7 @@ func (f *ffmpeg) ExtractCachedSubtitleAsWebVTT(ctx context.Context, cachePath st
 func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []byte, diagnostics string, err error) {
 	// Not f.run: the whole stderr is kept, so commandError trims it before taking
 	// its tail.
-	cmd := exec.CommandContext(ctx, f.bin, args...)
-	cmd.SysProcAttr = childProcessAttributes()
+	cmd := f.command(ctx, args...)
 	var stdout, stderr bytes.Buffer
 	var failures readFailures
 	cmd.Stdout = &stdout
@@ -227,8 +226,7 @@ func (f *ffmpeg) runSubtitleWebVTT(ctx context.Context, args []string) (vtt []by
 }
 
 func (f *ffmpeg) StreamSubtitleMatroska(ctx context.Context, params SubtitleStreamParams) (SubtitleStream, error) {
-	cmd := exec.CommandContext(ctx, f.bin, subtitleStreamArgs(params)...)
-	cmd.SysProcAttr = childProcessAttributes()
+	cmd := f.command(ctx, subtitleStreamArgs(params)...)
 	cmd.WaitDelay = subtitleStreamWaitDelay
 	stderr := &subtitleStderr{}
 	cmd.Stderr = stderr
@@ -282,8 +280,7 @@ func (f *ffmpeg) runLogged(ctx context.Context, action string, args []string, st
 }
 
 func (f *ffmpeg) runLoggingTo(ctx context.Context, action string, args []string, stdout io.Writer, log io.Writer) error {
-	cmd := exec.CommandContext(ctx, f.bin, args...)
-	cmd.SysProcAttr = childProcessAttributes()
+	cmd := f.command(ctx, args...)
 	cmd.Stdout = stdout
 	var stderr subtitleStderr
 	cmd.Stderr = io.MultiWriter(&stderr, log)
