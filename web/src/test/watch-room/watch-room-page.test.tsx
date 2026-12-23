@@ -1722,8 +1722,16 @@ describe("WatchRoomPageContent", () => {
   });
 
   // The browser's own controls pause one viewer without the room.
-  it("leaves a viewer who paused alone paused after two quick seeks", async () => {
+  it.each([
+    ["two quick seeks", false],
+    ["a seek after an echo that waits for its data", true],
+  ])("leaves a viewer who paused alone paused after %s", async (_name, echoed) => {
     await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    // Loaded in the page, not before it.
+    emptyMedia();
+    loadMedia();
+    await act(async () => {});
     mockVideoController.paused = true;
     const plays = mockVideoController.playCalls;
     const forward = screen.getByRole("button", {
@@ -1731,6 +1739,14 @@ describe("WatchRoomPageContent", () => {
     });
 
     fireEvent.click(forward);
+    if (echoed) {
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
+      const { position_sec: target } = lastSent(socket) as { position_sec: number };
+      mockVideoController.readyState = 1;
+      await act(async () => socket.emitMessage(playback("playback_changed", false, target)));
+      mockVideoController.readyState = 1;
+      act(() => socket.close());
+    }
     fireEvent.click(forward);
     loadMedia();
     await act(async () => {});

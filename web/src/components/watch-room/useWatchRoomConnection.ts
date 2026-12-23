@@ -108,6 +108,8 @@ export function useWatchRoomConnection({
   const roomEndHandledRef = useRef(false);
   const openedOnceRef = useRef(false);
   const pendingPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
+  // Not the ready state: a seek takes a loaded element back to its metadata.
+  const sourceLoadingRef = useRef(false);
   const pendingEchoesRef = useRef<PendingEcho[]>([]);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
@@ -364,10 +366,8 @@ export function useWatchRoomConnection({
       // An own echo behind a newer command, sent or still waiting to be, is
       // stale; the last one is followed, since another member's command may
       // have landed in between. A Pause that passes for a seek's echo is theirs.
-      const newerWaiting =
-        pendingSeekRef.current !== null &&
-        event.playback.paused === roomPlaybackRef.current?.state.paused;
-      if (echo && (newerPending || newerWaiting)) return;
+      const sameState = event.playback.paused === roomPlaybackRef.current?.state.paused;
+      if (echo && (newerPending || (pendingSeekRef.current !== null && sameState))) return;
       if (!echo) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
@@ -515,13 +515,16 @@ export function useWatchRoomConnection({
       pendingPlaybackRef.current = roomPlaybackRef.current;
     }
 
-    const handleReady = () => {
+    sourceLoadingRef.current = video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+    const handleReady = (event: Event) => {
+      if (event.type === "canplay") sourceLoadingRef.current = false;
       void flushPendingPlayback();
     };
     // An hls.js media-error recovery reattaches the same stream in place: the
     // element is left paused, with no `pause` event and no new URL. Playing
     // by the time the queued event runs, the viewer pressed Play since.
     const handleEmptied = () => {
+      sourceLoadingRef.current = true;
       if (video.paused && !pendingPlaybackRef.current && roomPlaybackRef.current) {
         pendingPlaybackRef.current = roomPlaybackRef.current;
       }
@@ -540,8 +543,8 @@ export function useWatchRoomConnection({
   /**
    * The press is the room's state now. A source not loaded far enough takes it
    * once it is: the element drops a seek before its metadata and plays only
-   * with data, and the echo may never come. A loaded element that a seek took
-   * back to its metadata is not loading: its viewer may have paused alone.
+   * with data, and the echo may never come. A loaded one that is paused was
+   * paused by its viewer alone, and stays so.
    */
   const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     let paused = roomPlaybackRef.current?.state.paused ?? true;
@@ -555,7 +558,7 @@ export function useWatchRoomConnection({
 
     const video = videoRef.current;
     const needed =
-      video?.paused && !paused && pendingPlaybackRef.current
+      video?.paused && !paused && sourceLoadingRef.current
         ? HTMLMediaElement.HAVE_FUTURE_DATA
         : HTMLMediaElement.HAVE_METADATA;
     pendingPlaybackRef.current =
