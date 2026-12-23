@@ -167,16 +167,14 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		Reload:          params.Reload,
 	})
 
-	deadline := time.Now().Add(hlsLivePlaylistWait)
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 	if err == nil {
 		// The client places its first load from this manifest's actual-start header.
 		session.awaitActualStart(r.Context(), hlsActualStartWait)
 
-		// Only the first load is placed; a reload plays on from what it has.
-		placesFirstLoad := !refreshOnly && playOffsetSec > 0 && session.CopyVideo && !session.manifestServed.Load()
-		if placesFirstLoad {
-			awaitPlayPosition(r.Context(), session, float64(playOffsetSec), deadline)
+		playsPastStart := playOffsetSec > 0 && session.StartSec > 0 && session.CopyVideo && !refreshOnly
+		if playsPastStart {
+			awaitPlayPosition(r.Context(), session, float64(playOffsetSec))
 			playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
 	}
@@ -202,11 +200,6 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 
 	writeHLSPlaylistHeaders(w, session)
 	_ = helpers.WriteBody(w, http.StatusOK, []byte(playlist))
-
-	clientGone := r.Context().Err() != nil
-	if !refreshOnly && !clientGone {
-		session.manifestServed.Store(true)
-	}
 }
 
 // The effective profile can differ after a remux fallback. X-Igloo-Actual-Start,
@@ -286,15 +279,19 @@ func readLiveHLSPlaylist(tempDir string) (string, error) {
 }
 
 // awaitPlayPosition waits until a copy-video session's output reaches where its
-// client starts to play, or the deadline passes. A player cannot seek past the
-// end of a live playlist: it started there, seconds early.
-func awaitPlayPosition(ctx context.Context, session *HLSSession, playOffsetSec float64, deadline time.Time) {
+// client starts to play. A player cannot seek past the end of a live playlist:
+// it started there, seconds early. Only a session that is starting is waited
+// for: a player that plays already needs what there is.
+func awaitPlayPosition(ctx context.Context, session *HLSSession, playOffsetSec float64) {
+	deadline := session.StartedAt.Add(hlsLivePlaylistWait)
 	ticker := time.NewTicker(hlsSegmentPoll)
 	defer ticker.Stop()
 
 	for time.Now().Before(deadline) {
 		exited, _ := session.exitStatus()
-		if exited || session.stopped() || reachesPlayPosition(session, playOffsetSec) {
+		stopped := session.stopped()
+		reached := reachesPlayPosition(session, playOffsetSec)
+		if exited || stopped || reached {
 			return
 		}
 

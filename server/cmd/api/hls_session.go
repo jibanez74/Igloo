@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -90,7 +89,6 @@ type HLSSession struct {
 	SourceFrameRate float64
 	StartedAt       time.Time
 	FirstServeOnce  sync.Once
-	manifestServed  atomic.Bool
 	// Nil when throttling is off; its methods accept a nil receiver.
 	throttle *hlsThrottle
 }

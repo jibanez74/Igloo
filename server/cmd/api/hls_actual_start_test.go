@@ -758,24 +758,41 @@ func TestHLSManifest_WaitsAgainWhenTheFirstLoadGaveUp(t *testing.T) {
 	must.Eq(t, "segments", publishedSegments(<-answered), 4)
 }
 
-// The player has started, so a reload takes what there is.
-func TestHLSManifest_WaitsOnceForThePlayPosition(t *testing.T) {
+// The player has started by then, so a reload takes what there is.
+func TestHLSManifest_WaitsForThePlayPositionWhileTheSessionStarts(t *testing.T) {
 	previousWait := hlsLivePlaylistWait
 	t.Cleanup(func() { hlsLivePlaylistWait = previousWait })
 	p := newPlayPositionTest(t)
+	hlsLivePlaylistWait = time.Second
 
-	hlsLivePlaylistWait = 200 * time.Millisecond
-	first := p.fetch(t.Context(), "&play_offset=10")
+	session, answered := p.fetchWaiting(t.Context(), t)
+	first := <-answered
 	must.Status(t, first, http.StatusOK)
+	if age := time.Since(session.StartedAt); age < hlsLivePlaylistWait || age > 2*hlsLivePlaylistWait {
+		t.Fatalf("answered %v after the session started, want %v", age, hlsLivePlaylistWait)
+	}
 
-	hlsLivePlaylistWait = previousWait
 	asked := time.Now()
 	reload := p.fetch(t.Context(), "&play_offset=10")
-	if waited := time.Since(asked); waited > previousWait/2 {
+	if waited := time.Since(asked); waited > hlsLivePlaylistWait/2 {
 		t.Fatalf("the reload waited %v", waited)
 	}
 	must.Status(t, reload, http.StatusOK)
 	must.Eq(t, "segments of the reload", publishedSegments(reload), publishedSegments(first))
+}
+
+func TestHLSManifest_DoesNotWaitForThePlayPositionFromTheBeginning(t *testing.T) {
+	p := newPlayPositionTest(t)
+	request := copyVideoManifestRequest(p.movieID)
+	request.URL.RawQuery = strings.Replace(request.URL.RawQuery, "start=1790", "start=0&play_offset=60", 1)
+	recorder := httptest.NewRecorder()
+
+	asked := time.Now()
+	p.handler.ServeHTTP(recorder, request)
+	if waited := time.Since(asked); waited > hlsLivePlaylistWait/2 {
+		t.Fatalf("the manifest waited %v", waited)
+	}
+	must.Status(t, recorder, http.StatusOK)
 }
 
 // The answer carries no start, so it does not wait for one.
@@ -801,25 +818,23 @@ func TestHLSManifest_FailsWithoutWaitingForTheActualStart(t *testing.T) {
 }
 
 func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
-	late := time.Now().Add(10 * time.Second)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	tests := []struct {
-		name     string
-		ctx      context.Context
-		session  *HLSSession
-		deadline time.Time
+		name    string
+		ctx     context.Context
+		session *HLSSession
 	}{
-		{"at the deadline", t.Context(), &HLSSession{}, time.Now().Add(50 * time.Millisecond)},
-		{"when the request is gone", canceled, &HLSSession{}, late},
-		{"when FFmpeg has exited", t.Context(), &HLSSession{Exited: true}, late},
-		{"when the session is stopped", t.Context(), &HLSSession{ExpectedStop: true}, late},
+		{"when the request is gone", canceled, &HLSSession{}},
+		{"when FFmpeg has exited", t.Context(), &HLSSession{Exited: true}},
+		{"when the session is stopped", t.Context(), &HLSSession{ExpectedStop: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.session.TempDir = t.TempDir()
-			awaitPlayPosition(tt.ctx, tt.session, 10, tt.deadline)
-			if !time.Now().Before(late) {
+			tt.session.StartedAt = time.Now()
+			awaitPlayPosition(tt.ctx, tt.session, 10)
+			if time.Since(tt.session.StartedAt) > hlsLivePlaylistWait/2 {
 				t.Fatal("waited for the deadline")
 			}
 		})
