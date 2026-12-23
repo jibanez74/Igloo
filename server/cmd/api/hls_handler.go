@@ -31,10 +31,7 @@ const (
 	hlsSegmentPoll = 25 * time.Millisecond
 	// Stats the init segment plus every awaited segment on each pass, so it
 	// keeps a relaxed cadence.
-	hlsRemuxPreflightPoll = 250 * time.Millisecond
-	// Copy-video manifests are read back from FFmpeg, so the first request
-	// waits for it to publish a segment.
-	hlsLivePlaylistWait    = 30 * time.Second
+	hlsRemuxPreflightPoll  = 250 * time.Millisecond
 	hlsPlaylistContentType = "application/vnd.apple.mpegurl"
 	// Suffix FFmpeg's hls muxer appends under -hls_flags temp_file, before the rename.
 	hlsTempFileSuffix               = ".tmp"
@@ -54,6 +51,10 @@ const (
 	// How far past `start` the client begins to play.
 	hlsPlayOffsetQueryParam = "play_offset"
 )
+
+// Copy-video manifests are read back from FFmpeg, so the first request waits
+// for it to publish a segment. A variable so tests can shorten it.
+var hlsLivePlaylistWait = 30 * time.Second
 
 const hlsSessionNotFoundMessage = "session not found; request the manifest first"
 
@@ -168,13 +169,16 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 
 	deadline := time.Now().Add(hlsLivePlaylistWait)
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
-	// The client places its first load from this manifest's actual-start header.
-	session.awaitActualStart(r.Context(), hlsActualStartWait)
-	// Only the first load is placed; a reload plays on from what it has.
-	placesFirstLoad := err == nil && playOffsetSec > 0 && session.CopyVideo && !session.manifestServed.Load()
-	if placesFirstLoad {
-		awaitPlayPosition(r.Context(), session, float64(playOffsetSec), deadline)
-		playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+	if err == nil {
+		// The client places its first load from this manifest's actual-start header.
+		session.awaitActualStart(r.Context(), hlsActualStartWait)
+
+		// Only the first load is placed; a reload plays on from what it has.
+		placesFirstLoad := !refreshOnly && playOffsetSec > 0 && session.CopyVideo && !session.manifestServed.Load()
+		if placesFirstLoad {
+			awaitPlayPosition(r.Context(), session, float64(playOffsetSec), deadline)
+			playlist, err = buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+		}
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -196,9 +200,13 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	session.manifestServed.Store(true)
 	writeHLSPlaylistHeaders(w, session)
 	_ = helpers.WriteBody(w, http.StatusOK, []byte(playlist))
+
+	clientGone := r.Context().Err() != nil
+	if !refreshOnly && !clientGone {
+		session.manifestServed.Store(true)
+	}
 }
 
 // The effective profile can differ after a remux fallback. X-Igloo-Actual-Start,

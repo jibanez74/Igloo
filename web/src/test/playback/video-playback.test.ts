@@ -65,6 +65,7 @@ describe("buildStreamUrl", () => {
   it.each([
     [110, "&start=110&play_offset=10"],
     [110.6, "&start=110&play_offset=11"],
+    [0.5, "&start=0"],
     [0, "&start=0"],
   ])("says how far past a remux's start %d s it plays from", (hlsStartSec, query) => {
     expect(buildStreamUrl(movieMediaRef(9), "remux", null, hlsStartSec, 0, session)).toBe(

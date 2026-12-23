@@ -160,9 +160,10 @@ export function buildStreamUrl(
   // resolvePlaybackSettings guarantees audioTrack is the first stream here.
   if (mode === "direct") return `${base}/stream`;
 
+  const startSec = Math.floor(hlsStartSec);
   const params = new URLSearchParams({
     [HLS_PLAYBACK_SESSION_QUERY_PARAM]: playbackSessionId,
-    start: String(Math.floor(hlsStartSec)),
+    start: String(startSec),
   });
   if (audioTrack !== null) {
     params.set("audio_track", String(audioTrack));
@@ -172,8 +173,8 @@ export function buildStreamUrl(
   }
   // A copy's playlist grows from its start, and a player told to start past its
   // end starts at that end; the server waits until it reaches this far.
-  if (mode === "remux" && hlsStartSec > 0) {
-    const playOffsetSec = HLS_RESUME_REWIND_BUFFER_SEC + (hlsStartSec % 1);
+  if (mode === "remux" && startSec > 0) {
+    const playOffsetSec = hlsStartSec + HLS_RESUME_REWIND_BUFFER_SEC - startSec;
     params.set("play_offset", String(Math.ceil(playOffsetSec)));
   }
   if (reloadKey > 0) {
