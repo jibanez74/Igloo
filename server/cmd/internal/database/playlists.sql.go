@@ -18,10 +18,11 @@ INSERT INTO playlists (
   cover_image,
   is_public,
   content_type,
-  movie_id
+  movie_id,
+  updated_at
 )
 VALUES
-  (?, ?, ?, ?, ?, 'movie', ?)
+  (?, ?, ?, ?, ?, 'movie', ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 RETURNING id, user_id, name, description, cover_image, is_public, movie_id, content_type, created_at, updated_at
 `
 
@@ -66,10 +67,11 @@ INSERT INTO playlists (
   description,
   cover_image,
   is_public,
-  content_type
+  content_type,
+  updated_at
 )
 VALUES
-  (?, ?, ?, ?, ?, 'track')
+  (?, ?, ?, ?, ?, 'track', strftime('%Y-%m-%d %H:%M:%f', 'now'))
 RETURNING id, user_id, name, description, cover_image, is_public, movie_id, content_type, created_at, updated_at
 `
 
@@ -81,6 +83,8 @@ type CreatePlaylistParams struct {
 	IsPublic    bool           `json:"is_public"`
 }
 
+// Every write here stamps updated_at with milliseconds: the lists sort by it,
+// and a client paging through a playlist compares it to notice an edit.
 func (q *Queries) CreatePlaylist(ctx context.Context, arg CreatePlaylistParams) (Playlist, error) {
 	row := q.queryRow(ctx, q.createPlaylistStmt, createPlaylist,
 		arg.UserID,
@@ -437,7 +441,7 @@ SET
   cover_image = ?,
   is_public = ?,
   movie_id = ?,
-  updated_at = CURRENT_TIMESTAMP
+  updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?
   AND user_id = ?
   AND content_type = 'movie'
@@ -487,7 +491,7 @@ SET
   description = ?,
   cover_image = ?,
   is_public = ?,
-  updated_at = CURRENT_TIMESTAMP
+  updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?
 RETURNING id, user_id, name, description, cover_image, is_public, movie_id, content_type, created_at, updated_at
 `
@@ -526,7 +530,7 @@ func (q *Queries) UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) 
 
 const updatePlaylistTimestamp = `-- name: UpdatePlaylistTimestamp :exec
 UPDATE playlists
-SET updated_at = CURRENT_TIMESTAMP
+SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?
 `
 

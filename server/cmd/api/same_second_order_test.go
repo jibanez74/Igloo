@@ -2,16 +2,19 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/must"
 )
 
-// Timestamps in the schema have one-second resolution, so rows written in the
-// same second tie on them. These lists promise an order in the contract, and
+// Timestamps in the schema have one-second resolution by default, so rows
+// written in the same second tie on them. These lists promise an order in the contract, and
 // an id (or rowid) term keeps that promise within one second. Where an index
 // the planner could fall back on yields a different order, the case seeds its
 // rows so that order differs from the id's; where every such index already
@@ -202,6 +205,70 @@ func TestPlaylists_StableWithinOneSecond(t *testing.T) {
 		got = append(got, row.UserID)
 	}
 	assertOrder(t, "collaborators", got, []int64{first.ID, second.ID})
+}
+
+// Playlists stamp updated_at with milliseconds, so the older of two playlists
+// edited in one second is listed first when it was edited last.
+func TestPlaylists_LastEditedFirstWithinOneSecond(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+	owner := fixtures.owner.ID
+
+	kinds := []struct {
+		name, lists string
+		older       int64
+		edits       []struct{ method, path, body string }
+	}{
+		{"music", "/api/music/playlists", fixtures.trackPlaylist.ID, []struct{ method, path, body string }{
+			{http.MethodPut, "", `{"name":"Renamed"}`},
+			{http.MethodPost, "/tracks", fmt.Sprintf(`{"track_ids":[%d]}`, fixtures.trackID)},
+			{http.MethodPut, "/tracks/reorder", fmt.Sprintf(`{"track_ids":[%d]}`, fixtures.trackID)},
+			{http.MethodDelete, fmt.Sprintf("/tracks/%d", fixtures.trackID), ""},
+		}},
+		{"movies", "/api/movies/playlists", fixtures.moviePlaylist.ID, []struct{ method, path, body string }{
+			{http.MethodPut, "", `{"name":"Renamed"}`},
+			{http.MethodPost, "/movies", fmt.Sprintf(`{"movie_ids":[%d]}`, fixtures.movieID)},
+			{http.MethodDelete, fmt.Sprintf("/movies/%d", fixtures.movieID), ""},
+		}},
+	}
+	for _, kind := range kinds {
+		t.Run(kind.name, func(t *testing.T) {
+			listed := func() []int64 {
+				w := serveAs(t, app, owner, http.MethodGet, kind.lists, "")
+				must.Status(t, w, http.StatusOK)
+				var body struct {
+					Data struct {
+						Playlists []struct {
+							ID int64 `json:"id"`
+						} `json:"playlists"`
+					} `json:"data"`
+				}
+				err := json.Unmarshal(w.Body.Bytes(), &body)
+				must.NoErr(t, err, "decode playlists")
+				var ids []int64
+				for _, playlist := range body.Data.Playlists {
+					ids = append(ids, playlist.ID)
+				}
+				return ids
+			}
+			write := func(method, path, body string, wantStatus int) {
+				time.Sleep(2 * time.Millisecond)
+				w := serveAs(t, app, owner, method, path, body)
+				must.Status(t, w, wantStatus, method+" "+path)
+			}
+
+			write(http.MethodPost, kind.lists, `{"name":"Newer"}`, http.StatusCreated)
+			newer := listed()[0]
+			assertOrder(t, "after a create", listed(), []int64{newer, kind.older})
+
+			for _, edit := range kind.edits {
+				write(edit.method, fmt.Sprintf("%s/%d%s", kind.lists, kind.older, edit.path), edit.body, http.StatusOK)
+				assertOrder(t, "after "+edit.method+" "+edit.path, listed(), []int64{kind.older, newer})
+				write(http.MethodPut, fmt.Sprintf("%s/%d", kind.lists, newer), `{"name":"Newer"}`, http.StatusOK)
+				assertOrder(t, "after the other's rename", listed(), []int64{newer, kind.older})
+			}
+		})
+	}
 }
 
 func TestTopListeningStats_TiesInIDOrder(t *testing.T) {

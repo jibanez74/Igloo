@@ -1,14 +1,17 @@
 -- name: CreatePlaylist :one
+-- Every write here stamps updated_at with milliseconds: the lists sort by it,
+-- and a client paging through a playlist compares it to notice an edit.
 INSERT INTO playlists (
   user_id,
   name,
   description,
   cover_image,
   is_public,
-  content_type
+  content_type,
+  updated_at
 )
 VALUES
-  (?, ?, ?, ?, ?, 'track')
+  (?, ?, ?, ?, ?, 'track', strftime('%Y-%m-%d %H:%M:%f', 'now'))
 RETURNING *;
 
 -- name: GetPlaylistWithAccess :one
@@ -105,7 +108,7 @@ SET
   description = ?,
   cover_image = ?,
   is_public = ?,
-  updated_at = CURRENT_TIMESTAMP
+  updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?
 RETURNING *;
 
@@ -116,7 +119,7 @@ WHERE id = ?
 
 -- name: UpdatePlaylistTimestamp :exec
 UPDATE playlists
-SET updated_at = CURRENT_TIMESTAMP
+SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?;
 
 -- name: CreateMoviePlaylist :one
@@ -127,10 +130,11 @@ INSERT INTO playlists (
   cover_image,
   is_public,
   content_type,
-  movie_id
+  movie_id,
+  updated_at
 )
 VALUES
-  (?, ?, ?, ?, ?, 'movie', ?)
+  (?, ?, ?, ?, ?, 'movie', ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))
 RETURNING *;
 
 -- name: UpdateMoviePlaylist :one
@@ -141,7 +145,7 @@ SET
   cover_image = ?,
   is_public = ?,
   movie_id = ?,
-  updated_at = CURRENT_TIMESTAMP
+  updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE id = ?
   AND user_id = ?
   AND content_type = 'movie'
