@@ -789,7 +789,6 @@ function VideoPlaybackSession({
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
         if (restarted && actualHlsStartSec > 0 && !changingWindow()) {
           seek(0);
-          currentTimeRef.current = 0;
           replayedStreamUrlRef.current = streamUrl;
         }
         // Any Play dismisses Up Next, even one paused again since.

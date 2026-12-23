@@ -355,6 +355,18 @@ describe("episode play route", () => {
     expect(upNext()).not.toBeInTheDocument();
   });
 
+  it("keeps up next while an emptied element reads its start", async () => {
+    mockEpisodeApi();
+    const { video } = await openPlayer();
+    fireEvent.ended(video);
+    await screen.findByRole("region", { name: "Up next" });
+
+    video.currentTime = 0;
+    fireEvent.timeUpdate(video);
+
+    expect(upNext()).toBeInTheDocument();
+  });
+
   it("keeps the finished player when the up-next card is cancelled", async () => {
     mockEpisodeApi();
     const { router, player, video } = await openPlayer();

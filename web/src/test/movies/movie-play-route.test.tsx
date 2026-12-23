@@ -1755,10 +1755,16 @@ describe("movie play route Try again after a playback failure", () => {
     it.each(["the page's", "the browser's"])(
       "opens where a newer seek with %s controls went, though the old stream has it",
       async (controls) => {
-        const { fetchMock, router, release, pageSeek, moveElement } = await openLeaving();
+        const { fetchMock, router, video, release, pageSeek, moveElement } = await openLeaving();
 
-        if (controls === "the page's") pageSeek(960);
-        else moveElement(70);
+        const elementSec = video.currentTime;
+        if (controls === "the page's") {
+          pageSeek(960);
+          // Browsers clamp a write to what a stream still growing has so far.
+          expect(video.currentTime).toBe(elementSec);
+        } else {
+          moveElement(70);
+        }
         await settle();
         await act(async () => release());
 
@@ -1830,6 +1836,10 @@ describe("movie play route Try again after a playback failure", () => {
       async (moment) => {
         const { fetchMock, router, video, pageSeek, moveElement } = await openPlaying(openRemux);
         endOldWindow(video);
+        // Browsers can report the time once more after the end.
+        stubVideo(video, "ended", () => true);
+        fireEvent.timeUpdate(video);
+        stubVideo(video, "ended", () => false);
         stubVideo(video, "readyState", () => 4);
         const release = holdNavigations(router);
 

@@ -366,7 +366,6 @@ export default function VideoPlayer({
     const reported =
       run.held || run.whileLeaving || outsideSession(run.targetSec, restingSec());
     if (!reported) return;
-    disownPendingSeek();
     seekReportRef.current.onSeekOutsideSession?.(run.targetSec);
     // After the report, which can end in giving up at this target.
     seekRunRef.current = null;
@@ -387,10 +386,6 @@ export default function VideoPlayer({
 
   const startSeekRun = (run: SeekRun) => {
     seekRunRef.current = { ...run, whileLeaving: leavingRef.current };
-    // A fallback after a failed recovery goes where the viewer went meanwhile.
-    if (mediaRecoverySnapshotRef.current) {
-      mediaRecoverySnapshotRef.current.timeSec = run.targetSec;
-    }
     clearTimeoutRef(seekRunTimerRef);
     seekRunTimerRef.current = window.setTimeout(reportSeekRun, HLS_SEEK_SETTLE_MS);
   };

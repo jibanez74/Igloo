@@ -1842,6 +1842,19 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
+  it("reports a far element seek chosen again after two seeks from the page", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seekTo(video, 300);
+    seek(4000);
+    seek(1050);
+    seekTo(video, 300);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
+  });
+
   // The element would wait minutes for a segment far past the encoder.
   it("holds a far seek from the page: the element stays and the report follows", async () => {
     const onTimeUpdate = vi.fn();
