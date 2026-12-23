@@ -520,12 +520,14 @@ export function useWatchRoomConnection({
 
     sourceReadyRef.current = video.readyState;
     const handleReady = (event: Event) => {
-      // A seek can take the data away again while the event waits its turn.
-      sourceReadyRef.current = Math.min(
-        video.readyState,
-        event.type === "canplay"
-          ? HTMLMediaElement.HAVE_FUTURE_DATA
-          : HTMLMediaElement.HAVE_METADATA,
+      const reached = event.type === "canplay"
+        ? HTMLMediaElement.HAVE_FUTURE_DATA
+        : HTMLMediaElement.HAVE_METADATA;
+      // A seek can take the data away again while the event waits its turn,
+      // which leaves a source that has loaded as loaded as it was.
+      sourceReadyRef.current = Math.max(
+        sourceReadyRef.current,
+        Math.min(video.readyState, reached),
       );
       void flushPendingPlayback();
     };

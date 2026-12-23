@@ -1897,6 +1897,31 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.paused).toBe(true);
   });
 
+  it("leaves a viewer who paused alone paused after a `canplay` that came too late", async () => {
+    await openHlsRoom(false);
+    emptyMedia();
+    loadMedia();
+    await act(async () => {});
+    mockVideoController.paused = true;
+    const plays = mockVideoController.playCalls;
+    act(() => FakeWebSocket.instances[0].close());
+    const forward = screen.getByRole("button", {
+      name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`,
+    });
+
+    fireEvent.click(forward);
+    mockVideoController.readyState = 1;
+    act(() => {
+      mockVideoController.element?.dispatchEvent(new Event("canplay"));
+    });
+    fireEvent.click(forward);
+    loadMedia();
+    await act(async () => {});
+
+    expect(mockVideoController.playCalls).toBe(plays);
+    expect(mockVideoController.paused).toBe(true);
+  });
+
   // Another member's Pause can land where the seek does and pass for its echo.
   it("takes a Pause the room did not have yet, although a Play still waits", async () => {
     await openHlsRoom(false);
