@@ -1,9 +1,9 @@
 import { createRef, useState } from "react";
-import { fireEvent, isInaccessible, screen, within } from "@testing-library/react";
+import { act, fireEvent, isInaccessible, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AudioPlayer from "@/components/playback/AudioPlayer";
-import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
+import { PLAYBACK_BLOCKED_MESSAGE, PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import type { TrackType } from "@/types/music";
 import { nullableInt64 } from "../helpers/fixtures";
 import { renderWithQueryClient } from "../helpers/render";
@@ -181,6 +181,40 @@ describe("AudioPlayer playback failures", () => {
     fireEvent.error(audio);
 
     expect(within(miniBar()).getByText(PLAYBACK_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
+  // Safari wants a press for a start whose click is too long ago, and can hold
+  // the load back until then. The refusal arrives before the load's events.
+  it("asks for a press when the browser blocks the start, until it plays", async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+    const { audio, onPlayStateChange } = renderPlayer();
+    await act(async () => {});
+    fireEvent(audio, new Event("loadstart"));
+
+    expect(within(miniBar()).getByText(PLAYBACK_BLOCKED_MESSAGE)).toBeInTheDocument();
+    expect(liveRegion()).toHaveTextContent(`Can't play Alabaster. ${PLAYBACK_BLOCKED_MESSAGE}`);
+    expect(onPlayStateChange).toHaveBeenLastCalledWith(false);
+
+    play.mockClear();
+    await userEvent.click(within(miniBar()).getByRole("button", { name: "Play" }));
+    expect(play).toHaveBeenCalledOnce();
+    fireEvent.play(audio);
+
+    expect(within(miniBar()).queryByText(PLAYBACK_BLOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(liveRegion()).toHaveTextContent("Playing");
+  });
+
+  it("says nothing when a newer track cuts a start short", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("", "AbortError"),
+    );
+    const { playTrack } = renderPlayer();
+    playTrack(secondTrack);
+    await act(async () => {});
+
+    expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
+    expect(liveRegion()).not.toHaveTextContent("Can't play");
   });
 
   it("forgets the failure once another track loads, even on the way back", () => {

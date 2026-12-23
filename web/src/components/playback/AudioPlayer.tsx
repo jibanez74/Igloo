@@ -5,6 +5,7 @@ import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
 import { syncMediaSessionPosition, useAudioMediaSession } from "@/hooks/useAudioMediaSession";
 import { useAudioPlaybackKeyboard } from "@/hooks/useAudioPlaybackKeyboard";
 import { playMediaElement, toggleMediaPlayback, unplayableTrackMessage } from "@/lib/audio-utils";
+import { PLAYBACK_BLOCKED_MESSAGE } from "@/lib/constants";
 import { readMusicVolume, storeMusicVolume } from "@/lib/music-volume";
 
 type AudioPlayerProps = {
@@ -64,9 +65,14 @@ export default function AudioPlayer({
   // Driven by the <audio> element's loadstart/canplay/error events, not by a
   // state transition, so useTransition does not apply.
   // react-doctor-disable-next-line react-doctor/rendering-usetransition-loading
-  const [isLoading, setIsLoading] = useState(false);
+  const [isSourceLoading, setIsSourceLoading] = useState(false);
   // Cleared by the next load, of this track or another.
-  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  // The refusal comes before the refused load's `loadstart`, and Safari can hold
+  // the load itself back until the press, which a loading player ignores.
+  const [isStartBlocked, setIsStartBlocked] = useState(false);
+  const isLoading = isSourceLoading && !isStartBlocked;
+  const playbackError = sourceError ?? (isStartBlocked ? PLAYBACK_BLOCKED_MESSAGE : null);
 
   const artist = musicianName || albumTitle;
 
@@ -85,7 +91,8 @@ export default function AudioPlayer({
       // The <audio> persists, so the old position would show until new events.
       setCurrentTime(0);
       setDuration(0);
-      setPlaybackError(null);
+      setSourceError(null);
+      setIsStartBlocked(false);
     }
     if (!track) {
       setAnnouncement("");
@@ -176,6 +183,7 @@ export default function AudioPlayer({
   });
 
   const handleAudioPlay = useEffectEvent(() => {
+    setIsStartBlocked(false);
     onPlayStateChange(true);
   });
 
@@ -194,28 +202,38 @@ export default function AudioPlayer({
   });
 
   const handleAudioLoadStart = useEffectEvent(() => {
-    setIsLoading(true);
-    setPlaybackError(null);
+    setIsSourceLoading(true);
+    setSourceError(null);
   });
 
   const handleAudioCanPlay = useEffectEvent(() => {
-    setIsLoading(false);
+    setIsSourceLoading(false);
   });
+
+  const announceNotPlaying = (message: string) => {
+    if (!track) return;
+    setAnnouncement(`Can't play ${track.title}. ${message}`);
+    onPlayStateChange(false);
+  };
 
   // A rejected <source> fires `error` on the source, not on the <audio>,
   // which only reports a failure after its source was chosen.
   const handlePlaybackFailure = () => {
     const audio = audioRef.current;
-    setIsLoading(false);
+    setIsSourceLoading(false);
     if (!audio || !track) return;
     const message = unplayableTrackMessage(audio, track.mime_type || undefined);
-    setPlaybackError(message);
-    setAnnouncement(`Can't play ${track.title}. ${message}`);
-    onPlayStateChange(false);
+    setSourceError(message);
+    announceNotPlaying(message);
   };
 
   const handleAudioError = useEffectEvent(() => {
     handlePlaybackFailure();
+  });
+
+  const handlePlaybackBlocked = useEffectEvent(() => {
+    setIsStartBlocked(true);
+    announceNotPlaying(PLAYBACK_BLOCKED_MESSAGE);
   });
 
   const handleAudioEnded = useEffectEvent(() => {
@@ -310,7 +328,7 @@ export default function AudioPlayer({
 
     const audio = audioRef.current;
     audio.load();
-    void playMediaElement(audio);
+    void playMediaElement(audio, () => handlePlaybackBlocked());
   }, [audioRef, streamUrl]);
 
   const transport = {

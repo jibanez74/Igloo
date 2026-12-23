@@ -14,13 +14,19 @@ function makeTracks(count: number) {
 }
 
 describe("playMediaElement", () => {
-  it("swallows the rejection when the browser blocks playback", async () => {
+  it.each([
+    ["the browser wants a press first", "NotAllowedError", 1],
+    ["a newer load or a pause cut it short", "AbortError", 0],
+    ["the source failed", "NotSupportedError", 0],
+  ])("handles the rejection when %s", async (_name, name, blocked) => {
     const media = {
-      play: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      play: vi.fn().mockRejectedValue(new DOMException("", name)),
     } as unknown as HTMLMediaElement;
+    const onBlocked = vi.fn();
 
-    await expect(playMediaElement(media)).resolves.toBeUndefined();
+    await expect(playMediaElement(media, onBlocked)).resolves.toBeUndefined();
     expect(media.play).toHaveBeenCalledOnce();
+    expect(onBlocked).toHaveBeenCalledTimes(blocked);
   });
 
   it("ignores a missing element", async () => {
