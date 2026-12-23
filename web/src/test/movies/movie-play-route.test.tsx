@@ -1638,6 +1638,63 @@ describe("movie play route HEVC copy", () => {
     expect(windowStarts(fetchMock)).toEqual(["890", "890", "0"]);
   });
 
+  it("opens a recovery's window though the old stream fails meanwhile", async () => {
+    const { fetchMock, router, video } = await openCopy();
+    const open = holdNavigations(router);
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 70;
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => open());
+
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "950"]));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the old stream's error once the change away from it fails", async () => {
+    const { router, video } = await openCopy();
+    let fail = () => {};
+    vi.spyOn(router, "navigate").mockReturnValue(new Promise((resolve) => (fail = resolve)));
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 1); // MEDIA_ERR_ABORTED
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => fail());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/interrupted/);
+  });
+
+  // The copy runs half a second past the 6000 seconds the title is given.
+  it.each(["a waiting recovery", "a loss"])(
+    "opens one window for a seek past the title's end that %s takes",
+    async (taker) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { fetchMock, router, video } = await openCopy();
+      stubVideo(video, "readyState", () => 4);
+      if (taker === "a waiting recovery") {
+        video.currentTime = 10;
+        fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+        await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+        fireMediaError(video, 2);
+        await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS - 200));
+      }
+      const open = holdNavigations(router);
+      video.currentTime = 5110.5;
+      fireEvent.seeking(video);
+      if (taker === "a loss") fireMediaError(video, 2);
+
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+
+      expect(router.navigate).toHaveBeenCalledOnce();
+      await act(async () => open());
+      await waitFor(() => expect(searchOf(router).start).toBe(6000));
+    },
+  );
+
   it("reloads a window once when its start loses a fraction with the session", async () => {
     const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "900.5"));
 

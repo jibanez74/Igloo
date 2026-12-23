@@ -169,6 +169,12 @@ function VideoPlaybackSession({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  // From a stream already being replaced: shown only if that stream stays.
+  const [leavingError, setLeavingError] = useState<{
+    streamUrl: string;
+    message: string;
+    stays: boolean;
+  } | null>(null);
   const [ended, setEnded] = useState(false);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
@@ -262,6 +268,11 @@ function VideoPlaybackSession({
   const retryStartUsed =
     retryStart?.windowKey !== sessionWindowKey || retryStart.urlStartSec !== playbackStartSec;
   if (retryStart && retryStartUsed) setRetryStart(null);
+
+  if (leavingError && (leavingError.stays || leavingError.streamUrl !== streamUrl)) {
+    setLeavingError(null);
+    if (leavingError.streamUrl === streamUrl) setPlaybackError(leavingError.message);
+  }
 
   const status = derivePlaybackStatus({
     mediaNoun: kind,
@@ -387,6 +398,8 @@ function VideoPlaybackSession({
       start: nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
+      if (positionNavigationsRef.current > 0) return;
+      setLeavingError((error) => error && { ...error, stays: true });
     });
   };
 
@@ -431,7 +444,8 @@ function VideoPlaybackSession({
   const pendingSeekSec = () => {
     const player = playerRef.current;
     if (!player) return null;
-    return changingWindow() ? player.unreportedSeekSec() : player.seekTargetSec();
+    const seekSec = changingWindow() ? player.unreportedSeekSec() : player.seekTargetSec();
+    return seekSec !== null ? clampTime(seekSec) : null;
   };
 
   const streamWindow = useStreamWindow({
@@ -458,9 +472,13 @@ function VideoPlaybackSession({
           navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
           return;
         case "give-up": {
+          if (decision.cause === "player" && changingWindow()) {
+            setLeavingError({ streamUrl, message: decision.message, stays: false });
+            return;
+          }
           // Try again opens at a seek the failed source never served.
           const seekSec = decision.atSec ?? pendingSeekSec();
-          if (seekSec !== null) retryPositionRef.current = clampTime(seekSec);
+          if (seekSec !== null) retryPositionRef.current = seekSec;
           setPlaybackError(decision.message);
           return;
         }
@@ -763,7 +781,7 @@ function VideoPlaybackSession({
       startSec={retryStart?.startSec ?? playbackStartSec}
       sessionStartSec={requestedHlsStartSec}
       onStartApplied={(sec) => reportPlayhead(sec, true)}
-      onSessionLost={streamWindow.sessionLost}
+      onSessionLost={(sec) => streamWindow.sessionLost(clampTime(sec))}
       onCapacityBusy={streamWindow.capacityBusy}
       onManifestLoaded={streamWindow.manifestLoaded}
       onEffectiveProfile={(profile) =>
