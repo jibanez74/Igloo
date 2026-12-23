@@ -378,6 +378,7 @@ test("an unavailable Request Movie is reachable and says why on focus and on hov
   await page.getByRole("button", { name: "More options" }).click();
 
   const item = page.getByRole("menuitem", { name: /^Request Movie unavailable/ });
+  await expect(item).toHaveAccessibleName(`Request Movie unavailable. ${reason}`);
   await expect(item).toHaveAttribute("aria-disabled", "true");
 
   // Radix moves focus just after the menu opens and just after each arrow key;
