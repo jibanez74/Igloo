@@ -2606,6 +2606,18 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual([{ type: "play", position_sec: position }]);
     });
 
+    it("keeps a Play pressed before the room's first state arrives", async () => {
+      FakeWebSocket.autoOpen = false;
+      renderRoomPage(guestRoom());
+      const socket = await waitForSocket();
+      const { started, pause } = await pressPlayWithoutData();
+      await act(async () => socket.emitMessage(playback("room_snapshot", true, 30)));
+      expect(pause).not.toHaveBeenCalled();
+
+      await act(async () => started.resolve());
+      expect(sent(socket)).toEqual([{ type: "play", position_sec: 30 }]);
+    });
+
     it("gives a waiting Play up to another member's newer Pause, loaded or not", async () => {
       const { socket } = await openRoom();
       mockVideoController.readyState = 0;
@@ -2639,6 +2651,28 @@ describe("WatchRoomPageContent", () => {
         next.emitMessage(playback("room_snapshot", true, 55, { connected_user_ids: [1, 2] })),
       );
       expect(mockVideoController.paused).toBe(true);
+    });
+
+    it.each([
+      ["another member paused the room meanwhile", false],
+      ["the page said it was reconnecting", true],
+    ])("lets a paused room win over a waiting Play when %s", async (_why, pressedOffline) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      if (pressedOffline) await act(async () => socket.serverClose());
+      const { pause } = await pressPlayWithoutData();
+      if (!pressedOffline) {
+        await act(async () => socket.emitMessage(playback("playback_changed", false, 5)));
+      }
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 8, { connected_user_ids: [1, 2] })),
+      );
+
+      expect(pause).toHaveBeenCalled();
+      expect(mockVideoController.currentTime).toBe(8);
+      expect(sent(next)).toEqual([]);
     });
 
     // Plays the room from 50 s with both members in it.
@@ -2711,6 +2745,23 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.paused).toBe(false);
     });
 
+    it("counts a press's age from the press through links that keep breaking", async () => {
+      const first = await openPlayingRoom();
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      vi.setSystemTime(Date.now() + 0.6 * WATCH_ROOM_PRESS_RESEND_MS);
+      const second = await rejoinPlayingRoom(first);
+      expect(sent(second)).toHaveLength(1);
+
+      vi.setSystemTime(Date.now() + 0.6 * WATCH_ROOM_PRESS_RESEND_MS);
+      await dropAndReconnect(second);
+      const third = await waitForSocket(3);
+      await act(async () =>
+        third.emitMessage(playback("room_snapshot", false, 90, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(third)).toEqual([]);
+      expect(mockVideoController.paused).toBe(false);
+    });
+
     it.each(["it is long past", "the viewer paused offline since"])(
       "lets the room win over a lost seek when %s",
       async why => {
@@ -2738,6 +2789,27 @@ describe("WatchRoomPageContent", () => {
       await act(async () => socket.emitMessage(playback("playback_changed", false, 0)));
 
       expect(screen.getAllByTestId("live-announcer")[0]).toHaveTextContent("Playing Arrival");
+    });
+
+    it("follows the answer to a Play that another member's Pause crossed", async () => {
+      const { socket } = await openRoom();
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 0)));
+      expect(mockVideoController.paused).toBe(true);
+
+      await act(async () => socket.emitMessage(answer(socket, false, 0)));
+      expect(mockVideoController.paused).toBe(false);
+    });
+
+    it("pauses a viewer who played on alone when a paused room moves", async () => {
+      const { socket } = await openRoom();
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      await act(async () => socket.emitMessage(answer(socket, true, 0)));
+
+      mockVideoController.paused = false;
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 30)));
+      expect(mockVideoController.paused).toBe(true);
     });
 
     it("does not restart a viewer who paused alone with the answer to their seek", async () => {

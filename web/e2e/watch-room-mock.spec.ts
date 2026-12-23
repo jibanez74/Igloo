@@ -166,16 +166,14 @@ test.describe("Watch rooms", () => {
     await expectLive(owner.page, 2);
     await expectLive(guestPage, 2);
 
-    await owner.page
+    // Only the guest's link breaks, so the room keeps its state.
+    await guestPage
       .getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` })
       .click();
-    await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/drop`);
+    await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/drop?user=${guest.id}`);
 
-    await expectLive(owner.page, 2);
-    await expectLive(guestPage, 2);
-    for (const page of [owner.page, guestPage]) {
-      await expect.poll(() => videoCurrentTime(page)).toBe(MOVIE_SEEK_STEP_SEC);
-    }
+    await expect.poll(() => videoCurrentTime(owner.page)).toBe(MOVIE_SEEK_STEP_SEC);
+    expect(await videoCurrentTime(guestPage)).toBe(MOVIE_SEEK_STEP_SEC);
   });
 
   test("the owner swaps one invitee for another", async ({ browser }) => {

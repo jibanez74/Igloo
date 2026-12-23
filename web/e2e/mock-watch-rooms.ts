@@ -306,8 +306,9 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   }
 
   /**
-   * Test controls, outside the contract: `drop` closes every socket in a room
-   * the way a network blip does, so a spec can watch the page reconnect;
+   * Test controls, outside the contract: `drop` closes every socket in a room,
+   * or only those of `?user=`, the way a network blip does, so a spec can watch
+   * the page reconnect;
    * `stall` leaves the room's next socket upgrade unanswered, the way a proxy
    * that accepted the connection and then hung would.
    */
@@ -320,8 +321,10 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       deps.sendSuccess(response, { stalled: true });
       return true;
     }
+    const dropped = url.searchParams.get("user");
     for (const socket of [...sockets]) {
-      if (socket.roomId === roomId) socket.ws.terminate();
+      const chosen = dropped === null || socket.userId === Number(dropped);
+      if (socket.roomId === roomId && chosen) socket.ws.terminate();
     }
     deps.sendSuccess(response, { dropped: true });
     return true;
