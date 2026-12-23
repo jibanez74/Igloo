@@ -36,6 +36,8 @@ type RoomPlaybackSnapshot = {
   receivedAt: number;
   /** A pending local Play overtook it: only its position still applies. */
   overtakenByPlay?: boolean;
+  /** A press the room never got: its position waits instead of moving on. */
+  offline?: boolean;
 };
 
 type PendingEcho = { type: WatchRoomPlaybackEventType; positionSec: number; sentAt: number };
@@ -62,8 +64,9 @@ type UseWatchRoomConnectionOptions = {
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
 
-function projectedPosition({ state, receivedAt }: RoomPlaybackSnapshot) {
-  return state.paused ? state.position_sec : state.position_sec + (Date.now() - receivedAt) / 1000;
+function projectedPosition({ state, receivedAt, offline }: RoomPlaybackSnapshot) {
+  if (state.paused || offline) return state.position_sec;
+  return state.position_sec + (Date.now() - receivedAt) / 1000;
 }
 
 function sameIds(a: number[], b: number[]) {
@@ -584,7 +587,11 @@ export function useWatchRoomConnection({
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     pendingPlaybackRef.current =
       video && (owesPlay || sourceReady(video) < needed)
-        ? { ...pressed, overtakenByPlay: playWaits() }
+        ? {
+            ...pressed,
+            overtakenByPlay: playWaits(),
+            offline: socketRef.current?.readyState !== WebSocket.OPEN,
+          }
         : null;
   };
 

@@ -1734,6 +1734,30 @@ describe("WatchRoomPageContent", () => {
     clock.mockRestore();
   });
 
+  // The room never got a seek made offline, and goes on from one it got.
+  it.each([
+    { made: "offline", loadSec: 0 },
+    { made: "live", loadSec: 8 },
+  ])("adds $loadSec of 8 s of loading to a seek made $made", async ({ made, loadSec }) => {
+    await openHlsRoom(false);
+    if (made === "offline") act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.paused = true;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const startedAt = mockVideoController.currentTime;
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    clock.mockReturnValue(now + 8_000);
+    act(() => mockVideoController.setReadyState(4));
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+    expect(mockVideoController.currentTime).toBe(startedAt + MOVIE_SEEK_STEP_SEC + loadSec);
+    clock.mockRestore();
+  });
+
   it("steps from a queued seek until the source has taken it", async () => {
     await openHlsRoom(true);
     act(() => FakeWebSocket.instances[0].close());
