@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, onSessionExpired } from "@/lib/api";
 import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
-import { beginEndingSession, forgetEndedSession } from "@/lib/session";
+import { beginEndingSession, forgetEndedSession, isSessionEnding } from "@/lib/session";
 import type { AudioPlayerActions } from "@/types/audio-player";
 import { apiFailure, apiSuccess, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
@@ -115,6 +115,37 @@ describe("a session that ends while the shell is open", () => {
     });
     expect(stop).toHaveBeenCalledOnce();
     expect(toastMocks.showInfo).toHaveBeenCalledOnce();
+  });
+
+  // Otherwise the shell stays, deaf to the next expiry and dropping the
+  // results of its saves, until a reload.
+  it("still ends at the login page when a click takes the place of the way there and the server has a user again", async () => {
+    const server = mockServer("user");
+    const { router, queryClient } = await renderShell().view;
+    await screen.findByRole("button", { name: /^Account: / });
+
+    // Runs after the shell's own listener has set off for the login page.
+    const unsubscribe = onSessionExpired(() => {
+      server.auth = "user";
+      void router.navigate({ to: "/" });
+    });
+    onTestFinished(unsubscribe);
+    onTestFinished(forgetEndedSession);
+    server.auth = "unauthorized";
+    await act(async () => {
+      await apiRequest("/api/notifications");
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login");
+    });
+    expect(router.state.location.search).toEqual({ redirect: "/" });
+    expect(router.state.location.state).toMatchObject({ loggedOut: true });
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(isSessionEnding()).toBe(false);
+    });
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 });
 
