@@ -94,7 +94,7 @@ type HLSSession struct {
 	FirstServeOnce  sync.Once
 	// Nil when throttling is off; its methods accept a nil receiver.
 	throttle *hlsThrottle
-	// Held until TempDir is removed; nil when it could not be taken.
+	// Held until TempDir is removed; nil on a filesystem without directory locks.
 	dirLock *os.File
 }
 
@@ -261,7 +261,8 @@ var flockHLSSessionDir = syscall.Flock
 
 // The lock tells every server's cleanup that the directory is in use. The kernel
 // drops it when the server dies, however that happens, and FFmpeg does not
-// inherit it.
+// inherit it. Both results are nil on a filesystem without directory locks; SMB
+// on macOS answers EISDIR.
 func lockHLSSessionDir(dir string) (*os.File, error) {
 	lock, err := os.Open(dir)
 	if err != nil {
@@ -269,11 +270,15 @@ func lockHLSSessionDir(dir string) (*os.File, error) {
 	}
 
 	err = flockHLSSessionDir(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if err != nil {
-		_ = lock.Close()
+	if err == nil {
+		return lock, nil
+	}
+	_ = lock.Close()
+	switch err {
+	case syscall.EWOULDBLOCK, syscall.EINTR, syscall.ENOLCK, syscall.ENOMEM:
 		return nil, err
 	}
-	return lock, nil
+	return nil, nil
 }
 
 func stopHLSSession(session *HLSSession) {
@@ -428,14 +433,9 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
 	dirLock, err := lockHLSSessionDir(tempDir)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return nil, fmt.Errorf("another server's startup is removing the new hls temp dir %s", tempDir)
-	}
 	if err != nil {
-		app.Logger.Warn("could not lock hls temp dir; another server on this transcode directory could remove it",
-			"temp_dir", tempDir,
-			"error", err,
-		)
+		_ = os.RemoveAll(tempDir)
+		return nil, fmt.Errorf("failed to lock temp dir %s: %w", tempDir, err)
 	}
 
 	releaseTranscode := func() {}

@@ -420,13 +420,15 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 			inUse++
 			continue
 		}
-		// Without locks every directory goes: kept ones would fill the disk, a
-		// crash at a time.
-		noLocks := errors.Is(err, errors.ErrUnsupported)
-		if err != nil && !noLocks {
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
 			logger.Warn("kept HLS temp dir that could not be locked", "path", dir, "error", err)
 			continue
 		}
+		// Without locks every directory goes: kept ones would fill the disk, a
+		// crash at a time.
 		err = os.RemoveAll(dir)
 		_ = lock.Close()
 		if err != nil {

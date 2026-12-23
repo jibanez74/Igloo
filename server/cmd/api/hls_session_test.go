@@ -529,6 +529,7 @@ func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing
 	}
 	live, dead := start(0), start(20)
 	defer cleanupHLSSession(live)
+	defer cleanupHLSSession(dead)
 
 	// A process the server started while the locks were held, still running
 	// after it died, as FFmpeg is on macOS.
@@ -562,37 +563,51 @@ func refuseHLSSessionDirLocks(t *testing.T, refusal error) {
 	t.Cleanup(func() { flockHLSSessionDir = syscall.Flock })
 }
 
-// Another server's startup got to the new directory first and will remove it.
-func TestStartHLSSession_DoesNotPlayIntoADirectoryAnotherServerIsRemoving(t *testing.T) {
-	refuseHLSSessionDirLocks(t, syscall.EWOULDBLOCK)
-	app := setupTestApp(t)
-	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
-	app.FFmpeg = fake
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+// Another server's startup got to the new directory first and will remove it, or
+// the kernel could not take the lock, and a later start would remove it.
+func TestStartHLSSession_DoesNotPlayFromADirectoryItCouldNotLock(t *testing.T) {
+	for _, refusal := range []error{syscall.EWOULDBLOCK, syscall.ENOMEM} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, refusal)
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-	if err == nil {
-		cleanupHLSSession(session)
-		t.Fatal("a session started in a directory about to be removed")
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+			if !errors.Is(err, refusal) {
+				cleanupHLSSession(session)
+				t.Fatalf("start a session: error = %v, want %v", err, refusal)
+			}
+			must.Eq(t, "RunHLS calls", len(fake.Calls()), 0)
+			left, err := os.ReadDir(app.hlsTranscodeRoot())
+			must.NoErr(t, err)
+			must.Eq(t, "directories left behind", len(left), 0)
+		})
 	}
-	must.Eq(t, "RunHLS calls", len(fake.Calls()), 0)
 }
 
+// Such a filesystem behaves as it did before there were locks. SMB on macOS
+// answers EISDIR.
 func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
-	refuseHLSSessionDirLocks(t, syscall.ENOTSUP)
-	app := setupTestApp(t)
-	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
-	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	for _, refusal := range []error{syscall.ENOTSUP, syscall.EISDIR, syscall.EINVAL} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, refusal)
+			app := setupTestApp(t)
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
-	must.NoErr(t, err, "start a session")
-	defer cleanupHLSSession(session)
-	_, err = os.Stat(session.TempDir)
-	must.NoErr(t, err, "session directory")
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "start a session")
+			defer cleanupHLSSession(session)
+			_, err = os.Stat(session.TempDir)
+			must.NoErr(t, err, "session directory")
 
-	cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
+			cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
 
-	requireNoFile(t, session.TempDir)
+			requireNoFile(t, session.TempDir)
+		})
+	}
 }
 
 func TestHLSTranscodeRoot(t *testing.T) {
