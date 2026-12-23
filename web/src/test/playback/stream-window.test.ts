@@ -26,6 +26,7 @@ const hlsViewer: ViewerStreamInputs = {
   techLoaded: true,
   directAvailable: true,
   hevcCopyFallbackMode: undefined,
+  changingWindow: () => false,
   positionSec: () => 42,
 };
 

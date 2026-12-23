@@ -2291,6 +2291,7 @@ describe("VideoPlayer held seek and its stream window", () => {
         media: { kind: "movie", id: 1 },
         playbackSessionId: "uuid",
         videoRef,
+        changingWindow: () => false,
         positionSec: () => 1000,
         resolvedMode: "remux",
         techLoaded: true,

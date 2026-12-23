@@ -394,6 +394,11 @@ function VideoPlaybackSession({
     }));
   };
 
+  const changingWindow = () => positionNavigationsRef.current > 0;
+  // A seek the old window is left with is older than the change.
+  const pendingSeekSec = () =>
+    changingWindow() ? null : (playerRef.current?.seekTargetSec() ?? null);
+
   const streamWindow = useStreamWindow({
     windowKey: sessionWindowKey,
     streamUrl,
@@ -419,7 +424,7 @@ function VideoPlaybackSession({
           return;
         case "give-up": {
           // Try again opens at a seek the failed source never served.
-          const seekSec = playerRef.current?.seekTargetSec() ?? null;
+          const seekSec = pendingSeekSec();
           if (seekSec !== null) retryPositionRef.current = clampTime(seekSec);
           setPlaybackError(decision.message);
           return;
@@ -430,8 +435,8 @@ function VideoPlaybackSession({
       media,
       playbackSessionId,
       videoRef,
-      positionSec: () =>
-        playerRef.current?.seekTargetSec() ?? retryPositionRef.current ?? start,
+      positionSec: () => pendingSeekSec() ?? retryPositionRef.current ?? start,
+      changingWindow,
       resolvedMode,
       techLoaded,
       directAvailable: directPlayAvailable,

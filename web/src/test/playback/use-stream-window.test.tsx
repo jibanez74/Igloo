@@ -33,6 +33,7 @@ function viewer(overrides: Partial<Viewer> = {}): Viewer {
     media: { kind: "movie", id: 7 },
     playbackSessionId: SESSION_ID,
     videoRef: { current: document.createElement("video") },
+    changingWindow: () => false,
     positionSec: () => 900,
     resolvedMode: "720p_3mbps",
     techLoaded: true,

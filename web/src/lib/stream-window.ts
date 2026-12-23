@@ -38,6 +38,8 @@ export type ViewerStreamInputs = {
   directAvailable: boolean;
   /** Set only for a stream that declared an HEVC copy. */
   hevcCopyFallbackMode: StreamModeId | undefined;
+  /** The next window was asked for, and the old one still reports. */
+  changingWindow: () => boolean;
   /** Where the viewer is, or is seeking to. */
   positionSec: () => number;
 };
@@ -242,7 +244,7 @@ export function createStreamWindowController() {
   };
 
   const sessionLost = (atSec: number) => {
-    if (switchedAway()) return;
+    if (switchedAway() || inputs?.viewer?.changingWindow()) return;
     if (recoveryTimer !== null) return;
 
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;

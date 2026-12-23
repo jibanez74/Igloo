@@ -1545,7 +1545,10 @@ describe("movie play route HEVC copy", () => {
       fireMediaError(video, 2); // MEDIA_ERR_NETWORK
       video.currentTime = elementSec;
       fireEvent.seeking(video);
-      if (emptied) stubVideo(video, "seeking", () => false);
+      if (emptied) {
+        stubVideo(video, "seeking", () => false);
+        video.currentTime = 0;
+      }
       await act(() => vi.advanceTimersByTimeAsync(400));
     };
 
@@ -1561,6 +1564,29 @@ describe("movie play route HEVC copy", () => {
 
     await waitFor(() => expect(searchOf(router).start).toBe(opensAt));
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
+  });
+
+  // The old window reports until the next one's URL has rendered, which can
+  // wait on a session check.
+  it("leaves a far seek alone when the old window's session is lost meanwhile", async () => {
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "seeking", () => true);
+    video.currentTime = 1070;
+    const navigate = router.navigate.bind(router);
+    let open = () => {};
+    vi.spyOn(router, "navigate").mockImplementation((options) => {
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return opened.then(() => navigate(options));
+    });
+    seekToStart(video);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    expect(router.navigate).toHaveBeenCalledOnce();
+    open();
+
+    await waitFor(() => expect(searchOf(router).start).toBe(0));
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
   });
 
   // Unplayed, the element reads its window's start, a rewind before the URL's.
