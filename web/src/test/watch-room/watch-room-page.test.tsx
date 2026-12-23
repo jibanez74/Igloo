@@ -1810,9 +1810,13 @@ describe("WatchRoomPageContent", () => {
     await openHlsRoom(false);
     const socket = FakeWebSocket.instances[0];
     const end = mockVideoController.duration;
+    act(() => mockVideoController.onDurationChange?.(end));
     mockVideoController.paused = true;
     emptyMedia();
+    mockVideoController.duration = NaN;
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + (end + 20) * 1000);
+    act(() => mockVideoController.onTimeUpdate?.(0));
+    expect(screen.getByText("2:00 / 2:00")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${press}`) }));
 
