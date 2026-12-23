@@ -107,6 +107,53 @@ describe("useStreamWindow direct-play stall guard", () => {
     expect(decisions).toEqual([]);
   });
 
+  function setVisibility(state: DocumentVisibilityState) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    fireEvent(document, new Event("visibilitychange"));
+  }
+
+  it("waits for a hidden tab to be shown, then gives the load its full time", async () => {
+    setVisibility("hidden");
+    const { decisions } = renderStreamWindow(directPlay());
+
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
+    setVisibility("visible");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS - 1);
+    setVisibility("hidden");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
+    setVisibility("visible");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS - 1);
+    expect(decisions).toEqual([]);
+
+    await advance(1);
+    expect(decisions).toEqual([
+      { kind: "switch-mode", mode: "remux", cause: "direct-play" },
+    ]);
+  });
+
+  it("stays stood down when a loaded tab is hidden and shown again", async () => {
+    const video = document.createElement("video");
+    const { decisions } = renderStreamWindow(directPlay({ videoRef: { current: video } }));
+
+    fireEvent(video, new Event("loadedmetadata"));
+    setVisibility("hidden");
+    setVisibility("visible");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
+
+    expect(decisions).toEqual([]);
+  });
+
+  it("leaves nothing behind from a title replaced while the tab is hidden", async () => {
+    setVisibility("hidden");
+    const { decisions, initialProps, rerender } = renderStreamWindow(directPlay());
+
+    rerender({ ...initialProps, windowKey: "movie:8:direct:0:session:0", active: false });
+    setVisibility("visible");
+    await advance(DIRECT_PLAY_STALL_TIMEOUT_MS * 2);
+
+    expect(decisions).toEqual([]);
+  });
+
   it.each<[string, Partial<HookProps>]>([
     ["HLS playback", {}],
     ["a player that is not up yet", { ...directPlay(), active: false }],

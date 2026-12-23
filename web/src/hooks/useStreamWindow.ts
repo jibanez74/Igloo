@@ -85,16 +85,25 @@ export function useStreamWindow({
     if (!video) return;
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) return;
 
-    const timer = window.setTimeout(() => {
-      controller.directPlayStalled();
-    }, DIRECT_PLAY_STALL_TIMEOUT_MS);
-    const disarm = () => window.clearTimeout(timer);
-
-    video.addEventListener("loadedmetadata", disarm, { once: true });
-    return () => {
-      video.removeEventListener("loadedmetadata", disarm);
+    let timer: number | undefined;
+    // Browsers hold a hidden tab's load back until it is shown.
+    const arm = () => {
       window.clearTimeout(timer);
+      if (document.visibilityState === "hidden") return;
+      timer = window.setTimeout(() => {
+        controller.directPlayStalled();
+      }, DIRECT_PLAY_STALL_TIMEOUT_MS);
     };
+    const disarm = () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", arm);
+      video.removeEventListener("loadedmetadata", disarm);
+    };
+
+    arm();
+    document.addEventListener("visibilitychange", arm);
+    video.addEventListener("loadedmetadata", disarm);
+    return disarm;
   }, [stallGuardArmed, windowKey, videoRef, controller]);
 
   const stopTimerRef = useRef<number | null>(null);
