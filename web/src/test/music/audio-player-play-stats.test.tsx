@@ -55,6 +55,7 @@ function startTrack(duration: number) {
 
   const hear = (start: number, end: number) => {
     ranges = [...ranges, [start, end]];
+    audio.currentTime = end;
     fireEvent.timeUpdate(audio);
   };
   return { audio, plays, hear };
@@ -101,6 +102,8 @@ describe("recording a play", () => {
 
   it("does not take a seek to the end, or a track of unknown length, for a play", () => {
     const { audio, plays, hear } = startTrack(200);
+    audio.currentTime = 190;
+    fireEvent.timeUpdate(audio);
     hear(190, 200);
 
     Object.defineProperty(audio, "duration", { configurable: true, value: Number.NaN });

@@ -365,7 +365,7 @@ This table explains playback decisions; [OpenAPI](openapi.json) remains the exha
 | Subtitle `415` | Codec/container unsupported by that subtitle endpoint |
 | Subtitle-stream `503` | Stream slots exhausted or shutdown; honor its `Retry-After` |
 
-Application errors before streaming normally use the JSON error envelope. A media file that is gone (`404`) or an AIFF track with no WAV form (`415`) is logged as a warning, any other failure to serve a file as an error. Failures after response bytes have started cannot switch to a JSON status; [Matroska streams](#matroska-streams) deliberately terminate incomplete responses on FFmpeg failure.
+Application errors before streaming normally use the JSON error envelope. A media file that is gone (`404`) or an AIFF track with no WAV form (`415`) is logged as a warning, any other failure to open or read it before the response starts as an error. Failures after response bytes have started cannot switch to a JSON status; [Matroska streams](#matroska-streams) deliberately terminate incomplete responses on FFmpeg failure.
 
 Direct files emit a strong ETag derived from size and nanosecond mtime plus Last-Modified. Ready HLS assets emit Last-Modified but **no ETag**. Matching `If-None-Match` (including `*`) or applicable `If-Modified-Since` can return `304`; `If-Match` with a specific tag cannot match an HLS asset. `If-Range` validates a range or causes a full `200` when it does not match; HLS supports date validators, while direct files also support their ETag. Do not assume every non-200 response has JSON.
 
