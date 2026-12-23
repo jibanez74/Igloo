@@ -290,6 +290,9 @@ export default function VideoPlayer({
   // The element time of the seek that was pending when a run was last reported.
   const reportedSeekSecRef = useRef<number | null>(null);
   const seekLandedRef = useRef(false);
+  // The seek under way when the page left the window: the next source answers
+  // it, and none made since.
+  const answeredSeekSecRef = useRef<number | null | undefined>(undefined);
   // The timer reads current values.
   const seekReportRef = useRef({ onSeekOutsideSession, startSec });
   useEffect(() => {
@@ -412,6 +415,9 @@ export default function VideoPlayer({
     startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
   };
 
+  // An element emptied since reads 0, with `seeking` false.
+  const seekTargetSec = () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null;
+
   useImperativeHandle(ref, () => ({
     seek: (sec: number) => {
       const video = videoRef.current;
@@ -427,8 +433,7 @@ export default function VideoPlayer({
       dropSeekRun();
       video.currentTime = Math.max(0, sec - sourceOriginRef.current);
     },
-    // An element emptied since reads 0, with `seeking` false.
-    seekTargetSec: () => elementSeekSec() ?? seekRunRef.current?.targetSec ?? null,
+    seekTargetSec,
     unreportedSeekSec: () => {
       const reported = videoRef.current?.currentTime === reportedSeekSecRef.current;
       const seekSec = (reported ? null : elementSeekSec()) ?? seekRunRef.current?.targetSec;
@@ -436,6 +441,7 @@ export default function VideoPlayer({
     },
     leaveWindow: () => {
       seekLandedRef.current = false;
+      answeredSeekSecRef.current = seekTargetSec();
     },
   }));
 
@@ -443,12 +449,20 @@ export default function VideoPlayer({
     if (seekRunRef.current?.held) reportSeekRun();
   });
 
-  // The new source answers an element seek, one still without its event too.
+  // The new source answers an element seek, one still without its event too,
+  // but for a far one made since the page left the window.
   const dropAnsweredSeek = useEffectEvent(() => {
+    const targetSec = seekTargetSec();
+    const answeredSec = answeredSeekSecRef.current;
     clearTimeoutRef(seekRunTimerRef);
     reportedSeekSecRef.current = null;
+    answeredSeekSecRef.current = undefined;
     seekLandedRef.current = false;
-    if (!seekRunRef.current?.held || elementSeekSec() !== null) seekRunRef.current = null;
+    if (seekRunRef.current?.held && elementSeekSec() === null) return;
+    const newer =
+      targetSec !== null && answeredSec !== undefined && targetSec !== answeredSec &&
+      outsideSession(targetSec, restingSec());
+    seekRunRef.current = newer ? { targetSec, held: true } : null;
   });
 
   // At commit: a timer firing before the passive effects would reach the next

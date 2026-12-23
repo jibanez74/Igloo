@@ -2345,7 +2345,7 @@ describe("VideoPlayer held seek and its stream window", () => {
         playerRef.current?.seek(sec);
       });
     };
-    return { decisions, rerender, video, hold };
+    return { decisions, playerRef, rerender, video, hold };
   }
 
   it("drops a seek held when the stream switches mode", async () => {
@@ -2389,6 +2389,36 @@ describe("VideoPlayer held seek and its stream window", () => {
     await advance(HLS_SEEK_SETTLE_MS);
 
     expect(decisions).toEqual([]);
+  });
+
+  // hls.js makes short seeks of its own to get a stalled stream going.
+  it("reports only a far seek made since the page left the window", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    const seekTo = (sec: number) => {
+      setPlayhead(video, sec, true);
+      fireEvent(video, new Event("seeking"));
+    };
+    const change = (count: number) =>
+      rerender({
+        src: `${sessionSrc}&change=${count}`,
+        // As the element does when its source goes.
+        duringCommit: () => setPlayhead(video, 0),
+      });
+
+    playerRef.current?.leaveWindow();
+    seekTo(11);
+    change(1);
+    expect(decisions).toEqual([]);
+
+    playerRef.current?.leaveWindow();
+    seekTo(3010);
+    change(2);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+
+    // Nobody left this window, so the change is not a seek's.
+    seekTo(4010);
+    change(3);
+    expect(decisions).toHaveLength(1);
   });
 
   it("drops an element seek whose timer fires as the next window commits", async () => {

@@ -1709,6 +1709,34 @@ describe("movie play route HEVC copy", () => {
     },
   );
 
+  // The seek is still settling when the recovery's stream takes over.
+  it.each([
+    { seek: "a far one", elementSec: 2110, start: 3000, windows: ["890", "890", "896", "2990"] },
+    { seek: "the one the recovery took", elementSec: 16, start: 906, windows: ["890", "890", "896"] },
+  ])("opens $seek made while a recovery's URL changes", async ({ elementSec, start, windows }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    stubVideo(video, "readyState", () => 4);
+    video.currentTime = 10;
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(["890", "890"]));
+    fireMediaError(video, 2);
+    video.currentTime = 16;
+    fireEvent.seeking(video);
+    const open = holdNavigations(router);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+    expect(router.navigate).toHaveBeenCalledOnce();
+
+    video.currentTime = elementSec;
+    fireEvent.seeking(video);
+    await act(async () => open());
+
+    await waitFor(() => expect(searchOf(router).start).toBe(start));
+    await waitFor(() => expect(windowStarts(fetchMock)).toEqual(windows));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(windowStarts(fetchMock)).toEqual(windows);
+  });
+
   it("reloads a window once when its start loses a fraction with the session", async () => {
     const { fetchMock, router, video } = await openCopy(undefined, REMUX_900.replace("900", "900.5"));
 
