@@ -398,31 +398,31 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 	}
 
 	entries, err := os.ReadDir(transcodeDir)
-	if err != nil {
-		missing := errors.Is(err, os.ErrNotExist)
-		if !missing {
-			logger.Warn("failed to list stale HLS temp dirs", "path", transcodeDir, "error", err)
-		}
-		return
+	listFailed := err != nil && !errors.Is(err, os.ErrNotExist)
+	if listFailed {
+		logger.Warn("failed to list stale HLS temp dirs", "path", transcodeDir, "error", err)
 	}
 
-	removed, inUse := 0, 0
+	removed, kept := 0, 0
 	for _, entry := range entries {
 		suffix, prefixed := strings.CutPrefix(entry.Name(), hlsSessionDirPrefix)
-		_, suffixErr := strconv.ParseUint(suffix, 10, 32)
-		madeByIgloo := prefixed && suffixErr == nil && entry.IsDir()
+		number, _ := strconv.ParseUint(suffix, 10, 32)
+		// The names os.MkdirTemp generates.
+		madeByIgloo := prefixed && suffix == strconv.FormatUint(number, 10) && entry.IsDir()
 		if !madeByIgloo {
 			continue
 		}
 
-		dir := filepath.Join(transcodeDir, entry.Name())
+		// Not filepath.Join: it drops a "link/.." the listing followed.
+		dir := transcodeDir + string(filepath.Separator) + entry.Name()
 		lock, err := lockHLSSessionDir(dir)
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			inUse++
+		mayBeLive := errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, os.ErrPermission)
+		if mayBeLive {
+			kept++
 			continue
 		}
-		// Any other error leaves the owner unknown. Keeping those would fill the
-		// disk, a crash at a time, on a filesystem without directory locks.
+		// Any other error is a filesystem without directory locks, where keeping
+		// every directory would fill the disk a crash at a time.
 		err = os.RemoveAll(dir)
 		_ = lock.Close()
 		if err != nil {
@@ -431,7 +431,7 @@ func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir stri
 		}
 		removed++
 	}
-	if removed > 0 || inUse > 0 {
-		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "in_use", inUse)
+	if removed > 0 || kept > 0 {
+		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "kept", kept)
 	}
 }

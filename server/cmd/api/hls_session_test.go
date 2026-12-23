@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -553,6 +554,24 @@ func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing
 	if !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("lock after the session ended: %v, want it closed", err)
 	}
+}
+
+func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
+	flockHLSSessionDir = func(int, int) error { return syscall.ENOTSUP }
+	t.Cleanup(func() { flockHLSSessionDir = syscall.Flock })
+	app := setupTestApp(t)
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+	session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+	must.NoErr(t, err, "start a session")
+	defer cleanupHLSSession(session)
+	_, err = os.Stat(session.TempDir)
+	must.NoErr(t, err, "session directory")
+
+	cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
+
+	requireNoFile(t, session.TempDir)
 }
 
 func TestHLSTranscodeRoot(t *testing.T) {

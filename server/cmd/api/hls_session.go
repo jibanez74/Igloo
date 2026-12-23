@@ -257,6 +257,8 @@ func cleanupHLSSession(session *HLSSession) {
 	})
 }
 
+var flockHLSSessionDir = syscall.Flock
+
 // The lock tells every server's cleanup that the directory is in use. The kernel
 // drops it when the server dies, however that happens, and FFmpeg does not
 // inherit it.
@@ -266,7 +268,7 @@ func lockHLSSessionDir(dir string) (*os.File, error) {
 		return nil, err
 	}
 
-	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	err = flockHLSSessionDir(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if err != nil {
 		_ = lock.Close()
 		return nil, err

@@ -86,11 +86,6 @@ func TestCleanupStaleHLSTempDirs_RemovesOnlyWhatIglooMade(t *testing.T) {
 	stale := makeHLSTestDir(t, root, "igloo-hls-4294967295")
 	err := os.WriteFile(filepath.Join(stale, "segment_0.m4s"), []byte("segment"), 0o644)
 	must.NoErr(t, err)
-	// Its lock cannot be read, as on a filesystem without locks.
-	unlockable := makeHLSTestDir(t, root, "igloo-hls-4")
-	err = os.Chmod(unlockable, 0)
-	must.NoErr(t, err)
-
 	target := makeHLSTestDir(t, t.TempDir(), "igloo-hls-5")
 	link := filepath.Join(root, "igloo-hls-6")
 	err = os.Symlink(target, link)
@@ -102,6 +97,8 @@ func TestCleanupStaleHLSTempDirs_RemovesOnlyWhatIglooMade(t *testing.T) {
 		target, link, file,
 		makeHLSTestDir(t, root, "igloo-hls-"),
 		makeHLSTestDir(t, root, "igloo-hls-backup"),
+		makeHLSTestDir(t, root, "igloo-hls-0001"),
+		makeHLSTestDir(t, root, "igloo-hls-4294967296"),
 		makeHLSTestDir(t, root, "igloo-hls-12-old"),
 		makeHLSTestDir(t, root, "my-igloo-hls-8"),
 		makeHLSTestDir(t, root, "9"),
@@ -112,11 +109,46 @@ func TestCleanupStaleHLSTempDirs_RemovesOnlyWhatIglooMade(t *testing.T) {
 	cleanupStaleHLSTempDirs(app.Logger, root)
 
 	requireNoFile(t, stale)
-	requireNoFile(t, unlockable)
 	for _, path := range kept {
 		_, err := os.Lstat(path)
 		must.NoErr(t, err, "the cleanup removed what Igloo did not make")
 	}
+}
+
+// os.ReadDir follows a link before "..", and what it lists there is what goes.
+func TestCleanupStaleHLSTempDirs_RemovesFromTheDirectoryItListed(t *testing.T) {
+	app := setupTestApp(t)
+	parent := t.TempDir()
+	current := makeHLSTestDir(t, parent, "pool", "current")
+	stale := makeHLSTestDir(t, parent, "pool", "transcode", "igloo-hls-1")
+	other := makeHLSTestDir(t, parent, "transcode", "igloo-hls-1")
+	link := filepath.Join(parent, "current")
+	err := os.Symlink(current, link)
+	must.NoErr(t, err)
+
+	cleanupStaleHLSTempDirs(app.Logger, link+"/../transcode")
+
+	requireNoFile(t, stale)
+	_, err = os.Stat(other)
+	must.NoErr(t, err, "the cleanup removed from another directory")
+}
+
+// The 0700 directory of a server under another account, still empty while its
+// stream waits for a transcode slot, could be removed though not locked.
+func TestCleanupStaleHLSTempDirs_KeepsADirectoryItMayNotOpen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may open every directory")
+	}
+	app := setupTestApp(t)
+	root := t.TempDir()
+	closed := makeHLSTestDir(t, root, "igloo-hls-1")
+	err := os.Chmod(closed, 0)
+	must.NoErr(t, err)
+
+	cleanupStaleHLSTempDirs(app.Logger, root)
+
+	_, err = os.Stat(closed)
+	must.NoErr(t, err)
 }
 
 // The configured directory of a server that keeps its streams elsewhere often
