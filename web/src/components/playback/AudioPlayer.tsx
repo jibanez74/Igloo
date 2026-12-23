@@ -226,6 +226,8 @@ export default function AudioPlayer({
   const handlePlaybackFailure = () => {
     const audio = audioRef.current;
     setIsSourceLoading(false);
+    // The failure is what to say now, also once its retry's `loadstart` clears it.
+    setIsStartBlocked(false);
     if (!audio || !track) return;
     const message = unplayableTrackMessage(audio, track.mime_type || undefined);
     setSourceError(message);

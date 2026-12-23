@@ -216,6 +216,22 @@ describe("AudioPlayer playback failures", () => {
     expect(liveRegion()).not.toHaveTextContent("Can't play");
   });
 
+  it("does not ask for a press again while a source that failed since is retried", async () => {
+    canPlay(() => "");
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("", "NotAllowedError"),
+    );
+    const { audio, rejectSource } = renderPlayer();
+    await act(async () => {});
+    rejectSource();
+    expect(within(miniBar()).getByText(AIFF_MESSAGE)).toBeInTheDocument();
+
+    fireEvent(audio, new Event("loadstart"));
+
+    expect(within(miniBar()).queryByText(PLAYBACK_BLOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
+  });
+
   it("forgets a blocked start once another track loads", async () => {
     vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
       new DOMException("", "NotAllowedError"),
