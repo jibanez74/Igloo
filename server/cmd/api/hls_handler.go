@@ -31,10 +31,7 @@ const (
 	hlsSegmentPoll = 25 * time.Millisecond
 	// Stats the init segment plus every awaited segment on each pass, so it
 	// keeps a relaxed cadence.
-	hlsRemuxPreflightPoll = 250 * time.Millisecond
-	// Copy-video manifests are read back from FFmpeg, so the first request
-	// waits for it to publish a segment.
-	hlsLivePlaylistWait    = 30 * time.Second
+	hlsRemuxPreflightPoll  = 250 * time.Millisecond
 	hlsPlaylistContentType = "application/vnd.apple.mpegurl"
 	// Suffix FFmpeg's hls muxer appends under -hls_flags temp_file, before the rename.
 	hlsTempFileSuffix               = ".tmp"
@@ -52,6 +49,10 @@ const (
 	// creates one.
 	hlsKeepaliveQueryParam = "keepalive"
 )
+
+// Copy-video manifests are read back from FFmpeg, so the first request waits
+// for it to publish what the client needs. Replaced in tests.
+var hlsLivePlaylistWait = 30 * time.Second
 
 const hlsSessionNotFoundMessage = "session not found; request the manifest first"
 
@@ -152,6 +153,10 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		Reload:          params.Reload,
 	})
 
+	// The playlist waits for what a player needs from here, and the client places
+	// its first load from the actual-start header.
+	session.awaitActualStart(r.Context(), hlsActualStartWait)
+
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -166,9 +171,6 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 		writeHLSSessionError(w, err)
 		return
 	}
-
-	// The client places its first load from this manifest's actual-start header.
-	session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 	refreshed := app.HLS.refresh(key, session)
 	if !refreshed {
@@ -274,10 +276,29 @@ func hasPlayableSegment(playlist string) bool {
 	return false
 }
 
+// coversResume reports whether a copy-video session's output reaches where its
+// client starts to play. A player cannot seek past the end of a live playlist:
+// it stopped there, seconds early, and waited a target duration for the next
+// reload. So the output also has to last until that reload.
+func coversResume(session *HLSSession, playlist string) bool {
+	if session.StartSec <= 0 {
+		return true
+	}
+
+	landedSec := session.actualStartSec()
+	if landedSec < 0 {
+		landedSec = float64(session.StartSec)
+	}
+	resumeSec := float64(session.StartSec) - landedSec + helpers.HLS_RESUME_REWIND_SEC
+
+	output := parseHLSPublishedOutput(playlist)
+	return output.totalSec >= resumeSec+output.longestSec
+}
+
 // Transcode sessions pin keyframes to the segment cadence, so a playlist
 // synthesized from the duration is exact. Copy-video sessions split only on
 // source keyframes, so their playlist is read back from FFmpeg and the request
-// waits for the first segment.
+// waits for the first segment, or for the output a resume needs.
 //
 // Neither is answered before FFmpeg produced something: a synthesized playlist
 // for an encoder that died at startup would lead the client to an unrecoverable
@@ -298,6 +319,7 @@ func buildHLSPlaylistBody(
 	defer ticker.Stop()
 
 	deadline := time.Now().Add(hlsLivePlaylistWait)
+	livePlaylist := ""
 	for {
 		// onExit publishes FinalPlaylist before marking the session exited, so
 		// checking it first closes the race with a session finishing here.
@@ -326,9 +348,9 @@ func buildHLSPlaylistBody(
 		}
 
 		if session.CopyVideo {
-			livePlaylist, readErr := readLiveHLSPlaylist(session.TempDir)
+			published, readErr := readLiveHLSPlaylist(session.TempDir)
 			if readErr == nil {
-				return rewritePlaylistURLs(startLivePlaylistAtBeginning(livePlaylist), baseURL, querySuffix), nil
+				livePlaylist = published
 			}
 		} else {
 			initReady := segmentReady(session, helpers.HLS_INIT_FILENAME)
@@ -337,7 +359,11 @@ func buildHLSPlaylistBody(
 			}
 		}
 
-		if !time.Now().Before(deadline) {
+		expired := !time.Now().Before(deadline)
+		if livePlaylist != "" && (expired || coversResume(session, livePlaylist)) {
+			return rewritePlaylistURLs(startLivePlaylistAtBeginning(livePlaylist), baseURL, querySuffix), nil
+		}
+		if expired {
 			return "", errHLSPlaylistNotReady
 		}
 

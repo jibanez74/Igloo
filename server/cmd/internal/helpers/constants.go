@@ -15,6 +15,10 @@ const (
 	HLS_SEGMENT_TIME_SEC = 4 // segment duration in seconds for fMP4 HLS
 
 	HLS_REMUX_PREVALIDATE_SEGMENTS = 4
+
+	// The web and TV clients start a session this long before the position they
+	// play from.
+	HLS_RESUME_REWIND_SEC = 10
 )
 
 const (

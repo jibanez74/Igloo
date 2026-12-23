@@ -724,6 +724,40 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
+	// A player stops at the end of a live playlist when it is told to start past
+	// it, and waits a whole segment for the next one.
+	t.Run("copy-video holds a resume until the output covers it", func(t *testing.T) {
+		tempDir := t.TempDir()
+		session := &HLSSession{DurationSec: 6000, CopyVideo: true, TempDir: tempDir, StartSec: 1790, ActualStartSec: 1780}
+		publishLivePlaylist(t, tempDir, 10)
+
+		published := make(chan error, 1)
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			published <- writeLivePlaylist(tempDir, 10, 10, 10)
+		}()
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		must.NoErr(t, err, "unexpected error")
+		publishErr := <-published
+		must.NoErr(t, publishErr, "publish live playlist")
+		must.Eq(t, "segments", strings.Count(playlist, "#EXTINF:"), 3)
+	})
+
+	t.Run("copy-video answers a slow resume with what there is", func(t *testing.T) {
+		previousWait := hlsLivePlaylistWait
+		hlsLivePlaylistWait = 50 * time.Millisecond
+		t.Cleanup(func() { hlsLivePlaylistWait = previousWait })
+
+		tempDir := t.TempDir()
+		session := &HLSSession{DurationSec: 6000, CopyVideo: true, TempDir: tempDir, StartSec: 1790, ActualStartSec: 1780}
+		publishLivePlaylist(t, tempDir, 10)
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		must.NoErr(t, err, "unexpected error")
+		must.Eq(t, "segments", strings.Count(playlist, "#EXTINF:"), 1)
+	})
+
 	// A session that seeks past the end of a stream exits cleanly having written
 	// one empty segment, which FFmpeg declares as `#EXTINF:0.000000` under an
 	// invalid `#EXT-X-TARGETDURATION:0`. Serving that would be a valid-looking
@@ -759,6 +793,52 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 			t.Fatalf("expected an unplayable final playlist to be reported as empty, got %v", err)
 		}
 	})
+}
+
+func livePlaylist(durations ...float64) string {
+	var playlist strings.Builder
+	playlist.WriteString("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n")
+	for index, duration := range durations {
+		fmt.Fprintf(&playlist, "#EXTINF:%f,\nsegment_%d.m4s\n", duration, index)
+	}
+	return playlist.String()
+}
+
+func writeLivePlaylist(tempDir string, durations ...float64) error {
+	return os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(livePlaylist(durations...)), 0o644)
+}
+
+func publishLivePlaylist(t *testing.T, tempDir string, durations ...float64) {
+	t.Helper()
+	err := writeLivePlaylist(tempDir, durations...)
+	must.NoErr(t, err, "publish live playlist")
+}
+
+// The client plays from 10 s past the requested start, which lies as much
+// further into the output as the copy landed early.
+func TestCoversResume(t *testing.T) {
+	tests := []struct {
+		name      string
+		startSec  float64
+		actualSec float64
+		durations []float64
+		want      bool
+	}{
+		{"the beginning needs one segment", 0, 0, []float64{4}, true},
+		{"one segment ends before the position", 1790, 1790, []float64{4}, false},
+		{"a player would run dry before its next reload", 1790, 1790, []float64{4, 4, 4}, false},
+		{"covered with a segment to spare", 1790, 1790, []float64{4, 4, 4, 4}, true},
+		{"an early landing needs more", 1790, 1781.5, []float64{4, 4, 4, 4}, false},
+		{"covered from an early landing", 1790, 1781.5, []float64{4, 4, 4, 4, 4, 4}, true},
+		{"the longest segment sets the reload", 1790, 1790, []float64{4, 10}, false},
+		{"an unmeasured landing counts as on time", 1790, -1, []float64{4, 4, 4, 4}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session := &HLSSession{CopyVideo: true, StartSec: tt.startSec, ActualStartSec: tt.actualSec}
+			must.Eq(t, "covers", coversResume(session, livePlaylist(tt.durations...)), tt.want)
+		})
+	}
 }
 
 func TestServeReadyHLSSegment(t *testing.T) {

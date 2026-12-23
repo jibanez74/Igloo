@@ -50,7 +50,7 @@ type hlsThrottle struct {
 	kill     func()
 	paused   bool
 	pausedAt time.Time
-	output   hlsThrottleOutput // Most recent measurement while paused.
+	output   hlsPublishedOutput // Most recent measurement while paused.
 	// Set after a failed signal or once the process is gone; nothing more is
 	// signalled.
 	disabled    bool
@@ -170,13 +170,13 @@ func (t *hlsThrottle) check() {
 
 // A playlist FFmpeg has finalized counts as unmeasured: FFmpeg is about to
 // exit, and pausing it then would hold its permit with all output written.
-func (t *hlsThrottle) measure() hlsThrottleOutput {
+func (t *hlsThrottle) measure() hlsPublishedOutput {
 	playlist, err := readLiveHLSPlaylist(t.tempDir)
 	finalized := strings.Contains(playlist, "#EXT-X-ENDLIST")
 	if err != nil || finalized {
-		return hlsThrottleOutput{}
+		return hlsPublishedOutput{}
 	}
-	return parseHLSThrottleOutput(playlist)
+	return parseHLSPublishedOutput(playlist)
 }
 
 // measuredServed is the served index the decision was measured against. A
@@ -241,7 +241,7 @@ func (t *hlsThrottle) endPauseLocked() {
 		return
 	}
 	t.paused = false
-	t.output = hlsThrottleOutput{}
+	t.output = hlsPublishedOutput{}
 	t.pausedTotal += time.Since(t.pausedAt)
 }
 
@@ -273,12 +273,13 @@ func hlsThrottleWantPaused(paused bool, aheadSec float64, servedWritten bool) bo
 
 // Segment end times let a paused request measure the remaining output
 // without waiting for the playlist or assuming uniform segment durations.
-type hlsThrottleOutput struct {
-	totalSec float64
-	endSec   map[int64]float64
+type hlsPublishedOutput struct {
+	totalSec   float64
+	longestSec float64
+	endSec     map[int64]float64
 }
 
-func (o hlsThrottleOutput) aheadSec(served int64) (float64, bool) {
+func (o hlsPublishedOutput) aheadSec(served int64) (float64, bool) {
 	if served == hlsThrottleNoSegment {
 		return o.totalSec, o.endSec != nil
 	}
@@ -289,8 +290,8 @@ func (o hlsThrottleOutput) aheadSec(served int64) (float64, bool) {
 	return o.totalSec - end, true
 }
 
-func parseHLSThrottleOutput(playlist string) hlsThrottleOutput {
-	output := hlsThrottleOutput{endSec: make(map[int64]float64)}
+func parseHLSPublishedOutput(playlist string) hlsPublishedOutput {
+	output := hlsPublishedOutput{endSec: make(map[int64]float64)}
 	var pending float64
 	for line := range strings.SplitSeq(playlist, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -314,6 +315,7 @@ func parseHLSThrottleOutput(playlist string) hlsThrottleOutput {
 		}
 
 		output.totalSec += pending
+		output.longestSec = max(output.longestSec, pending)
 		pending = 0
 		index, ok := hlsSegmentIndex(trimmed)
 		if ok {
