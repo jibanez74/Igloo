@@ -1868,6 +1868,21 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
   });
 
+  it("takes a seek to the window's start for the viewer's once the element has left its end", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+    fireEvent(video, new Event("ended"));
+    seekTo(video, 30);
+    settleAt(video, 30);
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+
+    seek(4000);
+    seekTo(video, 0);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
+  });
+
   // The element would wait minutes for a segment far past the encoder.
   it("holds a far seek from the page: the element stays and the report follows", async () => {
     const onTimeUpdate = vi.fn();

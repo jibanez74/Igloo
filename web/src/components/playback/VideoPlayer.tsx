@@ -482,7 +482,6 @@ export default function VideoPlayer({
     const targetSec = unanswered ? seekTargetSec() : null;
     clearTimeoutRef(seekRunTimerRef);
     disownedSeekSecRef.current = undefined;
-    endReachedRef.current = false;
     leavingRef.current = false;
     seekRunRef.current = targetSec === null ? null : { targetSec, held: true };
   });
