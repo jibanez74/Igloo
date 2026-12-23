@@ -102,6 +102,11 @@ export function isInterruptedPlayError(error: unknown): boolean {
   return errorNamed(error, "AbortError");
 }
 
+/** The autoplay policy refused a start with no press behind it. */
+export function isBlockedPlayError(error: unknown): boolean {
+  return errorNamed(error, "NotAllowedError");
+}
+
 /** The element's `error` event or the direct-play fallback handles it. */
 export function isSourceFailurePlayError(error: unknown): boolean {
   return errorNamed(error, "NotSupportedError");

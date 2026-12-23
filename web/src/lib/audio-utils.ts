@@ -1,16 +1,23 @@
 import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
+import { isBlockedPlayError } from "@/lib/video-playback";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { TrackType } from "@/types/music";
 
-// Swallows the rejection a blocked autoplay throws; the UI stays paused.
+/** Fired on the element, so one listener hears a refusal from any play control. */
+export const PLAY_BLOCKED_EVENT = "playblocked";
+
+/**
+ * Fires `PLAY_BLOCKED_EVENT` when the browser wants a press first. Any other
+ * rejection is a newer load or pause, or a failure the `error` event reports.
+ */
 export async function playMediaElement(media: HTMLMediaElement | null) {
   if (!media) return;
 
   try {
     await media.play();
-  } catch {
-    // Autoplay can still be blocked by the browser in some cases.
+  } catch (error) {
+    if (isBlockedPlayError(error)) media.dispatchEvent(new Event(PLAY_BLOCKED_EVENT));
   }
 }
 

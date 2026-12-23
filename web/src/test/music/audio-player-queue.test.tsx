@@ -1,9 +1,10 @@
 import { useRef } from "react";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { renderWithQueryClient } from "@/test/helpers/render";
+import { PLAYBACK_BLOCKED_MESSAGE } from "@/lib/constants";
 import { invalidateArtworkQueries } from "@/lib/library-cache";
 import type { PlayableTrackData } from "@/types/audio-player";
 import { apiSuccess } from "../helpers/api";
@@ -236,6 +237,34 @@ describe("playTracks from a row", () => {
       expect(
         vi.mocked(HTMLMediaElement.prototype.load).mock.calls.length,
       ).toBe(loadCallsAfterStart);
+    });
+
+    // An album request can outlast the press that made it.
+    it("says so when the browser blocks a restart on the track already loaded", async () => {
+      function StartAgainHarness() {
+        const { playTracks } = useAudioPlayerActions();
+        return (
+          <button type="button" onClick={() => playTracks([alabaster])}>
+            play single
+          </button>
+        );
+      }
+      renderWithQueryClient(
+        <AudioPlayerProvider>
+          <StartAgainHarness />
+        </AudioPlayerProvider>,
+      );
+      const playSingle = screen.getByRole("button", { name: "play single" });
+      fireEvent.click(playSingle);
+
+      vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+        new DOMException("", "NotAllowedError"),
+      );
+      fireEvent.click(playSingle);
+
+      expect(
+        await within(screen.getByRole("dialog")).findByText(PLAYBACK_BLOCKED_MESSAGE),
+      ).toBeInTheDocument();
     });
 
     // A video that mounts as the queue restarts pauses the music; the rewind

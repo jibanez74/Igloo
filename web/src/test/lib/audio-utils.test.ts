@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   dedupeById,
+  PLAY_BLOCKED_EVENT,
   playMediaElement,
   resumeMediaElement,
   shuffleArray,
@@ -14,13 +15,19 @@ function makeTracks(count: number) {
 }
 
 describe("playMediaElement", () => {
-  it("swallows the rejection when the browser blocks playback", async () => {
-    const media = {
-      play: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
-    } as unknown as HTMLMediaElement;
+  it.each([
+    ["the browser wants a press first", "NotAllowedError", 1],
+    ["a newer load or a pause cut it short", "AbortError", 0],
+    ["the source failed", "NotSupportedError", 0],
+  ])("handles the rejection when %s", async (_name, name, blocked) => {
+    const media = document.createElement("audio");
+    vi.spyOn(media, "play").mockRejectedValue(new DOMException("", name));
+    const onBlocked = vi.fn();
+    media.addEventListener(PLAY_BLOCKED_EVENT, onBlocked);
 
     await expect(playMediaElement(media)).resolves.toBeUndefined();
     expect(media.play).toHaveBeenCalledOnce();
+    expect(onBlocked).toHaveBeenCalledTimes(blocked);
   });
 
   it("ignores a missing element", async () => {

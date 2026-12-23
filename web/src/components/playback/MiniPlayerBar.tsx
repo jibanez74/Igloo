@@ -93,9 +93,9 @@ export default function MiniPlayerBar({
             <div className="min-w-0 flex-1" aria-hidden="true">
               <p className="truncate text-sm font-medium text-foreground">{track.title}</p>
               {playbackError ? (
-                <p className="flex items-center gap-1 text-xs text-destructive">
-                  <CircleAlert className="size-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{playbackError}</span>
+                <p className="flex gap-1 text-xs/tight text-destructive">
+                  <CircleAlert className="mt-px size-3 shrink-0" aria-hidden="true" />
+                  <span className="line-clamp-2">{playbackError}</span>
                 </p>
               ) : (
                 <p className="truncate text-xs text-muted-foreground">{artist}</p>

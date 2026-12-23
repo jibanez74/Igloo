@@ -2060,13 +2060,14 @@ require the full playback test pass.
   runs as a strip under the row rather than inline, for the same reason (the
   clearance constants follow that height change at `md`). A track the browser cannot start
   says why (`unplayableTrackMessage` in `lib/audio-utils.ts`: the format it
-  cannot play, else the generic playback failure): a `text-destructive` line
+  cannot play, else the generic playback failure), and one the browser refuses
+  to start without a press asks for one: a `text-destructive` line
   behind a `CircleAlert` icon takes the mini bar's artist line and joins the
   expanded view under the artist. The player's own live region announces it in
   both views (the modal's `hideOthers` leaves `aria-live` regions exposed), and
   the "Paused" that follows does not replace it. Any play control (the
-  player's, a track row, the media keys) loads the track again; nothing skips
-  ahead on its own. Every track row carries the
+  player's, a track row, the media keys) starts the track again, loading a
+  failed one afresh first; nothing skips ahead on its own. Every track row carries the
   `TrackActionsMenu` (Add to Playlist, which opens the shared
   `AddToPlaylistDialog` of §3.2, then the links that lead somewhere
   else: an album row offers "Go to Artist", a musician row "Go to Album"),
