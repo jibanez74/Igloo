@@ -8,11 +8,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -439,44 +437,6 @@ func TestStreamTrackFormat(t *testing.T) {
 	unknown := httptest.NewRecorder()
 	handler.ServeHTTP(unknown, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream?format=mp3", aiffID), nil))
 	must.Status(t, unknown, http.StatusBadRequest)
-}
-
-// A browser that has the bytes of an earlier version must not keep them, or
-// join them to these.
-func TestStreamTrack_ValidatorsOfAnEarlierWAVForm(t *testing.T) {
-	app := setupTestApp(t)
-	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
-	handler := authenticatedRouter(t, app, listener.ID)
-	track := seedStreamTestTrack(t, app, sql.NullInt64{}, "audio/aiff", []byte(testAIFF))
-	ripped := aiffWAVDate.Add(-48 * time.Hour)
-	must.NoErr(t, os.Chtimes(track.FilePath, ripped, ripped))
-	fetch := func(headers http.Header) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream?format=wav", track.ID), nil)
-		r.Header = headers
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
-	}
-
-	current := aiffWAVDate
-	t.Cleanup(func() { aiffWAVDate = current })
-	aiffWAVDate = current.Add(-24 * time.Hour)
-	earlier := fetch(http.Header{}).Header()
-	must.Status(t, fetch(http.Header{"If-Modified-Since": {earlier.Get("Last-Modified")}}), http.StatusNotModified)
-	aiffWAVDate = current
-
-	for name, headers := range map[string]http.Header{
-		"the ETag":            {"If-None-Match": {earlier.Get("ETag")}},
-		"the date":            {"If-Modified-Since": {earlier.Get("Last-Modified")}},
-		"a range by the ETag": {"Range": {"bytes=4-7"}, "If-Range": {earlier.Get("ETag")}},
-		"a range by the date": {"Range": {"bytes=4-7"}, "If-Range": {earlier.Get("Last-Modified")}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := fetch(headers)
-			must.Status(t, w, http.StatusOK)
-			must.Eq(t, "body", w.Body.String(), testAIFFAsWAV)
-		})
-	}
 }
 
 // The file delivery itself is covered for tracks by

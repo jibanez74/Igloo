@@ -29,7 +29,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	mediaPath := filepath.Join(dir, "poster.png")
 	err := os.WriteFile(mediaPath, payload, 0o600)
 	must.NoErr(t, err)
-	modTime := aiffWAVDate.Add(time.Hour)
+	modTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	err = os.Chtimes(mediaPath, modTime, modTime)
 	must.NoErr(t, err)
 	_, err = app.DB.Exec(`UPDATE movies SET file_path = ?, file_name = 'movie.mp4', container = 'mp4', mime_type = 'video/mp4' WHERE id = ?`, mediaPath, movieID)
@@ -121,9 +121,10 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 	}
 	for _, endpoint := range endpoints {
 		t.Run(endpoint.operation+"/"+strings.TrimPrefix(endpoint.path, "/api/"), func(t *testing.T) {
-			payload := payload
-			if endpoint.contentType == "audio/wav" {
-				payload = []byte(testAIFFAsWAV)
+			payload, lastModified := payload, modTime.Format(http.TimeFormat)
+			isWAV := endpoint.contentType == "audio/wav"
+			if isWAV {
+				payload, lastModified = []byte(testAIFFAsWAV), ""
 			}
 			start := string(payload[:4])
 			request, full := exchange(t, http.MethodGet, endpoint.path, nil)
@@ -131,7 +132,7 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 			if full.Header().Get("Content-Type") != endpoint.contentType || !bytes.Equal(full.Body.Bytes(), payload) {
 				t.Fatalf("unexpected file response: %v %q", full.Header(), full.Body.String())
 			}
-			if full.Header().Get("Last-Modified") != modTime.Format(http.TimeFormat) {
+			if full.Header().Get("Last-Modified") != lastModified {
 				t.Fatalf("Last-Modified = %q", full.Header().Get("Last-Modified"))
 			}
 			etag := full.Header().Get("ETag")
@@ -148,14 +149,18 @@ func TestMediaResponsesConformToOpenAPI(t *testing.T) {
 			cases := []mediaCase{
 				{"single range", http.Header{"Range": {"bytes=0-3"}}, 206, start},
 				{"multipart", http.Header{"Range": {"bytes=0-1,4-5"}}, 206, ""},
-				{"modified since", http.Header{"If-Modified-Since": {modTime.Format(http.TimeFormat)}}, 304, ""},
 				{"none match wildcard", http.Header{"If-None-Match": {"*"}}, 304, ""},
 				{"match fails", http.Header{"If-Match": {`"different"`}}, 412, ""},
-				{"unmodified since fails", http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}, 412, ""},
-				{"if range date", http.Header{"Range": {"bytes=0-3"}, "If-Range": {modTime.Format(http.TimeFormat)}}, 206, start},
 				{"if range stale", http.Header{"Range": {"bytes=0-3"}, "If-Range": {`"different"`}}, 200, string(payload)},
 				{"malformed range", http.Header{"Range": {"bytes=wat"}}, 416, "invalid range\n"},
 				{"unsatisfiable range", http.Header{"Range": {"bytes=100-"}}, 416, "invalid range: failed to overlap\n"},
+			}
+			modifiedSince := http.Header{"If-Modified-Since": {modTime.Format(http.TimeFormat)}}
+			rangeByDate := http.Header{"Range": {"bytes=0-3"}, "If-Range": {modTime.Format(http.TimeFormat)}}
+			if isWAV {
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 200, string(payload)}, mediaCase{"if range date", rangeByDate, 200, string(payload)}, mediaCase{"range of samples", http.Header{"Range": {"bytes=45-47"}}, 206, string(payload[45:])})
+			} else {
+				cases = append(cases, mediaCase{"modified since", modifiedSince, 304, ""}, mediaCase{"if range date", rangeByDate, 206, start}, mediaCase{"unmodified since fails", http.Header{"If-Unmodified-Since": {modTime.Add(-time.Hour).Format(http.TimeFormat)}}, 412, ""})
 			}
 			if endpoint.etag {
 				cases = append(cases, mediaCase{"etag revalidation", http.Header{"If-None-Match": {etag}}, 304, ""}, mediaCase{"if range etag", http.Header{"Range": {"bytes=0-3"}, "If-Range": {etag}}, 206, start})
