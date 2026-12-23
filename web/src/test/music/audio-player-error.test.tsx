@@ -205,16 +205,28 @@ describe("AudioPlayer playback failures", () => {
     expect(liveRegion()).toHaveTextContent("Playing");
   });
 
-  it("says nothing when a newer track cuts a start short", async () => {
+  it("says nothing about a start that was cut short", async () => {
     vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
       new DOMException("", "AbortError"),
     );
-    const { playTrack } = renderPlayer();
-    playTrack(secondTrack);
+    renderPlayer();
     await act(async () => {});
 
     expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
     expect(liveRegion()).not.toHaveTextContent("Can't play");
+  });
+
+  it("forgets a blocked start once another track loads", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("", "NotAllowedError"),
+    );
+    const { playTrack } = renderPlayer();
+    expect(await within(miniBar()).findByText(PLAYBACK_BLOCKED_MESSAGE)).toBeInTheDocument();
+
+    playTrack(secondTrack);
+
+    expect(within(miniBar()).queryByText(PLAYBACK_BLOCKED_MESSAGE)).not.toBeInTheDocument();
+    expect(within(miniBar()).getByText("The Band")).toBeInTheDocument();
   });
 
   it("forgets the failure once another track loads, even on the way back", () => {

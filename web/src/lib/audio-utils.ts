@@ -4,17 +4,20 @@ import { isBlockedPlayError } from "@/lib/video-playback";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { TrackType } from "@/types/music";
 
+/** Fired on the element, so one listener hears a refusal from any play control. */
+export const PLAY_BLOCKED_EVENT = "playblocked";
+
 /**
- * Calls `onBlocked` when the browser wants a press first. Any other rejection
- * is a newer load or pause, or a failure the `error` event reports.
+ * Fires `PLAY_BLOCKED_EVENT` when the browser wants a press first. Any other
+ * rejection is a newer load or pause, or a failure the `error` event reports.
  */
-export async function playMediaElement(media: HTMLMediaElement | null, onBlocked?: () => void) {
+export async function playMediaElement(media: HTMLMediaElement | null) {
   if (!media) return;
 
   try {
     await media.play();
   } catch (error) {
-    if (isBlockedPlayError(error)) onBlocked?.();
+    if (isBlockedPlayError(error)) media.dispatchEvent(new Event(PLAY_BLOCKED_EVENT));
   }
 }
 

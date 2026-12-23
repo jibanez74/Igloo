@@ -4,7 +4,12 @@ import MiniPlayerBar from "@/components/playback/MiniPlayerBar";
 import NowPlayingDialog from "@/components/playback/NowPlayingDialog";
 import { syncMediaSessionPosition, useAudioMediaSession } from "@/hooks/useAudioMediaSession";
 import { useAudioPlaybackKeyboard } from "@/hooks/useAudioPlaybackKeyboard";
-import { playMediaElement, toggleMediaPlayback, unplayableTrackMessage } from "@/lib/audio-utils";
+import {
+  PLAY_BLOCKED_EVENT,
+  playMediaElement,
+  toggleMediaPlayback,
+  unplayableTrackMessage,
+} from "@/lib/audio-utils";
 import { PLAYBACK_BLOCKED_MESSAGE } from "@/lib/constants";
 import { readMusicVolume, storeMusicVolume } from "@/lib/music-volume";
 
@@ -273,6 +278,7 @@ export default function AudioPlayer({
     const onCanPlay = () => handleAudioCanPlay();
     const onError = () => handleAudioError();
     const onEnded = () => handleAudioEnded();
+    const onPlayBlocked = () => handlePlaybackBlocked();
 
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
@@ -282,6 +288,7 @@ export default function AudioPlayer({
     audio.addEventListener("canplay", onCanPlay);
     audio.addEventListener("error", onError);
     audio.addEventListener("ended", onEnded);
+    audio.addEventListener(PLAY_BLOCKED_EVENT, onPlayBlocked);
     return () => {
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
@@ -291,6 +298,7 @@ export default function AudioPlayer({
       audio.removeEventListener("canplay", onCanPlay);
       audio.removeEventListener("error", onError);
       audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener(PLAY_BLOCKED_EVENT, onPlayBlocked);
     };
   }, [audioRef, currentTrackId]);
 
@@ -328,7 +336,7 @@ export default function AudioPlayer({
 
     const audio = audioRef.current;
     audio.load();
-    void playMediaElement(audio, () => handlePlaybackBlocked());
+    void playMediaElement(audio);
   }, [audioRef, streamUrl]);
 
   const transport = {

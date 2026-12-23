@@ -558,7 +558,7 @@ export const CONTENT_FADE_EXIT_CLASS =
 // seek stutters; a paused one is put on the room's position.
 export const WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC = 1.5;
 export const PLAYBACK_FAILED_MESSAGE = "Playback failed — the browser could not play this stream.";
-export const PLAYBACK_BLOCKED_MESSAGE = "Your browser blocked playback. Press Play to start.";
+export const PLAYBACK_BLOCKED_MESSAGE = "Press Play to start. Your browser blocked playback.";
 export const WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC = 0.05;
 // Well inside the server's idle timeout.
 export const WATCH_ROOM_HEARTBEAT_INTERVAL_MS = 25_000;
