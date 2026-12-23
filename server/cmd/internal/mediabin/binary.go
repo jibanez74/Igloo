@@ -79,11 +79,19 @@ func (b *Binary[T]) Cleanup() error {
 	return nil
 }
 
+// Command prepares a run of FFmpeg or ffprobe that, on Linux, does not outlive
+// the server.
+func Command(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.SysProcAttr = childProcessAttributes()
+	return cmd
+}
+
 func runVersion(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionCheckTimeout)
 	defer cancel()
 
-	output, err := exec.CommandContext(ctx, path, "-version").CombinedOutput()
+	output, err := Command(ctx, path, "-version").CombinedOutput()
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		return "", ctxErr

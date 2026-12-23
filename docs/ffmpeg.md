@@ -48,6 +48,8 @@ Development and tests use `externalbin`, resolving an explicit override or a com
 
 Both wrappers verify executability with `-version` before accepting their singleton. FFmpeg then inventories encoders, filters and hardware methods. Options the pinned build always has (read-rate pacing, the HLS muxer's `temp_file`, the NVENC/QSV encoder and CUDA/QSV filter options) are passed without probing. Selected hardware paths also receive runtime probes, as described under [hardware acceleration](#hardware-acceleration-and-hdr). Startup does not prove every codec, decoder, filter, or source combination usable.
 
+Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). Each runs in its own process group, so a terminal Ctrl-C reaches only the server. On Linux the kernel also ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end.
+
 ## Probed metadata and cache invalidation
 
 The [ffprobe metadata reader](../server/cmd/internal/ffprobe/ffprobe_metadata.go) runs the following for movies and TV files:
@@ -525,7 +527,7 @@ These tests provide complementary evidence:
 
 | Area | Existing coverage |
 | --- | --- |
-| Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go` |
+| Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go`, `capabilities_externalbin_test.go` (probes end with a killed server) |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
 | Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_handler_test.go`, `watch_room_media_handler_test.go` |
 | HLS keys, admission, eviction, shutdown, HTTP | API `hls_session_test.go`, `hls_registry_test.go`, `hls_limiter_test.go`, `shutdown_test.go`, `hls_handler_test.go` |

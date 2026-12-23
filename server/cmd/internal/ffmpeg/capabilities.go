@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os/exec"
 	"strings"
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/mediabin"
 )
 
 const ffmpegProbeTimeout = 5 * time.Second
@@ -271,7 +271,7 @@ func runFFmpegProbe(bin string, args ...string) (string, error) {
 }
 
 func runFFmpegProbeContext(ctx context.Context, bin string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := mediabin.Command(ctx, bin, args...)
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		return string(output), ctx.Err()

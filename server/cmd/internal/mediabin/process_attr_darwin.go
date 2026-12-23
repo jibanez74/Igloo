@@ -1,8 +1,8 @@
-package ffmpeg
+package mediabin
 
 import "syscall"
 
-// Keeps a terminal Ctrl-C from reaching FFmpeg. macOS has no parent-death
+// Keeps a terminal Ctrl-C from reaching the child. macOS has no parent-death
 // signal, so an orphan runs until it finishes or its output directory is
 // removed.
 func childProcessAttributes() *syscall.SysProcAttr {

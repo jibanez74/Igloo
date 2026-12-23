@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"strconv"
 	"strings"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/mediabin"
 )
 
 type SeekLandingParams struct {
@@ -98,8 +98,7 @@ func (f *ffmpeg) SeekLandingWithAudio(ctx context.Context, params SeekLandingPar
 	const action = "ffmpeg seek measurement failed"
 	readCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := exec.CommandContext(readCtx, f.bin, seekLandingWithAudioArgs(params, audioStreamIndex)...)
-	cmd.SysProcAttr = childProcessAttributes()
+	cmd := mediabin.Command(readCtx, f.bin, seekLandingWithAudioArgs(params, audioStreamIndex)...)
 	var stderr subtitleStderr
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
