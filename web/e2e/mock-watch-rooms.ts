@@ -328,7 +328,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   }
 
   function onSocketMessage(socket: RoomSocket, raw: string) {
-    let event: { type?: unknown; position_sec?: unknown };
+    let event: { type?: unknown; position_sec?: unknown; command_id?: unknown };
     try {
       event = JSON.parse(raw) as typeof event;
     } catch {
@@ -364,12 +364,16 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
               ? true
               : room.playback.paused;
         room.playback = { paused, positionSec: position, updatedAt: now };
-        // Everyone, the sender included, as the Go hub does.
-        broadcast(room.id, {
+        // Everyone, the sender included, as the Go hub does; the sender's
+        // carries the command's id.
+        const changed = {
           type: WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED,
           room_id: room.id,
           playback: playbackSnapshot(room),
-        });
+        };
+        const id = typeof event.command_id === "number" ? { command_id: event.command_id } : {};
+        broadcast(room.id, changed, socket);
+        send(socket, { ...changed, ...id });
         return;
       }
       default:

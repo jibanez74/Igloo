@@ -155,6 +155,29 @@ test.describe("Watch rooms", () => {
     ).toBeVisible();
   });
 
+  test("a seek pressed as the link breaks reaches the room after the reconnect", async ({
+    browser,
+  }) => {
+    const guest = await createGuest(owner.context.request, "Link Guest");
+    const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
+    const { page: guestPage } = await guestViewer(browser, guest);
+    await owner.page.goto(`/watch-rooms/${roomId}`);
+    await guestPage.goto(`/watch-rooms/${roomId}`);
+    await expectLive(owner.page, 2);
+    await expectLive(guestPage, 2);
+
+    await owner.page
+      .getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` })
+      .click();
+    await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/drop`);
+
+    await expectLive(owner.page, 2);
+    await expectLive(guestPage, 2);
+    for (const page of [owner.page, guestPage]) {
+      await expect.poll(() => videoCurrentTime(page)).toBe(MOVIE_SEEK_STEP_SEC);
+    }
+  });
+
   test("the owner swaps one invitee for another", async ({ browser }) => {
     const removed = await createGuest(owner.context.request, "Removed Guest");
     const added = await createGuest(owner.context.request, "Added Guest");

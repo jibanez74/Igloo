@@ -121,7 +121,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     connectionState,
     closeRoomConnection,
     sendPlaybackEvent,
-    syncToPendingPlayback,
+    play,
     playheadSec,
     markRoomEndHandled,
   } = useWatchRoomConnection({
@@ -207,12 +207,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    syncToPendingPlayback();
-
     try {
-      await video.play();
+      await play(video);
       setPlaybackError(null);
-      sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, video.currentTime);
     } catch (error) {
       // Nothing played, so nothing is broadcast; the error event reports
       // failures.
@@ -281,6 +278,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPlay: playVideo,
     onPause: pauseVideo,
     onSeek: seek,
+    onSeekBy: seekBy,
     enabled: !!room && !playbackError,
   });
 
