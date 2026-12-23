@@ -2199,40 +2199,40 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.currentTime).toBe(30);
   });
 
-  // Each place takes three seconds to load, so the room is always further than
-  // the drift allowed once the video could play.
-  it("plays where a slow link got to instead of seeking after the room for ever", async () => {
+  // The room moves on while each place loads. While that gap shrinks the video
+  // is moved after the room; a gap that does not would last for ever.
+  it.each([
+    { link: "speeds up", readyAt: [4, 6, 7], positions: [64, 66, 66] },
+    { link: "stays slow", readyAt: [3, 6], positions: [63, 63] },
+  ])("plays where a video got to once a link that $link gets no closer to the room", async ({
+    readyAt,
+    positions,
+  }) => {
     await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
       mockVideoController.readyState = 1;
     });
-    await act(async () =>
-      FakeWebSocket.instances[0].emitMessage(playback("playback_changed", false, 60)),
-    );
-    expect(mockVideoController.currentTime).toBe(60);
-    // Queued before that seek, so not a place that could be played.
-    act(() => {
-      mockVideoController.element?.dispatchEvent(new Event("canplay"));
-    });
 
-    const loadsAfter = (seconds: number) => {
-      clock.mockReturnValue(now + seconds * 1000);
-      return act(async () => mockVideoController.setReadyState(4));
-    };
-    await loadsAfter(3);
-    expect(mockVideoController.currentTime).toBe(63);
-    await loadsAfter(6);
-    expect(mockVideoController.currentTime).toBe(63);
-    expect(mockVideoController.readyState).toBe(4);
+    // The second command is followed in full again.
+    for (const [startSec, commandAt] of [[60, 0], [90, 100]]) {
+      clock.mockReturnValue(now + commandAt * 1000);
+      await act(async () => socket.emitMessage(playback("playback_changed", false, startSec)));
+      expect(mockVideoController.currentTime).toBe(startSec);
+      // Queued before that seek, so not a place that could be played.
+      act(() => {
+        mockVideoController.element?.dispatchEvent(new Event("canplay"));
+      });
 
-    // The next command is followed in full again.
-    await act(async () =>
-      FakeWebSocket.instances[0].emitMessage(playback("playback_changed", false, 90)),
-    );
-    await loadsAfter(9);
-    expect(mockVideoController.currentTime).toBe(93);
+      for (const [index, seconds] of readyAt.entries()) {
+        clock.mockReturnValue(now + (commandAt + seconds) * 1000);
+        await act(async () => mockVideoController.setReadyState(4));
+        expect(mockVideoController.currentTime).toBe(startSec - 60 + positions[index]);
+      }
+      expect(mockVideoController.readyState).toBe(4);
+    }
     reload.mockRestore();
     clock.mockRestore();
   });

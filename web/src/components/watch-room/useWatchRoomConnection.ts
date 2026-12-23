@@ -38,8 +38,8 @@ type RoomPlaybackSnapshot = {
 
 type QueuedPlayback = {
   room: RoomPlaybackSnapshot;
-  /** It was moved on once from a place it could have played. */
-  caughtUp?: boolean;
+  /** How far the room had gone on when a place could last be played. */
+  lagSec?: number;
 };
 
 /** This viewer's last press the room has not answered. */
@@ -242,16 +242,19 @@ export function useWatchRoomConnection({
 
   const flushPendingPlayback = useEffectEvent(async (canPlay = false) => {
     const pending = pendingPlaybackRef.current;
-    if (!pending) return;
+    const video = videoRef.current;
+    if (!pending || !video) return;
 
     const adjustedPlayback: WatchRoomPlaybackStateType = {
       ...pending.room.state,
       position_sec: projectedPosition(pending.room),
     };
-    // The room goes on while each place loads: a link that loads slower than
-    // it plays would be moved on for ever, so the second place is played.
-    const keepPosition = canPlay && !adjustedPlayback.paused && pending.caughtUp === true;
-    if (canPlay) pending.caughtUp = true;
+    // The room goes on while each place loads. A link that loads slower than it
+    // plays would be moved on for ever, so a place that is no closer is played.
+    const lagSec = Math.abs(video.currentTime - adjustedPlayback.position_sec);
+    const keepPosition =
+      canPlay && !adjustedPlayback.paused && lagSec >= (pending.lagSec ?? Infinity);
+    if (canPlay) pending.lagSec = lagSec;
 
     const applied = await applyPlaybackState(adjustedPlayback, keepPosition);
     if (applied && pendingPlaybackRef.current === pending) {
