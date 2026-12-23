@@ -332,6 +332,29 @@ describe("episode play route", () => {
     expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
   });
 
+  // The browser's own controls, in picture-in-picture or fullscreen.
+  it("dismisses up next when the viewer seeks back without playing", async () => {
+    mockEpisodeApi();
+    const { video } = await openPlayer();
+    let ended = true;
+    Object.defineProperty(video, "ended", { configurable: true, get: () => ended });
+    video.currentTime = 2700;
+    fireEvent.ended(video);
+    await screen.findByRole("region", { name: "Up next" });
+
+    // The browser's last word on the end itself.
+    fireEvent.timeUpdate(video);
+    expect(upNext()).toBeInTheDocument();
+
+    ended = false;
+    video.currentTime = 2650;
+    fireEvent.seeking(video);
+    fireEvent.timeUpdate(video);
+    fireEvent.seeked(video);
+
+    expect(upNext()).not.toBeInTheDocument();
+  });
+
   it("keeps the finished player when the up-next card is cancelled", async () => {
     mockEpisodeApi();
     const { router, player, video } = await openPlayer();

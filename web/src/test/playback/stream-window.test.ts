@@ -80,6 +80,14 @@ describe("stream window session recovery", () => {
     expect(controller.getView().recoveryAttempt).toBe(1);
   });
 
+  it("reloads at the seek under way rather than where the loss was reported", () => {
+    const { controller, decisions } = openWindow({ ...hlsViewer, pendingSeekSec: () => 60 });
+
+    controller.sessionLost(42);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 60 }]);
+  });
+
   // The player reports each lost session once, so a report that arrives too
   // soon is the next failure. Dropping it left the player stalled with
   // nothing scheduled.
@@ -394,6 +402,18 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
+  it("keeps the notice when a retry opens another window, but not for the viewer's own", () => {
+    const { controller, move } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    move({ windowKey: "movie:1:720p:0:session:1200" });
+    expect(controller.getView().waitingForCapacity).toBe(true);
+
+    move({ windowKey: "movie:1:720p:0:session:2400" });
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
   it("ignores duplicate busy signals while a retry is scheduled", () => {
     const { controller, decisions } = openWindow();
 
@@ -540,6 +560,30 @@ describe("stream window capacity retry", () => {
     vi.advanceTimersByTime(5000);
 
     expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+  });
+});
+
+describe("stream window giving up", () => {
+  it.each([
+    ["a busy server", () => {}],
+    [
+      "a lost session",
+      ({ sessionLost }: ReturnType<typeof createStreamWindowController>) => {
+        sessionLost(42);
+        sessionLost(42);
+      },
+    ],
+  ])("leaves no retry for %s behind the error screen", (_name, lose) => {
+    const { controller, decisions } = openWindow();
+    controller.capacityBusy(5);
+    lose(controller);
+    decisions.length = 0;
+
+    controller.playerError("Stream error");
+    vi.advanceTimersByTime(60_000);
+
+    expect(decisions).toEqual([{ kind: "give-up", cause: "player", message: "Stream error" }]);
+    expect(controller.getView().waitingForCapacity).toBe(false);
   });
 });
 

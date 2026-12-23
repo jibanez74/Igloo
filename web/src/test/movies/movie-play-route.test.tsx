@@ -12,6 +12,7 @@ import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
   AUTH_USER_KEY,
   HLS_ACTUAL_START_HEADER,
+  HLS_CAPACITY_RETRY_FALLBACK_SEC,
   HLS_EFFECTIVE_PROFILE_HEADER,
   HLS_KEEPALIVE_QUERY_PARAM,
   HLS_SEEK_SETTLE_MS,
@@ -113,6 +114,7 @@ vi.mock("hls.js/light", () => {
       MANIFEST_LOAD_ERROR: "manifestLoadError",
       MANIFEST_LOAD_TIMEOUT: "manifestLoadTimeOut",
       LEVEL_LOAD_ERROR: "levelLoadError",
+      BUFFER_NUDGE_ON_STALL: "bufferNudgeOnStall",
     };
     listeners = new Map<string, FakeHlsListener[]>();
     src = "";
@@ -829,6 +831,8 @@ async function playIntoSourceSwap(
     fireEvent.click(within(controls()).getByRole("button", { name: /^Play/ }));
   });
   expect(playSpy()).toHaveBeenCalledOnce();
+  video.currentTime = 110;
+  fireEvent.timeUpdate(video);
 
   // A far seek rebases the session, which replaces the source.
   fireEvent.keyDown(screen.getByRole("slider", { name: /seek/i }), {
@@ -1100,12 +1104,12 @@ describe("movie play route Try again after a playback failure", () => {
   }: MovieApiOptions & { startAt?: number } = {}) {
     capabilities.nativeHls = true;
     const fetchMock = mockMovieApi(options);
-    const { router } = await renderMovieRoute(playSearch("remux", startAt));
+    const { queryClient, router } = await renderMovieRoute(playSearch("remux", startAt));
     const video = await movieVideo();
     // The window opens a rewind before the URL start.
     await waitFor(() => expect(manifestStarts(fetchMock)).toEqual([String(startAt - 10)]));
     await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
-    return { fetchMock, router, video, starts: () => manifestStarts(fetchMock) };
+    return { fetchMock, queryClient, router, video, starts: () => manifestStarts(fetchMock) };
   }
 
   /** The remux at 900 through hls.js; `starts` are the sources attached. */
@@ -1647,6 +1651,281 @@ describe("movie play route Try again after a playback failure", () => {
     await failAndRetry(MEDIA_ERR_DECODE);
 
     expect(searchOf(router).start).toBe(0);
+  });
+
+  describe("a seek while the stream changes", () => {
+    const settle = () =>
+      act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+    /** The remux at 900, playing at 1000, with an element that seeks as a browser's does. */
+    async function openPlaying<Route extends Awaited<ReturnType<typeof openHlsJsRemux>>>(
+      open: () => Promise<Route>,
+    ) {
+      const route = await open();
+      const { video } = route;
+      let seeking = false;
+      stubVideo(video, "seeking", () => seeking);
+      stubVideo(video, "readyState", () => 4);
+      stubVideo(video, "duration", () => 5110);
+      fireEvent.durationChange(video);
+      stubVideo(video, "paused", () => false);
+      fireEvent.play(video);
+      watchTo(video, 110);
+      /** A seek the element makes, by the browser's controls or by hls.js. */
+      const moveElement = (elementSec: number, afterWrite = () => {}) => {
+        seeking = true;
+        video.currentTime = elementSec;
+        afterWrite();
+        fireEvent.seeking(video);
+        seeking = false;
+        fireEvent.timeUpdate(video);
+        fireEvent.seeked(video);
+      };
+      const pageSeek = (titleSec: number) =>
+        fireEvent.change(screen.getByRole("slider", { name: /seek/i }), {
+          target: { value: String(titleSec) },
+        });
+      return { ...route, moveElement, pageSeek };
+    }
+
+    /** The same, with the page on its way to the title's beginning. */
+    async function openLeaving(open: typeof openHlsJsRemux = openRemux) {
+      const route = await openPlaying(open);
+      const release = holdNavigations(route.router);
+      seekToStart(route.video);
+      await waitFor(() => expect(route.router.navigate).toHaveBeenCalledOnce());
+      return { ...route, release };
+    }
+
+    it("saves what was played, not the target, when a Pause follows a far seek", async () => {
+      const { fetchMock, router, video, pageSeek } = await openPlaying(openRemux);
+
+      pageSeek(6000);
+      expect(screen.getByRole("slider", { name: /seek/i })).toHaveValue("6000");
+      fireEvent.pause(video);
+
+      await waitFor(() => expect(savedPositions(fetchMock)).toEqual([1000]));
+      await waitFor(() => expect(searchOf(router).start).toBe(6000));
+      expect(savedPositions(fetchMock)).toEqual([1000]);
+    });
+
+    it("saves the target of a seek the stream can serve", async () => {
+      const { fetchMock, video, pageSeek } = await openPlaying(openRemux);
+
+      pageSeek(1060);
+      fireEvent.pause(video);
+
+      await waitFor(() => expect(savedPositions(fetchMock)).toEqual([1060]));
+    });
+
+    it("ignores the end of a stream that a far seek is about to leave, and plays on", async () => {
+      const { fetchMock, router, video, pageSeek } = await openPlaying(openRemux);
+      pageSeek(3000);
+      endOldWindow(video);
+      playSpy().mockClear();
+
+      await waitFor(() => expect(searchOf(router).start).toBe(3000));
+      await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "2990"]));
+      reportCanPlay(video);
+      await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+      expect(savedPositions(fetchMock)).toEqual([]);
+    });
+
+    it("ignores the end of a stream while a far seek's next one opens", async () => {
+      const { fetchMock, router, video, release } = await openLeaving();
+      endOldWindow(video);
+      await act(async () => release());
+
+      await waitFor(() => expect(searchOf(router).start).toBe(0));
+      expect(savedPositions(fetchMock)).toEqual([]);
+    });
+
+    // The viewer has not gone anywhere: the title did end.
+    it("counts the end that comes while a lost session's stream is replaced", async () => {
+      const { fetchMock, router, video } = await openPlaying(openRemux);
+      const release = holdNavigations(router);
+      fireMediaError(video, MEDIA_ERR_NETWORK);
+      await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+      endOldWindow(video);
+
+      await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
+      await act(async () => release());
+    });
+
+    it.each(["the page's", "the browser's"])(
+      "opens where a newer seek with %s controls went, though the old stream has it",
+      async (controls) => {
+        const { fetchMock, router, release, pageSeek, moveElement } = await openLeaving();
+
+        if (controls === "the page's") pageSeek(960);
+        else moveElement(70);
+        await settle();
+        await act(async () => release());
+
+        await waitFor(() => expect(searchOf(router).start).toBe(960));
+        await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "950"]));
+      },
+    );
+
+    it.each(["the page's", "the browser's"])(
+      "opens where a seek with %s controls went as the next stream took over",
+      async (controls) => {
+        const { fetchMock, router, release, pageSeek, moveElement } = await openLeaving();
+
+        if (controls === "the page's") pageSeek(960);
+        else moveElement(70);
+        await act(async () => release());
+
+        await waitFor(() => expect(searchOf(router).start).toBe(960));
+        await waitFor(() => expect(manifestStarts(fetchMock).at(-1)).toBe("950"));
+      },
+    );
+
+    it("stays in the old stream for a seek back to its very start", async () => {
+      const sessionCheck = slowSessionCheck();
+      const { fetchMock, queryClient, router, video, pageSeek } = await openPlaying(() =>
+        openRemux({ authUser: sessionCheck.authUser }),
+      );
+      sessionCheck.hold(queryClient);
+      seekToStart(video);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+
+      pageSeek(900);
+      await settle();
+      await sessionCheck.release();
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+
+      expect(searchOf(router).start).toBe(900);
+      expect(manifestStarts(fetchMock)).toEqual(["890"]);
+      expect(video.currentTime).toBe(10);
+      // The change is off, so the stream serves its own seeks again.
+      const navigate = vi.spyOn(router, "navigate");
+      pageSeek(960);
+      await settle();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { loss: "", lost: false },
+      { loss: ", though the old session is lost", lost: true },
+    ])("keeps a far seek when hls.js moves the old stream$loss", async ({ lost }) => {
+      const { router, moveElement, release } = await openLeaving(openHlsJsRemux);
+      const hls = fakeHls.instances[0];
+      const nudge = { type: "mediaError", details: "bufferNudgeOnStall", fatal: false };
+      moveElement(110.1, () => hls.trigger("hlsError", nudge));
+      if (lost) {
+        const gone = { type: "networkError", details: "fragLoadError", fatal: true };
+        act(() => hls.trigger("hlsError", { ...gone, response: { code: 404 } }));
+      }
+      await settle();
+      await act(async () => release());
+      await settle();
+
+      expect(searchOf(router).start).toBe(0);
+      expect(router.navigate).toHaveBeenCalledOnce();
+    });
+
+    it.each(["before", "after"])(
+      "opens the place chosen after the end when Play comes %s the change starts",
+      async (moment) => {
+        const { fetchMock, router, video, pageSeek, moveElement } = await openPlaying(openRemux);
+        endOldWindow(video);
+        stubVideo(video, "readyState", () => 4);
+        const release = holdNavigations(router);
+
+        pageSeek(3000);
+        if (moment === "after") await settle();
+        stubVideo(video, "paused", () => false);
+        moveElement(0, () => fireEvent.play(video));
+        await settle();
+        await act(async () => release());
+        await settle();
+
+        expect(searchOf(router).start).toBe(3000);
+        expect(manifestStarts(fetchMock)).toEqual(["890", "2990"]);
+      },
+    );
+
+    it.each(["the page's", "the browser's"])(
+      "recovers at a seek with %s controls made before the stream had loaded",
+      async (controls) => {
+        const { router, video, starts } = await openHlsJsRemux();
+        if (controls === "the page's") {
+          fireEvent.click(screen.getByRole("button", { name: /forward/i }));
+        } else {
+          stubVideo(video, "seeking", () => true);
+          video.currentTime = 20;
+          fireEvent.seeking(video);
+        }
+        act(() =>
+          fakeHls.instances[0].trigger("hlsError", {
+            type: "networkError",
+            details: "manifestLoadError",
+            fatal: true,
+            response: { code: 404 },
+          }),
+        );
+
+        await waitFor(() => expect(starts()).toEqual(["890", "900"]));
+        expect(searchOf(router).start).toBe(910);
+      },
+    );
+
+    describe("at the server's stream limit", () => {
+      const busy = {
+        type: "networkError",
+        details: "levelLoadError",
+        fatal: true,
+        response: { code: 503 },
+      };
+
+      /** Reports the limit for the stream that plays and lets the retry come due. */
+      async function retryAtLimit(beforeRetry = () => {}) {
+        act(() => fakeHls.instances.at(-1)!.trigger("hlsError", busy));
+        expect(screen.getAllByText("Waiting for server capacity…")).not.toHaveLength(0);
+        beforeRetry();
+        await act(() => vi.advanceTimersByTimeAsync(HLS_CAPACITY_RETRY_FALLBACK_SEC * 1000));
+      }
+
+      it("opens the stream again where the viewer is", async () => {
+        const { router, video, starts } = await openPlaying(openHlsJsRemux);
+        watchTo(video, 610.2);
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        await retryAtLimit();
+
+        await waitFor(() => expect(starts()).toEqual(["890", "1490"]));
+        expect(searchOf(router).start).toBe(1500);
+        // The request can wait for a slot, too.
+        expect(document.querySelector(".z-10 p")).toHaveTextContent("Waiting for server capacity…");
+      });
+
+      it("opens the stream again at a browser seek that followed a far one", async () => {
+        const { router, video, pageSeek, starts } = await openPlaying(openHlsJsRemux);
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        await retryAtLimit(() => {
+          vi.advanceTimersByTime(HLS_CAPACITY_RETRY_FALLBACK_SEC * 1000 - 100);
+          pageSeek(3000);
+          stubVideo(video, "seeking", () => true);
+          video.currentTime = 200;
+          fireEvent.seeking(video);
+        });
+        stubVideo(video, "seeking", () => false);
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+
+        expect(searchOf(router).start).toBe(1090);
+        expect(starts()).toEqual(["890", "1080"]);
+      });
+
+      it("asks for the same stream again at its start, without a navigation", async () => {
+        const { router, starts } = await openHlsJsRemux();
+        const navigate = vi.spyOn(router, "navigate");
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        await retryAtLimit();
+
+        await waitFor(() => expect(starts()).toEqual(["890", "890"]));
+        expect(navigate).not.toHaveBeenCalled();
+      });
+    });
   });
 });
 
@@ -2663,6 +2942,50 @@ describe("movie play route HEVC copy", () => {
 
       await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
       expect(searchOf(router).start).toBe(1500);
+    });
+
+    it.each([
+      ["during the recovery, near", "during", 960],
+      ["during the recovery, far", "during", 3000],
+      ["just before the first error, far", "before", 3000],
+    ])("switches where the viewer sought %s", async (_name, moment, target) => {
+      const { router, video, hls } = await openHlsJs();
+      act(() => hls.trigger("hlsFragBuffered", {}));
+      stubVideo(video, "duration", () => 5110);
+      fireEvent.durationChange(video);
+      video.currentTime = 110;
+      fireEvent.timeUpdate(video);
+      const seekTo = () =>
+        fireEvent.change(screen.getByRole("slider", { name: /seek/i }), {
+          target: { value: String(target) },
+        });
+
+      if (moment === "before") seekTo();
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      video.currentTime = 0;
+      if (moment === "during") seekTo();
+      act(() => hls.trigger("hlsError", fatalMediaError));
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(target);
+    });
+
+    it("switches at a far seek whose stream was still to open when decoding failed", async () => {
+      const { router, video, hls } = await openHlsJs();
+      act(() => hls.trigger("hlsFragBuffered", {}));
+      video.currentTime = 110;
+      fireEvent.timeUpdate(video);
+      const release = holdNavigations(router);
+      seekToStart(video);
+      await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      video.currentTime = 0;
+      act(() => hls.trigger("hlsError", fatalMediaError));
+      await act(async () => release());
+
+      await waitFor(() => expect(searchOf(router).mode).toBe("1080p_8mbps"));
+      expect(searchOf(router).start).toBe(0);
     });
 
     it("recovers a transcode lost before its first frame where the switch opened it", async () => {

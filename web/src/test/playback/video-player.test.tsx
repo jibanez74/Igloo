@@ -2391,8 +2391,7 @@ describe("VideoPlayer held seek and its stream window", () => {
     expect(decisions).toEqual([]);
   });
 
-  // hls.js makes short seeks of its own to get a stalled stream going.
-  it("reports only a far seek made since the page left the window", async () => {
+  it("reports a seek made since the page left the window, near or far", async () => {
     const { decisions, playerRef, rerender, video } = await renderHarness();
     const seekTo = (sec: number) => {
       setPlayhead(video, sec, true);
@@ -2408,17 +2407,34 @@ describe("VideoPlayer held seek and its stream window", () => {
     playerRef.current?.leaveWindow();
     seekTo(11);
     change(1);
-    expect(decisions).toEqual([]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 1001, sessionLost: false }]);
 
     playerRef.current?.leaveWindow();
     seekTo(3010);
     change(2);
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+    expect(decisions.slice(1)).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
 
     // Nobody left this window, so the change is not a seek's.
     seekTo(4010);
     change(3);
-    expect(decisions).toHaveLength(1);
+    expect(decisions).toHaveLength(2);
+  });
+
+  // hls.js makes short seeks of its own to get a stalled stream going.
+  it("drops a seek hls.js made since the page left the window", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    playerRef.current?.leaveWindow();
+    setPlayhead(video, 11, true);
+    fail(fakeHlsInstances[0], {
+      type: "mediaError",
+      details: "bufferNudgeOnStall",
+      fatal: false,
+    });
+    fireEvent(video, new Event("seeking"));
+
+    rerender({ src: `${sessionSrc}&change=1`, duringCommit: () => setPlayhead(video, 0) });
+
+    expect(decisions).toEqual([]);
   });
 
   it("keeps a far seek whose event comes as the next window commits", async () => {

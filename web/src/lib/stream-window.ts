@@ -21,7 +21,10 @@ export type StreamWindowDecision =
       cause: "direct-play" | "hevc-copy";
       before?: PlaybackBeforeRecovery;
     }
-  /** Request the stream again; at `atSec` when its session was lost there. */
+  /**
+   * Request the stream again: at `atSec` when its session was lost there, else
+   * where the viewer is.
+   */
   | { kind: "reload"; atSec: number | null }
   /**
    * Open a window at `atSec`: the seek left what this session can serve. A lost
@@ -48,7 +51,7 @@ export type ViewerStreamInputs = {
   changingWindow: () => boolean;
   /** Whether a seek to `atSec` stays with the source that plays now. */
   keepsWindow: (atSec: number) => boolean;
-  /** A seek the player has yet to serve or, in a changing window, to report. */
+  /** The viewer's seek the player has yet to serve or, in a changing window, to report. */
   pendingSeekSec: () => number | null;
   /** Where the viewer is, or is seeking to. */
   positionSec: () => number;
@@ -93,6 +96,8 @@ export function createStreamWindowController() {
 
   let capacityAttempts = 0;
   let capacityTimer: number | null = null;
+  // From a retry until its source is entered, which can be in another window.
+  let capacityRetrying = false;
 
   // The budget belongs to an incident, not a stream window: a recovery changes
   // the window key itself, so a per-window budget never ran out (hundreds of
@@ -123,6 +128,14 @@ export function createStreamWindowController() {
 
   const decide = (decision: StreamWindowDecision) => {
     inputs?.onDecision(decision);
+  };
+
+  /** Try again asks anew; a retry still waiting would reload behind the error. */
+  const giveUp = (decision: Omit<Extract<StreamWindowDecision, { kind: "give-up" }>, "kind">) => {
+    cancelCapacityRetry();
+    cancelRecoveryRetry();
+    setView({ waitingForCapacity: false });
+    decide({ kind: "give-up", ...decision });
   };
 
   const switchedAway = () => switchedFromKey !== null;
@@ -178,6 +191,8 @@ export function createStreamWindowController() {
   const enterWindow = (windowKey: string) => {
     // The old source's keepalive can report the loss after a rebase.
     forgetLoss();
+    const sameWait = capacityRetrying;
+    capacityRetrying = false;
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -186,7 +201,7 @@ export function createStreamWindowController() {
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
     cancelCapacityRetry();
-    setView({ waitingForCapacity: false });
+    if (!sameWait) setView({ waitingForCapacity: false });
   };
 
   const switchMode = (
@@ -251,7 +266,7 @@ export function createStreamWindowController() {
       errorConsumed = false;
       return;
     }
-    decide({ kind: "give-up", cause: "player", message });
+    giveUp({ cause: "player", message });
   };
 
   /** Direct play reached no metadata in time: a failure with no MediaError. */
@@ -260,8 +275,7 @@ export function createStreamWindowController() {
   };
 
   const giveUpRecovery = (atSec?: number) => {
-    decide({
-      kind: "give-up",
+    giveUp({
       cause: "session-lost",
       atSec,
       message:
@@ -309,7 +323,8 @@ export function createStreamWindowController() {
       return;
     }
 
-    recover(atSec);
+    // Before the source has loaded, only the seek says where the viewer went.
+    recover(viewer?.pendingSeekSec() ?? atSec);
   };
 
   const capacityBusy = (retryAfterSec: number) => {
@@ -317,9 +332,7 @@ export function createStreamWindowController() {
     if (capacityTimer !== null || recoveryTimer !== null || replacingLostSource()) return;
 
     if (capacityAttempts >= HLS_CAPACITY_RETRY_MAX_ATTEMPTS) {
-      setView({ waitingForCapacity: false });
-      decide({
-        kind: "give-up",
+      giveUp({
         cause: "capacity",
         message: "The server is running at its transcoding limit. Try again in a few minutes.",
       });
@@ -330,6 +343,7 @@ export function createStreamWindowController() {
     capacityTimer = window.setTimeout(() => {
       capacityTimer = null;
       capacityAttempts += 1;
+      capacityRetrying = true;
       decide({ kind: "reload", atSec: null });
     }, retryAfterSec * 1000);
   };
