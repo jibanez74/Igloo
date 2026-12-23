@@ -534,8 +534,9 @@ export function useWatchRoomConnection({
   }, [streamUrl, videoRef]);
 
   /**
-   * The press is the room's state now. A source with no metadata takes it once
-   * it loads: the element drops a seek until then, and the echo may never come.
+   * The press is the room's state now. A source not loaded far enough takes it
+   * once it is: the element drops a seek before its metadata and plays only
+   * with data, and the echo may never come.
    */
   const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     let paused = roomPlaybackRef.current?.state.paused ?? true;
@@ -548,8 +549,14 @@ export function useWatchRoomConnection({
     roomPlaybackRef.current = pressed;
 
     const video = videoRef.current;
-    const unloaded = !!video && video.readyState < HTMLMediaElement.HAVE_METADATA;
-    pendingPlaybackRef.current = unloaded ? { ...pressed, overtakenByPlay: !video.paused } : null;
+    const needed =
+      video?.paused && !paused
+        ? HTMLMediaElement.HAVE_FUTURE_DATA
+        : HTMLMediaElement.HAVE_METADATA;
+    pendingPlaybackRef.current =
+      video && video.readyState < needed
+        ? { ...pressed, overtakenByPlay: !video.paused }
+        : null;
   };
 
   /** A seek waits for the next one, so a scrub reaches the room once. */

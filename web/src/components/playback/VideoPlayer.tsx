@@ -209,6 +209,17 @@ function isPastEndSegment(headers: ManifestHeaders | null): boolean {
   );
 }
 
+/**
+ * A pause pressed on the browser's own controls. One queued before a newer Play
+ * is out of date, and in the background the browser pauses by itself, except in
+ * picture-in-picture.
+ */
+function pausedByViewer(video: HTMLVideoElement): boolean {
+  const watched =
+    document.visibilityState === "visible" || document.pictureInPictureElement === video;
+  return video.paused && watched;
+}
+
 type SeekRun = {
   targetSec: number;
   /** A target from `seek` the session cannot serve: the element stayed put. */
@@ -925,8 +936,11 @@ export default function VideoPlayer({
           playsInline
           aria-label={`Video player for ${title}`}
           onPlay={onPlay}
-          onPause={() => {
+          onPause={(e) => {
             clearBufferingIndicator();
+            if (pausedByViewer(e.currentTarget) && mediaRecoverySnapshotRef.current) {
+              mediaRecoverySnapshotRef.current.playing = false;
+            }
             onPause?.();
           }}
           onEnded={() => {

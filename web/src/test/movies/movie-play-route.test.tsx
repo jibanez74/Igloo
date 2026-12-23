@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import {
@@ -1583,19 +1583,29 @@ describe("movie play route HEVC copy", () => {
       }
     });
 
-    // The browser's own controls (native fullscreen, a closed PiP window)
-    // pause the element without the page's Pause.
+    // The browser's own controls (native fullscreen, PiP) pause the element
+    // without the page's Pause.
     it.each([
-      ["leaves the transcode paused after the browser paused during recovery", true, false],
-      ["plays the transcode when a late `pause` event follows a newer Play", false, false],
-      ["plays the transcode when the browser paused a page in the background", true, true],
-    ])("%s", async (_name, pausedAtEvent, hidden) => {
+      { name: "a viewer's pause", paused: true, hidden: false, pip: false, plays: false },
+      { name: "a viewer's pause in a hidden page's PiP", paused: true, hidden: true, pip: true, plays: false },
+      { name: "a pause by the browser in the background", paused: true, hidden: true, pip: false, plays: true },
+      { name: "a late `pause` event behind a newer Play", paused: false, hidden: false, pip: false, plays: true },
+    ])("switches with plays=$plays after $name during recovery", async ({ paused, hidden, pip, plays }) => {
       const { router, video, hls } = await openHlsJs();
       const pause = startPlaying(video);
 
       act(() => hls.trigger("hlsError", fatalMediaError));
       if (hidden) vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-      if (pausedAtEvent) pause();
+      if (pip) {
+        Object.defineProperty(document, "pictureInPictureElement", {
+          configurable: true,
+          value: video,
+        });
+        onTestFinished(() => {
+          Reflect.deleteProperty(document, "pictureInPictureElement");
+        });
+      }
+      if (paused) pause();
       fireEvent.pause(video);
       pause();
       act(() => hls.trigger("hlsError", fatalMediaError));
@@ -1604,10 +1614,10 @@ describe("movie play route HEVC copy", () => {
       await waitFor(() => expect(fakeHls.instances).toHaveLength(2));
       playSpy().mockClear();
       reportCanPlay(video);
-      if (pausedAtEvent && !hidden) {
-        expect(playSpy()).not.toHaveBeenCalled();
-      } else {
+      if (plays) {
         await waitFor(() => expect(playSpy()).toHaveBeenCalled());
+      } else {
+        expect(playSpy()).not.toHaveBeenCalled();
       }
     });
 

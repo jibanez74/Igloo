@@ -391,8 +391,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onError={handlePlayerError}
             onPlayingChange={setPlaying}
             onTimeUpdate={(timeSec) => {
-              // An emptied source reads 0, and a seek step would start there.
-              if (videoRef.current?.readyState) setCurrentTime(timeSec);
+              // An emptied source reads 0, and the seek bar would jump there.
+              const video = videoRef.current;
+              if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+                setCurrentTime(timeSec);
+              }
             }}
             onDurationChange={setDuration}
             onEnded={() => {

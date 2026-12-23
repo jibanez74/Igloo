@@ -1625,9 +1625,12 @@ describe("WatchRoomPageContent", () => {
     expect(mockVideoController.playCalls).toBe(playsBeforeRecovery);
   });
 
-  // The emptied element drops the seek, and with the socket down no echo
-  // brings it back.
-  it("keeps a seek made during an in-place media recovery", async () => {
+  // The emptied element drops the seek, one with metadata only cannot play yet,
+  // and with the socket down no echo brings either back.
+  it.each([
+    ["before its metadata", false],
+    ["between its metadata and its first data", true],
+  ])("keeps a seek and the playback in a media recovery, %s", async (_name, loaded) => {
     await openHlsRoom(false);
     act(() => FakeWebSocket.instances[0].close());
 
@@ -1636,6 +1639,8 @@ describe("WatchRoomPageContent", () => {
     mockVideoController.currentTime = 0;
     emptyMedia();
     act(() => mockVideoController.onTimeUpdate?.(0));
+    expect(screen.queryByText(/^0:00 \//)).not.toBeInTheDocument();
+    if (loaded) act(() => mockVideoController.setReadyState(1));
     fireEvent.click(
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
@@ -1702,9 +1707,10 @@ describe("WatchRoomPageContent", () => {
     emptyMedia();
 
     // An element with nothing loaded is no longer paused, and its promise waits.
+    const started = deferred<void>();
     stubPlay(() => {
       mockVideoController.paused = false;
-      return new Promise(() => {});
+      return started.promise;
     });
     fireEvent.click(screen.getByRole("button", { name: /play playback/i }));
     fireEvent.click(
@@ -1729,6 +1735,13 @@ describe("WatchRoomPageContent", () => {
     expect(
       screen.getByRole("button", { name: reloaded ? "Play playback" : "Pause playback" }),
     ).toBeInTheDocument();
+    if (reloaded) return;
+
+    await act(async () => started.resolve());
+    expect(lastSent(FakeWebSocket.instances[0])).toMatchObject({
+      type: "play",
+      position_sec: target,
+    });
   });
 
   // The `emptied` event is queued: a Play pressed after the reset runs first.
