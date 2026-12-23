@@ -138,6 +138,10 @@ func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name st
 	return nil
 }
 
+// Raise this when aiff.WAV makes other bytes of the same file, so that a browser
+// does not join them to the ones it has.
+var aiffWAVDate = time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
+
 // Like serveMediaFile, for the player of an AIFF track in a browser that plays
 // only WAV.
 func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name string) error {
@@ -159,10 +163,13 @@ func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name st
 	}
 
 	w.Header().Set("Content-Type", "audio/wav")
-	// Raise the number when aiff.WAV makes other bytes of the same file.
-	w.Header().Set("ETag", strings.TrimSuffix(strongFileETag(stat), "\"")+"-wav1\"")
+	w.Header().Set("ETag", fmt.Sprintf("%s-wav%d\"", strings.TrimSuffix(strongFileETag(stat), "\""), aiffWAVDate.Unix()))
 
-	http.ServeContent(w, r, name, stat.ModTime(), wav)
+	modified := stat.ModTime()
+	if modified.Before(aiffWAVDate) {
+		modified = aiffWAVDate
+	}
+	http.ServeContent(w, r, name, modified, wav)
 	return nil
 }
 

@@ -18,8 +18,9 @@ var ErrUnsupported = errors.New("aiff: no uncompressed mono or stereo AIFF audio
 const (
 	wavFormatPCM   = 1
 	wavFormatFloat = 3
-	// The sizes in both formats have 32 bits.
-	maxFileSize   = math.MaxUint32 - 128
+	// FORM counts what follows its first eight bytes in 32 bits. Its headers are
+	// never shorter than the WAV ones, so RIFF can count the rest too.
+	maxFileSize   = math.MaxUint32 + 8
 	maxSampleRate = 768_000
 	// A damaged file can read as an endless row of empty chunks.
 	maxChunks = 1000
@@ -231,13 +232,14 @@ func parseCommon(common []byte, compressible bool) (format, error) {
 	return audio, nil
 }
 
-// extendedToUint32 reads the 80-bit float AIFF keeps a sample rate in.
+// extendedToUint32 rounds the 80-bit float AIFF keeps a sample rate in.
 func extendedToUint32(b []byte) uint32 {
 	exponent := int(binary.BigEndian.Uint16(b)) - 16383
 	if exponent < 0 || exponent > 31 {
 		return 0
 	}
-	return uint32(binary.BigEndian.Uint64(b[2:]) >> (63 - exponent))
+	doubled := binary.BigEndian.Uint64(b[2:]) >> (62 - exponent)
+	return uint32((doubled + 1) / 2)
 }
 
 func wavHeader(audio format, dataSize uint32) []byte {

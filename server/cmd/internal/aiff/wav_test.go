@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"testing"
 
 	"igloo/cmd/internal/must"
@@ -186,12 +187,43 @@ func (r eagerEOF) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
-// Its sizes wrap around, so what they say cannot be trusted.
-func TestWAV_FileOver4GiB(t *testing.T) {
-	file := form("AIFF", chunk("COMM", common(1, 16, 1, "")), sound(1, 2))
-	_, err := WAV(bytes.NewReader(file), 1<<32+128)
-	if !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err = %v, want ErrUnsupported", err)
+// Past the limit an AIFF file's sizes wrap around, and cannot be trusted.
+func TestWAV_LargestFile(t *testing.T) {
+	const largest = 1<<32 + 7
+	for _, tt := range []struct {
+		formType    string
+		bits        uint16
+		compression string
+	}{{"AIFF", 8, ""}, {"AIFC", 32, "fl32"}} {
+		t.Run(tt.formType, func(t *testing.T) {
+			start := form(tt.formType, chunk("COMM", common(1, tt.bits, 0, tt.compression)), sound())
+			binary.BigEndian.PutUint32(start[len(start)-12:], uint32(largest-len(start)+8))
+			wav, err := WAV(&countingZeros{start: start}, largest)
+			must.NoErr(t, err, "WAV")
+
+			header := make([]byte, 8)
+			_, err = wav.ReadAt(header, 0)
+			must.NoErr(t, err, "read")
+			must.Eq(t, "RIFF size", int64(binary.LittleEndian.Uint32(header[4:])), wav.Size()-8)
+
+			_, err = WAV(&countingZeros{start: start}, largest+1)
+			if !errors.Is(err, ErrUnsupported) {
+				t.Fatalf("err = %v, want ErrUnsupported", err)
+			}
+		})
+	}
+}
+
+func TestExtendedToUint32(t *testing.T) {
+	for want, extended := range map[uint32][]byte{
+		44100: rate44100,
+		// 22254.545, the first Macintosh's
+		22255:          {0x40, 0x0D, 0xAD, 0xDD, 0x17, 0x45, 0xD1, 0x74, 0x5D, 0x17},
+		1:              {0x3F, 0xFF, 0x80, 0, 0, 0, 0, 0, 0, 0},
+		math.MaxUint32: {0x40, 0x1E, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0},
+		0:              {0x40, 0x1F, 0x80, 0, 0, 0, 0, 0, 0, 0},
+	} {
+		must.Eq(t, "rate", extendedToUint32(extended), want)
 	}
 }
 
