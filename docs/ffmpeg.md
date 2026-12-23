@@ -50,7 +50,7 @@ Both wrappers verify executability with `-version` before accepting their single
 
 A capability check that fails does not stop startup. Each one is logged once as `ffmpeg check failed at startup` with FFmpeg's own reason, and only the paths that need it are off. The NVENC and QSV encode checks keep their error in the device fallback reason instead, since a build lists those encoders on machines without the hardware. When the encoder list itself cannot be read, no other check runs and the fallback reason is `ffmpeg could not list its encoders`.
 
-Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). On Linux the kernel ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end. Playback, subtitle and cover runs also get their own process group, so a terminal Ctrl-C reaches only the server, which then stops them in order. The version, capability and metadata probes stay in the server's group.
+Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). On Linux the kernel ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end. Playback, subtitle, cover and seek-measurement runs also get their own process group, so a terminal Ctrl-C reaches only the server, which then stops them in order. The version, capability and metadata probes stay in the server's group.
 
 ## Probed metadata and cache invalidation
 
@@ -242,7 +242,7 @@ Room sessions use `room:<id>`, always start at zero, and warm up at room creatio
 
 Shutdown first prevents HLS starts/publication, cancels subtitle work, empties the HLS cache, and stops sessions concurrently. Waiting requests see the lost-session or unavailable responses described [below](#http-responses). HTTP connections then receive the grace period in the settings table, after which remaining streams are closed. Main waits for teardown rather than exiting when the listener closes.
 
-FFmpeg children have separate process groups. Linux adds a parent-death `SIGKILL`; macOS has no equivalent here, so an abrupt server death can leave FFmpeg running until it finishes or fails (a throttled FFmpeg stopped at that moment normally exits on the `SIGHUP` its orphaned process group receives). Stopping a session kills FFmpeg with `SIGKILL`, which also ends a process the throttle has stopped. Embedded-binary cleanup follows the [binary strategy](#binary-strategy).
+Playback, subtitle, cover and seek-measurement children have separate process groups; startup and metadata probes share the server's. Linux adds a parent-death `SIGKILL` to all of them; macOS has no equivalent here, so an abrupt server death can leave FFmpeg running until it finishes or fails (a throttled FFmpeg stopped at that moment normally exits on the `SIGHUP` its orphaned process group receives). Stopping a session kills FFmpeg with `SIGKILL`, which also ends a process the throttle has stopped. Embedded-binary cleanup follows the [binary strategy](#binary-strategy).
 
 ## HLS output and video processing
 
