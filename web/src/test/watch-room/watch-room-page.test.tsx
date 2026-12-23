@@ -139,6 +139,7 @@ const mockVideoController = {
           throw new Error("media not ready");
         }
         this.paused = false;
+        node.dispatchEvent(new Event("play"));
         this.onPlay?.();
       }),
     });
@@ -1706,6 +1707,31 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => expect(mockVideoController.paused).toBe(false));
   });
 
+  // The room moved on while the source loaded, so its state is a seek too.
+  it("keeps the playback under a seek made while the source catches up with the room", async () => {
+    await openHlsRoom(false);
+    act(() => FakeWebSocket.instances[0].close());
+    mockVideoController.paused = true;
+    emptyMedia();
+    act(() => mockVideoController.setReadyState(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 10_000);
+    const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    act(() => mockVideoController.setReadyState(4));
+    expect(mockVideoController.readyState).toBe(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+    );
+    clock.mockRestore();
+    reload.mockImplementation(() => {});
+    loadMedia();
+
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
+  });
+
   it("steps from a queued seek until the source has taken it", async () => {
     await openHlsRoom(true);
     act(() => FakeWebSocket.instances[0].close());
@@ -1872,9 +1898,10 @@ describe("WatchRoomPageContent", () => {
     await openHlsRoom(false);
     const socket = FakeWebSocket.instances[0];
     // Loaded in the page, not before it.
+    mockVideoController.paused = true;
     emptyMedia();
     loadMedia();
-    await act(async () => {});
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
     mockVideoController.paused = true;
     const plays = mockVideoController.playCalls;
     const forward = screen.getByRole("button", {
@@ -1899,9 +1926,10 @@ describe("WatchRoomPageContent", () => {
 
   it("leaves a viewer who paused alone paused after a `canplay` that came too late", async () => {
     await openHlsRoom(false);
+    mockVideoController.paused = true;
     emptyMedia();
     loadMedia();
-    await act(async () => {});
+    await waitFor(() => expect(mockVideoController.paused).toBe(false));
     mockVideoController.paused = true;
     const plays = mockVideoController.playCalls;
     act(() => FakeWebSocket.instances[0].close());
