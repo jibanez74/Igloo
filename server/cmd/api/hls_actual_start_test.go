@@ -774,10 +774,15 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 			published := time.Now()
 			p.publish(t, session, tt.segments)
 
+			first := <-answered
+			firstTook := time.Since(published)
+			reloaded := time.Now()
+			reload := p.fetch(t.Context(), "&play_offset="+tt.offset)
+			reloadTook := time.Since(reloaded)
 			request := copyVideoManifestRequest(p.movieID)
 			request.URL.RawQuery += "&play_offset=" + tt.offset
-			reload := serveOpenAPIExchange(t, p.handler, "hlsManifest", request, http.StatusOK)
-			for _, recorder := range []*httptest.ResponseRecorder{<-answered, reload} {
+			documented := serveOpenAPIExchange(t, p.handler, "hlsManifest", request, http.StatusOK)
+			for _, recorder := range []*httptest.ResponseRecorder{first, reload, documented} {
 				must.Status(t, recorder, http.StatusOK)
 				if strings.Contains(recorder.Body.String(), hlsPlayOffsetQueryParam) {
 					t.Fatalf("the manifest's own URLs carry the play offset:\n%s", recorder.Body)
@@ -788,8 +793,8 @@ func TestHLSManifest_WaitsForThePlayPosition(t *testing.T) {
 					must.Status(t, p.fetchAsset(recorder, hlsSegmentFilename(i)), http.StatusOK)
 				}
 			}
-			if waited := time.Since(published); waited > hlsLivePlaylistWait/2 {
-				t.Fatalf("answered %v after the position was reached", waited)
+			if firstTook > hlsLivePlaylistWait/2 || reloadTook > helpers.HLS_SEGMENT_TIME_SEC*time.Second/2 {
+				t.Fatalf("answered %v after the position was reached, and a reload in %v", firstTook, reloadTook)
 			}
 		})
 	}
