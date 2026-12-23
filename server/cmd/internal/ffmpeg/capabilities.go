@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,16 @@ type Capabilities struct {
 	H264QSVProbeError              string
 	QSVScaleRuntimeUsable          bool
 	AppleVTTonemapRuntimeUsable    bool
+	// The encoder list could not be read, so an absent encoder says nothing about
+	// the build.
+	EncodersUnknown bool
+	// For the startup log; the two encode probes keep their errors above.
+	ProbeFailures []ProbeFailure
+}
+
+type ProbeFailure struct {
+	Check string
+	Error string
 }
 
 type HLSDeviceDecision struct {
@@ -57,6 +68,7 @@ func cloneCapabilities(source Capabilities) Capabilities {
 	cloned.Encoders = maps.Clone(source.Encoders)
 	cloned.Filters = maps.Clone(source.Filters)
 	cloned.HWAccels = maps.Clone(source.HWAccels)
+	cloned.ProbeFailures = slices.Clone(source.ProbeFailures)
 	return cloned
 }
 
@@ -109,6 +121,13 @@ func (c Capabilities) SupportsAppleVTTonemap() bool {
 		c.AppleVTTonemapRuntimeUsable
 }
 
+func (c Capabilities) missingEncoderReason(encoder string) string {
+	if c.EncodersUnknown {
+		return "ffmpeg could not list its encoders"
+	}
+	return "ffmpeg does not list " + encoder
+}
+
 func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 	cfg := normalizeCapabilityName(configured)
 	if cfg == "" {
@@ -131,7 +150,7 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 		switch {
 		case !caps.SupportsEncoder(encoder):
 			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = "ffmpeg does not list " + encoder
+			decision.Reason = caps.missingEncoderReason(encoder)
 		case !usable:
 			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 			decision.Reason = encoder + " runtime probe failed"
@@ -142,13 +161,21 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 	case helpers.HARDWARE_ACCELERATION_DEVICE_APPLE:
 		if caps.Probed && !caps.SupportsEncoder("h264_videotoolbox") {
 			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = "ffmpeg does not list h264_videotoolbox"
+			decision.Reason = caps.missingEncoderReason("h264_videotoolbox")
 		}
 	default:
 		decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
 		decision.Reason = fmt.Sprintf("unknown hardware acceleration device %q", configured)
 	}
 	return decision
+}
+
+func (c *Capabilities) passed(check string, err error) bool {
+	if err == nil {
+		return true
+	}
+	c.ProbeFailures = append(c.ProbeFailures, ProbeFailure{Check: check, Error: compactProbeError(err)})
+	return false
 }
 
 // versionOutput is the banner the caller already ran, reused so startup does not
@@ -162,18 +189,22 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		HWAccels: map[string]bool{},
 	}
 
-	encoders, err := runFFmpegProbe(bin, "-encoders")
-	if err == nil {
-		caps.Encoders = parseFFmpegNamedRows(encoders)
+	// The banner would fill the bounded error before FFmpeg's own reason.
+	encoders, err := runFFmpegProbe(bin, "-encoders", "-hide_banner")
+	if !caps.passed("encoder list", err) {
+		// Every hardware path needs a listed encoder, so nothing is left to check.
+		caps.EncodersUnknown = true
+		return caps
 	}
+	caps.Encoders = parseFFmpegNamedRows(encoders)
 
-	filters, err := runFFmpegProbe(bin, "-filters")
-	if err == nil {
+	filters, err := runFFmpegProbe(bin, "-filters", "-hide_banner")
+	if caps.passed("filter list", err) {
 		caps.Filters = parseFFmpegNamedRows(filters)
 	}
 
-	hwaccels, err := runFFmpegProbe(bin, "-hwaccels")
-	if err == nil {
+	hwaccels, err := runFFmpegProbe(bin, "-hwaccels", "-hide_banner")
+	if caps.passed("hardware acceleration list", err) {
 		caps.HWAccels = parseFFmpegHWAccels(hwaccels)
 	}
 
@@ -184,11 +215,11 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 			caps.SupportsHWAccel("cuda") &&
 			caps.SupportsFilter("hwupload") &&
 			caps.SupportsFilter("scale_cuda") {
-			caps.NvidiaCUDAScaleRuntimeUsable = probeNvidiaCUDAScale(bin)
+			caps.NvidiaCUDAScaleRuntimeUsable = caps.passed("CUDA scaling", probeNvidiaCUDAScale(bin))
 		}
 		if caps.NvidiaCUDAScaleRuntimeUsable &&
 			caps.SupportsFilter("tonemap_cuda") {
-			caps.NvidiaCUDATonemapRuntimeUsable = probeNvidiaCUDATonemap(bin)
+			caps.NvidiaCUDATonemapRuntimeUsable = caps.passed("CUDA tone mapping", probeNvidiaCUDATonemap(bin))
 		}
 	}
 	if caps.SupportsEncoder("h264_qsv") {
@@ -197,13 +228,13 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 		if caps.H264QSVRuntimeUsable &&
 			caps.SupportsHWAccel("qsv") &&
 			caps.SupportsFilter("scale_qsv") {
-			caps.QSVScaleRuntimeUsable = probeQSVScale(bin)
+			caps.QSVScaleRuntimeUsable = caps.passed("QSV scaling", probeQSVScale(bin))
 		}
 	}
 	if caps.SupportsEncoder("h264_videotoolbox") &&
 		caps.SupportsFilter("hwupload") &&
 		caps.SupportsFilter("scale_vt") {
-		caps.AppleVTTonemapRuntimeUsable = probeAppleVTTonemap(bin)
+		caps.AppleVTTonemapRuntimeUsable = caps.passed("VideoToolbox tone mapping", probeAppleVTTonemap(bin))
 	}
 	return caps
 }
@@ -216,34 +247,33 @@ const (
 	nvidiaProbeHeight = "144"
 )
 
-func probeNvidiaCUDAScale(bin string) bool {
+func probeNvidiaCUDAScale(bin string) error {
 	filter := "format=nv12,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=yuv420p"
-	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc") == nil
+	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
 }
 
 // tonemap_cuda refuses a frame with no PQ/HLG transfer, and a lavfi test frame
 // has none, so the probe tags it like an HDR10 source.
-func probeNvidiaCUDATonemap(bin string) bool {
+func probeNvidiaCUDATonemap(bin string) error {
 	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
 		"format=p010le,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=p010," +
 		"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0"
-	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc") == nil
+	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
 }
 
 const qsvProbeSource = "testsrc2=s=128x72:d=0.1"
 
-func probeQSVScale(bin string) bool {
+func probeQSVScale(bin string) error {
 	filter := "format=nv12,hwupload=extra_hw_frames=64,scale_qsv=w=-2:h=72:format=nv12"
-	return runEncodeProbe(bin, "qsv="+hlsIntelQSVDeviceName, qsvProbeSource, filter, "h264_qsv") == nil
+	return runEncodeProbe(bin, "qsv="+hlsIntelQSVDeviceName, qsvProbeSource, filter, "h264_qsv")
 }
 
 const appleProbeHeight = 144
 
-func probeAppleVTTonemap(bin string) bool {
+func probeAppleVTTonemap(bin string) error {
 	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
 		hlsAppleVTTonemapFilter(appleProbeHeight)
-	err := runEncodeProbe(bin, "videotoolbox="+hlsAppleVTDeviceName, nvidiaProbeSource, filter, "h264_videotoolbox", "-profile:v", "high")
-	return err == nil
+	return runEncodeProbe(bin, "videotoolbox="+hlsAppleVTDeviceName, nvidiaProbeSource, filter, "h264_videotoolbox", "-profile:v", "high")
 }
 
 // runEncodeProbe encodes one lavfi frame of source with encoder, through filter

@@ -507,9 +507,8 @@ func TestNvidiaToneMapProbeTagsItsFrameAsHDR(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "tonemap.log")
 	script := fakebin.Write(t, "probe ffmpeg", fakebin.ArgsLogLine(logPath)+"exit 0\n")
 
-	if !probeNvidiaCUDATonemap(script) {
-		t.Fatal("tone-map probe failed against a fake that accepts it")
-	}
+	err := probeNvidiaCUDATonemap(script)
+	must.NoErr(t, err, "tone-map probe against a fake that accepts it")
 	args := fakebin.ReadLog(t, logPath)
 	filterIndex := slices.Index(args, "-vf")
 	if filterIndex < 0 || filterIndex+1 >= len(args) {
@@ -567,6 +566,109 @@ func TestProbeCapabilitiesRecordsBoundedEncoderDiagnostics(t *testing.T) {
 	}
 }
 
+// -version passed, so the server starts; every later run dies the same way.
+func TestProbeCapabilitiesReportsOnceThatFFmpegCannotRun(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "probes.log")
+	script := fakebin.Write(t, "broken ffmpeg", fakebin.CallLogLine(logPath)+`
+case "$*" in
+  *-hide_banner*) ;;
+  *) printf 'configuration: %0300d\n' 0 >&2 ;;
+esac
+echo 'libva.so.2: cannot open shared object file' >&2
+exit 127
+`)
+
+	caps := probeCapabilities(script, fakeFFmpegVersionBanner)
+	if len(caps.ProbeFailures) != 1 {
+		t.Fatalf("ProbeFailures = %+v, want the encoder list alone", caps.ProbeFailures)
+	}
+	failure := caps.ProbeFailures[0]
+	if failure.Check != "encoder list" || !strings.Contains(failure.Error, "libva.so.2: cannot open") {
+		t.Fatalf("failure = %+v, want the encoder list with FFmpeg's own reason", failure)
+	}
+	runs := len(fakebin.ReadLog(t, logPath))
+	if runs != 1 {
+		t.Fatalf("FFmpeg ran %d times, want 1", runs)
+	}
+
+	for _, device := range []string{
+		helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA,
+		helpers.HARDWARE_ACCELERATION_DEVICE_INTEL,
+		helpers.HARDWARE_ACCELERATION_DEVICE_APPLE,
+	} {
+		decision := ResolveHLSDevice(device, caps)
+		must.Eq(t, device+" effective device", decision.Effective, helpers.HARDWARE_ACCELERATION_DEVICE_CPU)
+		must.Eq(t, device+" reason", decision.Reason, "ffmpeg could not list its encoders")
+	}
+}
+
+func TestProbeCapabilitiesKeepsWhatOneFailedCheckDoesNotDecide(t *testing.T) {
+	appleFFmpeg := fakebin.Write(t, "apple ffmpeg", `
+case "$1" in
+  -encoders) echo ' V..... h264_videotoolbox VideoToolbox' ;;
+  -filters) printf '%s\n' ' ... hwupload V->V' ' ... scale_vt V->V' ;;
+esac
+`)
+	allFFmpeg := fullCapabilityProbeFake(t, 0, filepath.Join(t.TempDir(), "probes.log"))
+
+	type usable struct{ nvenc, cudaScale, cudaTonemap, qsv, qsvScale, apple, appleTonemap bool }
+	tests := []struct {
+		name      string
+		ffmpeg    string
+		broken    string
+		wantCheck string
+		want      usable
+	}{
+		{name: "nothing", ffmpeg: allFFmpeg, broken: "none",
+			want: usable{nvenc: true, cudaScale: true, cudaTonemap: true, qsv: true, qsvScale: true}},
+		{name: "filter list", ffmpeg: allFFmpeg, broken: "-filters*", wantCheck: "filter list",
+			want: usable{nvenc: true, qsv: true}},
+		{name: "hardware list", ffmpeg: allFFmpeg, broken: "-hwaccels*", wantCheck: "hardware acceleration list",
+			want: usable{nvenc: true, qsv: true}},
+		{name: "CUDA scaling", ffmpeg: allFFmpeg, broken: "*scale_cuda*", wantCheck: "CUDA scaling",
+			want: usable{nvenc: true, qsv: true, qsvScale: true}},
+		{name: "CUDA tone mapping", ffmpeg: allFFmpeg, broken: "*tonemap_cuda*", wantCheck: "CUDA tone mapping",
+			want: usable{nvenc: true, cudaScale: true, qsv: true, qsvScale: true}},
+		{name: "QSV scaling", ffmpeg: allFFmpeg, broken: "*scale_qsv*", wantCheck: "QSV scaling",
+			want: usable{nvenc: true, cudaScale: true, cudaTonemap: true, qsv: true}},
+		{name: "VideoToolbox tone mapping", ffmpeg: appleFFmpeg, broken: "*scale_vt*", wantCheck: "VideoToolbox tone mapping",
+			want: usable{apple: true}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			script := fakebin.Write(t, "probe ffmpeg", `
+case "$*" in
+  `+tt.broken+`) echo 'broken here' >&2; exit 3 ;;
+esac
+exec `+fakebin.Quote(tt.ffmpeg)+` "$@"
+`)
+
+			caps := probeCapabilities(script, fakeFFmpegVersionBanner)
+			effective := func(device string) bool {
+				return ResolveHLSDevice(device, caps).Effective == device
+			}
+			must.Eq(t, "usable hardware", usable{
+				nvenc:        effective(helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA),
+				cudaScale:    caps.SupportsNvidiaCUDAFilters(false),
+				cudaTonemap:  caps.SupportsNvidiaCUDAFilters(true),
+				qsv:          effective(helpers.HARDWARE_ACCELERATION_DEVICE_INTEL),
+				qsvScale:     caps.SupportsIntelQSVScale(),
+				apple:        effective(helpers.HARDWARE_ACCELERATION_DEVICE_APPLE),
+				appleTonemap: caps.SupportsAppleVTTonemap(),
+			}, tt.want)
+
+			var want []ProbeFailure
+			if tt.wantCheck != "" {
+				want = []ProbeFailure{{Check: tt.wantCheck, Error: "exit status 3: broken here"}}
+			}
+			if !slices.Equal(caps.ProbeFailures, want) {
+				t.Fatalf("ProbeFailures = %+v, want %+v", caps.ProbeFailures, want)
+			}
+		})
+	}
+}
+
 func TestCompactProbeError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -589,13 +691,13 @@ func TestCompactProbeError(t *testing.T) {
 
 func TestRuntimeFilterProbesReturnFalseOnNonzeroExit(t *testing.T) {
 	script := fakebin.Write(t, "probe ffmpeg", "printf '%s\\n' unavailable >&2\nexit 8\n")
-	if probeNvidiaCUDAScale(script) {
+	if probeNvidiaCUDAScale(script) == nil {
 		t.Fatal("failed CUDA scale probe reported usable")
 	}
-	if probeNvidiaCUDATonemap(script) {
+	if probeNvidiaCUDATonemap(script) == nil {
 		t.Fatal("failed CUDA tone-map probe reported usable")
 	}
-	if probeQSVScale(script) {
+	if probeQSVScale(script) == nil {
 		t.Fatal("failed QSV scale probe reported usable")
 	}
 }

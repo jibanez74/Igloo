@@ -11,6 +11,8 @@ func TestCapabilitiesReturnsIndependentSnapshot(t *testing.T) {
 		Encoders: map[string]bool{"libx264": true},
 		Filters:  map[string]bool{"scale": true},
 		HWAccels: map[string]bool{"cuda": true},
+
+		ProbeFailures: []ProbeFailure{{Check: "filter list"}},
 	}
 	f := &ffmpeg{capabilities: original}
 
@@ -18,10 +20,15 @@ func TestCapabilitiesReturnsIndependentSnapshot(t *testing.T) {
 	delete(first.Encoders, "libx264")
 	delete(first.Filters, "scale")
 	delete(first.HWAccels, "cuda")
+	first.ProbeFailures[0].Check = "changed"
 
 	second := f.Capabilities()
 	if !second.Encoders["libx264"] || !second.Filters["scale"] || !second.HWAccels["cuda"] {
 		t.Fatalf("top-level maps were mutated through snapshot: %#v", second)
+	}
+
+	if second.ProbeFailures[0].Check != "filter list" {
+		t.Fatalf("probe failures were mutated through snapshot: %#v", second)
 	}
 
 	empty := (&ffmpeg{}).Capabilities()

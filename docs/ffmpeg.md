@@ -48,6 +48,8 @@ Development and tests use `externalbin`, resolving an explicit override or a com
 
 Both wrappers verify executability with `-version` before accepting their singleton. FFmpeg then inventories encoders, filters and hardware methods. Options the pinned build always has (read-rate pacing, the HLS muxer's `temp_file`, the NVENC/QSV encoder and CUDA/QSV filter options) are passed without probing. Selected hardware paths also receive runtime probes, as described under [hardware acceleration](#hardware-acceleration-and-hdr). Startup does not prove every codec, decoder, filter, or source combination usable.
 
+A capability check that fails does not stop startup. Each one is logged once as `ffmpeg check failed at startup` with FFmpeg's own reason, and only the paths that need it are off. The NVENC and QSV encode checks keep their error in the device fallback reason instead, since a build lists those encoders on machines without the hardware. When the encoder list itself cannot be read, no other check runs and the fallback reason is `ffmpeg could not list its encoders`.
+
 Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). Each runs in its own process group, so a terminal Ctrl-C reaches only the server. On Linux the kernel also ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end.
 
 ## Probed metadata and cache invalidation
