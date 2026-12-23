@@ -176,6 +176,10 @@ function VideoPlaybackSession({
     stays: boolean;
   } | null>(null);
   const [ended, setEnded] = useState(false);
+  // A Play can read it before the next render; one in a later window must not count.
+  const endedStreamUrlRef = useRef<string | null>(null);
+  // The window a replay leaves, until it reports with no change under way.
+  const replayedStreamUrlRef = useRef<string | null>(null);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
   // Pre-roll only for a movie opened from the beginning; the movie stays
@@ -239,6 +243,7 @@ function VideoPlaybackSession({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
+    actualHlsStartSec,
     streamUrl,
     streamUrlAt,
     subtitleInfo,
@@ -309,14 +314,19 @@ function VideoPlaybackSession({
     positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    const changing = changingWindow();
+    if (!changing) replayedStreamUrlRef.current = null;
+    // Played again after its end, the old window starts over: no progress to save.
+    if (replayedStreamUrlRef.current === streamUrl) return;
     // The old window still plays, while the seek bar shows where the next opens.
     currentTimeRef.current = timeSec;
-    if (changingWindow()) return;
+    if (changing) return;
     setCurrentTime(timeSec);
     if (moved) retryPositionRef.current = timeSec;
   };
 
   const retractUpNext = () => {
+    endedStreamUrlRef.current = null;
     setEnded(false);
     setUpNextDismissed(false);
   };
@@ -753,20 +763,35 @@ function VideoPlaybackSession({
       isFullscreen={chromeFullscreenMode}
       onError={streamWindow.playerError}
       onPlay={() => {
+        const video = videoRef.current;
+        // Played again after its end, the element starts over where its session
+        // does, not where the title does. Before the paused return: a Pause that
+        // overtook the press leaves the title open at its beginning.
+        const restarted =
+          endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
+        if (restarted && actualHlsStartSec > 0 && !changingWindow()) {
+          seek(0);
+          replayedStreamUrlRef.current = streamUrl;
+        }
         // Any Play dismisses Up Next, even one paused again since.
         retractUpNext();
         // A `play` queued before a Pause arrives after it; the element's state
         // is the one to show.
-        if (videoRef.current?.paused) return;
+        if (video?.paused) return;
         viewerPausedRef.current = false;
         setPlaying(true);
       }}
-      onPause={() => {
+      onPause={(byViewer) => {
+        // The next window opens paused too, unless this one only reached its end.
+        if (byViewer && !videoRef.current?.ended) pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         void handlePauseSave();
       }}
       onEnded={() => {
+        // The window a replay leaves can reach its end again.
+        if (replayedStreamUrlRef.current === streamUrl) return;
         setPlaying(false);
+        endedStreamUrlRef.current = streamUrl;
         setEnded(true);
         void handleEndedSave();
       }}

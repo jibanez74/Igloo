@@ -74,7 +74,8 @@ type VideoPlayerProps = {
   isFullscreen?: boolean;
   onError: (message: string) => void;
   onPlay?: () => void;
-  onPause?: () => void;
+  /** `byViewer` is false for a pause in the background, which the browser makes. */
+  onPause?: (byViewer: boolean) => void;
   onEnded?: () => void;
   /**
    * `moved`: the source has left the start of its own clock. There it reads
@@ -1018,10 +1019,11 @@ export default function VideoPlayer({
           }}
           onPause={(e) => {
             clearBufferingIndicator();
-            if (pausedByViewer(e.currentTarget) && mediaRecoverySnapshotRef.current) {
+            const byViewer = pausedByViewer(e.currentTarget);
+            if (byViewer && mediaRecoverySnapshotRef.current) {
               mediaRecoverySnapshotRef.current.playing = false;
             }
-            onPause?.();
+            onPause?.(byViewer);
           }}
           onEnded={() => {
             clearBufferingIndicator();
