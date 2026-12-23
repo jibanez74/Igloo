@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { focusManager, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { focusManager, onlineManager, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -194,6 +194,44 @@ describe("the session check", () => {
     await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status: 500 });
 
     expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 500 });
+  });
+
+  describe("while the browser is offline", () => {
+    afterEach(() => {
+      onlineManager.setOnline(true);
+    });
+
+    const soon = () => new Promise(resolve => setTimeout(() => resolve("still waiting"), 200));
+
+    it("fails at once instead of waiting for the connection", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      onlineManager.setOnline(false);
+
+      await expect(Promise.race([askSession(queryClient), soon()])).resolves.toMatchObject({
+        error: true,
+        status: 500,
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("checks a stale user again once the connection is back", async () => {
+      const fetchMock = vi.fn(() => jsonResponse(authUser()));
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(queryKey, authUser());
+      renderHook(() => useQuery(authUserQueryOpts()), { wrapper: queryClientWrapper(queryClient) });
+      await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+
+      act(() => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    });
   });
 
   it("takes the user of a new answer", async () => {

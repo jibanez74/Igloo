@@ -182,7 +182,8 @@ type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
 
 /**
  * Only a 401 says nobody is signed in. Any other failure is thrown once a user
- * is known, which keeps that user in the cache.
+ * is known, which keeps that user in the cache. It runs offline too: a paused
+ * check would hold the page it guards without a word.
  */
 export function authUserQueryOpts() {
   return queryOptions({
@@ -195,6 +196,9 @@ export function authUserQueryOpts() {
     },
     staleTime: freshFor(STALE_1M),
     retry: false,
+    networkMode: "always",
+    // Off by default for a query that runs offline.
+    refetchOnReconnect: true,
   });
 }
 

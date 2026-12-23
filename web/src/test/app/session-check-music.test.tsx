@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -114,6 +114,25 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("audio")).toBe(audio);
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     expect(await screen.findAllByRole("button", { name: /Basalt/ })).not.toHaveLength(0);
+  });
+
+  it("says so at once when the browser is offline, and opens the page when the connection is back", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server, audio } = await playMusic();
+    ageSessionCheck(queryClient);
+    onlineManager.setOnline(false);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    act(() => void router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(document.querySelector("audio")).toBe(audio);
+
+    server.answer = undefined;
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
   });
 
   it("shows the failure without waiting for the page's own requests", async () => {

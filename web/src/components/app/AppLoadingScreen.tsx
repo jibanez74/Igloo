@@ -1,5 +1,6 @@
 import BrandMark from "@/components/app/BrandMark";
 import { useEffect, useState, type ReactNode } from "react";
+import { onlineManager } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
 import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
@@ -72,8 +73,17 @@ export function ShellLoadError({ error }: ErrorComponentProps) {
 
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
-  const message =
-    error instanceof ApiFailureError ? "Couldn’t load Igloo." : "Couldn’t load this page.";
+  const serverFailed = error instanceof ApiFailureError;
+  const message = serverFailed ? "Couldn’t load Igloo." : "Couldn’t load this page.";
+
+  // A check that failed for want of a connection runs again once it is back.
+  useEffect(() => {
+    if (!serverFailed) return;
+    return onlineManager.subscribe(online => {
+      if (online) void router.invalidate();
+    });
+  }, [serverFailed, router]);
+
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
