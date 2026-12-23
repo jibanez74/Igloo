@@ -626,6 +626,12 @@ of its own, as tall as its text: the size for the two link variants).
     Connect's "Approve device", the library's heading for "Scan … library",
     which stays disabled for as long as its scan runs, the dialog's title for
     the episode Fix Match dialog's "Use This Match".
+  - The load error card's "Try again" (§3.4) is removed by its own press:
+    the loading view takes the card's place while the retry runs. When the
+    retry fails, the card that comes back gives the button focus again, if
+    the button held it at the press and focus is still on the body. The
+    reader's next key or pointer press ends that, so a later card never takes
+    focus by itself.
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
@@ -1791,7 +1797,8 @@ is unknown or empty.
   - A query inside a page → `LoadErrorAlert` (`role="alert"`,
     `border-destructive/25 bg-destructive/10 text-destructive`, "Try again" →
     `refetch()`). The control is the shared `RetryButton`; every load-failure
-    surface renders that same button, never its own.
+    surface renders that same button, never its own. It reads "Try again"
+    everywhere but on the card for a script that did not load (below).
   - A section that failed as a whole → `SectionErrorAlert`, the same
     destructive tint as an `Alert` with an optional title ("Error" by
     default): a home section's query (rendered for you by
@@ -1832,15 +1839,31 @@ is unknown or empty.
     (`ShellLoadError`): replacing the shell would take the music player and its
     queue with it. The sidebar and header stay, even when the page is an
     immersive one, and nothing of the page loads. Only a 401 means signed
-    out, so a failure never sends a signed-in reader to log in. No page has a
+    out, so a failure never sends a signed-in reader to log in, and a check
+    without an answer never replaces the signed-in user: the name in the
+    sidebar and the admin controls stay. The check runs without a connection
+    too (it would otherwise wait for one with no word), and the card tries
+    again by itself when the browser comes back online. No page has a
     boundary of its own, so that card also catches one that fails to render
     ("Couldn’t load this page.").
+  - A page's script or stylesheet does not load while the shell is up (a new
+    server version no longer has the file, or there is no connection) → the
+    same card, "Couldn’t load this page.", with the shared `RetryButton`
+    reading "Reload Igloo" (`window.location.reload()`): another try cannot
+    bring back a file the server no longer has. Nothing reloads the page by
+    itself, since a reload ends the music and its queue; the card tries again
+    only when the browser comes back online. `lib/missing-script.ts` marks
+    these errors and keeps the router from reloading the document for them.
+    Before the shell is up, and on the way to the login page, the router's
+    own single reload stays.
   - The session ends mid-visit (expired, revoked, the user deleted) → a 401
     from any request whose caller does not answer one itself
     (`handlesUnauthorized`: login, logout, the current password or PIN)
     signs the reader out through `useEndSession`: playback stops, an info
     toast says "You've been signed out.", and the login page returns to the
-    page they were on.
+    page they were on. A click that takes the place of the way there still
+    ends on the login page, even when the server has a user again by then:
+    only the login page forgets the ended session.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.
   - **The UI owns the words for failures it can name.** `apiRequest` stamps the
     HTTP `status` on every failure envelope it returns, and a surface maps the
