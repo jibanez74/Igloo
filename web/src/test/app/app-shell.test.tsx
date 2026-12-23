@@ -127,6 +127,19 @@ describe("AppShell", () => {
     ).toBeInTheDocument();
   });
 
+  // The page is not what shows yet: its guard's card, or its retry, is.
+  it.each(["error", "pending"])("stays while the guard above such a route is %s", status => {
+    matchedRoutes.current = [
+      { status, staticData: {} },
+      { status: "pending", staticData: { immersive: true } },
+    ];
+
+    render(<AppShell />);
+
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
   it("renders one protected app shell around route content", () => {
     render(
       <AppShell>

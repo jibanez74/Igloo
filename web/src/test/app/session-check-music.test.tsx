@@ -141,9 +141,8 @@ describe("music while the shell's session check fails", () => {
       });
     const retry = screen.getByRole("button", { name: "Try again" });
     await userEvent.click(retry);
-    await waitFor(() => expect(router.state.isLoading).toBe(true));
+    expect(router.state.isLoading).toBe(true);
     expect(document.querySelector("[data-immersive]")).toBeNull();
-    expect(screen.getByRole("search")).toBeInTheDocument();
     expect(retry).toHaveAttribute("aria-busy", "true");
 
     fail();
