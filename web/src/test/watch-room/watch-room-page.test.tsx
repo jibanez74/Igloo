@@ -1756,16 +1756,18 @@ describe("WatchRoomPageContent", () => {
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
     );
     if (sentWhen === "as the socket closes") act(() => socket.close());
+    // A busy browser runs the send late.
+    clock.mockReturnValue(now + 5_000);
     if (loadSec > 0) await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek" }));
 
-    clock.mockReturnValue(now + 8_000);
+    clock.mockReturnValue(now + 13_000);
     act(() => mockVideoController.setReadyState(4));
     await waitFor(() => expect(mockVideoController.paused).toBe(false));
     expect(mockVideoController.currentTime).toBe(target + loadSec);
     if (loadSec === 0) expect(sent(socket).map(({ type }) => type)).not.toContain("seek");
 
     // Ten seconds of playback later, the source is lost again.
-    clock.mockReturnValue(now + 18_000);
+    clock.mockReturnValue(now + 23_000);
     mockVideoController.paused = true;
     emptyMedia();
     mockVideoController.currentTime = 0;

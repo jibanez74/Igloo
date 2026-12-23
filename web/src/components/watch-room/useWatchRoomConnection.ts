@@ -289,6 +289,8 @@ export function useWatchRoomConnection({
     if (pending?.unsent) {
       pending.unsent = false;
       pending.receivedAt = now;
+      const room = roomPlaybackRef.current;
+      if (room?.state === pending.state) room.receivedAt = now;
     }
     pendingEchoesRef.current = [
       ...liveEchoes(now),
