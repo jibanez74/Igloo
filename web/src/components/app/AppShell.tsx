@@ -13,13 +13,18 @@ function handleSkipToContent() {
   });
 }
 
-export default function AppShell({ children }: PropsWithChildren) {
+type AppShellProps = PropsWithChildren<{
+  /** The matched page is not what `children` shows. */
+  pageHidden?: boolean;
+}>;
+
+export default function AppShell({ children, pageHidden = false }: AppShellProps) {
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
-  const immersive = useMatches({
+  const pageIsImmersive = useMatches({
     select: matches => matches.some(match => match.staticData.immersive === true),
   });
 
-  if (immersive) {
+  if (pageIsImmersive && !pageHidden) {
     return (
       <main
         id="main"

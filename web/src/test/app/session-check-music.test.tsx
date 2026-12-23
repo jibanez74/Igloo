@@ -2,13 +2,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
-import { apiFailure, deferred, jsonResponse, stubApi, type StubApiRequest } from "../helpers/api";
+import { apiFailure, jsonResponse, stubApi, type StubApiRequest } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
-import { authUser } from "../helpers/fixtures";
+import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { queueTrack, trackListItem } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
 
-/** The music library with its shuffle playing. */
+/** The music library with its shuffle playing in the mini bar. */
 async function playMusic() {
   const api = stubApi(
     {
@@ -24,6 +24,22 @@ async function playMusic() {
         has_more: false,
       }),
       "/api/music/tracks/shuffle": { tracks: [queueTrack(1, { title: "Alabaster" })] },
+      "/api/shows/stats": { total_shows: 1, total_seasons: 1, total_episodes: 1 },
+      "/api/shows/library": {
+        shows: [
+          {
+            id: 5,
+            name: "Harbor Lights",
+            poster_path: nullableString(),
+            premiere_year: nullableInt64(2020),
+            certification: nullableString(),
+          },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 24,
+        total_pages: 1,
+      },
     },
     // The pages the tests move to are not what they check.
     { shell: true, onUnhandled: () => {} },
@@ -39,6 +55,7 @@ async function playMusic() {
     expect(element).not.toBeNull();
     return element!;
   });
+  fireEvent.click(screen.getByRole("button", { name: /^Minimize player/ }));
   return { ...view, server, audio };
 }
 
@@ -68,34 +85,28 @@ describe("music while the shell's session check fails", () => {
     expect(alert).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
-    // The failure is cached over the user by now.
-    await act(() => router.navigate({ to: "/movies" }));
+    // The failure is cached over the user by now, and the page's own over its data.
+    await act(() => router.navigate({ to: "/tv-shows" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
     server.answer = undefined;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull());
+    expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull();
     expect(document.querySelector("audio")).toBe(audio);
   });
 
-  it("keeps the player while the check waits for a slow server", async () => {
-    const { router, queryClient, server, audio } = await playMusic();
+  it("keeps the sidebar and header when the page has none of its own", async () => {
+    const { router, queryClient, server } = await playMusic();
     ageSessionCheck(queryClient);
-    const response = deferred<Response>();
-    server.answer = () => response.promise;
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
 
-    let navigation: Promise<void> | undefined;
-    act(() => {
-      navigation = router.navigate({ to: "/" });
-    });
-    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await act(() => router.navigate({ to: "/watch-rooms/$id", params: { id: 7 } }));
 
-    expect(document.querySelector("audio")).toBe(audio);
-    response.resolve(await jsonResponse(authUser()));
-    server.answer = undefined;
-    await act(() => navigation!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(document.querySelector("[data-immersive]")).toBeNull();
+    expect(screen.getByRole("search")).toBeInTheDocument();
   });
 
   it("still signs out on a 401", async () => {

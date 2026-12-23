@@ -1,9 +1,10 @@
 import BrandMark from "@/components/app/BrandMark";
 import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
 import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
-import { ApiFailureError } from "@/lib/is-api-failure";
+import { ApiFailureError, isApiFailure } from "@/lib/is-api-failure";
 import { cn } from "@/lib/utils";
 
 const CHECK_FAILED_MESSAGE = "Couldn’t load Igloo.";
@@ -54,10 +55,12 @@ export default function AppLoadingScreen() {
  * the session; Try again re-runs it and the page's loaders.
  */
 export function AppLoadError({ error }: ErrorComponentProps) {
+  const router = useRouter();
   return (
     <AppScreenCard>
       <LoadErrorMessage
         message={error instanceof ApiFailureError ? CHECK_FAILED_MESSAGE : "Couldn’t load this page."}
+        onRetry={() => void router.invalidate()}
       />
     </AppScreenCard>
   );
@@ -65,22 +68,34 @@ export function AppLoadError({ error }: ErrorComponentProps) {
 
 /** The failed auth check in the page's place, with the shell still up. */
 export function ShellLoadError() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const retry = () => {
+    // The page's loaders ran behind this card, and would read their cached
+    // failures back.
+    queryClient.removeQueries({
+      type: "inactive",
+      predicate: query => isApiFailure(query.state.data),
+    });
+    void router.invalidate();
+  };
+
   return (
     <div className="flex min-h-[50svh] items-center justify-center">
       <AppCard>
-        <LoadErrorMessage message={CHECK_FAILED_MESSAGE} />
+        <LoadErrorMessage message={CHECK_FAILED_MESSAGE} onRetry={retry} />
       </AppCard>
     </div>
   );
 }
 
-function LoadErrorMessage({ message }: { message: string }) {
-  const router = useRouter();
+function LoadErrorMessage({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
-      <RetryButton onRetry={() => void router.invalidate()} />
+      <RetryButton onRetry={onRetry} />
     </>
   );
 }

@@ -190,7 +190,7 @@ export function authUserQueryOpts(options?: { revalidate?: boolean }) {
 /**
  * The `_auth` guard's session check. Cached for a minute (STALE_1M) so
  * navigations do not wait on the session; past that the server check fails
- * first and shows AppLoadError before an unloadable chunk. A failure is always
+ * first and shows the load error before an unloadable chunk. A failure is always
  * asked again, and a session that is ending always asks: if the way to /login
  * is superseded, the cached user would keep the shell while the expiry handler
  * ignores 401s.

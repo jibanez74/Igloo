@@ -57,5 +57,9 @@ function AuthShell() {
     enabled: data?.error === false && data.data.user.is_admin,
     background: !librariesVisible,
   });
-  return <AppShell>{sessionUnchecked ? <ShellLoadError /> : <Outlet />}</AppShell>;
+  return (
+    <AppShell pageHidden={sessionUnchecked}>
+      {sessionUnchecked ? <ShellLoadError /> : <Outlet />}
+    </AppShell>
+  );
 }

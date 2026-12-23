@@ -143,3 +143,23 @@ export async function fulfillEmptyTrackStream({
   await route.fulfill({ status: 200, contentType: "audio/flac", body: Buffer.alloc(0) });
   return true;
 }
+
+/** A silent WAV: 8-bit mono at 8 kHz. */
+export function silentWav(durationSec: number) {
+  const sampleRate = 8_000;
+  const dataSize = sampleRate * durationSec;
+  const wav = Buffer.alloc(44 + dataSize, 128);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + dataSize, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); // PCM
+  wav.writeUInt16LE(1, 22); // channels
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate, 28); // bytes per second
+  wav.writeUInt16LE(1, 32); // bytes per sample
+  wav.writeUInt16LE(8, 34); // bits per sample
+  wav.write("data", 36);
+  wav.writeUInt32LE(dataSize, 40);
+  return wav;
+}
