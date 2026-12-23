@@ -6296,7 +6296,7 @@ export interface components {
                 "text/plain": string;
             };
         };
-        /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type. */
+        /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type, or audio/wav with format=wav. */
         BinaryMediaResponse: {
             headers: {
                 /** @description Byte-range support. */
@@ -7059,7 +7059,7 @@ export interface components {
         RangeHeader: string;
         /** @description HTTP date for cache revalidation when If-None-Match is absent. Returns bodyless 304 if the file has not changed; invalid dates are ignored. */
         IfModifiedSinceHeader: string;
-        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, or holds compressed audio or more than two channels. */
         TrackFormatQuery: "wav";
         /** @description UUID that scopes one personal HLS playback session. */
         PlaybackSessionQuery: string;
@@ -10771,7 +10771,7 @@ export interface operations {
     streamTrack: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, or holds compressed audio or more than two channels. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {
@@ -10810,7 +10810,7 @@ export interface operations {
     streamTrackHead: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF or holds compressed audio. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. Returns 415 when the file is not AIFF, is damaged, or holds compressed audio or more than two channels. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {
@@ -10834,7 +10834,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type. No response body is sent for HEAD. */
+            /** @description Complete media file. Movies use the pinned container MIME type (or stored MIME type for an unknown container); tracks use their stored MIME type, or audio/wav with format=wav. No response body is sent for HEAD. */
             200: {
                 headers: {
                     /** @description Byte-range support. */

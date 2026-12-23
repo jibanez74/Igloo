@@ -23,9 +23,18 @@ func chunk(id string, body ...[]byte) []byte {
 	return out
 }
 
-func common(channels, bits uint16, compression string) []byte {
+func wavChunk(id string, body []byte) []byte {
+	out := binary.LittleEndian.AppendUint32([]byte(id), uint32(len(body)))
+	out = append(out, body...)
+	if len(body)%2 == 1 {
+		out = append(out, 0)
+	}
+	return out
+}
+
+func common(channels, bits uint16, frames uint32, compression string) []byte {
 	out := binary.BigEndian.AppendUint16(nil, channels)
-	out = binary.BigEndian.AppendUint32(out, 0)
+	out = binary.BigEndian.AppendUint32(out, frames)
 	out = binary.BigEndian.AppendUint16(out, bits)
 	out = append(out, rate44100...)
 	return append(out, compression...)
@@ -48,17 +57,20 @@ func TestWAV(t *testing.T) {
 		bits      uint16
 		samples   []byte
 	}{
-		{"8-bit samples lose their sign", form("AIFF", chunk("COMM", common(1, 8, "")), sound(0x00, 0x7F, 0x80, 0xFF)), 1, 1, 8, []byte{0x80, 0xFF, 0x00, 0x7F}},
-		{"16-bit samples are turned around", form("AIFF", chunk("COMM", common(2, 16, "")), sound(1, 2, 3, 4)), 1, 2, 16, []byte{2, 1, 4, 3}},
-		{"24-bit", form("AIFF", chunk("COMM", common(1, 24, "")), sound(1, 2, 3, 4, 5, 6)), 1, 1, 24, []byte{3, 2, 1, 6, 5, 4}},
-		{"32-bit", form("AIFF", chunk("COMM", common(1, 32, "")), sound(1, 2, 3, 4)), 1, 1, 32, []byte{4, 3, 2, 1}},
-		{"20-bit samples take three bytes", form("AIFF", chunk("COMM", common(1, 20, "")), sound(1, 2, 0x30)), 1, 1, 24, []byte{0x30, 2, 1}},
-		{"AIFF-C without compression", form("AIFC", chunk("COMM", common(1, 16, "NONE")), sound(1, 2)), 1, 1, 16, []byte{2, 1}},
-		{"AIFF-C in little-endian order", form("AIFC", chunk("COMM", common(1, 16, "sowt")), sound(1, 2)), 1, 1, 16, []byte{1, 2}},
-		{"AIFF-C with float samples", form("AIFC", chunk("COMM", common(1, 32, "fl32")), sound(1, 2, 3, 4)), 3, 1, 32, []byte{4, 3, 2, 1}},
-		{"sound before its description, after an odd chunk", form("AIFF", chunk("NAME", []byte("odd")), sound(1, 2), chunk("COMM", common(1, 16, ""))), 1, 1, 16, []byte{2, 1}},
-		{"sound that starts after a gap", form("AIFF", chunk("COMM", common(1, 16, "")), chunk("SSND", []byte{0, 0, 0, 2, 0, 0, 0, 0}, []byte{9, 9, 1, 2})), 1, 1, 16, []byte{2, 1}},
-		{"a frame cut short is dropped", form("AIFF", chunk("COMM", common(2, 16, "")), sound(1, 2, 3, 4, 5, 6)), 1, 2, 16, []byte{2, 1, 4, 3}},
+		{"8-bit samples lose their sign", form("AIFF", chunk("COMM", common(1, 8, 4, "")), sound(0x00, 0x7F, 0x80, 0xFF)), 1, 1, 8, []byte{0x80, 0xFF, 0x00, 0x7F}},
+		{"16-bit samples are turned around", form("AIFF", chunk("COMM", common(2, 16, 1, "")), sound(1, 2, 3, 4)), 1, 2, 16, []byte{2, 1, 4, 3}},
+		{"24-bit", form("AIFF", chunk("COMM", common(1, 24, 2, "")), sound(1, 2, 3, 4, 5, 6)), 1, 1, 24, []byte{3, 2, 1, 6, 5, 4}},
+		{"32-bit", form("AIFF", chunk("COMM", common(1, 32, 1, "")), sound(1, 2, 3, 4)), 1, 1, 32, []byte{4, 3, 2, 1}},
+		{"20-bit samples take three bytes", form("AIFF", chunk("COMM", common(1, 20, 1, "")), sound(1, 2, 0x30)), 1, 1, 24, []byte{0x30, 2, 1}},
+		{"AIFF-C without compression", form("AIFC", chunk("COMM", common(1, 16, 1, "NONE")), sound(1, 2)), 1, 1, 16, []byte{2, 1}},
+		{"AIFF-C in little-endian order", form("AIFC", chunk("COMM", common(1, 16, 1, "sowt")), sound(1, 2)), 1, 1, 16, []byte{1, 2}},
+		{"AIFF-C with float samples", form("AIFC", chunk("COMM", common(1, 32, 1, "fl32")), sound(1, 2, 3, 4)), 3, 1, 32, []byte{4, 3, 2, 1}},
+		{"sound before its description, after an odd chunk", form("AIFF", chunk("NAME", []byte("odd")), sound(1, 2), chunk("COMM", common(1, 16, 1, ""))), 1, 1, 16, []byte{2, 1}},
+		{"sound that starts after a gap", form("AIFF", chunk("COMM", common(1, 16, 1, "")), chunk("SSND", []byte{0, 0, 0, 2, 0, 0, 0, 0}, []byte{9, 9, 1, 2})), 1, 1, 16, []byte{2, 1}},
+		{"a frame cut short is dropped", form("AIFF", chunk("COMM", common(2, 16, 2, "")), sound(1, 2, 3, 4, 5, 6)), 1, 2, 16, []byte{2, 1, 4, 3}},
+		{"block padding after the last frame is left out", form("AIFF", chunk("COMM", common(1, 16, 2, "")), sound(1, 2, 3, 4, 0, 0, 0, 0)), 1, 1, 16, []byte{2, 1, 4, 3}},
+		{"a recorder that never wrote its frame count", form("AIFF", chunk("COMM", common(1, 16, 0, "")), sound(1, 2, 3, 4)), 1, 1, 16, []byte{2, 1, 4, 3}},
+		{"an odd number of bytes is padded", form("AIFF", chunk("COMM", common(1, 24, 1, "")), sound(1, 2, 3)), 1, 1, 24, []byte{3, 2, 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,19 +80,19 @@ func TestWAV(t *testing.T) {
 			must.NoErr(t, err, "read")
 
 			frame := tt.channels * tt.bits / 8
-			var want []byte
-			want = append(want, "RIFF"...)
-			want = binary.LittleEndian.AppendUint32(want, uint32(36+len(tt.samples)))
-			want = append(want, "WAVEfmt \x10\x00\x00\x00"...)
-			want = binary.LittleEndian.AppendUint16(want, tt.formatTag)
-			want = binary.LittleEndian.AppendUint16(want, tt.channels)
-			want = binary.LittleEndian.AppendUint32(want, 44100)
-			want = binary.LittleEndian.AppendUint32(want, 44100*uint32(frame))
-			want = binary.LittleEndian.AppendUint16(want, frame)
-			want = binary.LittleEndian.AppendUint16(want, tt.bits)
-			want = append(want, "data"...)
-			want = binary.LittleEndian.AppendUint32(want, uint32(len(tt.samples)))
-			want = append(want, tt.samples...)
+			description := binary.LittleEndian.AppendUint16(nil, tt.formatTag)
+			description = binary.LittleEndian.AppendUint16(description, tt.channels)
+			description = binary.LittleEndian.AppendUint32(description, 44100)
+			description = binary.LittleEndian.AppendUint32(description, 44100*uint32(frame))
+			description = binary.LittleEndian.AppendUint16(description, frame)
+			description = binary.LittleEndian.AppendUint16(description, tt.bits)
+			chunks := wavChunk("fmt ", description)
+			if tt.formatTag == wavFormatFloat {
+				frames := binary.LittleEndian.AppendUint32(nil, uint32(len(tt.samples))/uint32(frame))
+				chunks = append(wavChunk("fmt ", append(description, 0, 0)), wavChunk("fact", frames)...)
+			}
+			chunks = append(chunks, wavChunk("data", tt.samples)...)
+			want := wavChunk("RIFF", append([]byte("WAVE"), chunks...))
 			if !bytes.Equal(got, want) {
 				t.Fatalf("wav =\n% x\nwant\n% x", got, want)
 			}
@@ -101,15 +113,29 @@ func TestWAV(t *testing.T) {
 }
 
 func TestWAV_CopyCutShort(t *testing.T) {
-	file := form("AIFF", chunk("COMM", common(1, 16, "")), sound(1, 2, 3, 4, 5, 6))
+	file := form("AIFF", chunk("COMM", common(1, 16, 3, "")), sound(1, 2, 3, 4, 5, 6))
 	file = file[:len(file)-2]
 
 	wav, err := WAV(bytes.NewReader(file), int64(len(file)))
 	must.NoErr(t, err, "WAV")
 	got, err := io.ReadAll(wav)
 	must.NoErr(t, err, "read")
-	if !bytes.Equal(got[wavHeaderSize:], []byte{2, 1, 4, 3}) {
-		t.Fatalf("samples = % x", got[wavHeaderSize:])
+	if !bytes.HasSuffix(got, []byte("data\x04\x00\x00\x00\x02\x01\x04\x03")) {
+		t.Fatalf("wav = % x", got)
+	}
+}
+
+// Silence in place of what is missing would play as if it were there.
+func TestWAV_FileShrinksWhileItIsServed(t *testing.T) {
+	file := form("AIFF", chunk("COMM", common(1, 16, 3, "")), sound(1, 2, 3, 4, 5, 6))
+	shrinking := &shrinkingReaderAt{content: file}
+	wav, err := WAV(shrinking, int64(len(file)))
+	must.NoErr(t, err, "WAV")
+
+	shrinking.content = file[:len(file)-3]
+	_, err = io.ReadAll(wav)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
 }
 
@@ -120,12 +146,15 @@ func TestWAV_Unsupported(t *testing.T) {
 	}{
 		{"an empty file", nil},
 		{"another format", []byte("RIFF\x00\x00\x00\x00WAVEfmt ")},
-		{"compressed audio", form("AIFC", chunk("COMM", common(2, 16, "ima4")), sound(1, 2))},
-		{"no sound", form("AIFF", chunk("COMM", common(2, 16, "")))},
+		{"compressed audio", form("AIFC", chunk("COMM", common(2, 16, 1, "ima4")), sound(1, 2))},
+		{"no sound", form("AIFF", chunk("COMM", common(2, 16, 1, "")))},
 		{"no description", form("AIFF", sound(1, 2))},
 		{"a description cut short", form("AIFF", chunk("COMM", []byte{0, 1}), sound(1, 2))},
-		{"no channels", form("AIFF", chunk("COMM", common(0, 16, "")), sound(1, 2))},
-		{"64-bit samples", form("AIFF", chunk("COMM", common(1, 64, "")), sound(1, 2, 3, 4, 5, 6, 7, 8))},
+		{"no channels", form("AIFF", chunk("COMM", common(0, 16, 1, "")), sound(1, 2))},
+		{"more than two channels", form("AIFF", chunk("COMM", common(4, 16, 1, "")), sound(1, 2, 3, 4, 5, 6, 7, 8))},
+		{"a sample rate no player has", form("AIFF", chunk("COMM", append([]byte{0, 1, 0, 0, 0, 1, 0, 16}, 0x40, 0x1E, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0)), sound(1, 2))},
+		{"sound that starts past its end", form("AIFF", chunk("COMM", common(1, 16, 1, "")), chunk("SSND", []byte{0, 0, 0, 9, 0, 0, 0, 0}, []byte{1, 2}))},
+		{"64-bit samples", form("AIFF", chunk("COMM", common(1, 64, 1, "")), sound(1, 2, 3, 4, 5, 6, 7, 8))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,3 +177,9 @@ func TestWAV_ReadFailure(t *testing.T) {
 type failingReaderAt struct{ err error }
 
 func (r failingReaderAt) ReadAt([]byte, int64) (int, error) { return 0, r.err }
+
+type shrinkingReaderAt struct{ content []byte }
+
+func (r *shrinkingReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	return bytes.NewReader(r.content).ReadAt(p, off)
+}

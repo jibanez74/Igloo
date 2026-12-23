@@ -393,39 +393,48 @@ func TestTrackListsCarryTheStoredMimeType(t *testing.T) {
 	}
 }
 
-func TestStreamTrackAsWAV(t *testing.T) {
+// One 16-bit channel at 44.1 kHz, two samples.
+const (
+	testAIFF = "FORM\x00\x00\x00\x32AIFFCOMM\x00\x00\x00\x12\x00\x01\x00\x00\x00\x02\x00\x10\x40\x0e\xac\x44\x00\x00\x00\x00\x00\x00" +
+		"SSND\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04"
+	testAIFFAsWAV = "RIFF\x28\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00" +
+		"data\x04\x00\x00\x00\x02\x01\x04\x03"
+)
+
+// TestMediaResponsesConformToOpenAPI covers the delivery of the WAV form.
+func TestStreamTrackFormat(t *testing.T) {
 	app := setupTestApp(t)
 	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
 	handler := authenticatedRouter(t, app, listener.ID)
-	fetch := func(content string, query string, headers map[string]string) *httptest.ResponseRecorder {
-		t.Helper()
-		track := seedStreamTestTrack(t, app, sql.NullInt64{}, []byte(content))
-		r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream%s", track.ID, query), nil)
-		for name, value := range headers {
-			r.Header.Set(name, value)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+	aiffID := seedStreamTestTrack(t, app, sql.NullInt64{}, []byte(testAIFF)).ID
+	flacID := seedStreamTestTrack(t, app, sql.NullInt64{}, []byte("fLaC")).ID
+
+	etags := map[string]bool{}
+	for _, tt := range []struct {
+		name   string
+		id     int64
+		query  string
+		status int
+		body   string
+	}{
+		{"as stored", aiffID, "", http.StatusOK, testAIFF},
+		{"as WAV", aiffID, "?format=wav", http.StatusOK, testAIFFAsWAV},
+		{"another format as WAV", flacID, "?format=wav", http.StatusUnsupportedMediaType, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream%s", tt.id, tt.query), nil)
+			w := serveOpenAPIExchange(t, handler, "streamTrack", r, tt.status)
+			if tt.status == http.StatusOK {
+				must.Eq(t, "body", w.Body.String(), tt.body)
+				etags[w.Header().Get("ETag")] = true
+			}
+		})
 	}
-	// One 16-bit channel at 44.1 kHz, two samples.
-	aiff := "FORM\x00\x00\x00\x32AIFFCOMM\x00\x00\x00\x12\x00\x01\x00\x00\x00\x02\x00\x10\x40\x0e\xac\x44\x00\x00\x00\x00\x00\x00" +
-		"SSND\x00\x00\x00\x0c\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04"
+	must.Eq(t, "a validator for each form", len(etags), 2)
 
-	whole := fetch(aiff, "?format=wav", nil)
-	must.Status(t, whole, http.StatusOK)
-	must.Eq(t, "content type", whole.Header().Get("Content-Type"), "audio/wav")
-	must.Eq(t, "content length", whole.Header().Get("Content-Length"), "48")
-	must.Eq(t, "samples", whole.Body.String()[44:], "\x02\x01\x04\x03")
-
-	part := fetch(aiff, "?format=wav", map[string]string{"Range": "bytes=45-46"})
-	must.Status(t, part, http.StatusPartialContent)
-	must.Eq(t, "content range", part.Header().Get("Content-Range"), "bytes 45-46/48")
-	must.Eq(t, "part", part.Body.String(), "\x01\x04")
-
-	must.Eq(t, "stored file", fetch(aiff, "", nil).Body.String(), aiff)
-	must.Status(t, fetch("fLaC", "?format=wav", nil), http.StatusUnsupportedMediaType)
-	must.Status(t, fetch(aiff, "?format=mp3", nil), http.StatusBadRequest)
+	unknown := httptest.NewRecorder()
+	handler.ServeHTTP(unknown, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/music/tracks/%d/stream?format=mp3", aiffID), nil))
+	must.Status(t, unknown, http.StatusBadRequest)
 }
 
 // The file delivery itself is covered for tracks by

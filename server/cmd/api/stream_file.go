@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"igloo/cmd/internal/aiff"
@@ -158,7 +159,7 @@ func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name st
 	}
 
 	w.Header().Set("Content-Type", "audio/wav")
-	w.Header().Set("ETag", strongFileETag(stat))
+	w.Header().Set("ETag", strings.TrimSuffix(strongFileETag(stat), "\"")+"-wav\"")
 
 	http.ServeContent(w, r, name, stat.ModTime(), wav)
 	return nil

@@ -10,17 +10,22 @@ import (
 	"slices"
 )
 
-// ErrUnsupported means the file is not AIFF, or holds compressed audio.
-var ErrUnsupported = errors.New("aiff: no uncompressed AIFF audio")
+// ErrUnsupported means the file is not AIFF, or its audio cannot be a WAV
+// file's: it is compressed, or has more than two channels, whose order the two
+// formats do not share.
+var ErrUnsupported = errors.New("aiff: no uncompressed mono or stereo AIFF audio")
 
 const (
-	wavHeaderSize  = 44
 	wavFormatPCM   = 1
 	wavFormatFloat = 3
+	// Leaves the RIFF size room for the header and a pad byte.
+	maxDataSize   = math.MaxUint32 - 128
+	maxSampleRate = 768_000
 )
 
 type format struct {
 	channels     int
+	frames       int64
 	sampleRate   uint32
 	sampleBytes  int
 	float        bool
@@ -46,7 +51,12 @@ func WAV(file io.ReaderAt, size int64) (*io.SectionReader, error) {
 
 	frameBytes := int64(audio.channels * audio.sampleBytes)
 	dataSize -= dataSize % frameBytes
-	if dataSize > math.MaxUint32-wavHeaderSize {
+	// Block padding can follow the last frame. A recorder that was cut off left
+	// the count at 0.
+	if audio.frames > 0 {
+		dataSize = min(dataSize, audio.frames*frameBytes)
+	}
+	if dataSize <= 0 || dataSize > maxDataSize {
 		return nil, ErrUnsupported
 	}
 
@@ -63,44 +73,60 @@ func WAV(file io.ReaderAt, size int64) (*io.SectionReader, error) {
 	} else if !audio.littleEndian {
 		reader.convert = slices.Reverse[[]byte]
 	}
-	return io.NewSectionReader(reader, 0, wavHeaderSize+dataSize), nil
+	return io.NewSectionReader(reader, 0, reader.size()), nil
+}
+
+// A chunk with an odd number of bytes is followed by a pad byte.
+func (r *wavReader) size() int64 {
+	return int64(len(r.header)) + r.dataSize + r.dataSize%2
 }
 
 func (r *wavReader) ReadAt(p []byte, off int64) (int, error) {
 	n := 0
-	if off < wavHeaderSize {
+	headerSize := int64(len(r.header))
+	if off < headerSize {
 		n = copy(p, r.header[off:])
-		off += int64(n)
 	}
 
-	pos := off - wavHeaderSize
+	pos := off + int64(n) - headerSize
 	wanted := min(int64(len(p)-n), r.dataSize-pos)
-	if wanted <= 0 {
-		if n < len(p) {
-			return n, io.EOF
+	if wanted > 0 {
+		err := r.readSamples(p[n:n+int(wanted)], pos)
+		if err != nil {
+			return n, err
 		}
-		return n, nil
+		n += int(wanted)
 	}
 
-	// Whole samples, however the range cuts them.
+	if n < len(p) && off+int64(n) < r.size() {
+		p[n] = 0
+		n++
+	}
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Reads whole samples, however p cuts them.
+func (r *wavReader) readSamples(p []byte, pos int64) error {
 	width := int64(r.sampleBytes)
 	skip := pos % width
-	samples := make([]byte, (skip+wanted+width-1)/width*width)
-	_, err := r.file.ReadAt(samples, r.dataOffset+pos-skip)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return n, err
+	samples := make([]byte, (skip+int64(len(p))+width-1)/width*width)
+	read, err := r.file.ReadAt(samples, r.dataOffset+pos-skip)
+	if read < len(samples) {
+		if errors.Is(err, io.EOF) {
+			return io.ErrUnexpectedEOF
+		}
+		return err
 	}
 	if r.convert != nil {
 		for sample := range slices.Chunk(samples, r.sampleBytes) {
 			r.convert(sample)
 		}
 	}
-
-	n += copy(p[n:], samples[skip:skip+wanted])
-	if n < len(p) {
-		return n, io.EOF
-	}
-	return n, nil
+	copy(p, samples[skip:])
+	return nil
 }
 
 func parse(file io.ReaderAt, size int64) (format, int64, int64, error) {
@@ -161,6 +187,7 @@ func parseCommon(common []byte, compressible bool) (format, error) {
 
 	audio := format{
 		channels:    int(binary.BigEndian.Uint16(common)),
+		frames:      int64(binary.BigEndian.Uint32(common[2:])),
 		sampleBytes: (int(binary.BigEndian.Uint16(common[6:])) + 7) / 8,
 		sampleRate:  extendedToUint32(common[8:18]),
 	}
@@ -179,7 +206,9 @@ func parseCommon(common []byte, compressible bool) (format, error) {
 		}
 	}
 
-	playable := audio.channels > 0 && audio.sampleRate > 0 && audio.sampleBytes >= 1 && audio.sampleBytes <= 4 &&
+	playable := (audio.channels == 1 || audio.channels == 2) &&
+		audio.sampleRate > 0 && audio.sampleRate <= maxSampleRate &&
+		audio.sampleBytes >= 1 && audio.sampleBytes <= 4 &&
 		(!audio.float || audio.sampleBytes == 4)
 	if !playable {
 		return format{}, ErrUnsupported
@@ -201,21 +230,26 @@ func wavHeader(audio format, dataSize uint32) []byte {
 	if audio.float {
 		formatTag = wavFormatFloat
 	}
-	frameBytes := audio.channels * audio.sampleBytes
+	frameBytes := uint32(audio.channels * audio.sampleBytes)
 
-	header := make([]byte, 0, wavHeaderSize)
-	header = append(header, "RIFF"...)
-	header = binary.LittleEndian.AppendUint32(header, wavHeaderSize-8+dataSize)
-	header = append(header, "WAVEfmt "...)
-	header = binary.LittleEndian.AppendUint32(header, 16)
-	header = binary.LittleEndian.AppendUint16(header, formatTag)
-	header = binary.LittleEndian.AppendUint16(header, uint16(audio.channels))
-	header = binary.LittleEndian.AppendUint32(header, audio.sampleRate)
-	header = binary.LittleEndian.AppendUint32(header, audio.sampleRate*uint32(frameBytes))
-	header = binary.LittleEndian.AppendUint16(header, uint16(frameBytes))
-	header = binary.LittleEndian.AppendUint16(header, uint16(audio.sampleBytes*8))
-	header = append(header, "data"...)
-	return binary.LittleEndian.AppendUint32(header, dataSize)
+	description := binary.LittleEndian.AppendUint16(nil, formatTag)
+	description = binary.LittleEndian.AppendUint16(description, uint16(audio.channels))
+	description = binary.LittleEndian.AppendUint32(description, audio.sampleRate)
+	description = binary.LittleEndian.AppendUint32(description, audio.sampleRate*frameBytes)
+	description = binary.LittleEndian.AppendUint16(description, uint16(frameBytes))
+	description = binary.LittleEndian.AppendUint16(description, uint16(audio.sampleBytes*8))
+	var frameCount []byte
+	if audio.float {
+		// Anything but PCM has an extension, empty here, and a frame count.
+		description = append(description, 0, 0)
+		frameCount = binary.LittleEndian.AppendUint32([]byte("fact\x04\x00\x00\x00"), dataSize/frameBytes)
+	}
+
+	chunks := binary.LittleEndian.AppendUint32([]byte("WAVEfmt "), uint32(len(description)))
+	chunks = slices.Concat(chunks, description, frameCount, []byte("data"))
+	chunks = binary.LittleEndian.AppendUint32(chunks, dataSize)
+	header := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(chunks))+dataSize+dataSize%2)
+	return append(header, chunks...)
 }
 
 func unsupportedAtEOF(err error) error {
