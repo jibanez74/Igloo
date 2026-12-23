@@ -2190,6 +2190,15 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(playerRef.current?.seekTargetSec()).toBe(1050);
   });
 
+  it("no longer counts a seek as under way once it completes", async () => {
+    const { video, playerRef } = await renderSessionPlayer();
+
+    seekTo(video, 60);
+    settleAt(video, 60);
+
+    expect(playerRef.current?.seekTargetSec()).toBeNull();
+  });
+
   it("drops an unsettled far seek once the page seeks inside the session", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
 

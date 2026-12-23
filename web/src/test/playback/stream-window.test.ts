@@ -144,8 +144,24 @@ describe("stream window session recovery", () => {
       controller.seekOutsideSession(4_000);
     }
     controller.sessionLost(4_000);
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
 
     expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
+  });
+
+  it("lets the last attempt's window play when the old one reports late", () => {
+    const { controller, decisions, move } = openWindow();
+
+    controller.sessionLost(42);
+    for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      controller.seekOutsideSession(4_000);
+    }
+    controller.sessionLost(42);
+    move({ windowKey: "movie:1:720p:0:session:4000" });
+    vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+
+    expect(decisions.at(-1)).toMatchObject({ kind: "rebase" });
   });
 
   it("spaces the next retry from a rebase that replaced a lost session", () => {

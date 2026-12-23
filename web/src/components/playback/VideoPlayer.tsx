@@ -987,6 +987,10 @@ export default function VideoPlayer({
               if (!video.seeking) run.staleSeekSec = undefined;
               return;
             }
+            if (!video.seeking) {
+              clearTimeoutRef(seekRunTimerRef);
+              seekRunRef.current = null;
+            }
             onTimeUpdate?.(titleTime(video.currentTime), true);
           }}
           onTimeUpdate={(e) => {
