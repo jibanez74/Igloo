@@ -1566,18 +1566,39 @@ describe("movie play route HEVC copy", () => {
     await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(5));
   });
 
+  /** Keeps navigations waiting, as a slow session check does. Returns the release. */
+  function holdNavigations(router: Awaited<ReturnType<typeof openCopy>>["router"]) {
+    const navigate = router.navigate.bind(router);
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(router, "navigate").mockImplementation((options) =>
+      released.then(() => navigate(options)),
+    );
+    return release;
+  }
+
+  // The reload opens the next source without waiting for the URL.
+  it("recovers a second loss while the first recovery's URL is still changing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock, router, video } = await openCopy();
+    const open = holdNavigations(router);
+
+    fireMediaError(video, 2); // MEDIA_ERR_NETWORK
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(2));
+    fireMediaError(video, 2);
+    await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+
+    await waitFor(() => expect(manifestUrls(fetchMock)).toHaveLength(3));
+    open();
+  });
+
   // The old window reports until the next one's URL has rendered, which can
   // wait on a session check.
   it("leaves a far seek alone when the old window's session is lost meanwhile", async () => {
     const { fetchMock, router, video } = await openCopy();
     stubVideo(video, "seeking", () => true);
     video.currentTime = 1070;
-    const navigate = router.navigate.bind(router);
-    let open = () => {};
-    vi.spyOn(router, "navigate").mockImplementation((options) => {
-      const opened = new Promise<void>((resolve) => (open = resolve));
-      return opened.then(() => navigate(options));
-    });
+    const open = holdNavigations(router);
     seekToStart(video);
     await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
 

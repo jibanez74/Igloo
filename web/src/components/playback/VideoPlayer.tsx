@@ -367,7 +367,7 @@ export default function VideoPlayer({
     // WebKit reads the time as written until it clamps it, just before the
     // event, to the end of a stream still growing.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    return currentTime === Math.min(run.staleSeekSec, seekableEnd);
+    return [run.staleSeekSec, Math.min(run.staleSeekSec, seekableEnd)].includes(currentTime);
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {

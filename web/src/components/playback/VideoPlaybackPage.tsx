@@ -152,6 +152,7 @@ function VideoPlaybackSession({
   // Position navigations still to render. Until then the old source plays
   // on, and its reports must not replace the position just chosen.
   const positionNavigationsRef = useRef(0);
+  const leavingStreamUrlRef = useRef<string | null>(null);
   const retryPendingRef = useRef(false);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
@@ -346,6 +347,7 @@ function VideoPlaybackSession({
     }
 
     positionNavigationsRef.current += 1;
+    leavingStreamUrlRef.current = streamUrl;
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -394,7 +396,9 @@ function VideoPlaybackSession({
     }));
   };
 
-  const changingWindow = () => positionNavigationsRef.current > 0;
+  // A reload can open the next source before its navigation settles.
+  const changingWindow = () =>
+    positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
   // A seek the old window is left with is older than the change.
   const pendingSeekSec = () =>
     changingWindow() ? null : (playerRef.current?.seekTargetSec() ?? null);
