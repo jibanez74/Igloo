@@ -147,6 +147,8 @@ export function createStreamWindowController() {
     recoveryAttempts += 1;
     lastRecoveryAt = Date.now();
     lastRecoveryWasRebase = rebase;
+    // The recovery asks for the stream again itself.
+    cancelCapacityRetry();
   };
 
   const renewBudget = () => {
@@ -275,8 +277,6 @@ export function createStreamWindowController() {
       return;
     }
     countRecovery(false);
-    // The reload asks for a transcode again itself.
-    cancelCapacityRetry();
     recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });

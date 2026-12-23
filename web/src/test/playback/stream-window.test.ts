@@ -490,6 +490,23 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
+  it.each([
+    ["the same window", true],
+    ["another window", false],
+  ])("drops a waiting retry when a seek to %s takes the recovery over", (_name, keeps) => {
+    const { controller, decisions } = openWindow({ ...hlsViewer, keepsWindow: () => keeps });
+    controller.sessionLost(42);
+    controller.enterWindow(HLS_WINDOW);
+    controller.sessionLost(42);
+    controller.capacityBusy(5);
+    decisions.length = 0;
+
+    controller.seekOutsideSession(600);
+    vi.advanceTimersByTime(5000);
+
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 600, sessionLost: true }]);
+  });
+
   it("drops a waiting retry when the session's recovery reloads", () => {
     const { controller, decisions } = openWindow();
     controller.capacityBusy(5);
