@@ -379,25 +379,9 @@ func (app *Application) InitSession() {
 	app.Logger.Info("session manager initialized successfully", "cookie_secure", sessionManager.Cookie.Secure)
 }
 
-// Streams that began before Settings moved the transcode directory still write to
-// the old one, and a crash leaves them there. The configured directory is where
-// the first move leads away from.
-func (app *Application) cleanupHLSTempDirsAtStartup() {
-	stored, configured := app.CurrentSettings().TranscodeDir, app.Config.TranscodeDir
-	cleanupStaleHLSTempDirs(app.Logger, stored)
-	if configured != stored {
-		// Another server may use it now, so nothing goes there without a working lock.
-		sweepHLSTempDirs(app.Logger, configured, false)
-	}
-}
-
 // Startup only, before this server streams. The directories of another server's
 // live streams are locked and stay.
 func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string) {
-	sweepHLSTempDirs(logger, transcodeDir, true)
-}
-
-func sweepHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string, withoutLocks bool) {
 	if strings.TrimSpace(transcodeDir) == "" {
 		return
 	}
@@ -431,16 +415,6 @@ func sweepHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string, wit
 		if err != nil {
 			logger.Warn("kept HLS temp dir that could not be locked", "path", dir, "error", err)
 			continue
-		}
-		if !withoutLocks {
-			// NFS on macOS grants every directory lock, so one counts only when it
-			// keeps a second one out.
-			second, err := lockHLSSessionDir(dir)
-			_ = second.Close()
-			if !errors.Is(err, syscall.EWOULDBLOCK) {
-				_ = lock.Close()
-				continue
-			}
 		}
 		// Without locks every directory goes: kept ones would fill the disk, a
 		// crash at a time.
