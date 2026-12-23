@@ -468,6 +468,14 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			want:       false,
 		},
 		{
+			name:          "allows a configured vite dev origin that names the default port",
+			requestURL:    "http://localhost:8080/api/watch-rooms/2/ws",
+			host:          "localhost:8080",
+			origin:        "https://igloo.test",
+			viteDevServer: "https://igloo.test:443",
+			want:          true,
+		},
+		{
 			name:       "allows an IPv6 local dev origin when the server is on port 80",
 			requestURL: "http://[::1]/api/watch-rooms/2/ws",
 			host:       "[::1]",
@@ -508,6 +516,37 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			t.Setenv("VITE_DEV_SERVER", tt.viteDevServer)
 
 			got := isAllowedWatchRoomOrigin(req, nil)
+			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
+		})
+	}
+}
+
+// A router can forward public port 8443 to a proxy on 443, which then names its
+// own port in Host and the public one in X-Forwarded-Host.
+func TestIsAllowedWatchRoomOrigin_ForwardedPortDiffersFromHost(t *testing.T) {
+	tests := []struct {
+		name    string
+		trusted string
+		origin  string
+		want    bool
+	}{
+		{"the forwarded port", "127.0.0.1", "https://igloo.example:8443", true},
+		{"another app on the default port", "127.0.0.1", "https://igloo.example", false},
+		{"an origin equal to Host as written", "127.0.0.1", "https://igloo.example:443", true},
+		{"a non-web origin equal to Host", "127.0.0.1", "file://igloo.example:443", false},
+		{"a proxy not listed leaves only Host", "10.0.0.1", "https://igloo.example", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prefixes, err := parseTrustedProxies(tt.trusted)
+			must.NoErr(t, err)
+			req := httptest.NewRequest(http.MethodGet, "/api/watch-rooms/2/ws", nil)
+			req.RemoteAddr = "127.0.0.1:40000"
+			req.Host = "igloo.example:443"
+			req.Header.Set("Origin", tt.origin)
+			req.Header.Set("X-Forwarded-Host", "igloo.example:8443")
+
+			got := isAllowedWatchRoomOrigin(req, prefixes)
 			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
 		})
 	}
