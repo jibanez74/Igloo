@@ -7108,7 +7108,7 @@ export interface components {
         RangeHeader: string;
         /** @description HTTP date for cache revalidation when If-None-Match is absent. Returns bodyless 304 if the file has not changed; invalid dates are ignored. */
         IfModifiedSinceHeader: string;
-        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+        /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
         TrackFormatQuery: "wav";
         /** @description UUID that scopes one personal HLS playback session. */
         PlaybackSessionQuery: string;
@@ -10820,7 +10820,7 @@ export interface operations {
     streamTrack: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {
@@ -10859,7 +10859,7 @@ export interface operations {
     streamTrackHead: {
         parameters: {
             query?: {
-                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
+                /** @description Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32. */
                 format?: components["parameters"]["TrackFormatQuery"];
             };
             header?: {

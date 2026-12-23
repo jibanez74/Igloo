@@ -7367,7 +7367,7 @@
         "name": "format",
         "in": "query",
         "required": false,
-        "description": "Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32.",
+        "description": "Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32.",
         "schema": {
           "type": "string",
           "enum": [

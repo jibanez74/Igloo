@@ -200,6 +200,10 @@ func TestWAV_LargestFile(t *testing.T) {
 			binary.BigEndian.PutUint32(start[len(start)-12:], uint32(largest-len(start)+8))
 			wav, err := WAV(&countingZeros{start: start}, largest)
 			must.NoErr(t, err, "WAV")
+			samples := int64(largest-len(start)) / int64(tt.bits/8) * int64(tt.bits/8)
+			if wav.Size() < samples || wav.Size() > samples+64 {
+				t.Fatalf("size = %d, want a header and %d bytes of samples", wav.Size(), samples)
+			}
 
 			header := make([]byte, 8)
 			_, err = wav.ReadAt(header, 0)
