@@ -1378,8 +1378,8 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup after the lost events")
 	// The session reads an event only once the dispatch before it is over: the
-	// first send ends the one under way, the third one that ran after the clock
-	// moved, with any pending change long due.
+	// first send waits out the dispatch under way, the third the one that ran at
+	// the moved clock, with any pending change long due.
 	dispatchLater := func() {
 		ignored := rawEvent{wd: -1, op: opAttrib}
 		lossy.send(t, ignored)
