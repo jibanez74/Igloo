@@ -900,12 +900,15 @@ describe("music playlist route", () => {
       Object.assign(server, removal, { failTracks: true });
       await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
       expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+      const shuffle = screen.getByRole("button", { name: /^Shuffle all/ });
+      shuffle.focus();
 
       Object.assign(server, { ids: [1, 3], updatedAt: "2026-12-23 10:00:00.900", failTracks: false });
       await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
 
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder"]));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(shuffle).toHaveFocus();
     });
 
     it("does not read the rows again for a new name", async () => {
