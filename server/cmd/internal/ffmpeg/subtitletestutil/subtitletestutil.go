@@ -53,13 +53,14 @@ func WriteSubRip(path string, cues []Cue) error {
 	return os.WriteFile(path, []byte(out.String()), 0o644)
 }
 
-// The cues hold markup, text escaped as WebVTT requires, and a hard space. A
-// conversion through SubRip takes the <br> for a tag and breaks the line there.
+// The cues hold markup, text escaped as WebVTT requires, a hard space, and a line
+// that is only a tag. A conversion through SubRip takes the <br> for a tag and
+// breaks the line there.
 var webVTTCueTexts = []string{
 	"<i>One</i>",
 	"First &lt;br&gt; second",
 	"I &lt;3 you &gt; everybody",
-	"Three&nbsp;four",
+	"Three&nbsp;four\n<c></c>\nfive",
 }
 
 func WriteWebVTT(path string, cues []Cue) error {
