@@ -1964,10 +1964,10 @@ require the full playback test pass.
   the room…" in the player's overlay pill (`bg-background/80
   backdrop-blur-sm`, `text-foreground`, entering with
   `MOTION_MEDIA_OVERLAY_ENTER_CLASS`, as the movie player says "Waiting for
-  server capacity…"), at the top of the video because the buffering spinner
-  has the centre and captions the bottom. It is not a line in the card's
-  flow: one that came a second into the wait moved the transport row, and a
-  press aimed at Play landed on the seek bar. It shows once the wait has
+  server capacity…"), just above the centre of the video, which is the
+  buffering spinner's; captions have the bottom. It is not a line in the
+  card's flow: one that comes a second into the wait, and goes when the wait
+  is over, moves the transport row under a press. It shows once the wait has
   lasted `WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS` (1 s), so a wait that is over
   at once says nothing, and leaves when the member is there. The pill has no
   live role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it

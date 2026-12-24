@@ -700,44 +700,44 @@ function WatchRoomPlayerPanel({
       )}
     >
       <div
-        className={cn(
-          "relative flex flex-col",
-          playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]",
-        )}
+        className={cn("flex flex-col", playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]")}
       >
-        <VideoPlayer
-          videoRef={videoRef}
-          src={streamUrl}
-          isHlsSource={isHlsRoom}
-          title={room.movie_title}
-          posterUrl={posterUrl}
-          isFullscreen={playerFullscreenMode}
-          onError={onError}
-          onPlay={() => onPlayingChange(true)}
-          onPause={() => onPlayingChange(false)}
-          onEnded={onEnded}
-          onTimeUpdate={onTimeUpdate}
-          onDurationChange={onDurationChange}
-          subtitleTrack={subtitleTrack}
-          onSessionLost={onSessionLost}
-          onCapacityBusy={onCapacityBusy}
-          onManifestLoaded={onManifestLoaded}
-          onStreamLength={onStreamLength}
-        />
-        {/* Over the video, so no control moves under a press. Spoken by the
-           page's announcer, which is in the DOM before it. */}
-        {catchingUp && (
-          <div
-            className={cn(
-              MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-              "pointer-events-none absolute inset-x-0 top-5 z-10 flex justify-center px-4",
-            )}
-          >
-            <p className="rounded-full bg-background/80 px-4 py-1.5 text-sm font-medium text-foreground backdrop-blur-sm">
-              {CATCHING_UP_MESSAGE}
-            </p>
-          </div>
-        )}
+        <div className="relative flex min-h-0 flex-1">
+          <VideoPlayer
+            videoRef={videoRef}
+            src={streamUrl}
+            isHlsSource={isHlsRoom}
+            title={room.movie_title}
+            posterUrl={posterUrl}
+            isFullscreen={playerFullscreenMode}
+            onError={onError}
+            onPlay={() => onPlayingChange(true)}
+            onPause={() => onPlayingChange(false)}
+            onEnded={onEnded}
+            onTimeUpdate={onTimeUpdate}
+            onDurationChange={onDurationChange}
+            subtitleTrack={subtitleTrack}
+            onSessionLost={onSessionLost}
+            onCapacityBusy={onCapacityBusy}
+            onManifestLoaded={onManifestLoaded}
+            onStreamLength={onStreamLength}
+          />
+          {/* Over the video, so no control moves under a press, and above its
+             centre, which is the buffering spinner's. Spoken by the page's
+             announcer, which is in the DOM before it. */}
+          {catchingUp && (
+            <div
+              className={cn(
+                MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+                "pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4",
+              )}
+            >
+              <p className="-translate-y-13 rounded-full bg-background/80 px-4 py-1.5 text-sm font-medium text-foreground backdrop-blur-sm">
+                {CATCHING_UP_MESSAGE}
+              </p>
+            </div>
+          )}
+        </div>
         {waitingForCapacity && (
           <p
             className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5"
