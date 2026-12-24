@@ -615,6 +615,29 @@ describe("watch progress saver", () => {
     expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
   });
 
+  it("leaves only after the completion that came while an earlier save was out", async () => {
+    const pause = deferred<typeof successfulUpdate>();
+    const completion = deferred<typeof successfulUpdate>();
+    updateMediaWatchProgress
+      .mockReturnValueOnce(pause.promise)
+      .mockReturnValueOnce(completion.promise);
+    const { result } = renderSaver({ time: 940 });
+    const left = vi.fn();
+    await startPauseSave(result);
+    void startFlush(result).then(left);
+
+    await act(async () => {
+      void result.current.handleEndedSave();
+      pause.resolve(successfulUpdate);
+      await vi.waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2));
+    });
+    expect(left).not.toHaveBeenCalled();
+
+    completion.resolve(successfulUpdate);
+    await waitFor(() => expect(left).toHaveBeenCalledOnce());
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+  });
+
   it("saves the end again on the way out when its save failed", async () => {
     updateMediaWatchProgress
       .mockResolvedValueOnce(apiFailure("offline"))
