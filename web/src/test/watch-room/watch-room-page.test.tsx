@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { WatchRoomPage as WatchRoomPageContent } from "@/components/watch-room/WatchRoomPage";
 import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
+import { formatTimecode } from "@/lib/format";
 import {
   HLS_CAPACITY_RETRY_MAX_ATTEMPTS,
   HLS_SESSION_LOST_MAX_ATTEMPTS,
@@ -2066,6 +2067,44 @@ describe("WatchRoomPageContent", () => {
         expect(shownSec() - beforeSkip).toBeGreaterThanOrEqual(MOVIE_SEEK_STEP_SEC);
       } finally {
         vi.useRealTimers();
+      }
+    });
+
+    it("keeps the time at which a waiting member paused the room, with no answer yet", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await waitAtStreamEnd(false);
+        act(() => mockVideoController.onDurationChange?.(80));
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+
+        act(() => void pressKey("k"));
+
+        const [{ type, position_sec: pausedAt = 0 }] = sent(socket);
+        expect(type).toBe("pause");
+        expect(pausedAt).toBeGreaterThanOrEqual(183);
+        expect(readout()).toBe(formatTimecode(pausedAt));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // The room is then close enough to the stream's end to count as reached, and
+    // only the data is missing: a Pause would come from the stalled picture.
+    it("offers no Pause once the stream has passed the room and is still loading", async () => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+      try {
+        const socket = await waitAtStreamEnd(false);
+        mockVideoController.readyState = 1;
+        growStream(177.5);
+        expect(await screen.findByRole("button", { name: "Pause playback" })).toBeInTheDocument();
+
+        growStream(220);
+
+        expect(await screen.findByRole("button", { name: "Play playback" })).toBeInTheDocument();
+        act(() => void pressKey("k"));
+        expect(sent(socket)).toEqual([]);
+      } finally {
+        clock.mockRestore();
       }
     });
 

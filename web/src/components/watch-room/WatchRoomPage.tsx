@@ -301,6 +301,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A skip changes `currentTime`, and shows at once.
   }, [catchingUpWith, currentTime]);
 
+  // The element tells its time only once it has moved: until then the readout
+  // would go back to where the wait began.
+  const showPlayhead = useEffectEvent(() => {
+    const video = videoRef.current;
+    if (video) setCurrentTime(viewerSec(video));
+  });
+  useEffect(() => {
+    if (catchingUpWith === "playing") return () => showPlayhead();
+  }, [catchingUpWith]);
+
   const catchingUp = catchingUpWith !== null;
   const [catchUpNoticeDue, setCatchUpNoticeDue] = useState(false);
   useEffect(() => {

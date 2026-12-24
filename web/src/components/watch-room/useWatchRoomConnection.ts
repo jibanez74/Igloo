@@ -218,7 +218,10 @@ export function useWatchRoomConnection({
     return roomSec > video.duration ? roomSec : null;
   };
 
-  /** For the page to show: taken again whenever the room's state is applied or pressed. */
+  /**
+   * For the page to show: taken again whenever the room's state is applied or
+   * pressed, or the stream grows.
+   */
   const noteCatchUp = () => {
     const video = videoRef.current;
     const room = pendingPlaybackRef.current?.room;
@@ -314,6 +317,14 @@ export function useWatchRoomConnection({
       if (pending.room.held) startClock(pending.room);
     }
     noteCatchUp();
+  });
+
+  const handleGrowth = useEffectEvent(() => {
+    if (waitsForStreamRef.current) {
+      void flushPendingPlayback();
+    } else {
+      noteCatchUp();
+    }
   });
 
   const followRoom = useEffectEvent(async (playback: WatchRoomPlaybackStateType) => {
@@ -642,9 +653,7 @@ export function useWatchRoomConnection({
     };
     // Firefox counts a stream's end as playable, so no `canplay` follows there
     // when the stream grows.
-    const handleGrowth = () => {
-      if (waitsForStreamRef.current) void flushPendingPlayback();
-    };
+    const handleDurationChange = () => handleGrowth();
     const handlePlay = () => {
       sourcePlayedRef.current = true;
     };
@@ -661,20 +670,20 @@ export function useWatchRoomConnection({
 
     video.addEventListener("loadedmetadata", handleReady);
     video.addEventListener("canplay", handleReady);
-    video.addEventListener("durationchange", handleGrowth);
+    video.addEventListener("durationchange", handleDurationChange);
     video.addEventListener("emptied", handleEmptied);
     video.addEventListener("play", handlePlay);
     return () => {
       video.removeEventListener("loadedmetadata", handleReady);
       video.removeEventListener("canplay", handleReady);
-      video.removeEventListener("durationchange", handleGrowth);
+      video.removeEventListener("durationchange", handleDurationChange);
       video.removeEventListener("emptied", handleEmptied);
       video.removeEventListener("play", handlePlay);
     };
   }, [streamUrl, videoRef]);
 
   useEffect(() => {
-    if (waitsForStreamRef.current) void flushPendingPlayback();
+    handleGrowth();
   }, [streamLengthSec]);
 
   /**
