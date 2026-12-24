@@ -107,12 +107,12 @@ export function useWatchProgressSaver({
   // The exit refreshes the watch queries once this resolves, so wait for the
   // pending save and retry if it failed.
   const saveIfNewProgress = async () => {
-    const progressSec = currentTimeRef.current;
-    if (!hasNewProgress(progressSec)) {
+    if (!hasNewProgress(currentTimeRef.current)) {
       await pendingSaveRef.current;
-      if (!hasNewProgress(progressSec)) return;
+      // Read again: the title can have ended meanwhile.
+      if (!hasNewProgress(currentTimeRef.current)) return;
     }
-    await queueProgressSave(progressSec, effectiveDurationSec());
+    await queueProgressSave(currentTimeRef.current, effectiveDurationSec());
   };
 
   const saveOnInterval = useEffectEvent(async () => {

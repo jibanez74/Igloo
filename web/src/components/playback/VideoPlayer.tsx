@@ -358,14 +358,10 @@ export default function VideoPlayer({
   const reportsSeeks = onSeekOutsideSession !== undefined;
 
   // The browser stops a seek at the end of a playlist still being written, and a
-  // new session reaches the place sooner. Until the playlist has loaded, only the
-  // start it was asked for is sure to be in it.
+  // new session reaches the place sooner.
   const pastPublishedEnd = (targetSec: number) => {
-    const hls = hlsRef.current;
-    if (!hls) return false;
-    const details = hls.latestLevelDetails;
-    if (!details) return targetSec > startSec;
-    return details.live && targetSec > titleTime(details.edge);
+    const details = hlsRef.current?.latestLevelDetails;
+    return !!details?.live && targetSec > titleTime(details.edge);
   };
 
   const outsideSession = (targetSec: number, fromSec: number) =>
@@ -469,6 +465,11 @@ export default function VideoPlayer({
     if (video) video.currentTime = Math.max(0, sec - sourceOriginRef.current);
   };
 
+  const holdSeek = (targetSec: number) => {
+    startSeekRun({ targetSec, held: true });
+    disownPendingSeek();
+  };
+
   useImperativeHandle(ref, () => ({
     seek: (sec: number) => {
       const video = videoRef.current;
@@ -478,12 +479,12 @@ export default function VideoPlayer({
         (leavingRef.current ||
           pastPublishedEnd(sec) ||
           outsideSession(sec, titleTime(video.currentTime)));
-      // From here on: before metadata an element seek's event waits for the stream.
-      if (reportsSeeks) startSeekRun({ targetSec: sec, held });
       if (held) {
-        disownPendingSeek();
+        holdSeek(sec);
         return false;
       }
+      // From here on: before metadata an element seek's event waits for the stream.
+      if (reportsSeeks) startSeekRun({ targetSec: sec, held });
       moveElement(sec);
       return true;
     },
@@ -570,6 +571,12 @@ export default function VideoPlayer({
     video.currentTime = nextTime;
     disownPendingSeek();
     handleStartApplied(nextTime);
+  });
+
+  // For a seek made before the playlist had loaded.
+  const holdSeekPastPublishedEnd = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    if (run && !run.held && pastPublishedEnd(run.targetSec)) holdSeek(run.targetSec);
   });
 
   const hlsMovedPlayhead = useEffectEvent(disownPendingSeek);
@@ -746,6 +753,7 @@ export default function VideoPlayer({
         });
         hls.on(Hls.Events.LEVEL_UPDATED, (_event, { details }) => {
           reportStreamLength(details.live ? Infinity : details.edge);
+          holdSeekPastPublishedEnd();
         });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           levelsParsed = true;

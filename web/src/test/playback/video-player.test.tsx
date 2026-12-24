@@ -38,7 +38,7 @@ const capabilities = vi.hoisted((): BrowserCapabilities => ({
 type FakeLevelDetails = { live: boolean; endSN: number };
 
 type FakeHlsInstance = {
-  /** The playlist as last loaded; a transcode's by default, complete from the start. */
+  /** The playlist as last loaded. */
   latestLevelDetails: { live: boolean; edge: number } | null;
   listeners: Map<string, FakeHlsListener[]>;
   trigger: (event: string, data: unknown) => void;
@@ -84,7 +84,7 @@ vi.mock("hls.js/light", () => {
     };
 
     listeners = new Map<string, FakeHlsListener[]>();
-    latestLevelDetails: FakeHlsInstance["latestLevelDetails"] = { live: false, edge: 0 };
+    latestLevelDetails: FakeHlsInstance["latestLevelDetails"] = null;
     triggered: Array<{ event: string; data: unknown }> = [];
     levels: Array<{ details?: FakeLevelDetails }> = [];
     destroyed = false;
@@ -2391,16 +2391,24 @@ describe("VideoPlayer HLS seek reporting", () => {
       expect(onSeekOutsideSession).not.toHaveBeenCalled();
     });
 
-    it("is sure only of the start it was asked for until it has loaded", async () => {
-      const { video, seek, onSeekOutsideSession } = await renderGrowing(null);
+    it.each([
+      ["past the end of a growing playlist", { live: true, edge: 15 }, [1010]],
+      ["inside a growing playlist", { live: true, edge: 30 }, []],
+      ["inside a complete playlist", { live: false, edge: 5000 }, []],
+    ])("judges a seek made before it loaded: %s", async (_name, details, reported) => {
+      const { seek, onSeekOutsideSession } = await renderGrowing(null);
 
-      seek(1000);
-      expect(video.currentTime).toBe(10);
       seek(1010);
       await settleSeeks();
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+      fakeHlsInstances[0].latestLevelDetails = details;
+      loadManifest(fakeHlsInstances[0]);
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details });
+      });
+      await settleSeeks();
 
-      expect(video.currentTime).toBe(10);
-      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1010);
+      expect(onSeekOutsideSession.mock.calls.flat()).toEqual(reported);
     });
   });
 });

@@ -854,7 +854,8 @@ function VideoPlaybackSession({
       onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
       onElementSeek={() => {
         // In the window that ended, its next report tells a seek from Play's own.
-        if (endedStreamUrlRef.current !== streamUrl) retractUpNext();
+        const endedUrl = endedStreamUrlRef.current;
+        if (endedUrl !== null && endedUrl !== streamUrl) retractUpNext();
       }}
     />
   );

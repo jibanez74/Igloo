@@ -591,6 +591,26 @@ describe("watch progress saver", () => {
     expect(updateMediaWatchProgress.mock.calls.at(-1)?.[1]).toBe(50);
   });
 
+  it("keeps the completion when the pause at the end waited for a save", async () => {
+    let answer!: (result: typeof successfulUpdate) => void;
+    updateMediaWatchProgress
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue(successfulUpdate);
+    const { result } = renderSaver({ time: 940 });
+
+    await act(async () => {
+      const saves = [
+        result.current.handlePauseSave(),
+        result.current.handlePauseSave(),
+        result.current.handleEndedSave(),
+      ];
+      answer(successfulUpdate);
+      await Promise.all(saves);
+    });
+
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+  });
+
   it("saves the end again on the way out when its save failed", async () => {
     updateMediaWatchProgress
       .mockResolvedValueOnce(apiFailure("offline"))
