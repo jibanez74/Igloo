@@ -2,8 +2,10 @@ package ffmpeg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +19,9 @@ const (
 	// Nothing waits for the second try, so it can outlast a cold disk or a GPU
 	// driver that is still loading.
 	ffmpegRecheckTimeout = time.Minute
+	// How long an ended check waits for its output pipe, which a child of a
+	// wrapper script can hold open. Shutdown waits for the second try.
+	ffmpegProbeWaitDelay = 2 * time.Second
 )
 
 // Stable on purpose: an unreadable banner must not churn the remux-safety
@@ -349,7 +354,13 @@ func runEncodeProbe(probe probeFunc, hwDevice, source, filter, encoder string, e
 
 func runFFmpegProbeContext(ctx context.Context, bin string, args ...string) (string, error) {
 	cmd := mediabin.Command(ctx, bin, args...)
+	cmd.WaitDelay = ffmpegProbeWaitDelay
 	output, err := cmd.CombinedOutput()
+	// Only a run that exited with 0 by itself ends with this error.
+	passed := errors.Is(err, exec.ErrWaitDelay)
+	if passed {
+		return string(output), nil
+	}
 	if ctx.Err() != nil {
 		return string(output), ctx.Err()
 	}

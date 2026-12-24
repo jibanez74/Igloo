@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -744,6 +746,75 @@ exec `+fakebin.Quote(ready)+` "$@"
 			if len(runs) != 8 || len(unique) != 8 {
 				t.Fatalf("answered checks ran again: %q", runs)
 			}
+		})
+	}
+}
+
+// IGLOO_FFMPEG_PATH may name a wrapper script whose child outlives it with the
+// output pipe open. That held up shutdown during a second try, and startup after
+// a check that had passed.
+func TestProbesDoNotWaitForAChildThatHoldsThePipe(t *testing.T) {
+	const list = " V..... h264_nvenc NVIDIA"
+	for _, tt := range []struct {
+		name, wrapperEnd string
+		run              func(ctx context.Context, script string) error
+	}{
+		{name: "canceled second try", wrapperEnd: "wait", run: func(ctx context.Context, script string) error {
+			checks := newCapabilityChecks(script, fakeFFmpegVersionBanner)
+			checks.unanswered = true
+			f := &ffmpeg{bin: script, checks: checks}
+			rechecked := f.RecheckCapabilities(ctx)
+			if rechecked || f.Capabilities().Probed {
+				return errors.New("a canceled second try was adopted")
+			}
+			return nil
+		}},
+		{name: "check that passed", wrapperEnd: "exit 0", run: func(ctx context.Context, script string) error {
+			output, err := runFFmpegProbeContext(ctx, script, "-encoders")
+			if err != nil || strings.TrimRight(output, "\n") != list {
+				return fmt.Errorf("output = %q, error = %v; want the list", output, err)
+			}
+			return nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pids := filepath.Join(t.TempDir(), "pids")
+			script := fakebin.Write(t, "wrapped ffmpeg", `
+echo '`+list+`'
+sleep 60 &
+echo "$$ $!" > `+fakebin.Quote(pids+".tmp")+`
+mv `+fakebin.Quote(pids+".tmp")+" "+fakebin.Quote(pids)+`
+`+tt.wrapperEnd+`
+`)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- tt.run(ctx, script) }()
+
+			deadline := time.Now().Add(testProcessTimeout)
+			raw, err := os.ReadFile(pids)
+			for err != nil && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+				raw, err = os.ReadFile(pids)
+			}
+			must.NoErr(t, err, "read pids")
+			var wrapper, child int
+			_, err = fmt.Sscan(string(raw), &wrapper, &child)
+			must.NoErr(t, err, "parse pids")
+			defer func() { _ = syscall.Kill(child, syscall.SIGKILL) }()
+
+			// The passed check is canceled too, while it waits for the pipe.
+			for tt.wrapperEnd != "wait" && syscall.Kill(wrapper, 0) == nil && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			cancel()
+			select {
+			case err = <-done:
+				must.NoErr(t, err, tt.name)
+			case <-time.After(ffmpegProbeWaitDelay + testProcessTimeout):
+				t.Fatal("still waiting for the child's pipe")
+			}
+			must.NoErr(t, syscall.Kill(child, 0), "the child still holds the pipe")
 		})
 	}
 }
