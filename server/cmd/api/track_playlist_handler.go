@@ -354,7 +354,7 @@ func (app *Application) RemoveTrackFromPlaylist(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	err := app.removeFromPlaylist(r.Context(), playlistId, func(qtx *database.Queries) error {
+	err := app.removeFromPlaylist(r.Context(), playlistId, func(qtx *database.Queries) (int64, error) {
 		return qtx.RemoveTrackFromPlaylist(r.Context(), database.RemoveTrackFromPlaylistParams{
 			PlaylistID: playlistId,
 			TrackID:    trackId,

@@ -580,8 +580,8 @@ type Querier interface {
 	ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error
 	ReleaseMusicianSpotifyLock(ctx context.Context, id int64) error
 	RemoveCollaborator(ctx context.Context, arg RemoveCollaboratorParams) error
-	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) error
-	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error
+	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) (int64, error)
+	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) (int64, error)
 	RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoomMemberParams) (int64, error)
 	RenameDevice(ctx context.Context, arg RenameDeviceParams) (int64, error)
 	// Re-reads an album whose Spotify match fewer than half its tracks still pair:

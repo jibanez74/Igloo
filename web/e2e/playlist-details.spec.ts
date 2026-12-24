@@ -224,6 +224,42 @@ test("a row deep in an editable playlist keeps the reader's place", async ({ pag
   expect(Math.abs(scrolledNow - scrolledTo)).toBeLessThan(80);
 });
 
+// The swap to the draggable list replaces every row, and a removed control
+// drops focus to the body.
+test("a focused row control keeps focus when the list becomes sortable", async ({ page }) => {
+  await mockPlaylistApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  const lastPage = await gateRoute(
+    page,
+    new RegExp(`${TRACKS_PATH}\\?.*\\boffset=${2 * PLAYLIST_TRACKS_PAGE_SIZE}(&|$)`),
+  );
+
+  await openPlaylist(page);
+  await expect(page.getByRole("button", { name: "Play Track 1", exact: true })).toBeVisible();
+  // One screen at a time: each page has to land before the next is asked for.
+  await expect
+    .poll(
+      async () => {
+        await page.evaluate(() => window.scrollBy(0, 600));
+        return lastPage.requested();
+      },
+      { intervals: [100] },
+    )
+    .toBe(true);
+
+  const label = (await rowInTheMiddle(page)).replace("Play ", "More actions for ");
+  const control = page.getByRole("button", { name: label, exact: true });
+  await control.focus();
+  const scrolledTo = await page.evaluate(() => window.scrollY);
+  expect(scrolledTo).toBeGreaterThan(1000);
+
+  lastPage.release();
+  await expect(page.getByRole("button", { name: "Drag to reorder" })).toHaveCount(TOTAL_TRACKS);
+
+  await expect(control).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
+});
+
 // The track moved to the front falls between two pages: only a list read again
 // from the start has it.
 test("a reorder made elsewhere while the pages load keeps every track and the reader's place", async ({

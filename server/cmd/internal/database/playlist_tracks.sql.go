@@ -215,7 +215,7 @@ func (q *Queries) GetPlaylistTracksInfinite(ctx context.Context, arg GetPlaylist
 	return items, nil
 }
 
-const removeTrackFromPlaylist = `-- name: RemoveTrackFromPlaylist :exec
+const removeTrackFromPlaylist = `-- name: RemoveTrackFromPlaylist :execrows
 DELETE FROM playlist_tracks
 WHERE playlist_id = ?
   AND track_id = ?
@@ -226,9 +226,12 @@ type RemoveTrackFromPlaylistParams struct {
 	TrackID    int64 `json:"track_id"`
 }
 
-func (q *Queries) RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error {
-	_, err := q.exec(ctx, q.removeTrackFromPlaylistStmt, removeTrackFromPlaylist, arg.PlaylistID, arg.TrackID)
-	return err
+func (q *Queries) RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) (int64, error) {
+	result, err := q.exec(ctx, q.removeTrackFromPlaylistStmt, removeTrackFromPlaylist, arg.PlaylistID, arg.TrackID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const shiftPlaylistTrackPositions = `-- name: ShiftPlaylistTrackPositions :exec

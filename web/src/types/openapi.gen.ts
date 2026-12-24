@@ -1386,7 +1386,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a movie from a movie playlist
-         * @description Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at changes either way.
+         * @description Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at then stays as it was.
          */
         delete: operations["removeMovieFromMoviePlaylist"];
         options?: never;
@@ -2709,7 +2709,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a track from a music playlist
-         * @description Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at changes either way. The remaining positions are not renumbered.
+         * @description Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at then stays as it was. The remaining positions are not renumbered.
          */
         delete: operations["removeTrackFromPlaylist"];
         options?: never;
