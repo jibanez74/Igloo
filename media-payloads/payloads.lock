@@ -9,5 +9,5 @@
 # release also holds each platform's BUILDINFO and the corresponding source.
 ffmpeg_linux_amd64   ce0fff9adaedf3ca7b9ce6a7af59c5324a74377a6ea9400faf1586ba748af4a3  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffmpeg_linux_amd64
 ffprobe_linux_amd64  92c23db450a1071650196e79ab97e1114cb0fe9c9d18aec8a14d171ef124901e  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffprobe_linux_amd64
-ffmpeg_darwin_arm64  0000000000000000000000000000000000000000000000000000000000000000  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffmpeg_darwin_arm64
-ffprobe_darwin_arm64 0000000000000000000000000000000000000000000000000000000000000000  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffprobe_darwin_arm64
+ffmpeg_darwin_arm64  cea276a354bc95f39bfd7fa4911ad5466708694650ad42ed0fc3ecc557582c1c  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffmpeg_darwin_arm64
+ffprobe_darwin_arm64 3782e75d8d763e7cd35c8d67e59969dc43c72a9f4349aef8beeb4c4613c2e0c1  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffprobe_darwin_arm64
