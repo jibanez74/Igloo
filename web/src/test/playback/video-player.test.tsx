@@ -2087,6 +2087,7 @@ describe("VideoPlayer HLS seek reporting", () => {
     fireEvent(video, new Event("seeking"));
     await settleSeeks();
 
+    expect(video.currentTime).toBe(10);
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
