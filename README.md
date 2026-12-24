@@ -33,7 +33,7 @@ The web app includes light and dark themes. The Go server serves it in a product
 
 ### Prerequisites
 
-On a supported host, install Git, Make, [Go 1.27.3](server/go.mod), a C compiler for CGO/SQLite, `sqlc`, Bun, and curl. Put the command-line tools on your `PATH`. The development and backend test targets also need `ffmpeg` and `ffprobe` on your `PATH`. Run `make media-bin` to download the builds that release binaries embed, then put `server/dist/media-bin` first on your `PATH`. Production builds have [additional media payload requirements](#build-a-production-binary).
+On a supported host, install Git, Make, [Go 1.27.3](server/go.mod), a C compiler for CGO/SQLite, Bun, and curl. Put the command-line tools on your `PATH`. The development and backend test targets also need `ffmpeg` and `ffprobe` on your `PATH`. Run `make media-bin` to download the builds that release binaries embed, then put `server/dist/media-bin` first on your `PATH`. Production builds have [additional media payload requirements](#build-a-production-binary).
 
 ### Set up the checkout
 
@@ -131,8 +131,8 @@ Bug reports, pull requests, and accessibility feedback are welcome.
 Useful commands from the repository root:
 
 - `make dev` runs the development API. `make dev-profile` also enables admin-only profiling endpoints.
-- `make generate` regenerates SQLite access code with sqlc after schema or query changes.
-- `make check` runs API contract checks, backend lint and tests, frontend lint and tests, and a frontend build.
+- `make generate` regenerates SQLite access code after schema or query changes, with the sqlc version pinned in the [Makefile](Makefile); nothing needs installing, but the first run compiles it. `make check-generate` checks that the committed code is current. `make build` uses that code as it is.
+- `make check` runs generated-code and API contract checks, backend lint and tests, frontend lint and tests, and a frontend build.
 - `make test-server`, `make test-web`, `make lint-web`, and `make build-web` run narrower checks.
 - `make test-openapi` and `make check-openapi` check route coverage and generated frontend API types. Use `make generate-openapi` after changing the API schema.
 - `make clean` stops the background app and removes build artifacts; it preserves `.env`, the database, and runtime media data.
