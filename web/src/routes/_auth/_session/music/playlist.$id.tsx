@@ -22,6 +22,7 @@ import MusicDetailSkeleton from "@/components/music/MusicDetailSkeleton";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import InfiniteListFooter from "@/components/shared/InfiniteListFooter";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
+import RefreshErrorAlert from "@/components/shared/RefreshErrorAlert";
 
 // Lazy: @dnd-kit is heavy.
 const DraggableTrackList = lazy(() => import("@/components/music/DraggableTrackList"));
@@ -52,7 +53,7 @@ import {
 } from "@/lib/constants";
 import { playlistArtUrls } from "@/lib/playlist-art";
 import { invalidatePlaylistContents } from "@/lib/playlist-kinds";
-import { cn } from "@/lib/utils";
+import { cn, handFocusOn } from "@/lib/utils";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { parseRouteId } from "@/lib/route-id";
 import { listenHead, routeHead } from "@/lib/route-head";
@@ -495,15 +496,14 @@ function PlaylistContent({
             onRetry={() => void refetchTracks()}
           />
         )}
-        {/* Until a refresh ends the error can still be a failed page's. */}
-        {tracksRefreshFailed && tracksFetchStatus === "idle" && (
-          <div ref={keepFocusOffBody} className="mb-4">
-            <LoadErrorAlert
-              message={apiErrorMessage(tracksError, "Couldn’t refresh this playlist’s tracks.")}
-              onRetry={() => void refetchTracks()}
-            />
-          </div>
-        )}
+        <RefreshErrorAlert
+          ref={keepFocusOffBody}
+          isRefetchError={tracksRefreshFailed}
+          fetchStatus={tracksFetchStatus}
+          error={tracksError}
+          fallback="Couldn’t refresh this playlist’s tracks."
+          onRetry={() => void refetchTracks()}
+        />
         {tracksData !== undefined && allTracks.length === 0 && (
           <div
             ref={keepRowFocus}
@@ -567,10 +567,7 @@ const DRAGGABLE_TRACK_LIMIT = 200;
 const focusTracksHeading = () =>
   document.getElementById("tracks-heading")?.focus({ preventScroll: true });
 
-// A ref: its cleanup runs while the element is still in the page.
-const keepFocusOffBody = (element: HTMLElement | null) => () => {
-  if (element?.contains(document.activeElement)) focusTracksHeading();
-};
+const keepFocusOffBody = handFocusOn(focusTracksHeading);
 
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
