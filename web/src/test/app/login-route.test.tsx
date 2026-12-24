@@ -3,9 +3,10 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { MOVIES_IN_THEATERS_KEY, MOVIES_PER_PAGE } from "@/lib/constants";
+import { onSignInElsewhere } from "@/lib/session";
 import { Route as LoginRoute } from "@/routes/login";
-import { authUserData } from "../helpers/fixtures";
-import { apiFailure, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import { authUser, authUserData } from "../helpers/fixtures";
+import { apiFailure, deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { scanStatuses } from "../helpers/scan-status";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
@@ -64,6 +65,7 @@ function mockLoginFetch({
       return jsonResponse({
         error: false,
         message: "Hello Admin, welcome to your media library!",
+        data: { user: currentUser },
       });
     },
     "/api/movies/stats": { total_movies: 0 },
@@ -319,6 +321,36 @@ describe("login route redirects", () => {
       "Welcome back!",
       "Hello Admin, welcome to your media library!",
     );
+  });
+
+  it("tells the browser's other tabs who signed in, before its own check answers", async () => {
+    let refused = true;
+    const ownCheck = deferredResponse();
+    const { fetchMock, router } = await renderLoginRouteTree("/login");
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestURL(input);
+      if (url === "/api/auth/login" && refused) {
+        return jsonResponse(apiFailure("invalid credentials"), 401);
+      }
+      return url === "/api/auth/user" ? ownCheck.promise : answer(input, init);
+    });
+    const heard = vi.fn();
+    onTestFinished(onSignInElsewhere(heard));
+    await screen.findByRole("button", { name: "Sign in" });
+
+    await signIn();
+    await waitFor(() => expect(toastMocks.showError).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(heard).not.toHaveBeenCalled();
+
+    refused = false;
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith(adminUser().id));
+
+    expect(router.state.location.pathname).toBe("/login");
+    ownCheck.resolve(jsonResponse(authUser(adminUser())));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
   it("reenables login controls after an API error response", async () => {

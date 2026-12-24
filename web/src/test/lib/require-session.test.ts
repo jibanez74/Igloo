@@ -4,6 +4,9 @@ import { takeFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { createQueryClient } from "@/lib/query-client";
 import { requireSession } from "@/lib/require-session";
+import { beginEndingSession, forgetEndedSession } from "@/lib/session";
+import { jsonResponse } from "../helpers/api";
+import { authUser } from "../helpers/fixtures";
 
 /** The guard's failure when its check gets no answer. */
 async function failedCheck(duringCheck: () => void) {
@@ -46,5 +49,20 @@ describe("the guard's mark on a check that failed without a connection", () => {
     const failure = await failedCheck(() => {});
 
     expect(takeFailedOffline(failure)).toBe(false);
+  });
+});
+
+it("sends to the login page when the session begins to end during the check, whatever its answer", async () => {
+  onTestFinished(forgetEndedSession);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      beginEndingSession();
+      return jsonResponse(authUser());
+    }),
+  );
+
+  await expect(requireSession(createQueryClient(), "/movies")).rejects.toMatchObject({
+    options: { to: "/login", search: { redirect: "/movies" } },
   });
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { getApiData } from "./e2e-api";
 import { intEnv } from "./e2e-env";
@@ -81,6 +82,40 @@ export async function openHeldPlayer(
   const mediaRequests = await holdMediaRequests(page, media, options);
   await page.goto(playUrl);
   return mediaRequests;
+}
+
+const clip = readFileSync(new URL("./fixtures/black-60s.mp4", import.meta.url));
+
+/**
+ * Answers the media's direct stream with a 60-second, 64x36 black H.264 MP4
+ * (no audio, every frame a keyframe) in byte ranges, so the element plays and
+ * seeks for real.
+ */
+export async function serveClip(page: Page, media: E2EMedia) {
+  // HLS stays held; the stream route below, added later, wins over the
+  // held one. Without a 206 the browser cannot seek the file at all.
+  await holdMediaRequests(page, media);
+  await page.route(`**${mediaApiPath(media)}/stream*`, async route => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
+    const start = range ? Number(range[1]) : 0;
+    const end = Math.min(range?.[2] ? Number(range[2]) : clip.length - 1, clip.length - 1);
+    if (start > end) {
+      await route.fulfill({
+        status: 416,
+        headers: { "Content-Range": `bytes */${clip.length}` },
+      });
+      return;
+    }
+    await route.fulfill({
+      status: range ? 206 : 200,
+      contentType: "video/mp4",
+      headers: {
+        "Accept-Ranges": "bytes",
+        ...(range && { "Content-Range": `bytes ${start}-${end}/${clip.length}` }),
+      },
+      body: clip.subarray(start, end + 1),
+    });
+  });
 }
 
 /**

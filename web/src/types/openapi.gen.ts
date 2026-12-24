@@ -5773,7 +5773,7 @@ export interface components {
         /** @description Successful JSON response with an optional message. When the request used the session cookie, the response sets or expires it. */
         SessionCookieMessageSuccess: {
             headers: {
-                /** @description The session cookie: issued under a fresh token on login and after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token. */
+                /** @description The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token. */
                 "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
@@ -5809,6 +5809,17 @@ export interface components {
         /** @description Authenticated user response. */
         AuthUserResponse: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AuthUserEnvelope"];
+            };
+        };
+        /** @description The user who logged in, as GET /api/auth/user returns them, with a message. */
+        SessionCookieAuthUserResponse: {
+            headers: {
+                /** @description The session cookie, issued under a fresh token. */
+                "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -7431,7 +7442,7 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LoginRequest"];
         responses: {
-            200: components["responses"]["SessionCookieMessageSuccess"];
+            200: components["responses"]["SessionCookieAuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

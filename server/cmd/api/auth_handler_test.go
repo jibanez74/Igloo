@@ -86,6 +86,56 @@ func TestGetCurrentAuthUser_HTTPReturnsUnauthorizedForStaleSession(t *testing.T)
 	}
 }
 
+// The web client tells its other tabs who signed in from this answer.
+func TestAuthenticateUser_AnswersWithTheUser(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	user := createTestUser(t, app, "Web User", "web@example.com", true)
+	_, err := app.Queries.UpdateUserPin(context.Background(), database.UpdateUserPinParams{
+		Pin: sql.NullString{String: "1234", Valid: true},
+		ID:  user.ID,
+	})
+	must.NoErr(t, err, "set pin")
+
+	login := func(password string, wantStatus int) (*httptest.ResponseRecorder, json.RawMessage) {
+		body := fmt.Sprintf(`{"email":"web@example.com","password":%q}`, password)
+		req := newOpenAPIJSONRequest(http.MethodPost, "/api/auth/login", body)
+		w := serveOpenAPIExchange(t, app.Router, "authenticateUser", req, wantStatus)
+		return w, decodeData(t, w)
+	}
+
+	_, refused := login("wrong-password", http.StatusUnauthorized)
+	if refused != nil {
+		t.Fatalf("refused login carries data: %s", refused)
+	}
+
+	w, data := login(testUserPassword, http.StatusOK)
+	if got := decodeAuthUserResponse(t, w).Data.User.ID; got != user.ID {
+		t.Fatalf("login user id = %d, want %d", got, user.ID)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
+	req.AddCookie(renewedSessionCookie(t, app, w))
+	current := httptest.NewRecorder()
+	app.Router.ServeHTTP(current, req)
+	must.Status(t, current, http.StatusOK)
+	if want := decodeData(t, current); string(data) != string(want) {
+		t.Fatalf("login data = %s, want what /api/auth/user answers: %s", data, want)
+	}
+}
+
+func decodeData(t *testing.T, w *httptest.ResponseRecorder) json.RawMessage {
+	t.Helper()
+
+	var resp struct {
+		Data json.RawMessage `json:"data"`
+	}
+	err := json.Unmarshal(w.Body.Bytes(), &resp)
+	must.NoErr(t, err, "decode response")
+	return resp.Data
+}
+
 func TestLogout_DeviceTokenRevokesDevice(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.InitRouter()

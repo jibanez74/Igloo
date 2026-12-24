@@ -1908,8 +1908,17 @@ is unknown or empty.
     signs the reader out through `useEndSession`: playback stops, an info
     toast says "You've been signed out.", and the login page returns to the
     page they were on. A click that takes the place of the way there still
-    ends on the login page, whatever the server answers by then (a user
-    again, an error, nothing): only the login page forgets the ended session.
+    ends on the login page at once, without another check: only the login page
+    forgets the ended session.
+  - Another tab signs in as someone else (the tabs share the cookie) → the
+    page starts over at Home as the new user, with nothing of the first one's:
+    lists, music and queue, video, admin controls, the page's address. The
+    shell gives way to `AppLoadingScreen` at once and the document is loaded
+    again (`startsOverFor`, `lib/session.ts`). A sign-in tells the other tabs
+    who it was (`BroadcastChannel`); a tab that missed it finds out at its next
+    session check. A sign-in as the same user changes nothing, and the music
+    plays on. Left out: a video's position since its last periodic save is
+    lost, because a save by now would go to the new user.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.
   - **The UI owns the words for failures it can name.** `apiRequest` stamps the
     HTTP `status` on every failure envelope it returns, and a surface maps the

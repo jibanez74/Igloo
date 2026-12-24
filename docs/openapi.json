@@ -153,7 +153,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/SessionCookieMessageSuccess"
+            "$ref": "#/components/responses/SessionCookieAuthUserResponse"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -8138,7 +8138,7 @@
         "description": "Successful JSON response with an optional message. When the request used the session cookie, the response sets or expires it.",
         "headers": {
           "Set-Cookie": {
-            "description": "The session cookie: issued under a fresh token on login and after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token.",
+            "description": "The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token.",
             "schema": {
               "type": "string"
             }
@@ -8208,6 +8208,24 @@
       },
       "AuthUserResponse": {
         "description": "Authenticated user response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthUserEnvelope"
+            }
+          }
+        }
+      },
+      "SessionCookieAuthUserResponse": {
+        "description": "The user who logged in, as GET /api/auth/user returns them, with a message.",
+        "headers": {
+          "Set-Cookie": {
+            "description": "The session cookie, issued under a fresh token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
