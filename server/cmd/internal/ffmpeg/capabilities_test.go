@@ -17,6 +17,7 @@ import (
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/mediabin"
 	"igloo/cmd/internal/must"
 )
 
@@ -770,7 +771,7 @@ func TestProbesDoNotWaitForAChildThatHoldsThePipe(t *testing.T) {
 			return nil
 		}},
 		{name: "check that passed", wrapperEnd: "exit 0", run: func(ctx context.Context, script string) error {
-			output, err := runFFmpegProbeContext(ctx, script, "-encoders")
+			output, err := mediabin.RunCheck(ctx, script, "-encoders")
 			if err != nil || strings.TrimRight(output, "\n") != list {
 				return fmt.Errorf("output = %q, error = %v; want the list", output, err)
 			}
@@ -811,7 +812,7 @@ mv `+fakebin.Quote(pids+".tmp")+" "+fakebin.Quote(pids)+`
 			select {
 			case err = <-done:
 				must.NoErr(t, err, tt.name)
-			case <-time.After(ffmpegProbeWaitDelay + testProcessTimeout):
+			case <-time.After(mediabin.CheckWaitDelay + testProcessTimeout):
 				t.Fatal("still waiting for the child's pipe")
 			}
 			must.NoErr(t, syscall.Kill(child, 0), "the child still holds the pipe")
@@ -859,7 +860,7 @@ func TestRunFFmpegProbeContextTimesOut(t *testing.T) {
 	defer cancel()
 	started := time.Now()
 
-	_, err := runFFmpegProbeContext(ctx, script, "-version")
+	_, err := mediabin.RunCheck(ctx, script, "-version")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want context deadline", err)
 	}
@@ -871,7 +872,7 @@ func TestRunFFmpegProbeContextTimesOut(t *testing.T) {
 func TestRunFFmpegProbeContextReturnsOutputAndNonzeroError(t *testing.T) {
 	script := fakebin.Write(t, "bad ffmpeg", "printf '%s\\n' diagnostic >&2\nexit 4\n")
 
-	output, err := runFFmpegProbeContext(context.Background(), script, "-version")
+	output, err := mediabin.RunCheck(context.Background(), script, "-version")
 	if err == nil {
 		t.Fatal("expected nonzero probe error")
 	}

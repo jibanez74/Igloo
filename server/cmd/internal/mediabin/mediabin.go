@@ -9,12 +9,16 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+
+	"igloo/cmd/internal/helpers"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -25,16 +29,16 @@ func ResolveExternal(binaryName, envVar string) (string, error) {
 	if path := strings.TrimSpace(os.Getenv(envVar)); path != "" {
 		// HLS runs FFmpeg in its output directory, where a path relative to the
 		// server's working directory would not resolve. A bare name still goes
-		// through PATH, and the join keeps ".." as written, as the HLS source
-		// path does.
-		if strings.ContainsRune(path, filepath.Separator) && !filepath.IsAbs(path) {
-			workDir, err := os.Getwd()
-			if err != nil {
-				return "", fmt.Errorf("resolve %s: %w", envVar, err)
-			}
-			path = workDir + string(filepath.Separator) + path
+		// through PATH.
+		isBareName := !strings.ContainsRune(path, filepath.Separator)
+		if isBareName {
+			return path, nil
 		}
-		return path, nil
+		absolute, err := helpers.AbsoluteAsWritten(path)
+		if err != nil {
+			return "", fmt.Errorf("resolve %s: %w", envVar, err)
+		}
+		return absolute, nil
 	}
 
 	path, err := exec.LookPath(binaryName)
@@ -97,6 +101,7 @@ func extractToCache(binaryName string, compressed []byte) (string, error) {
 		if want != "" {
 			got, err := fileSHA256(binPath)
 			if err == nil && got == want {
+				pruneStaleCacheEntries(filepath.Dir(dir), binaryName, filepath.Base(dir))
 				return binPath, nil
 			}
 		}
@@ -200,8 +205,32 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// A running server holds this shared lock on the entry it runs FFmpeg from, so
+// that a second build starting beside it leaves the entry in place. The kernel
+// drops it when the server ends, however that happens. Without it, on a
+// filesystem that has no locks, the second build removes the entry.
+func lockCacheEntry(dir string) *os.File {
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil
+	}
+	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH)
+	return lock
+}
+
+func cacheEntryInUse(dir string) bool {
+	entry, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer entry.Close()
+	err = syscall.Flock(int(entry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	return errors.Is(err, syscall.EWOULDBLOCK)
+}
+
 // Removes older releases' extractions so upgrades do not accumulate 100MB+
-// payloads.
+// payloads. Runs at every start: the old server may have run through the
+// upgrade's first one.
 func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 	entries, err := os.ReadDir(binRoot)
 	if err != nil {
@@ -212,7 +241,11 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 		if !entry.IsDir() || name == keep || !strings.HasPrefix(name, binaryName+"-") {
 			continue
 		}
-		os.RemoveAll(filepath.Join(binRoot, name))
+		staleDir := filepath.Join(binRoot, name)
+		inUse := cacheEntryInUse(staleDir)
+		if !inUse {
+			os.RemoveAll(staleDir)
+		}
 	}
 }
 

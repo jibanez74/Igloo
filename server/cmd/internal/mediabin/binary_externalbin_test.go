@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/must"
@@ -160,5 +161,28 @@ func TestBinaryStartCleansFailedExtraction(t *testing.T) {
 	_, statErr := os.Stat(extracted)
 	if !os.IsNotExist(statErr) {
 		t.Fatalf("failed extraction was not removed: %v", statErr)
+	}
+}
+
+// The server does not start without this answer, which a cold disk can hold back.
+func TestVersionCheckOutlastsASlowStart(t *testing.T) {
+	t.Parallel()
+	slow := fakebin.Write(t, "fakebin", "sleep 6\necho 'fakebin version slow'\n")
+
+	output, err := runVersion(slow)
+	must.NoErr(t, err, "a binary that answered after six seconds")
+	must.Eq(t, "output", output, "fakebin version slow\n")
+}
+
+func TestVersionCheckDoesNotWaitForAChildThatHoldsThePipe(t *testing.T) {
+	t.Parallel()
+	wrapper := fakebin.Write(t, "fakebin", "echo 'fakebin version wrapped'\nsleep 30 &\n")
+
+	started := time.Now()
+	output, err := runVersion(wrapper)
+	must.NoErr(t, err, "a check that passed")
+	must.Eq(t, "output", output, "fakebin version wrapped\n")
+	if time.Since(started) > CheckWaitDelay+10*time.Second {
+		t.Fatalf("the check took %v: it waited for the child", time.Since(started))
 	}
 }

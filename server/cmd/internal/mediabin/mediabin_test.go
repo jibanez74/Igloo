@@ -199,6 +199,35 @@ func TestExtractEmbeddedZstdPrunesOldVersions(t *testing.T) {
 	must.NoErr(t, err, "new version missing after prune")
 }
 
+// A second build deleted the FFmpeg of the server beside it, and nothing played
+// there until its next restart.
+func TestExtractEmbeddedZstdKeepsTheEntryOfARunningServer(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	newPayload := zstdCompress(t, []byte("version-two"))
+
+	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
+	must.NoErr(t, err, "extract of old version failed")
+	oldServers := []*os.File{lockCacheEntry(filepath.Dir(oldPath)), lockCacheEntry(filepath.Dir(oldPath))}
+
+	for _, oldServer := range oldServers {
+		_, _, err = extractEmbeddedZstd("fakebin", newPayload)
+		must.NoErr(t, err, "start of the new version")
+		_, err = os.Stat(oldPath)
+		must.NoErr(t, err, "the running server's binary was pruned")
+		must.NoErr(t, oldServer.Close(), "the old server ends")
+	}
+
+	// An upgrade that overlapped with the old server leaves nothing for good.
+	newPath, _, err := extractEmbeddedZstd("fakebin", newPayload)
+	must.NoErr(t, err, "next start of the new version")
+	_, err = os.Stat(filepath.Dir(oldPath))
+	if !os.IsNotExist(err) {
+		t.Fatalf("expected the old version to go once no server used it, stat err: %v", err)
+	}
+	_, err = os.Stat(newPath)
+	must.NoErr(t, err, "new version missing after prune")
+}
+
 // ffmpeg and ffprobe share one cache root, so pruning one binary's old
 // releases must leave the other binary's entries alone.
 func TestExtractEmbeddedZstdPruneKeepsOtherBinaries(t *testing.T) {
