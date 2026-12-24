@@ -392,13 +392,14 @@ describe("login route redirects", () => {
 
   // The guard's 401 and that of a request both end a session.
   it.each([
-    ["a navigation", "the same user", 1, "/settings/account"],
-    ["a navigation", "another user", 2, "/"],
-    ["a request", "the same user", 1, "/settings/account"],
-    ["a request", "another user", 2, "/"],
+    ["a navigation", "the same user", 1, 1, "/settings/account"],
+    ["a navigation", "another user", 2, 2, "/"],
+    ["a request", "the same user", 1, 1, "/settings/account"],
+    ["a request", "another user", 2, 2, "/"],
+    ["a request", "the same user, but another tab as someone else since,", 1, 2, "/"],
   ])(
-    "after %s found the session ended, signing in as %s (%i) opens %s",
-    async (foundBy, _who, userId, opened) => {
+    "after %s found the session ended, signing in as %s (%i, then %i) opens %s",
+    async (foundBy, _who, loginId, userId, opened) => {
       const { fetchMock, queryClient, router } = await renderLoginRouteTree(
         "/settings/account",
         authUserData({ id: 1, name: "Ada" }),
@@ -408,13 +409,14 @@ describe("login route redirects", () => {
       let signedIn = false;
       fetchMock.mockImplementation((input, init) => {
         const url = requestURL(input);
-        const next = authUserData({ id: userId });
         if (url === "/api/auth/login") {
           signedIn = true;
-          return jsonResponse({ error: false, data: { user: next } });
+          return jsonResponse(authUser(authUserData({ id: loginId })));
         }
         if (!signedIn) return jsonResponse(apiFailure("not authorized"), 401);
-        return url === "/api/auth/user" ? jsonResponse(authUser(next)) : answer(input, init);
+        return url === "/api/auth/user"
+          ? jsonResponse(authUser(authUserData({ id: userId })))
+          : answer(input, init);
       });
       if (foundBy === "a request") {
         await act(async () => void (await apiRequest("/api/notifications")));

@@ -124,7 +124,7 @@ function LoginPage() {
 
       showSuccess("Welcome back!", res.message || "Login successful");
 
-      const to = mayReturn(historyState, res.data.user.id) ? redirectTo : "/";
+      const to = mayReturn(historyState, authRes.data.user.id) ? redirectTo : "/";
       await navigate({ to, replace: true });
     } catch (err) {
       console.debug("login post-auth flow failed", err);
