@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -6,6 +7,7 @@ import {
   MOVIES_PER_PAGE,
   MOVIES_STATS_KEY,
 } from "@/lib/constants";
+import { moviesLibraryQueryOpts, moviesStatsQueryOpts } from "@/lib/query-opts";
 import type { MoviePlaylistSummaryType } from "@/types/movies";
 import {
   apiFailure,
@@ -19,6 +21,8 @@ import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transit
 import { restoreMatchMedia, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { describeLibraryRouteMotion } from "../helpers/library-route";
+import { goOffline } from "../helpers/offline";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 
 const toastMocks = vi.hoisted(() => ({
@@ -543,5 +547,25 @@ describe("movies route focus restoration", () => {
     });
 
     expect(requestMovieItem).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not call the search unavailable while its status waits for the connection", async () => {
+    const user = userEvent.setup();
+    mockMoviesFetch();
+    const queryClient = createTestQueryClient();
+    await queryClient.query(moviesStatsQueryOpts());
+    await queryClient.query(moviesLibraryQueryOpts(1));
+    goOffline();
+    await renderRoute("/movies/", { queryClient });
+
+    await user.click(screen.getByRole("button", { name: "More options" }));
+    expect(
+      await screen.findByRole("menuitem", {
+        name: "Request Movie unavailable. TMDB search status is still loading.",
+      }),
+    ).toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("menuitem", { name: "Request Movie" })).toBeInTheDocument();
   });
 });
