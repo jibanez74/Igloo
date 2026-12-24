@@ -19,6 +19,7 @@ import {
   streamModeLabel,
 } from "@/lib/playback";
 import { unwrapStringOrUndefined } from "@/lib/nullable";
+import { isStartingOver } from "@/lib/session";
 import type {
   PlaybackMediaRef,
   PlaybackStatus,
@@ -199,6 +200,15 @@ export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
   return isHlsPlayback ? Math.max(0, startSec - HLS_RESUME_REWIND_BUFFER_SEC) : 0;
 }
 
+/** Whether a stream opened for `targetSec` would start where this one does. */
+export function opensAtSameStart(
+  isHlsPlayback: boolean,
+  targetSec: number,
+  sessionStartSec: number,
+) {
+  return hlsStartTimeSec(isHlsPlayback, Math.floor(targetSec)) === Math.floor(sessionStartSec);
+}
+
 export function displayedMediaDuration(
   durationSec: number,
   { isHlsPlayback, mediaDurationSec }: PlaybackTimingOptions,
@@ -323,6 +333,8 @@ export async function persistWatchProgress(
   if (!shouldPersistWatchProgress(clampedProgress, durationSec)) return true;
 
   if (options?.keepalive) {
+    // Nothing is sent, as in apiRequest, and false would ask for a retry.
+    if (isStartingOver()) return true;
     try {
       const response = await fetch(`${mediaApiBasePath(media)}/watch-progress`, {
         method: "PUT",

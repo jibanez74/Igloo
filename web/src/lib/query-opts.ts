@@ -161,7 +161,7 @@ import {
   STALE_TECH,
   STALE_THEATERS,
 } from "@/lib/query-client";
-import { isSessionEnding } from "@/lib/session";
+import { isSessionEnding, startsOverFor } from "@/lib/session";
 
 /** A GET that caches its envelope, fresh for `staleMs` (a failure for 10 s). */
 function apiQuery<T extends Record<string, unknown>>(
@@ -194,6 +194,9 @@ export function authUserQueryOpts() {
       const known =
         !isSessionEnding() && authUserFrom(client.getQueryData<AuthUserResponse>(queryKey));
       if (res.error && res.status !== 401 && known) throw new ApiFailureError(res);
+      // Kept out of the cache, where the first user's page would show the new
+      // one. No answer for whoever waits: it all belongs to the first user.
+      if (startsOverFor(authUserFrom(res)?.id)) return new Promise(() => {});
       return res;
     },
     staleTime: freshFor(STALE_1M),
@@ -218,9 +221,7 @@ export async function askSession(queryClient: QueryClient): Promise<AuthUserResp
  * The session check of `requireSession`. Cached for a minute (STALE_1M) so
  * navigations do not wait on the session; past that the server check fails
  * first and shows the load error before an unloadable chunk. A failure is always
- * asked again, and a session that is ending always asks: if the way to /login
- * is superseded, the cached user would keep the shell while the expiry handler
- * ignores 401s.
+ * asked again.
  */
 export async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();
@@ -230,7 +231,7 @@ export async function signedInUser(queryClient: QueryClient) {
     });
   const cached = query?.state.data;
   const fresh = cached?.error === false && !query?.isStaleByTime(STALE_1M);
-  if (fresh && !isSessionEnding()) return cached;
+  if (fresh) return cached;
   return askSession(queryClient);
 }
 
@@ -240,6 +241,7 @@ export function authUserFrom(res: AuthUserResponse | undefined): AuthUser | null
 
 /** The admin user list shows the same row, so it goes stale too. */
 export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
+  if (startsOverFor(user.id)) return;
   queryClient.setQueryData(authUserQueryOpts().queryKey, { error: false, data: { user } });
   void queryClient.invalidateQueries({ queryKey: adminUsersQueryOpts().queryKey });
 }
@@ -570,8 +572,8 @@ export function tracksInfiniteQueryOpts(pageSize = TRACKS_INFINITE_PAGE_SIZE) {
     queryKey: [TRACKS_INFINITE_KEY, pageSize],
     queryFn: async ({ pageParam, signal }) =>
       unwrapApiData(await getTracksPaginated(pageSize, pageParam, signal)),
-    initialPageParam: 0,
-    getNextPageParam: lastPage => lastPage.has_more ? lastPage.offset + lastPage.limit : undefined,
+    initialPageParam: "",
+    getNextPageParam: lastPage => lastPage.next_cursor,
     ...INFINITE_LIST_CACHE,
   });
 }

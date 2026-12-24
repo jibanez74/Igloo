@@ -568,6 +568,90 @@ describe("watch progress saver", () => {
     expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(1000, 2));
   });
 
+  // The stream of a cut file ends well before the stored duration.
+  it.each([
+    ["movie", () => movieMediaRef(7)],
+    ["episode", () => episodeMediaRef(7)],
+  ])("leaves the %s watched when its stream ended early", async (_name, media) => {
+    updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver({ time: 940, media });
+
+    await act(async () => {
+      await result.current.handlePauseSave();
+      await result.current.handleEndedSave();
+      await result.current.flushProgress();
+    });
+    pagehide();
+
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Watched again.
+    currentTimeRef.current = 50;
+    await act(async () => {
+      await result.current.flushProgress();
+    });
+    expect(updateMediaWatchProgress.mock.calls.at(-1)?.[1]).toBe(50);
+  });
+
+  it("keeps the completion when the pause at the end waited for a save", async () => {
+    let answer!: (result: typeof successfulUpdate) => void;
+    updateMediaWatchProgress
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue(successfulUpdate);
+    const { result } = renderSaver({ time: 940 });
+
+    await act(async () => {
+      const saves = [
+        result.current.handlePauseSave(),
+        result.current.handlePauseSave(),
+        result.current.handleEndedSave(),
+      ];
+      answer(successfulUpdate);
+      await Promise.all(saves);
+    });
+
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+  });
+
+  it("leaves only after the completion that came while an earlier save was out", async () => {
+    const pause = deferred<typeof successfulUpdate>();
+    const completion = deferred<typeof successfulUpdate>();
+    updateMediaWatchProgress
+      .mockReturnValueOnce(pause.promise)
+      .mockReturnValueOnce(completion.promise);
+    const { result } = renderSaver({ time: 940 });
+    const left = vi.fn();
+    await startPauseSave(result);
+    void startFlush(result).then(left);
+
+    await act(async () => {
+      void result.current.handleEndedSave();
+      pause.resolve(successfulUpdate);
+      await vi.waitFor(() => expect(updateMediaWatchProgress).toHaveBeenCalledTimes(2));
+    });
+    expect(left).not.toHaveBeenCalled();
+
+    completion.resolve(successfulUpdate);
+    await waitFor(() => expect(left).toHaveBeenCalledOnce());
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+  });
+
+  it("saves the end again on the way out when its save failed", async () => {
+    updateMediaWatchProgress
+      .mockResolvedValueOnce(apiFailure("offline"))
+      .mockResolvedValueOnce(successfulUpdate);
+    const { result } = renderSaver({ time: 940 });
+
+    await act(async () => {
+      await result.current.handleEndedSave();
+      await result.current.flushProgress();
+    });
+
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(1000, 2));
+  });
+
   async function advance(ms: number) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(ms);

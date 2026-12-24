@@ -40,6 +40,8 @@ type MockMusicFetchOptions = {
   tracksFailing?: { current: boolean };
   /** The first page says there is more; the next page fails once with a 503. */
   failFirstNextTracksPage?: boolean;
+  /** The library's size when the first page answers; 3 by default. */
+  firstTracksPageTotal?: number;
   /** The library's size by the time the next page answers; 3 by default. */
   nextTracksPageTotal?: number;
   failFirstPlaylistsRequest?: boolean;
@@ -101,7 +103,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
             per_page: MUSICIANS_PER_PAGE,
             total_pages: 1,
           },
-      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&offset=0`]: () => {
+      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&after=`]: () => {
         if (options.tracksFailing?.current) {
           return jsonResponse(apiFailure("The tracks library is temporarily unavailable."));
         }
@@ -112,13 +114,14 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
         const hasMore = options.failFirstNextTracksPage === true;
         return {
           tracks,
-          total: hasMore ? tracks.length + 1 : tracks.length,
+          total: hasMore ? options.firstTracksPageTotal ?? 3 : tracks.length,
           offset: 0,
           limit: TRACKS_INFINITE_PAGE_SIZE,
           has_more: hasMore,
+          ...(hasMore ? { next_cursor: "after-2" } : {}),
         };
       },
-      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&offset=${TRACKS_INFINITE_PAGE_SIZE}`]:
+      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&after=after-2`]:
         () => {
           nextTracksPageRequestCount += 1;
 
@@ -129,7 +132,7 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
           return {
             tracks: [track(3, "Cascade")],
             total: options.nextTracksPageTotal ?? 3,
-            offset: TRACKS_INFINITE_PAGE_SIZE,
+            offset: 0,
             limit: TRACKS_INFINITE_PAGE_SIZE,
             has_more: false,
           };
@@ -329,8 +332,8 @@ describe("music route tracks tab", () => {
 
   // The list holds only the pages it has loaded. A row used to queue just
   // those, so playback stopped where the list stopped loading; it now names
-  // the library's size and the queue goes on from there, as Play all does.
-  it("starts a row's queue on the loaded tracks and says how long the library is", async () => {
+  // the place they end and the queue goes on from there, as Play all does.
+  it("starts a row's queue on the loaded tracks and says where they end", async () => {
     const user = userEvent.setup();
     await renderMusicRoute("/music/?tab=tracks", {
       failFirstNextTracksPage: true,
@@ -342,45 +345,58 @@ describe("music route tracks tab", () => {
 
     const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
     expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2]);
-    expect(options).toEqual({ startTrackId: 2, libraryTotal: 3 });
+    expect(options).toEqual({ startTrackId: 2, libraryCursor: "after-2" });
   });
 
-  // A scan that adds tracks while the list loads makes the first page's count
-  // too small, and a queue told that count would stop at the loaded rows.
-  it("tells a row's queue the newest page's count of the library", async () => {
+  // The place the first page ended would queue the second page again.
+  it("tells a row's queue where the newest page ends", async () => {
     const user = userEvent.setup();
-    await renderMusicRoute("/music/?tab=tracks", {
-      failFirstNextTracksPage: true,
-      nextTracksPageTotal: 5,
-    });
+    await renderMusicRoute("/music/?tab=tracks", { failFirstNextTracksPage: true });
     await user.click(await screen.findByRole("button", { name: "Try again" }));
 
     await user.click(await screen.findByRole("button", { name: "Play Cascade" }));
 
     const [tracks, options] = audioPlayerActionsMock.playTracks.mock.calls[0];
     expect(tracks.map((queued: { id: number }) => queued.id)).toEqual([1, 2, 3]);
-    expect(options).toEqual({ startTrackId: 3, libraryTotal: 5 });
+    expect(options).toEqual({ startTrackId: 3, libraryCursor: undefined });
   });
+
+  const setSizes = () =>
+    screen
+      .getAllByRole("listitem")
+      .filter(row => row.hasAttribute("aria-setsize"))
+      .map(row => row.getAttribute("aria-setsize"));
 
   // The library shrank while the list loaded: the rows already listed stay,
   // and the newest count alone would put a row past the end of its own set.
-  it("never counts fewer tracks than the rows it lists", async () => {
+  // It grew above the last page: the new tracks are not in the list, and the
+  // newest count would promise rows after its end.
+  it.each([
+    ["shrank", 2],
+    ["grew", 5],
+  ])("counts the rows at the end of the list when the library %s", async (_how, total) => {
     const user = userEvent.setup();
     await renderMusicRoute("/music/?tab=tracks", {
       failFirstNextTracksPage: true,
-      nextTracksPageTotal: 2,
+      nextTracksPageTotal: total,
     });
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     await screen.findByRole("button", { name: "Play Cascade" });
 
-    const rows = screen
-      .getAllByRole("listitem")
-      .filter(row => row.hasAttribute("aria-setsize"));
-    expect(rows.map(row => row.getAttribute("aria-setsize"))).toEqual([
-      "3",
-      "3",
-      "3",
-    ]);
+    expect(setSizes()).toEqual(["3", "3", "3"]);
+  });
+
+  it.each([
+    ["the library's count", 9, "9"],
+    ["never fewer than the rows it lists", 1, "2"],
+  ])("counts %s while more pages follow", async (_what, total, size) => {
+    await renderMusicRoute("/music/?tab=tracks", {
+      failFirstNextTracksPage: true,
+      firstTracksPageTotal: total,
+    });
+    await screen.findByRole("button", { name: "Try again" });
+
+    expect(setSizes()).toEqual([size, size]);
   });
 
   it("labels the virtualized track list and track action menus", async () => {

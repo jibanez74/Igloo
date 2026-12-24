@@ -9,7 +9,7 @@
 let endedSessions = 0;
 
 // So a 401 landing meanwhile does not end the session a second time.
-let endingSession = false;
+let endingSession: "sign-out" | "start-over" | null = null;
 
 export type SessionStamp = { session: number };
 
@@ -18,32 +18,74 @@ export function sessionStamp(): SessionStamp {
 }
 
 export function sessionEndedSince(stamp: SessionStamp | undefined) {
-  return endingSession || stamp?.session !== endedSessions;
+  return isSessionEnding() || stamp?.session !== endedSessions;
 }
 
 export function beginEndingSession() {
-  endingSession = true;
+  endingSession = "sign-out";
 }
 
 export function isSessionEnding() {
-  return endingSession;
+  return endingSession !== null;
+}
+
+export function isStartingOver() {
+  return endingSession === "start-over";
 }
 
 export function forgetEndedSession() {
   endedSessions += 1;
-  endingSession = false;
+  endingSession = null;
 }
 
-let shellMounted = false;
+type Shell = { userId: number | undefined; drop: () => void };
 
-/** An effect of the shell, which holds the music player. */
-export function trackShellMounted() {
-  shellMounted = true;
+let shell: Shell | null = null;
+
+/**
+ * An effect of the shell, which holds the music player: whose it is, and how
+ * to unmount it.
+ */
+export function trackShellMounted(mounted: Shell) {
+  shell = mounted;
   return () => {
-    shellMounted = false;
+    shell = null;
   };
 }
 
 export function isShellMounted() {
-  return shellMounted;
+  return shell !== null;
+}
+
+/**
+ * True when the browser now belongs to another user than the shell does:
+ * another tab signed in. The cache, the player and its queue, and the address
+ * with its position are the first user's, so all of it goes with the document,
+ * and the shell without waiting for that.
+ */
+export function startsOverFor(userId: number | undefined) {
+  if (userId === undefined || shell?.userId === undefined || shell.userId === userId) return false;
+  if (isStartingOver()) return true;
+
+  endingSession = "start-over";
+  shell.drop();
+  // Back can bring this document out of the browser's page cache.
+  window.addEventListener("pageshow", () => window.location.reload());
+  window.location.replace("/");
+  return true;
+}
+
+const SIGN_IN_CHANNEL = "igloo-sign-in";
+
+/** The other tabs share the cookie, so they belong to the new user too. */
+export function announceSignIn(userId: number) {
+  const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
+  channel.postMessage(userId);
+  channel.close();
+}
+
+export function onSignInElsewhere(listener: (userId: number) => void) {
+  const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
+  channel.onmessage = (event: MessageEvent<number>) => listener(event.data);
+  return () => channel.close();
 }

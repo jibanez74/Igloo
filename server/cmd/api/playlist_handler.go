@@ -173,12 +173,16 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 }
 
 // One transaction so a failed timestamp never answers 500 for an item that is
-// already gone.
-func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) error) error {
+// already gone. An item that was not there, such as one a collaborator has just
+// removed, is no failure and no change.
+func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) (int64, error)) error {
 	return app.inTx(ctx, func(qtx *database.Queries) error {
-		err := remove(qtx)
+		removed, err := remove(qtx)
 		if err != nil {
 			return err
+		}
+		if removed == 0 {
+			return nil
 		}
 		return qtx.UpdatePlaylistTimestamp(ctx, playlistID)
 	})

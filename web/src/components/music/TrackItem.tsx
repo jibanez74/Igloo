@@ -129,6 +129,7 @@ export default function TrackItem({
   );
   return (
     <div
+      data-track-id={id}
       className={cn(
         "group flex items-center gap-2 p-3 hover:bg-muted/50 sm:gap-4 sm:px-4",
         MOTION_TRACK_ROW_CLASS,

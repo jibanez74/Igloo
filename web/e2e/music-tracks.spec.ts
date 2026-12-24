@@ -70,7 +70,8 @@ const mockPlaylist = playlistSummary({
 });
 
 async function mockMusicApi(page: Page) {
-  const trackOffsets: number[] = [];
+  const trackCursors: string[] = [];
+  let trackIds = Array.from({ length: TOTAL_TRACKS }, (_, index) => index + 1);
   const albumRequests: URL[] = [];
 
   await mockApi(page, {
@@ -107,16 +108,18 @@ async function mockMusicApi(page: Page) {
         const limit = Number(
           url.searchParams.get("limit") ?? String(TRACKS_INFINITE_PAGE_SIZE),
         );
-        const offset = Number(url.searchParams.get("offset") ?? "0");
-        const trackCount = Math.max(0, Math.min(limit, TOTAL_TRACKS - offset));
-        trackOffsets.push(offset);
+        const after = url.searchParams.get("after") ?? "";
+        trackCursors.push(after);
+        const rest = trackIds.filter(id => id > Number(after));
+        const hasMore = rest.length > limit;
 
         return {
-          tracks: Array.from({ length: trackCount }, (_, index) => track(offset + index + 1)),
-          total: TOTAL_TRACKS,
-          offset,
+          tracks: rest.slice(0, limit).map(track),
+          total: trackIds.length,
+          offset: 0,
           limit,
-          has_more: offset + limit < TOTAL_TRACKS,
+          has_more: hasMore,
+          ...(hasMore ? { next_cursor: String(rest[limit - 1]) } : {}),
         };
       },
     },
@@ -124,7 +127,11 @@ async function mockMusicApi(page: Page) {
     handle: fulfillEmptyTrackStream,
   });
 
-  return { trackOffsets, albumRequests };
+  const deleteTracks = (first: number, last: number) => {
+    trackIds = trackIds.filter(id => id < first || id > last);
+  };
+
+  return { trackCursors, deleteTracks, albumRequests };
 }
 
 test("music library shell and URL-backed tabs render accessibly", async ({ page }) => {
@@ -205,7 +212,7 @@ test("albums tab renders accessible album cards and URL-backed pagination", asyn
 });
 
 test("tracks tab keeps fetching pages while the virtualized list grows", async ({ page }) => {
-  const { trackOffsets } = await mockMusicApi(page);
+  const { trackCursors } = await mockMusicApi(page);
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto("/music?tab=tracks");
 
@@ -228,15 +235,15 @@ test("tracks tab keeps fetching pages while the virtualized list grows", async (
       await page.evaluate(() =>
         window.scrollTo(0, document.documentElement.scrollHeight),
       );
-      return trackOffsets;
+      return trackCursors;
     })
-    .toContainEqual(TRACKS_INFINITE_PAGE_SIZE * 2);
-  expect(trackOffsets.slice(0, 3)).toEqual([
-    0,
-    TRACKS_INFINITE_PAGE_SIZE,
-    TRACKS_INFINITE_PAGE_SIZE * 2,
+    .toContainEqual(String(TRACKS_INFINITE_PAGE_SIZE * 2));
+  expect(trackCursors.slice(0, 3)).toEqual([
+    "",
+    String(TRACKS_INFINITE_PAGE_SIZE),
+    String(TRACKS_INFINITE_PAGE_SIZE * 2),
   ]);
-  expect(trackOffsets).toEqual([...new Set(trackOffsets)]);
+  expect(trackCursors).toEqual([...new Set(trackCursors)]);
 
   await page.evaluate(() => window.scrollTo(0, 0));
 
@@ -263,10 +270,27 @@ test("tracks tab keeps fetching pages while the virtualized list grows", async (
   }
 });
 
+// Pages used to go by a count of rows: ten tracks deleted above the reader
+// moved the rest up, and the next page started ten too far down.
+test("tracks deleted while the list loads leave no other track out", async ({ page }) => {
+  const { trackCursors, deleteTracks } = await mockMusicApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto("/music?tab=tracks");
+  await expect(page.getByRole("button", { name: "Play Track 0001", exact: true })).toBeVisible();
+  expect(trackCursors).toEqual([""]);
+
+  deleteTracks(1, 10);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+  const nextRow = page.getByRole("listitem").filter({ hasText: "Track 0051" });
+  await expect(nextRow).toHaveAttribute("aria-posinset", "51");
+  await expect(nextRow).toHaveAttribute("aria-setsize", String(TOTAL_TRACKS - 10));
+});
+
 // A row used to queue only the pages the list had loaded, so playback ended
 // where the list had stopped loading while Play all walked the whole library.
 test("a track row plays on past the pages the list has loaded", async ({ page }) => {
-  const { trackOffsets } = await mockMusicApi(page);
+  const { trackCursors } = await mockMusicApi(page);
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto("/music?tab=tracks");
 
@@ -274,7 +298,7 @@ test("a track row plays on past the pages the list has loaded", async ({ page })
 
   const counter = page.getByText(/^Track \d+ of \d+$/);
   await expect(counter).toHaveText(`Track 3 of ${TRACKS_INFINITE_PAGE_SIZE}`);
-  expect(trackOffsets).toEqual([0]);
+  expect(trackCursors).toEqual([""]);
 
   // The queue asks for the next page once fewer than ten tracks are left.
   const nearTheEnd = TRACKS_INFINITE_PAGE_SIZE - 8;
@@ -285,7 +309,7 @@ test("a track row plays on past the pages the list has loaded", async ({ page })
   await expect(counter).toHaveText(
     `Track ${nearTheEnd} of ${TRACKS_INFINITE_PAGE_SIZE * 2}`,
   );
-  expect(trackOffsets).toEqual([0, TRACKS_INFINITE_PAGE_SIZE]);
+  expect(trackCursors).toEqual(["", String(TRACKS_INFINITE_PAGE_SIZE)]);
 
   // And on past the last row the list had loaded, which is where it stopped.
   const pastTheLoaded = TRACKS_INFINITE_PAGE_SIZE + 3;

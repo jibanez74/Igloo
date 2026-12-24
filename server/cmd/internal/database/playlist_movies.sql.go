@@ -183,7 +183,7 @@ func (q *Queries) GetPlaylistMoviesPaginatedDesc(ctx context.Context, arg GetPla
 	return items, nil
 }
 
-const removeMovieFromPlaylist = `-- name: RemoveMovieFromPlaylist :exec
+const removeMovieFromPlaylist = `-- name: RemoveMovieFromPlaylist :execrows
 DELETE FROM playlist_movies
 WHERE playlist_id = ?
   AND movie_id = ?
@@ -194,7 +194,10 @@ type RemoveMovieFromPlaylistParams struct {
 	MovieID    int64 `json:"movie_id"`
 }
 
-func (q *Queries) RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) error {
-	_, err := q.exec(ctx, q.removeMovieFromPlaylistStmt, removeMovieFromPlaylist, arg.PlaylistID, arg.MovieID)
-	return err
+func (q *Queries) RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) (int64, error) {
+	result, err := q.exec(ctx, q.removeMovieFromPlaylistStmt, removeMovieFromPlaylist, arg.PlaylistID, arg.MovieID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

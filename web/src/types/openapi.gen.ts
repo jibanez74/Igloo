@@ -1386,7 +1386,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a movie from a movie playlist
-         * @description Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at changes either way.
+         * @description Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at then stays as it was.
          */
         delete: operations["removeMovieFromMoviePlaylist"];
         options?: never;
@@ -2499,6 +2499,8 @@ export interface paths {
         /**
          * List tracks alphabetically
          * @description Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.
+         *
+         *     There are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between. Such a page can hold fewer tracks than `limit` while more follow: it ends early when the title of its last track is too long for an address.
          */
         get: operations["getTracksAlphabetical"];
         put?: never;
@@ -2709,7 +2711,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a track from a music playlist
-         * @description Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at changes either way. The remaining positions are not renumbered.
+         * @description Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at then stays as it was. The remaining positions are not renumbered.
          */
         delete: operations["removeTrackFromPlaylist"];
         options?: never;
@@ -4686,12 +4688,17 @@ export interface components {
             tracks: components["schemas"]["TrackListItem"][];
             /** Format: int64 */
             total: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The offset the page starts at; 0 when `after` was sent.
+             */
             offset: number;
             /** Format: int64 */
             limit: number;
-            /** @description True when rows remain after offset + limit. False whenever offset is at or beyond total, including for the largest accepted offset. */
+            /** @description True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset. */
             has_more: boolean;
+            /** @description What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain. */
+            next_cursor?: string;
         };
         TracksEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["TracksData"];
@@ -5773,7 +5780,7 @@ export interface components {
         /** @description Successful JSON response with an optional message. When the request used the session cookie, the response sets or expires it. */
         SessionCookieMessageSuccess: {
             headers: {
-                /** @description The session cookie: issued under a fresh token on login and after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token. */
+                /** @description The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token. */
                 "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
@@ -5809,6 +5816,17 @@ export interface components {
         /** @description Authenticated user response. */
         AuthUserResponse: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AuthUserEnvelope"];
+            };
+        };
+        /** @description The user who logged in, as GET /api/auth/user returns them, with a message. */
+        SessionCookieAuthUserResponse: {
+            headers: {
+                /** @description The session cookie, issued under a fresh token. */
+                "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -7431,7 +7449,7 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["LoginRequest"];
         responses: {
-            200: components["responses"]["SessionCookieMessageSuccess"];
+            200: components["responses"]["SessionCookieAuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -10830,6 +10848,8 @@ export interface operations {
                 limit?: components["parameters"]["LimitQuery"];
                 /** @description Rows to skip. Missing, non-integer, and negative values use 0. */
                 offset?: components["parameters"]["OffsetQuery"];
+                /** @description Pages by place in the order: empty for the first page, then the `next_cursor` of the page before. The track it names may have been deleted since. `offset` is ignored when this is sent. */
+                after?: string;
             };
             header?: never;
             path?: never;
@@ -10838,6 +10858,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["TracksResponse"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
         };
