@@ -62,7 +62,7 @@ type UnansweredPress = {
 export type WatchRoomConnectionState = "connecting" | "live" | "reconnecting";
 
 /** What the room does while this member's copied stream has yet to reach it. */
-export type WatchRoomCatchUp = "playing" | "paused" | null;
+type WatchRoomCatchUp = "playing" | "paused" | null;
 
 type WatchRoomEndReason = "deleted" | "revoked";
 

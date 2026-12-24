@@ -1956,10 +1956,10 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
-    it("says nothing about a wait that is over before it could be read", async () => {
+    it("says nothing about a wait that is over before it could be read, nor at once in the next", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
-        await waitAtStreamEnd(true);
+        const socket = await waitAtStreamEnd(true);
         await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS - 100));
         growStream(220);
         await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
@@ -1967,6 +1967,10 @@ describe("WatchRoomPageContent", () => {
         await pastNoticeDelay();
         expect(notice()).toBeNull();
         expect(spoken()).toHaveLength(0);
+
+        await act(async () => socket.emitMessage(playback("playback_changed", true, 400)));
+        await waitFor(() => expect(mockVideoController.currentTime).toBe(220));
+        expect(notice()).toBeNull();
       } finally {
         vi.useRealTimers();
       }
@@ -2028,6 +2032,22 @@ describe("WatchRoomPageContent", () => {
         expect(shownSec() - before).toBeGreaterThanOrEqual(5);
         expect(shownSec() - before).toBeLessThan(8);
         expect(mockVideoController.currentTime).toBe(80);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("shows where the room plays at once when it starts while this member waits", async () => {
+      const socket = await waitAtStreamEnd(true);
+      expect(readout()).toBe("2:58 / 2:58");
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          socket.emitMessage(playback("playback_changed", false, 400));
+          await vi.advanceTimersByTimeAsync(100);
+        });
+
+        expect(readout()).toBe("6:40 / 6:40");
       } finally {
         vi.useRealTimers();
       }
