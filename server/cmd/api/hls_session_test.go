@@ -6,9 +6,11 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -510,6 +512,100 @@ func TestHLSPlaylistFrameRate(t *testing.T) {
 			if math.Abs(got-tt.want) > 1e-9 {
 				t.Fatalf("hlsPlaylistFrameRate(rate=%v, avg=%q) = %v, want %v", tt.frameRate, tt.avgFrameRate.String, got, tt.want)
 			}
+		})
+	}
+}
+
+// Two servers can share a transcode directory: a development one beside the
+// real one, or one started twice by mistake.
+func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing.T) {
+	app := setupTestApp(t)
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture), hlsRunPlan(safeRemuxFixture)}}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	start := func(startSec int) *HLSSession {
+		session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, startSec, false)
+		must.NoErr(t, err, "start a session")
+		return session
+	}
+	live, dead := start(0), start(20)
+	defer cleanupHLSSession(live)
+	defer cleanupHLSSession(dead)
+
+	// A process the server started while the locks were held, still running
+	// after it died, as FFmpeg is on macOS.
+	orphan := exec.Command("sleep", "60")
+	err := orphan.Start()
+	must.NoErr(t, err, "start the orphan")
+	defer func() {
+		_ = orphan.Process.Kill()
+		_ = orphan.Wait()
+	}()
+	err = dead.dirLock.Close()
+	must.NoErr(t, err, "the kernel closes a dead server's files")
+
+	cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
+
+	_, err = os.Stat(live.TempDir)
+	must.NoErr(t, err, "the cleanup removed a live session's directory")
+	requireNoFile(t, dead.TempDir)
+
+	cleanupHLSSession(live)
+	requireNoFile(t, live.TempDir)
+	_, err = live.dirLock.Stat()
+	if !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("lock after the session ended: %v, want it closed", err)
+	}
+}
+
+func refuseHLSSessionDirLocks(t *testing.T, refusal error) {
+	t.Helper()
+	flockHLSSessionDir = func(int, int) error { return refusal }
+	t.Cleanup(func() { flockHLSSessionDir = syscall.Flock })
+}
+
+// Another server's startup got to the new directory first and will remove it, or
+// the kernel could not take the lock, and a later start would remove it.
+func TestStartHLSSession_DoesNotPlayFromADirectoryItCouldNotLock(t *testing.T) {
+	for _, refusal := range []error{syscall.EWOULDBLOCK, syscall.ENOMEM} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, refusal)
+			app := setupTestApp(t)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+			if !errors.Is(err, refusal) {
+				cleanupHLSSession(session)
+				t.Fatalf("start a session: error = %v, want %v", err, refusal)
+			}
+			must.Eq(t, "RunHLS calls", len(fake.Calls()), 0)
+			left, err := os.ReadDir(app.hlsTranscodeRoot())
+			must.NoErr(t, err)
+			must.Eq(t, "directories left behind", len(left), 0)
+		})
+	}
+}
+
+// Such a filesystem behaves as it did before there were locks. SMB on macOS
+// answers EISDIR.
+func TestStartHLSSession_PlaysOnAFilesystemWithoutLocksWhichStartupStillCleans(t *testing.T) {
+	for _, refusal := range []error{syscall.ENOTSUP, syscall.EISDIR, syscall.EINVAL, syscall.EACCES} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			refuseHLSSessionDirLocks(t, refusal)
+			app := setupTestApp(t)
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "start a session")
+			defer cleanupHLSSession(session)
+			_, err = os.Stat(session.TempDir)
+			must.NoErr(t, err, "session directory")
+
+			cleanupStaleHLSTempDirs(app.Logger, app.hlsTranscodeRoot())
+
+			requireNoFile(t, session.TempDir)
 		})
 	}
 }
