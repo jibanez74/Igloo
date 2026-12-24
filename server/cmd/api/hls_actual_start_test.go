@@ -669,10 +669,11 @@ func TestReachesPlayPosition(t *testing.T) {
 }
 
 type playPositionTest struct {
-	app     *Application
-	handler http.Handler
-	movieID int64
-	offset  string
+	app      *Application
+	handler  http.Handler
+	movieID  int64
+	startSec int
+	offset   string
 }
 
 // A remux from 1790 that lands at 1770, with an FFmpeg that keeps running past
@@ -690,12 +691,13 @@ func newPlayPositionTest(t *testing.T) *playPositionTest {
 			cleanupHLSSession(item.Object.(*HLSSession))
 		}
 	})
-	return &playPositionTest{app: app, handler: authenticatedRouter(t, app, 42), movieID: insertTestHLSMovieFixture(t, app, "h264", 1080), offset: "10"}
+	return &playPositionTest{app: app, handler: authenticatedRouter(t, app, 42), movieID: insertTestHLSMovieFixture(t, app, "h264", 1080), startSec: 1790, offset: "10"}
 }
 
 func (p *playPositionTest) fetch(ctx context.Context, query string) *httptest.ResponseRecorder {
 	request := copyVideoManifestRequest(p.movieID).WithContext(ctx)
-	request.URL.RawQuery += query
+	start := fmt.Sprintf("start=%d", p.startSec)
+	request.URL.RawQuery = strings.Replace(request.URL.RawQuery, "start=1790", start, 1) + query
 	recorder := httptest.NewRecorder()
 	p.handler.ServeHTTP(recorder, request)
 	return recorder
@@ -726,7 +728,7 @@ func (p *playPositionTest) fetchAsset(manifest *httptest.ResponseRecorder, name 
 }
 
 func (p *playPositionTest) sessionKey() string {
-	return HLSSessionKey(hlsRequestParams{Media: movieRef(p.movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: 1790}, 42)
+	return HLSSessionKey(hlsRequestParams{Media: movieRef(p.movieID), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID, StartSec: p.startSec}, 42)
 }
 
 // Asks for a manifest that has to wait for its play position.
@@ -901,18 +903,31 @@ func TestHLSManifest_WaitsForThePlayPositionWhileTheSessionStarts(t *testing.T) 
 	must.Eq(t, "segments of the reload", publishedSegments(reload), publishedSegments(first))
 }
 
-func TestHLSManifest_DoesNotWaitForThePlayPositionFromTheBeginning(t *testing.T) {
+// A start within a client's rewind opens the title's beginning, whose first
+// segment can end before the position too.
+func TestHLSManifest_WaitsForThePlayPositionFromTheBeginning(t *testing.T) {
 	p := newPlayPositionTest(t)
-	request := copyVideoManifestRequest(p.movieID)
-	request.URL.RawQuery = strings.Replace(request.URL.RawQuery, "start=1790", "start=0&play_offset=60", 1)
-	recorder := httptest.NewRecorder()
+	p.startSec = 0
+	p.offset = "18"
+	session, answered := p.fetchWaiting(t.Context(), t)
+	p.publish(t, session, 6)
+	first := <-answered
+	must.Status(t, first, http.StatusOK)
+	must.Eq(t, "segments", publishedSegments(first), 6)
+	must.Eq(t, "actual start", first.Header().Get(hlsActualStartHeader), "0.000")
+}
 
-	asked := time.Now()
-	p.handler.ServeHTTP(recorder, request)
-	if waited := time.Since(asked); waited > hlsLivePlaylistWait/2 {
-		t.Fatalf("the manifest waited %v", waited)
+func TestHLSManifest_AnswersAPlayFromTheBeginningAtItsFirstSegment(t *testing.T) {
+	for _, query := range []string{"", "&play_offset=0"} {
+		p := newPlayPositionTest(t)
+		p.startSec = 0
+		asked := time.Now()
+		recorder := p.fetch(t.Context(), query)
+		if waited := time.Since(asked); waited > hlsLivePlaylistWait/2 {
+			t.Fatalf("the manifest waited %v with query %q", waited, query)
+		}
+		must.Status(t, recorder, http.StatusOK)
 	}
-	must.Status(t, recorder, http.StatusOK)
 }
 
 // The answer carries no start, so it does not wait for one.

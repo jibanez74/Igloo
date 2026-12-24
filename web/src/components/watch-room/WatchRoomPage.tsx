@@ -84,6 +84,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
+  const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -121,14 +122,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     connectionState,
     closeRoomConnection,
     sendPlaybackEvent,
-    syncToPendingPlayback,
+    play,
     playheadSec,
+    roomAheadSec,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
     selfUserId,
     movieTitle,
     streamUrl,
+    streamLengthSec,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -207,12 +210,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    syncToPendingPlayback();
-
     try {
-      await video.play();
+      await play(video);
       setPlaybackError(null);
-      sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, video.currentTime);
     } catch (error) {
       // Nothing played, so nothing is broadcast; the error event reports
       // failures.
@@ -223,8 +223,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
-  const clampTime = (video: HTMLVideoElement, timeSec: number) =>
-    clampPlaybackTime(timeSec, Number.isFinite(video.duration) ? video.duration : 0, duration);
+  // A member who waits for the room counts from it, past their stream's end.
+  const clampTime = (video: HTMLVideoElement, timeSec: number) => {
+    const streamEndSec = Number.isFinite(video.duration) ? video.duration : 0;
+    return clampPlaybackTime(timeSec, Math.max(streamEndSec, roomAheadSec(video) ?? 0), duration);
+  };
 
   // While its source loads, the room's clock can run past the end.
   const viewerSec = (video: HTMLVideoElement) => clampTime(video, playheadSec(video));
@@ -281,6 +284,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPlay: playVideo,
     onPause: pauseVideo,
     onSeek: seek,
+    onSeekBy: seekBy,
     enabled: !!room && !playbackError,
   });
 
@@ -376,6 +380,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onSessionLost={streamWindow.sessionLost}
             onCapacityBusy={streamWindow.capacityBusy}
             onManifestLoaded={streamWindow.manifestLoaded}
+            onStreamLength={setStreamLengthSec}
             videoRef={videoRef}
             playing={playing}
             currentTime={currentTime}
@@ -594,6 +599,7 @@ type WatchRoomPlayerPanelProps = {
   onSessionLost: (currentTime: number) => void;
   onCapacityBusy: (retryAfterSec: number) => void;
   onManifestLoaded: () => void;
+  onStreamLength: (sec: number) => void;
   onError: (error: string) => void;
   onPlayingChange: (playing: boolean) => void;
   onTimeUpdate: (time: number) => void;
@@ -626,6 +632,7 @@ function WatchRoomPlayerPanel({
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
+  onStreamLength,
   onError,
   onPlayingChange,
   onTimeUpdate,
@@ -668,6 +675,7 @@ function WatchRoomPlayerPanel({
           onSessionLost={onSessionLost}
           onCapacityBusy={onCapacityBusy}
           onManifestLoaded={onManifestLoaded}
+          onStreamLength={onStreamLength}
         />
         {waitingForCapacity && (
           <p

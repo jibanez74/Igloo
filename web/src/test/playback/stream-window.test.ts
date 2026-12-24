@@ -80,6 +80,14 @@ describe("stream window session recovery", () => {
     expect(controller.getView().recoveryAttempt).toBe(1);
   });
 
+  it("reloads at the seek under way rather than where the loss was reported", () => {
+    const { controller, decisions } = openWindow({ ...hlsViewer, pendingSeekSec: () => 60 });
+
+    controller.sessionLost(42);
+
+    expect(decisions).toEqual([{ kind: "reload", atSec: 60 }]);
+  });
+
   // The player reports each lost session once, so a report that arrives too
   // soon is the next failure. Dropping it left the player stalled with
   // nothing scheduled.
@@ -394,6 +402,38 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
+  it("keeps the notice when a retry opens another window, but not for the viewer's own", () => {
+    const { controller, move } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    move({ windowKey: "movie:1:720p:0:session:1200" });
+    expect(controller.getView().waitingForCapacity).toBe(true);
+
+    move({ windowKey: "movie:1:720p:0:session:2400" });
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
+  it("still asks for the stream again when a seek back overtakes the retry", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    controller.seekOutsideSession(42);
+
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 42, sessionLost: true });
+  });
+
+  it("drops the notice when the viewer leaves a retry for direct play", () => {
+    const { controller, move } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    move({ windowKey: "movie:1:direct:0", viewer: { ...hlsViewer, isHls: false } });
+
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
   it("ignores duplicate busy signals while a retry is scheduled", () => {
     const { controller, decisions } = openWindow();
 
@@ -540,6 +580,30 @@ describe("stream window capacity retry", () => {
     vi.advanceTimersByTime(5000);
 
     expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+  });
+});
+
+describe("stream window giving up", () => {
+  it.each([
+    ["a busy server", () => {}],
+    [
+      "a lost session",
+      ({ sessionLost }: ReturnType<typeof createStreamWindowController>) => {
+        sessionLost(42);
+        sessionLost(42);
+      },
+    ],
+  ])("leaves no retry for %s behind the error screen", (_name, lose) => {
+    const { controller, decisions } = openWindow();
+    controller.capacityBusy(5);
+    lose(controller);
+    decisions.length = 0;
+
+    controller.playerError("Stream error");
+    vi.advanceTimersByTime(60_000);
+
+    expect(decisions).toEqual([{ kind: "give-up", cause: "player", message: "Stream error" }]);
+    expect(controller.getView().waitingForCapacity).toBe(false);
   });
 });
 
@@ -835,6 +899,22 @@ describe("stream window HEVC copy fallback", () => {
       { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
     ]);
   });
+
+  it.each(["before", "after"])(
+    "drops a retry for a busy server reported %s the switch",
+    (moment) => {
+      const { controller, decisions } = openWindow(hevcCopyViewer);
+
+      if (moment === "before") controller.capacityBusy(5);
+      controller.decodeFailure();
+      if (moment === "after") controller.capacityBusy(5);
+      vi.advanceTimersByTime(60_000);
+
+      expect(decisions).toEqual([
+        { kind: "switch-mode", mode: "1080p_6mbps", cause: "hevc-copy" },
+      ]);
+    },
+  );
 
   // The transcode's render can commit while the failed player still reports.
   it("swallows the failed player's later reports once the fallback is committed", () => {
