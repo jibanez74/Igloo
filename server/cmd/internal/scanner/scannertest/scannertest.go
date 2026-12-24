@@ -45,13 +45,19 @@ func (l *Logger) Error(msg string, args ...any) { l.log(&l.ErrorEntries, msg, ar
 func (l *Logger) WarnMentions(msg, needle string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return mentions(l.WarnEntries, msg, needle) > 0
+}
+
+func (l *Logger) WarnCount(msg, needle string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	return mentions(l.WarnEntries, msg, needle)
 }
 
 func (l *Logger) DebugMentions(msg, needle string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return mentions(l.DebugEntries, msg, needle)
+	return mentions(l.DebugEntries, msg, needle) > 0
 }
 
 func (l *Logger) ErrorCount(msg string) int {
@@ -66,18 +72,20 @@ func (l *Logger) ErrorCount(msg string) int {
 	return count
 }
 
-func mentions(entries []LogEntry, msg, needle string) bool {
+func mentions(entries []LogEntry, msg, needle string) int {
+	count := 0
 	for _, entry := range entries {
 		if entry.Msg != msg {
 			continue
 		}
 		for _, arg := range entry.Args {
 			if strings.Contains(argText(arg), needle) {
-				return true
+				count++
+				break
 			}
 		}
 	}
-	return false
+	return count
 }
 
 func argText(arg any) string {
