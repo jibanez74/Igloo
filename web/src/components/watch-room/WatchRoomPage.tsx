@@ -17,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import {
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+  MEDIA_STATUS_OVERLAY_CLASS,
   MOVIE_SEEK_STEP_SEC,
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
@@ -688,6 +688,12 @@ function WatchRoomPlayerPanel({
   onTogglePlay,
   onToggleFullscreen,
 }: WatchRoomPlayerPanelProps) {
+  // The bar keeps the range a drag began with: while this member waits its end
+  // is the room's position, and following that would rescale the track under
+  // the pointer.
+  const [dragEndSec, setDragEndSec] = useState<number | null>(null);
+  const endDrag = () => setDragEndSec(null);
+
   return (
     <section
       ref={playerRef}
@@ -726,12 +732,7 @@ function WatchRoomPlayerPanel({
              centre, which is the buffering spinner's. Spoken by the page's
              announcer, which is in the DOM before it. */}
           {catchingUp && (
-            <div
-              className={cn(
-                MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-                "pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4",
-              )}
-            >
+            <div className={cn(MEDIA_STATUS_OVERLAY_CLASS, "px-4")}>
               <p className="-translate-y-13 rounded-full bg-background/80 px-4 py-1.5 text-sm font-medium text-foreground backdrop-blur-sm">
                 {CATCHING_UP_MESSAGE}
               </p>
@@ -760,12 +761,19 @@ function WatchRoomPlayerPanel({
           role="group"
           aria-label="Playback controls"
         >
-          <ProgressBar
-            currentTime={currentTime}
-            duration={duration}
-            onSeek={onSeek}
-            variant="video"
-          />
+          <div
+            onPointerDown={() => setDragEndSec(duration)}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onBlur={endDrag}
+          >
+            <ProgressBar
+              currentTime={currentTime}
+              duration={dragEndSec ?? duration}
+              onSeek={onSeek}
+              variant="video"
+            />
+          </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <PlayerIconButton

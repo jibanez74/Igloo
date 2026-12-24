@@ -1993,9 +1993,9 @@ require the full playback test pass.
   is. A member whose copied stream has not reached the room yet
   (`docs/ffmpeg.md`, timeline) is told so over the video: "Catching up with
   the room…" in the player's overlay pill (`bg-background/80
-  backdrop-blur-sm`, `text-foreground`, entering with
-  `MOTION_MEDIA_OVERLAY_ENTER_CLASS`, as the movie player says "Waiting for
-  server capacity…"), just above the centre of the video, which is the
+  backdrop-blur-sm`, `text-foreground`, in `MEDIA_STATUS_OVERLAY_CLASS`, the
+  centred overlay of the buffering spinner and of the movie player's "Waiting
+  for server capacity…"), just above the centre of the video, which is the
   buffering spinner's; captions have the bottom. It is not a line in the
   card's flow: one that comes a second into the wait, and goes when the wait
   is over, moves the transport row under a press. It shows once the wait has
@@ -2006,7 +2006,9 @@ require the full playback test pass.
   video: Pause while the room plays (a press pauses the room), and the room's
   position as the time, counted on each second while it plays. That position
   is also where the timeline ends, on the bar and in both readouts: the
-  stream's own end is not the film's and jumps as the stream grows.
+  stream's own end is not the film's and jumps as the stream grows. The seek
+  bar keeps the range a drag began with until the pointer lets go, so an end
+  that follows the time cannot rescale the track under it.
   **One time readout per width**: from `sm` up it sits in the transport row
   and the progress bar's own labels are hidden; below `sm` the row cannot hold
   it beside seven controls, so the bar shows the labels and the row hides its

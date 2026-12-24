@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
+import type { ComponentProps, ComponentType } from "react";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { WatchRoomPage as WatchRoomPageContent } from "@/components/watch-room/WatchRoomPage";
 import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
@@ -242,11 +242,25 @@ vi.mock("@/components/playback/VideoPlayer", () => ({
   },
 }));
 
-vi.mock("@/components/playback/ProgressBar", () => ({
-  default: ({ currentTime, duration }: { currentTime: number; duration: number }) => (
-    <div data-testid="progress-bar" data-current-time={currentTime} data-duration={duration} />
-  ),
-}));
+// The real bar where a test drags it.
+const progressBar = vi.hoisted(() => ({ real: false }));
+
+vi.mock("@/components/playback/ProgressBar", async (importOriginal) => {
+  const { default: ProgressBar } =
+    await importOriginal<typeof import("@/components/playback/ProgressBar")>();
+  return {
+    default: (props: ComponentProps<typeof ProgressBar>) =>
+      progressBar.real ? (
+        <ProgressBar {...props} />
+      ) : (
+        <div
+          data-testid="progress-bar"
+          data-current-time={props.currentTime}
+          data-duration={props.duration}
+        />
+      ),
+  };
+});
 
 vi.mock("@/components/shared/LiveAnnouncer", () => ({
   default: ({
@@ -2012,6 +2026,52 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
       expect(readout()).toBe("2:58 / 3:40");
     });
+
+    // A range that followed the time shown shrank under the pointer, and the
+    // room went where nobody had pointed.
+    it("keeps the seek bar's range through a drag, also one into the stream", async () => {
+      progressBar.real = true;
+      try {
+        const socket = await waitAtStreamEnd(true);
+        act(() => mockVideoController.onDurationChange?.(80));
+        const bar = screen.getByRole("slider", { name: "Seek through track" });
+        expect(bar).toHaveAttribute("max", "178");
+        expect(bar).toHaveValue("178");
+
+        fireEvent.pointerDown(bar);
+        for (const target of [134, 142, 40]) {
+          fireEvent.change(bar, { target: { value: String(target) } });
+          expect(bar).toHaveAttribute("max", "178");
+          expect(bar).toHaveValue(String(target));
+        }
+        fireEvent.pointerUp(bar);
+
+        await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 40 }]));
+        expect(bar).toHaveAttribute("max", "80");
+      } finally {
+        progressBar.real = false;
+      }
+    });
+
+    it.each(["pointerCancel", "blur"] as const)(
+      "lets the seek bar's range go when a drag ends in a %s",
+      async (end) => {
+        progressBar.real = true;
+        try {
+          await waitAtStreamEnd(true);
+          const bar = screen.getByRole("slider", { name: "Seek through track" });
+          fireEvent.pointerDown(bar);
+          fireEvent.change(bar, { target: { value: "134" } });
+          expect(bar).toHaveAttribute("max", "178");
+
+          fireEvent[end](bar);
+
+          expect(bar).toHaveAttribute("max", "134");
+        } finally {
+          progressBar.real = false;
+        }
+      },
+    );
 
     it("counts the time on with a playing room while it waits", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });

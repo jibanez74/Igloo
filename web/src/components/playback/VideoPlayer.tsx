@@ -23,7 +23,7 @@ import {
   HLS_SEGMENT_NOT_READY_MAX_RETRIES,
   HLS_SEGMENT_STATUS_HEADER,
   HLS_SEGMENT_STATUS_PAST_END,
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+  MEDIA_STATUS_OVERLAY_CLASS,
   MOVIE_BUFFERING_SPINNER_DELAY_MS,
   PLAYBACK_FAILED_MESSAGE,
   PLAYER_FRAME_CLASS,
@@ -36,7 +36,7 @@ import {
   releaseResponseBody,
   shouldRebaseHlsSession,
 } from "@/lib/video-playback";
-import { clearTimeoutRef, cn } from "@/lib/utils";
+import { clearTimeoutRef } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
 
 export type SubtitleTrackInfo = { url: string; label: string; srclang: string };
@@ -1149,12 +1149,7 @@ export default function VideoPlayer({
         />
       </div>
       {showBuffering && (
-        <div
-          className={cn(
-            MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-            "pointer-events-none absolute inset-0 z-10 flex items-center justify-center",
-          )}
-        >
+        <div className={MEDIA_STATUS_OVERLAY_CLASS}>
           <div className="flex size-16 items-center justify-center rounded-full bg-background/80 backdrop-blur-sm">
             <Spinner size="xl" tone="primary" aria-label="Buffering" />
           </div>

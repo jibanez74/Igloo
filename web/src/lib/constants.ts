@@ -456,6 +456,8 @@ export const MOTION_PLAYER_CHROME_PANEL_CLASS =
   "transition-[opacity,transform] duration-standard ease-out motion-reduce:transform-none motion-reduce:transition-none";
 export const MOTION_MEDIA_OVERLAY_ENTER_CLASS =
   "animate-in duration-standard ease-out fill-mode-both zoom-in-95 fade-in slide-in-from-bottom-2 motion-reduce:translate-y-0 motion-reduce:scale-100 motion-reduce:animate-none motion-reduce:opacity-100";
+/** A status over the picture: centred, and no target for the pointer. */
+export const MEDIA_STATUS_OVERLAY_CLASS = `${MOTION_MEDIA_OVERLAY_ENTER_CLASS} pointer-events-none absolute inset-0 z-10 flex items-center justify-center`;
 export const MOTION_PLAYER_CHROME_ENTER_CLASS =
   "animate-in duration-standard ease-out fill-mode-both fade-in slide-in-from-bottom motion-reduce:translate-y-0 motion-reduce:animate-none motion-reduce:opacity-100";
 export const MOTION_PLAYER_CHROME_BUTTON_CLASS = MOTION_MICRO_CONTROL_CLASS;
