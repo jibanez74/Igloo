@@ -1,10 +1,10 @@
 import type { PropsWithChildren } from "react";
-import { useMatches } from "@tanstack/react-router";
 import Header from "@/components/app/Header";
 import AppSidebar from "@/components/app/app-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { useImmersiveLayout } from "@/hooks/useImmersiveLayout";
 import { useIsMiniPlayerVisible } from "@/hooks/useIsMiniPlayerVisible";
-import { MINI_PLAYER_CLEARANCE_PADDING_CLASS } from "@/lib/constants";
+import { MINI_PLAYER_CLEARANCE_PADDING_CLASS, SHELL_CONTENT_PADDING_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 function handleSkipToContent() {
@@ -15,14 +15,7 @@ function handleSkipToContent() {
 
 export default function AppShell({ children }: PropsWithChildren) {
   const isMiniPlayerVisible = useIsMiniPlayerVisible();
-  const immersive = useMatches({
-    select: matches => {
-      const page = matches.findIndex(match => match.staticData.immersive === true);
-      // Behind a failed session check, or its retry, the error card shows
-      // instead of it.
-      return page !== -1 && matches.slice(0, page).every(match => match.status === "success");
-    },
-  });
+  const immersive = useImmersiveLayout();
 
   if (immersive) {
     return (
@@ -61,7 +54,8 @@ export default function AppShell({ children }: PropsWithChildren) {
           className={cn(
             // overflow-x-clip, not hidden/auto: a scroll container breaks
             // sticky.
-            "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip px-4 py-6 focus:outline-hidden sm:px-6 lg:px-8",
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip focus:outline-hidden",
+            SHELL_CONTENT_PADDING_CLASS,
             isMiniPlayerVisible && MINI_PLAYER_CLEARANCE_PADDING_CLASS,
           )}
         >

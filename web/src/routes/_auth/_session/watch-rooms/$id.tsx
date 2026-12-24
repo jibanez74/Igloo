@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
+import { SHELL_CONTENT_PADDING_CLASS } from "@/lib/constants";
 import { preloadHlsLight } from "@/lib/hls-loader";
 import { watchRoomQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
 import { routeHead } from "@/lib/route-head";
+import { cn } from "@/lib/utils";
 import { WatchRoomPage } from "@/components/watch-room/WatchRoomPage";
 import { WatchRoomLoading, WatchRoomUnavailable } from "@/components/watch-room/WatchRoomStatus";
 import { loadStatic } from "@/lib/route-loads";
@@ -46,7 +48,7 @@ function WatchRoomPending() {
 }
 
 function RoomFrame({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">{children}</div>;
+  return <div className={cn("flex min-w-0 flex-1 flex-col", SHELL_CONTENT_PADDING_CLASS)}>{children}</div>;
 }
 
 function WatchRoomRoute() {

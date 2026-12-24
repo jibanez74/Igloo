@@ -545,6 +545,9 @@ export const SCROLL_RAIL_ARROW_CLASS = `pointer-events-auto rounded-full opacity
 export const LIBRARY_TABS_LIST_CLASS = "grid! h-auto w-full max-w-full sm:w-fit sm:max-w-none";
 export const LIBRARY_TAB_TRIGGER_CLASS = "min-h-10 min-w-0 p-2 sm:px-4";
 
+/** The shell's page padding, for a page of an immersive route to add back. */
+export const SHELL_CONTENT_PADDING_CLASS = "px-4 py-6 sm:px-6 lg:px-8";
+
 /** Both values encode the mini player's height and must change together. */
 export const MINI_PLAYER_CLEARANCE_PADDING_CLASS = "pb-28 md:pb-24";
 export const MINI_PLAYER_CLEARANCE_BOTTOM_CLASS = "bottom-28 md:bottom-24";
