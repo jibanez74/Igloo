@@ -1,4 +1,13 @@
-import { lazy, Suspense, useDeferredValue, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -184,6 +193,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     isFetchingNextPage,
     isFetchNextPageError,
     isLoading: isLoadingTracks,
+    isRefetchError: tracksRefreshFailed,
+    isRefetching: isRefreshingTracks,
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
@@ -193,6 +204,32 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const allTracks = hasNextPage ? loadedTracks : dedupeById(loadedTracks);
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
+  const tracksHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const retryTracksRefresh = () => {
+    // The button goes away while the retry runs.
+    tracksHeadingRef.current?.focus({ preventScroll: true });
+    void refetchTracks();
+  };
+
+  // The header and the rows are read apart, and an edit made elsewhere can show
+  // in one of them first: read the older one again. A track deleted from the
+  // library only lowers the count.
+  const rowsUpdatedAt = tracksData?.pages.at(-1)?.updated_at;
+  const rowsTotal = tracksData?.pages.at(-1)?.total;
+  useEffect(() => {
+    if (rowsUpdatedAt === undefined || rowsTotal === undefined) return;
+    const sameEdit = rowsUpdatedAt === playlist.updated_at;
+    if (sameEdit && rowsTotal === track_count) return;
+
+    const rowsAreOlder = sameEdit
+      ? rowsTotal > track_count
+      : rowsUpdatedAt < playlist.updated_at;
+    const { queryKey } = rowsAreOlder
+      ? playlistTracksInfiniteQueryOpts(playlistId)
+      : playlistDetailsQueryOpts(playlistId);
+    void queryClient.refetchQueries({ queryKey }, { cancelRefetch: false });
+  }, [queryClient, playlistId, rowsUpdatedAt, rowsTotal, playlist.updated_at, track_count]);
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -428,6 +465,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       </header>
       <section aria-labelledby="tracks-heading">
         <h2
+          ref={tracksHeadingRef}
           id="tracks-heading"
           tabIndex={-1}
           className={cn(DETAIL_RAIL_HEADING_CLASS, "flex items-center gap-2")}
@@ -445,6 +483,19 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             message={apiErrorMessage(tracksError, "Couldn’t load this playlist’s tracks.")}
             onRetry={() => void refetchTracks()}
           />
+        )}
+        {tracksRefreshFailed && isRefreshingTracks && (
+          <div className="flex justify-center py-4">
+            <Spinner size="lg" tone="primary" />
+          </div>
+        )}
+        {tracksRefreshFailed && !isRefreshingTracks && (
+          <div className="mb-4">
+            <LoadErrorAlert
+              message={apiErrorMessage(tracksError, "Couldn’t refresh this playlist’s tracks.")}
+              onRetry={retryTracksRefresh}
+            />
+          </div>
         )}
         {tracksData !== undefined && allTracks.length === 0 && (
           <div className="rounded-xl border border-primary/10 bg-muted/30 py-12 text-center">
@@ -501,6 +552,24 @@ type PlaylistTracksListProps = {
 
 const DRAGGABLE_TRACK_LIMIT = 200;
 
+// Counted from the row's end: a sortable row has a drag handle before the rest.
+type RowControl = { trackId: string; fromEnd: number };
+
+const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
+
+function focusedRowControl(): RowControl | null {
+  const focused = document.activeElement;
+  // An open menu is outside its row and closes with it.
+  const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+  const control = triggerId ? document.getElementById(triggerId) : focused;
+  const row = control?.closest<HTMLElement>("[data-track-id]");
+  if (!row?.dataset.trackId) return null;
+  return {
+    trackId: row.dataset.trackId,
+    fromEnd: rowControls(row).findIndex((button) => button === control),
+  };
+}
+
 function PlaylistTracksList({
   playlistId,
   tracks,
@@ -537,44 +606,58 @@ function PlaylistTracksList({
   // still shows the spinner. Only the switch to dragging waits: a list that
   // stops being whole must stop taking drops at once.
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
+
+  // The swap replaces every row, the focused control's too.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const focusedControlRef = useRef<RowControl | null>(null);
+  useLayoutEffect(() => {
+    const focused = focusedControlRef.current;
+    focusedControlRef.current = null;
+    if (!showDraggableList || !focused) return;
+    const row = listRef.current?.querySelector(`[data-track-id="${focused.trackId}"]`);
+    if (row) rowControls(row)[focused.fromEnd]?.focus({ preventScroll: true });
+  }, [showDraggableList]);
   return (
-    <Suspense
-      fallback={
-        <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
-          <Spinner size="xl" tone="primary" />
-        </div>
-      }
-    >
-      {showDraggableList ? (
-        <>
-          <DraggableTrackList
+    <div ref={listRef}>
+      <Suspense
+        fallback={
+          <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
+            <Spinner size="xl" tone="primary" />
+          </div>
+        }
+      >
+        {showDraggableList ? (
+          <>
+            <DraggableTrackList
+              tracks={orderedTracks}
+              canEdit={canEdit}
+              onReorder={onReorderTracks}
+              onPlayTrack={handlePlayTrack}
+              onRemoveTrack={onRemoveTrack}
+            />
+            <InfiniteListFooter
+              isFetchingNextPage={isFetchingNextPage}
+              loadMoreError={loadMoreError}
+              onRetry={() => void fetchNextPage()}
+            />
+          </>
+        ) : (
+          <VirtualizedPlaylistTracksList
+            playlistId={playlistId}
             tracks={orderedTracks}
+            totalTracks={totalTracks}
             canEdit={canEdit}
-            onReorder={onReorderTracks}
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+            loadMoreError={loadMoreError}
             onPlayTrack={handlePlayTrack}
             onRemoveTrack={onRemoveTrack}
+            focusedControlRef={focusedControlRef}
           />
-          <InfiniteListFooter
-            isFetchingNextPage={isFetchingNextPage}
-            loadMoreError={loadMoreError}
-            onRetry={() => void fetchNextPage()}
-          />
-        </>
-      ) : (
-        <VirtualizedPlaylistTracksList
-          playlistId={playlistId}
-          tracks={orderedTracks}
-          totalTracks={totalTracks}
-          canEdit={canEdit}
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          fetchNextPage={fetchNextPage}
-          loadMoreError={loadMoreError}
-          onPlayTrack={handlePlayTrack}
-          onRemoveTrack={onRemoveTrack}
-        />
-      )}
-    </Suspense>
+        )}
+      </Suspense>
+    </div>
   );
 }
 
@@ -589,6 +672,8 @@ type VirtualizedPlaylistTracksListProps = {
   loadMoreError: string | null;
   onPlayTrack: (track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
+  /** Where the control that has focus when the list goes away is kept. */
+  focusedControlRef: RefObject<RowControl | null>;
 };
 
 function VirtualizedPlaylistTracksList({
@@ -602,12 +687,21 @@ function VirtualizedPlaylistTracksList({
   loadMoreError,
   onPlayTrack,
   onRemoveTrack,
+  focusedControlRef,
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   // Keyed by track: an edit made elsewhere can move the rows under an open menu.
   // A list that is not whole yet can repeat a track.
   const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
+
+  // A layout cleanup runs while the rows are still in the page.
+  useLayoutEffect(
+    () => () => {
+      focusedControlRef.current = focusedRowControl();
+    },
+    [focusedControlRef],
+  );
 
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,

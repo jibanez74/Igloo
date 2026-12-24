@@ -659,7 +659,11 @@ of its own, as tall as its text: the size for the two link variants).
     leaves focus there; the dialog returns focus when it closes. A menu
     inside a dialog still returns to its trigger.
   - A button that removes itself focuses what it acted on first ("Clear
-    movies library path" focuses the path field).
+    movies library path" focuses the path field; "Try again" above a
+    playlist's rows, the Tracks heading).
+  - A playlist's virtual list becomes the sortable one with its last page,
+    which replaces every row: the same control of the same track takes focus
+    again. A menu open at that moment closes, and its button takes focus.
   - A server answer that marks a field (a refused password change) focuses
     it only while focus is still in the form that sent the request: a
     reader who moved on keeps their place.
@@ -1811,6 +1815,9 @@ is unknown or empty.
     scrolling back to the end retries too. Only a list with nothing loaded
     yet fails as a whole. These pages throw rather than cache an envelope, so
     their detection is `isError && !data`.
+  - A refresh of a playlist's tracks while its rows are on screen → the rows
+    stay, and a `LoadErrorAlert` above them reads "Couldn’t refresh this
+    playlist’s tracks."; a spinner takes its place while a retry runs.
   - A Settings card → `SettingsErrorCard` (and `SettingsLoadingCard` for its
     pending state), so the card keeps its place in the page.
   - The four ways a detail page fails to show its subject — an invalid id, a

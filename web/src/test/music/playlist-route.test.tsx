@@ -787,6 +787,229 @@ describe("music playlist route", () => {
     });
   });
 
+  describe("a page left open while the playlist changes", () => {
+    const TITLES = ["Alabaster", "Borrowed Light", "Cinder", "Driftwood"];
+    const PAGE_ROWS = 2;
+    const DETAILS = "details";
+
+    // Two tracks a page. `reads` logs each answer: a page's offset, or DETAILS.
+    function mockChangingPlaylist() {
+      const all = TITLES.map((title, index) =>
+        playlistTrack({ id: index + 1, title, position: index, duration: 60_000 }),
+      );
+      const server = {
+        ids: all.map(track => track.id),
+        updatedAt: "2026-12-23 10:00:00.000",
+        failTracks: false,
+        beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
+      };
+      const reads: (number | typeof DETAILS)[] = [];
+      mockPlaylistFetch(roadTrip({}, all), {
+        "GET /api/music/playlists/21": () => {
+          reads.push(DETAILS);
+          return playlistDetail({
+            playlist: playlist({ id: 21, name: "Road Trip", updated_at: server.updatedAt }),
+            track_count: server.ids.length,
+            duration: server.ids.length * 60_000,
+          });
+        },
+        "/api/music/playlists/21/tracks": async ({ search }) => {
+          const offset = Number(search.get("offset"));
+          await server.beforePage?.(offset);
+          reads.push(offset);
+          if (server.failTracks) return jsonResponse(apiFailure("tracks query failed"), 503);
+          const rows = server.ids.slice(offset, offset + PAGE_ROWS);
+          return {
+            tracks: rows.map(id => all[id - 1]),
+            total: server.ids.length,
+            updated_at: server.updatedAt,
+            has_more: offset + rows.length < server.ids.length,
+            next_offset: offset + rows.length,
+          };
+        },
+      });
+      return { server, reads };
+    }
+
+    const listed = () =>
+      screen.getAllByText(new RegExp(`^(${TITLES.join("|")})$`)).map(row => row.textContent);
+    const expectStats = (tracks: string, duration: string) =>
+      waitFor(() => {
+        const stats = within(screen.getByRole("list", { name: "Playlist statistics" }));
+        expect(stats.getByText(tracks)).toBeInTheDocument();
+        expect(stats.getByText(duration)).toBeInTheDocument();
+      });
+
+    const openWhole = async () => {
+      const view = await renderRoute("/music/playlist/21");
+      await waitFor(() => expect(listed()).toEqual(TITLES));
+      await screen.findAllByRole("button", { name: "Drag to reorder" });
+      return view;
+    };
+
+    const removal = { ids: [1, 3, 4], updatedAt: "2026-12-23 10:00:00.500" };
+    // The scanner drops a deleted file's track without touching the playlist.
+    const libraryDeletion = { ids: [1, 3, 4] };
+
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("brings the header up to date when the rows show $change", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      await expectStats("4 tracks", "4m 0s");
+      expect(reads.filter(read => read === DETAILS)).toHaveLength(1);
+      reads.length = 0;
+
+      Object.assign(server, next);
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await expectStats("3 tracks", "3m 0s");
+      expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]);
+      expect(reads).toEqual([0, 2, DETAILS]);
+    });
+
+    // As when the reader comes back to the tab, which reads only the details.
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("reads the rows again when the header shows $change", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      reads.length = 0;
+
+      Object.assign(server, next);
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await expectStats("3 tracks", "3m 0s");
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("reads nothing twice when both are refreshed at once", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      reads.length = 0;
+      let release = () => {};
+      const held = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      server.beforePage = offset => (offset === 2 ? held : undefined);
+
+      Object.assign(server, removal);
+      const refreshed = Promise.all([
+        queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] }),
+        queryClient.invalidateQueries(playlistDetailsQueryOpts(21)),
+      ]);
+      // The header has the edit while the rows are still on their way.
+      await expectStats("3 tracks", "3m 0s");
+      release();
+      await refreshed;
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      expect(reads.toSorted()).toEqual([0, 2, DETAILS]);
+    });
+
+    it("keeps the rows and says so when their refresh fails, and Try again brings them up to date", async () => {
+      const user = userEvent.setup();
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+
+      Object.assign(server, removal, { failTracks: true });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn’t refresh this playlist’s tracks.",
+      );
+      expect(listed()).toEqual(TITLES);
+
+      server.failTracks = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      // The button went with the message.
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it("does not call a refresh failed that follows a failed page", async () => {
+      const { server } = mockChangingPlaylist();
+      server.beforePage = offset => {
+        server.failTracks = offset === 2;
+        return undefined;
+      };
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more tracks.");
+
+      let release = () => {};
+      const held = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      server.failTracks = false;
+      server.beforePage = () => held;
+      const refreshed = queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await waitFor(() => expect(screen.queryByText("Couldn’t load more tracks.")).toBeNull());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      release();
+      await refreshed;
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    describe("becoming sortable with its last page", () => {
+      async function openWithLastPageHeld() {
+        const { server } = mockChangingPlaylist();
+        let release = () => {};
+        const held = new Promise<void>(resolve => {
+          release = resolve;
+        });
+        server.beforePage = offset => (offset === 2 ? held : undefined);
+        await renderRoute("/music/playlist/21");
+        await screen.findByRole("button", { name: "Play Borrowed Light" });
+        return async () => {
+          release();
+          await screen.findAllByRole("button", { name: "Drag to reorder" });
+        };
+      }
+
+      it.each(["Play Borrowed Light", "More actions for Borrowed Light", "Add Borrowed Light to liked"])(
+        "keeps focus on %s",
+        async name => {
+          const becomeSortable = await openWithLastPageHeld();
+          const before = await screen.findByRole("button", { name });
+          before.focus();
+
+          await becomeSortable();
+
+          expect(before).not.toBeInTheDocument();
+          expect(screen.getByRole("button", { name })).toHaveFocus();
+        },
+      );
+
+      it("gives focus to the button of a menu that closes with its row", async () => {
+        const user = userEvent.setup();
+        const becomeSortable = await openWithLastPageHeld();
+        await user.click(screen.getByRole("button", { name: "More actions for Borrowed Light" }));
+        await screen.findByRole("menu");
+
+        await becomeSortable();
+
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        expect(screen.getByRole("button", { name: "More actions for Borrowed Light" })).toHaveFocus();
+      });
+
+      it("leaves focus alone when it is not on a row", async () => {
+        const becomeSortable = await openWithLastPageHeld();
+        const playAll = screen.getByRole("button", { name: "Play all 4 tracks" });
+        playAll.focus();
+
+        await becomeSortable();
+
+        expect(playAll).toHaveFocus();
+      });
+    });
+  });
+
   it("reports a refused track removal instead of confirming it", async () => {
     const user = userEvent.setup();
     mockPlaylistFetch(roadTrip(), {
