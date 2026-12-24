@@ -110,6 +110,8 @@ export function useWatchRoomConnection({
 }: UseWatchRoomConnectionOptions) {
   const socketRef = useRef<WebSocket | null>(null);
   const heartbeatRef = useRef<number | null>(null);
+  // Nothing has come from the server since the last ping.
+  const awaitsPongRef = useRef(false);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const stableConnectionTimeoutRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
@@ -399,6 +401,7 @@ export function useWatchRoomConnection({
   });
 
   const handleSocketMessage = useEffectEvent(async (rawEvent: MessageEvent) => {
+    awaitsPongRef.current = false;
     let event: WatchRoomServerEventType;
     try {
       if (typeof rawEvent.data !== "string") {
@@ -468,27 +471,6 @@ export function useWatchRoomConnection({
     if (announcement) announce(announcement);
   });
 
-  const handleSocketOpen = useEffectEvent(() => {
-    clearTimeoutRef(connectTimeoutRef);
-    setConnectionState("live");
-    // Reset only once the link held: an accept-then-drop server was retried,
-    // with a join, every second.
-    clearTimeoutRef(stableConnectionTimeoutRef);
-    stableConnectionTimeoutRef.current = window.setTimeout(() => {
-      stableConnectionTimeoutRef.current = null;
-      reconnectAttemptsRef.current = 0;
-    }, WATCH_ROOM_STABLE_CONNECTION_MS);
-    if (openedOnceRef.current) onReconnected();
-    openedOnceRef.current = true;
-    const ws = socketRef.current;
-    if (!ws) return;
-    heartbeatRef.current = window.setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
-      }
-    }, WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
-  });
-
   const scheduleReconnect = () => {
     const delay = Math.min(
       1000 * 2 ** Math.min(reconnectAttemptsRef.current, 10),
@@ -516,6 +498,34 @@ export function useWatchRoomConnection({
     if (!intentionalCloseRef.current && !roomEndHandledRef.current) {
       scheduleReconnect();
     }
+  });
+
+  const handleSocketOpen = useEffectEvent(() => {
+    clearTimeoutRef(connectTimeoutRef);
+    setConnectionState("live");
+    // Reset only once the link held: an accept-then-drop server was retried,
+    // with a join, every second.
+    clearTimeoutRef(stableConnectionTimeoutRef);
+    stableConnectionTimeoutRef.current = window.setTimeout(() => {
+      stableConnectionTimeoutRef.current = null;
+      reconnectAttemptsRef.current = 0;
+    }, WATCH_ROOM_STABLE_CONNECTION_MS);
+    if (openedOnceRef.current) onReconnected();
+    openedOnceRef.current = true;
+    const ws = socketRef.current;
+    if (!ws) return;
+    awaitsPongRef.current = false;
+    heartbeatRef.current = window.setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      // The link died without a word. Its close event can take a minute more.
+      if (awaitsPongRef.current) {
+        handleSocketClose(socketInstanceIdRef.current);
+        ws.close();
+        return;
+      }
+      awaitsPongRef.current = true;
+      ws.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
+    }, WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
   });
 
   // The cleanup closes the socket, which releases its listeners, and clears

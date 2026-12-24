@@ -1946,7 +1946,9 @@ require the full playback test pass.
   since it is stale. A socket still not open 10 s after it was created
   (`WATCH_ROOM_CONNECT_TIMEOUT_MS`) is closed and retried like a dropped
   one, so a handshake that hangs reads as reconnecting instead of connecting
-  forever. Its "Back home" on an unavailable room is the status
+  forever. So is one from which nothing came between two pings
+  (`WATCH_ROOM_HEARTBEAT_INTERVAL_MS`, 25 s), so a link that died silently
+  does not read as connected. Its "Back home" on an unavailable room is the status
   screens' `xl` call to action. In a room the **player card** (video plus
   transport row), not the page, is what goes fullscreen or into the expanded
   view (where the browser lacks element fullscreen, never the video's own

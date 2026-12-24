@@ -13,6 +13,7 @@ import {
   PLAYER_PRIMARY_BUTTON_CLASS,
   WATCH_ROOMS_KEY,
   WATCH_ROOM_CONNECT_TIMEOUT_MS,
+  WATCH_ROOM_HEARTBEAT_INTERVAL_MS,
   WATCH_ROOM_KEY,
   WATCH_ROOM_PRESS_RESEND_MS,
   WATCH_ROOM_SEEK_COALESCE_MS,
@@ -850,6 +851,34 @@ describe("WatchRoomPageContent", () => {
     callbacks.heartbeat!();
 
     expect(lastSent(FakeWebSocket.instances[0])).toEqual({ type: "ping" });
+  });
+
+  it.each([
+    { heard: "a pong", reconnects: false },
+    { heard: "nothing", reconnects: true },
+    { heard: "nothing, then a late close,", reconnects: true, closesAfterMs: 500 },
+  ])("after a ping, $heard before the next one: reconnects $reconnects", async ({
+    reconnects,
+    closesAfterMs,
+  }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderRoomPage(guestRoom());
+    const socket = await waitForSocket();
+    const close = socket.close.bind(socket);
+    // On a dead link the close event comes later, if at all.
+    socket.close = () => {
+      socket.readyState = FakeWebSocket.CLOSING;
+      if (closesAfterMs) window.setTimeout(close, closesAfterMs);
+    };
+    for (let ping = 0; ping < 3; ping += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
+      });
+      if (!reconnects) await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
+    }
+
+    expect(FakeWebSocket.instances).toHaveLength(reconnects ? 2 : 1);
+    expect(socket.sentMessages).toHaveLength(reconnects ? 1 : 3);
   });
 
   it("ignores malformed websocket messages and reconnects after an unintentional close", async () => {
