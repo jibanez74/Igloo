@@ -551,6 +551,9 @@ export const SCROLL_RAIL_ARROW_CLASS = `pointer-events-auto rounded-full opacity
 export const LIBRARY_TABS_LIST_CLASS = "grid! h-auto w-full max-w-full sm:w-fit sm:max-w-none";
 export const LIBRARY_TAB_TRIGGER_CLASS = "min-h-10 min-w-0 p-2 sm:px-4";
 
+/** The shell's page padding, for a page of an immersive route to add back. */
+export const SHELL_CONTENT_PADDING_CLASS = "px-4 py-6 sm:px-6 lg:px-8";
+
 /** Both values encode the mini player's height and must change together. */
 export const MINI_PLAYER_CLEARANCE_PADDING_CLASS = "pb-28 md:pb-24";
 export const MINI_PLAYER_CLEARANCE_BOTTOM_CLASS = "bottom-28 md:bottom-24";
@@ -566,7 +569,11 @@ export const WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC = 1.5;
 export const PLAYBACK_FAILED_MESSAGE = "Playback failed — the browser could not play this stream.";
 export const PLAYBACK_BLOCKED_MESSAGE = "Press Play to start. Your browser blocked playback.";
 export const WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC = 0.05;
-// Well inside the server's idle timeout.
+// The server stops a room at the film's stored length, which can be a little
+// off the player's: this close to the end, the film is over.
+export const WATCH_ROOM_END_TOLERANCE_SEC = 0.1;
+// Well inside the server's idle timeout. A ping with no answer by the next one
+// closes the socket.
 export const WATCH_ROOM_HEARTBEAT_INTERVAL_MS = 25_000;
 // Resets the reconnect backoff, so a socket that drops at once keeps backing
 // off.

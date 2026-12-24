@@ -68,7 +68,7 @@ const ERROR_NOTFOUND: ApiFailureType = {
   status: 404,
 };
 
-const NETWORK_ERROR: ApiFailureType = {
+export const NETWORK_ERROR: ApiFailureType = {
   error: true,
   message: "500 - A network error occurred while processing your request.",
   status: 500,

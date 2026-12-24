@@ -258,7 +258,7 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
   const queryOpts = likedMoviesQueryOpts(page, MOVIES_PER_PAGE, sort);
   // The same key LibraryAllTab runs, so both share one request.
-  const { data, isLoading } = useQuery(queryOpts);
+  const { data, isPending } = useQuery(queryOpts);
   const total = data?.error === false ? data.data.total : 0;
   return (
     <LibraryAllTab
@@ -278,7 +278,7 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
         <LikedViewBreadcrumb
           back={back}
           title="Liked Movies"
-          ready={!isLoading}
+          ready={!isPending}
           count={
             data?.error === false
               ? `${total.toLocaleString()} ${nounForCount(total, LIBRARY_NOUNS.movie)}`

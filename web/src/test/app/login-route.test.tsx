@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { MOVIES_IN_THEATERS_KEY, MOVIES_PER_PAGE } from "@/lib/constants";
 import { onSignInElsewhere } from "@/lib/session";
+import { Route as LoginRoute } from "@/routes/login";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { apiFailure, deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { scanStatuses } from "../helpers/scan-status";
@@ -140,6 +141,33 @@ describe("login route head", () => {
       description: "Sign in to access your personal Igloo media library.",
       descriptionCount: 1,
     });
+  });
+});
+
+// Without a boundary of its own the page fell to the router's bare error view.
+describe("a login page that fails to render", () => {
+  it("shows the load error card, and Try again opens the page", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockLoginFetch();
+    const { component } = LoginRoute.options;
+    onTestFinished(() => void LoginRoute.update({ component }));
+    LoginRoute.update({
+      component: () => {
+        throw new Error("crash");
+      },
+    });
+
+    await renderRoute("/login");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Couldn’t load this page\.$/);
+    expect(screen.getByRole("heading", { level: 1, name: "Igloo" })).toBeInTheDocument();
+    expect(screen.queryByText("crash")).toBeNull();
+
+    LoginRoute.update({ component });
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Igloo" })).toBeInTheDocument();
   });
 });
 

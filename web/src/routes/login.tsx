@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { showSuccess, showError } from "@/lib/toast-helpers";
 import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
-import AppLoadingScreen from "@/components/app/AppLoadingScreen";
+import AppLoadingScreen, { AppLoadError } from "@/components/app/AppLoadingScreen";
 import BrandMark from "@/components/app/BrandMark";
 import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
@@ -48,6 +48,9 @@ export const Route = createFileRoute("/login")({
       throw redirect({ href: search.redirect });
     }
   },
+  errorComponent: AppLoadError,
+  // As in `_auth`: the card must render with the server unreachable.
+  codeSplitGroupings: [["component"]],
   component: LoginPage,
 });
 

@@ -221,7 +221,7 @@ Rules:
   This rule is enforced by review, not a test.
   Rhythm in practice: `gap-4` in poster grids, `gap-6` between card blocks,
   page sections `mt-6 md:mt-8`, shell content padding
-  `px-4 py-6 sm:px-6 lg:px-8`.
+  `px-4 py-6 sm:px-6 lg:px-8` (`SHELL_CONTENT_PADDING_CLASS`).
 - **Aspect ratios are part of the design vocabulary**: `aspect-2/3` movie and
   show posters, `aspect-square` album covers, musician thumbs and playlist
   covers, `aspect-21/9` detail-page backdrops (clamped
@@ -629,9 +629,12 @@ of its own, as tall as its text: the size for the two link variants).
   - The load error card's "Try again" (§3.4) is removed by its own press:
     the loading view takes the card's place while the retry runs. When the
     retry fails, the card that comes back gives its button focus again, if
-    the button held it at the press and focus is still on the body. The
+    the button held it at the press and focus is still on the body. When it
+    works, the page's `#main` takes that focus instead (un-ringed, as for any
+    focus the app moves), so the next Tab goes into the page and not to the
+    top of the document; a page that places focus itself keeps it. The
     reader's next key or pointer press, click, or step through the browser's
-    history ends that.
+    history ends both.
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
@@ -900,7 +903,8 @@ The styling families:
   over the backdrop band, hero row and Play/Shuffle actions row, shared with
   `MusicDetailSkeleton`, §3.2), `LIBRARY_TABS_LIST_CLASS` /
   `LIBRARY_TAB_TRIGGER_CLASS`, `LIBRARY_POSTER_GRID_CLASS` (the fixed-column
-  library grid), `HOME_RAIL_POSTER_ITEM_CLASS` / `HOME_RAIL_ALBUM_ITEM_CLASS` (§3.2), `MINI_PLAYER_CLEARANCE_*` (the shell's
+  library grid), `HOME_RAIL_POSTER_ITEM_CLASS` / `HOME_RAIL_ALBUM_ITEM_CLASS` (§3.2), `SHELL_CONTENT_PADDING_CLASS` (the shell's page padding, which a
+  page of cards in the immersive layout adds back, §3.1), `MINI_PLAYER_CLEARANCE_*` (the shell's
   reserved space under the mini bar, §3.1); Settings has no chrome constants
   of its own (its cards are the `Card`'s default surface, its fields the
   `inset` variant, its select lists the one popup surface and the save bar's
@@ -1141,8 +1145,11 @@ collapse, while the mobile trigger controls the sheet.
   as the window. They are the two video players, the trailer and the watch
   room (`immersive-routes.test.ts` pins the list); each brings its own title
   and way back. A player fills the window exactly; the watch room is a page
-  of cards, so its route adds the page padding back and it scrolls when it
+  of cards, so its route adds the page padding back
+  (`SHELL_CONTENT_PADDING_CLASS`) and it scrolls when it
   is taller than the window (its player card alone goes fullscreen, §3.5).
+  `useImmersiveLayout` tells what else renders there, the load error card
+  (§3.4), that this layout is on.
   Nothing moves in the route tree and no URL changes.
 - Content: `px-4 py-6 sm:px-6 lg:px-8`; when the mini audio player is visible
   the shell adds `MINI_PLAYER_CLEARANCE_PADDING_CLASS` (`pb-28 md:pb-24`) so
@@ -1739,7 +1746,18 @@ is unknown or empty.
   a `role="status"` spinner and "Loading..."). Only boot, which waits in the
   `_auth` layout before the shell exists, shows the full-screen
   `AppLoadingScreen` ("Starting Igloo..."); that layout sets it as its own
-  `pendingComponent`. An **in-page navigation never waits in the loader**:
+  `pendingComponent`. A loader reads through `loadStatic`
+  (`src/lib/route-loads.ts`), and **no loader waits for a connection while
+  the browser is offline**: TanStack Query holds a request made offline
+  until the browser is back online, so a read that would wait with nothing
+  cached throws at once and the load error card shows instead (below). A
+  page whose data is cached opens offline as before. A read the loader
+  starts ahead of knowing that the page needs it (a show's season, beside
+  the details that say whether the show has it) goes through `warmStatic`,
+  which never fails the load. Not covered: the player opened with a
+  playback mode in its URL, whose loader warms its reads without waiting
+  for them, and any request a page makes outside its loader; those wait in
+  the page's own loading state. An **in-page navigation never waits in the loader**:
   a tab, page, sort, genre, search or season change re-runs the same route's
   loader with `cause: "stay"`. `loadOnEntry` (`src/lib/route-loads.ts`) then
   only starts the queries, so the URL change commits at once and the page's
@@ -1845,12 +1863,22 @@ is unknown or empty.
     kept). The check runs without a connection
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online, also when it was
-    back before the card showed. No page has a
+    back before the card showed. For the minute in which the guard answers
+    from its cache, what the page reads through `loadStatic` (above) fails
+    the same way, for an in-page tab or page change too: the same card, and
+    the same retry. A read its loader does not wait for (Music's Tracks tab)
+    shows its loading view instead. While the browser reports that it is offline, the card says
+    so after its sentence ("Couldn’t load Igloo. You’re offline."), for the
+    failures it tries again on reconnect and no others. No page has a
     boundary of its own, so that card also catches one that fails to render
-    ("Couldn’t load this page."). An immersive page that fails to render
-    keeps its layout: the card shows without sidebar and header, and the
+    ("Couldn’t load this page."); `/login`, outside both layouts, sets
+    `AppLoadError` too. An immersive page that fails to render
+    keeps its layout: the card shows without sidebar and header, inside the
+    shell's page padding, which that layout does not have, and the
     mini player stays under it for the music, which a video page's loading
-    view pauses.
+    view pauses, with the room the shell keeps for it
+    (`MINI_PLAYER_CLEARANCE_PADDING_CLASS`), so a card taller than a small
+    window scrolls clear of the bar.
   - A page's script or stylesheet does not load while the shell is up (a new
     server version no longer has the file, or there is no connection) → the
     same card, "Couldn’t load this page.", with the shared `RetryButton`
@@ -1906,7 +1934,10 @@ is unknown or empty.
     from a server that is down or a proxy that answered HTML, and the Try
     again control beside the sentence already carries the action. Fallbacks
     read "Couldn’t load movies.", "Couldn’t load watch rooms.", "Couldn’t run
-    that search.". A failure toast whose title already names the action
+    that search.". The one cause the app does state is the browser's own
+    report that it is offline, which is no guess: the load error card adds
+    "You’re offline." for as long as that lasts (above), and nothing else
+    does. A failure toast whose title already names the action
     ("Failed to update like") takes no description unless the server worded
     one (`showActionFailed(action, envelope)`). `copy-contracts.test.ts`
     fails on "Please try again" or "Check your connection" in any source
@@ -1955,7 +1986,9 @@ require the full playback test pass.
   since it is stale. A socket still not open 10 s after it was created
   (`WATCH_ROOM_CONNECT_TIMEOUT_MS`) is closed and retried like a dropped
   one, so a handshake that hangs reads as reconnecting instead of connecting
-  forever. Its "Back home" on an unavailable room is the status
+  forever. So is one from which nothing came between two pings
+  (`WATCH_ROOM_HEARTBEAT_INTERVAL_MS`, 25 s), so a link that died silently
+  does not read as connected. Its "Back home" on an unavailable room is the status
   screens' `xl` call to action. In a room the **player card** (video plus
   transport row), not the page, is what goes fullscreen or into the expanded
   view (where the browser lacks element fullscreen, never the video's own

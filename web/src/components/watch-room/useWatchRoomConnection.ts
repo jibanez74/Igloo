@@ -4,6 +4,7 @@ import { joinWatchRoom } from "@/lib/api";
 import {
   WATCH_ROOM_CLIENT_EVENT_TYPES,
   WATCH_ROOM_CONNECT_TIMEOUT_MS,
+  WATCH_ROOM_END_TOLERANCE_SEC,
   WATCH_ROOM_EVENT_TYPES,
   WATCH_ROOM_HEARTBEAT_INTERVAL_MS,
   WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC,
@@ -108,6 +109,8 @@ export function useWatchRoomConnection({
 }: UseWatchRoomConnectionOptions) {
   const socketRef = useRef<WebSocket | null>(null);
   const heartbeatRef = useRef<number | null>(null);
+  // Nothing has come from the server since the last ping.
+  const awaitsPongRef = useRef(false);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const stableConnectionTimeoutRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
@@ -197,6 +200,9 @@ export function useWatchRoomConnection({
   const streamCanGrow = (video: HTMLVideoElement) =>
     video.duration < streamLengthSec - STREAM_LENGTH_TOLERANCE_SEC;
 
+  const isFilmEnd = (video: HTMLVideoElement, sec: number) =>
+    !streamCanGrow(video) && sec >= video.duration - WATCH_ROOM_END_TOLERANCE_SEC;
+
   /**
    * Where the room is, when this member still waits to get there: a copied
    * stream ends where FFmpeg has got to.
@@ -215,8 +221,11 @@ export function useWatchRoomConnection({
         return false;
       }
 
-      const targetTime = playback.position_sec;
-      const tolerance = playback.paused
+      // Nothing to play there, and a seek past the end only comes back.
+      const over = !keepPosition && isFilmEnd(video, playback.position_sec);
+      const targetTime = over ? video.duration : playback.position_sec;
+      const paused = playback.paused || over;
+      const tolerance = paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
       // Followed to the stream's end, and on from there as that grows.
@@ -229,7 +238,7 @@ export function useWatchRoomConnection({
         video.currentTime = targetTime;
       }
 
-      if (playback.paused) {
+      if (paused) {
         onCurrentTimeChange(targetTime);
         // A second reload can have dropped the Play since.
         if (waitingPlayRef.current && !video.paused) {
@@ -238,6 +247,8 @@ export function useWatchRoomConnection({
         if (!video.paused) {
           video.pause();
         }
+        // Not its viewer's pause: a seek back plays on with the room.
+        if (over) sourcePlayedRef.current = false;
         onPlayingChange(false);
         setPlaybackError(null);
         return !waiting;
@@ -391,6 +402,7 @@ export function useWatchRoomConnection({
   });
 
   const handleSocketMessage = useEffectEvent(async (rawEvent: MessageEvent) => {
+    awaitsPongRef.current = false;
     let event: WatchRoomServerEventType;
     try {
       if (typeof rawEvent.data !== "string") {
@@ -431,12 +443,11 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED && event.playback) {
       const { playback } = event;
-      const last = serverPlaybackRef.current;
       serverPlaybackRef.current = playback;
       if (event.command_id === undefined) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
-        if (playback.paused && last?.paused === false) waitingPlayRef.current = null;
+        if (event.command === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) waitingPlayRef.current = null;
         // The page follows this one, so a press lost before it is not sent again.
         if (unansweredPressRef.current) unansweredPressRef.current.pressedAt = 0;
         await followRoom(playback);
@@ -461,27 +472,6 @@ export function useWatchRoomConnection({
     if (announcement) announce(announcement);
   });
 
-  const handleSocketOpen = useEffectEvent(() => {
-    clearTimeoutRef(connectTimeoutRef);
-    setConnectionState("live");
-    // Reset only once the link held: an accept-then-drop server was retried,
-    // with a join, every second.
-    clearTimeoutRef(stableConnectionTimeoutRef);
-    stableConnectionTimeoutRef.current = window.setTimeout(() => {
-      stableConnectionTimeoutRef.current = null;
-      reconnectAttemptsRef.current = 0;
-    }, WATCH_ROOM_STABLE_CONNECTION_MS);
-    if (openedOnceRef.current) onReconnected();
-    openedOnceRef.current = true;
-    const ws = socketRef.current;
-    if (!ws) return;
-    heartbeatRef.current = window.setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
-      }
-    }, WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
-  });
-
   const scheduleReconnect = () => {
     const delay = Math.min(
       1000 * 2 ** Math.min(reconnectAttemptsRef.current, 10),
@@ -499,14 +489,47 @@ export function useWatchRoomConnection({
     // A replaced socket's close can land after the new one opened; clearing the
     // heartbeat then would silence the live connection.
     if (closedInstanceId !== socketInstanceIdRef.current) return;
+    // Once per socket: the heartbeat can call this before the close event.
+    socketInstanceIdRef.current += 1;
     clearTimeoutRef(connectTimeoutRef);
     clearHeartbeat();
     clearTimeoutRef(stableConnectionTimeoutRef);
+    // Another member's command came after it: the next press counts from the room.
+    if (unansweredPressRef.current?.pressedAt === 0) unansweredPressRef.current = null;
     // A room this viewer is leaving is not reconnected unless
     // markRoomEndHandled(false) says the request failed.
     if (!intentionalCloseRef.current && !roomEndHandledRef.current) {
       scheduleReconnect();
     }
+  });
+
+  const handleSocketOpen = useEffectEvent(() => {
+    clearTimeoutRef(connectTimeoutRef);
+    setConnectionState("live");
+    // Reset only once the link held: an accept-then-drop server was retried,
+    // with a join, every second.
+    clearTimeoutRef(stableConnectionTimeoutRef);
+    stableConnectionTimeoutRef.current = window.setTimeout(() => {
+      stableConnectionTimeoutRef.current = null;
+      reconnectAttemptsRef.current = 0;
+    }, WATCH_ROOM_STABLE_CONNECTION_MS);
+    if (openedOnceRef.current) onReconnected();
+    openedOnceRef.current = true;
+    const ws = socketRef.current;
+    if (!ws) return;
+    awaitsPongRef.current = false;
+    heartbeatRef.current = window.setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      // The link died without a word. Its close event can take a minute more.
+      if (awaitsPongRef.current) {
+        handleSocketClose(socketInstanceIdRef.current);
+        socketRef.current = null;
+        ws.close();
+        return;
+      }
+      awaitsPongRef.current = true;
+      ws.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
+    }, WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
   });
 
   // The cleanup closes the socket, which releases its listeners, and clears
@@ -717,6 +740,11 @@ export function useWatchRoomConnection({
     const press = { reconnecting: connectionState === "reconnecting" };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
+    // Browsers do this at the very end only.
+    if (isFilmEnd(video, video.currentTime)) {
+      pendingPlaybackRef.current = null;
+      video.currentTime = 0;
+    }
     try {
       await video.play();
     } catch (error) {

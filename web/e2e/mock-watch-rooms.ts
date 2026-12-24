@@ -383,6 +383,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
           type: WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED,
           room_id: room.id,
           playback: playbackSnapshot(room),
+          command: event.type,
         };
         const id = typeof event.command_id === "number" ? { command_id: event.command_id } : {};
         broadcast(room.id, changed, socket);

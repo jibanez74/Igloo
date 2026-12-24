@@ -1,7 +1,7 @@
 import { expect, test } from "../e2e-test";
 import type { Page } from "@playwright/test";
 import { loginPageViaApi } from "../e2e-auth";
-import { signedOutIssueRules } from "../e2e-browser-issues";
+import { failedRequests, signedOutIssueRules } from "../e2e-browser-issues";
 import { VIEWPORTS } from "../e2e-layout";
 import { MOCK_SHOW_ID } from "../fixtures/shows";
 import { expectScreenshot, settle, THEMES, useTheme } from "./visual-helpers";
@@ -77,6 +77,30 @@ for (const theme of THEMES) {
           page.getByRole("navigation", { name: "Main navigation" }),
         ).toBeVisible();
         await expectScreenshot(page, `nav-sheet-phone-${theme}.png`);
+      });
+
+      // The card every failed load ends at, with the one cause it names.
+      test("load error card on a phone, offline", async ({
+        page,
+        context,
+        browserIssues,
+      }) => {
+        let offline = false;
+        browserIssues.ignore(
+          failedRequests("net::ERR_INTERNET_DISCONNECTED", () => offline),
+        );
+        await page.setViewportSize(VIEWPORTS.phone);
+        await openPage(page, "/movies");
+
+        offline = true;
+        await context.setOffline(true);
+        await page.getByRole("button", { name: "Open navigation" }).click();
+        await page.getByRole("link", { name: "TV Shows", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText(
+          "Couldn’t load Igloo. You’re offline.",
+        );
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expectScreenshot(page, `load-error-offline-phone-${theme}.png`);
       });
 
       test("TV show, with an episode's Fix Match dialog", async ({ page }) => {
