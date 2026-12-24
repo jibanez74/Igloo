@@ -135,6 +135,24 @@ describe("another tab signs in", () => {
     await expectNothingSent(server);
   });
 
+  it("as someone else: the page is gone, its effects undone, before anything else runs", async () => {
+    await openHome();
+    const close = vi.spyOn(BroadcastChannel.prototype, "close");
+    let left: { page: Element | null; stopped: boolean } | undefined;
+    location.replace.mockImplementationOnce(() => {
+      left = {
+        page: screen.queryByRole("button", { name: "Account: Ada" }),
+        // The shell's own channel; the announcing one listens to nothing.
+        stopped: close.mock.contexts.some(channel => (channel as BroadcastChannel).onmessage),
+      };
+    });
+
+    announceSignIn(GRACE.id);
+
+    await expectStartedOver();
+    expect(left).toEqual({ page: null, stopped: true });
+  });
+
   it("twice: starts over once", async () => {
     const { queryClient } = await openHome();
     announceSignIn(GRACE.id);

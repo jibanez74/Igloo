@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
@@ -38,7 +39,12 @@ function AuthLayout() {
   const [dropped, setDropped] = useState(false);
   useEffect(() => {
     const user = authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey));
-    return trackShellMounted({ userId: user?.id, drop: () => setDropped(true) });
+    return trackShellMounted({
+      userId: user?.id,
+      // At once: an answer still on its way would find a page that goes on, and
+      // a watch room would connect as the new user.
+      drop: () => flushSync(() => setDropped(true)),
+    });
   }, [queryClient]);
 
   if (dropped) return <AppLoadingScreen />;
