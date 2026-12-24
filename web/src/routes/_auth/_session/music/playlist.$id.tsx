@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -142,7 +142,8 @@ function PlaylistPage() {
   const playlistId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel); the guard rejects it.
-  const { data, isPending, isError, refetch } = useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
+  const { data, dataUpdatedAt, fetchStatus, isPending, isError, refetch } =
+    useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -155,19 +156,37 @@ function PlaylistPage() {
       payload={data?.error === false ? data.data : null}
       skeleton={<PlaylistDetailsSkeleton />}
     >
-      {(loaded, id) => <PlaylistContent key={id} playlistId={id} data={loaded} />}
+      {(loaded, id) => (
+        <PlaylistContent
+          key={id}
+          playlistId={id}
+          data={loaded}
+          headerReadAt={dataUpdatedAt}
+          headerAtRest={fetchStatus === "idle"}
+        />
+      )}
     </MediaDetailGuard>
   );
 }
 
-type PlaylistContentProps = { playlistId: number; data: PlaylistDetailResponseType };
+type PlaylistContentProps = {
+  playlistId: number;
+  data: PlaylistDetailResponseType;
+  headerReadAt: number;
+  headerAtRest: boolean;
+};
 
-function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
+function PlaylistContent({
+  playlistId,
+  data,
+  headerReadAt,
+  headerAtRest,
+}: PlaylistContentProps) {
   const queryClient = useQueryClient();
   const audioPlayer = useAudioPlayerActions();
   const [isLoadingRest, setIsLoadingRest] = useState(false);
 
-  const { playlist, track_count, duration, is_owner, can_edit, owner, artwork } = data;
+  const { playlist, is_owner, can_edit, owner, artwork } = data;
   const coverUrl = getMediaImageUrl(unwrapString(playlist.cover_image));
   const artUrls = playlistArtUrls(
     coverUrl ?? "",
@@ -178,12 +197,15 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const {
     data: tracksData,
     error: tracksError,
+    errorUpdatedAt: tracksFailedAt,
     fetchNextPage,
+    fetchStatus: tracksFetchStatus,
     hasNextPage,
     isError: tracksFailed,
     isFetchingNextPage,
     isFetchNextPageError,
     isLoading: isLoadingTracks,
+    isRefetchError: tracksRefreshFailed,
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
@@ -193,6 +215,33 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const allTracks = hasNextPage ? loadedTracks : dedupeById(loadedTracks);
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
+
+  // The header is read apart from the rows, and an edit made elsewhere can show
+  // in one of them first. Both numbers come from the same read: the rows once
+  // all of them are here.
+  const rowCount = tracksData?.pages.at(-1)?.total;
+  const { track_count: trackCount, duration } =
+    rowCount === undefined || hasNextPage
+      ? data
+      : {
+          track_count: rowCount,
+          duration: allTracks.reduce((sum, track) => sum + track.duration, 0),
+        };
+
+  // Coming back to the tab reads only the header again. Each answer is compared
+  // with the rows once, after any read of either under way. A failed read of
+  // the rows has its own Try again.
+  const comparedHeader = useRef(0);
+  const bothAtRest = headerAtRest && rowCount !== undefined && tracksFetchStatus === "idle";
+  const rowsDiffer = data.track_count !== rowCount || data.duration !== duration;
+  const rowsOutdated = rowsDiffer && headerReadAt > tracksFailedAt;
+  useEffect(() => {
+    if (!bothAtRest || comparedHeader.current === headerReadAt) return;
+    comparedHeader.current = headerReadAt;
+    if (rowsOutdated) void refetchTracks({ cancelRefetch: false });
+  }, [bothAtRest, rowsOutdated, headerReadAt, refetchTracks]);
+
+  const [keepRowFocus] = useState(() => rowFocusKeeper());
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -276,8 +325,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     const pages = result.data?.pages ?? [];
     return {
       tracks: pages.flatMap((page) => page.tracks),
-      // An edit during the drain changes it from the rendered track_count.
-      total: pages.at(-1)?.total ?? track_count,
+      // An edit during the drain changes it from the rendered count.
+      total: pages.at(-1)?.total ?? trackCount,
       complete: result.data !== undefined && !result.hasNextPage,
     };
   };
@@ -387,7 +436,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           >
             <li className="flex items-center gap-1.5">
               <Music className="size-4 text-muted-foreground" aria-hidden="true" />
-              <span>{pluralize(track_count, "track")}</span>
+              <span>{pluralize(trackCount, "track")}</span>
             </li>
             <li className="flex items-center gap-1.5">
               <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -405,12 +454,12 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               </li>
             )}
           </ul>
-          {track_count > 0 && (
-            <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
+          {trackCount > 0 && (
+            <div ref={keepFocusOffBody} className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
                 playLabel="Play All"
-                playAriaLabel={`Play all ${pluralize(track_count, "track")}`}
-                shuffleAriaLabel={`Shuffle all ${pluralize(track_count, "track")}`}
+                playAriaLabel={`Play all ${pluralize(trackCount, "track")}`}
+                shuffleAriaLabel={`Shuffle all ${pluralize(trackCount, "track")}`}
                 onPlay={handlePlayAll}
                 onShuffle={handleShuffle}
                 isLoading={isLoadingRest}
@@ -446,8 +495,20 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             onRetry={() => void refetchTracks()}
           />
         )}
+        {/* Until a refresh ends the error can still be a failed page's. */}
+        {tracksRefreshFailed && tracksFetchStatus === "idle" && (
+          <div ref={keepFocusOffBody} className="mb-4">
+            <LoadErrorAlert
+              message={apiErrorMessage(tracksError, "Couldn’t refresh this playlist’s tracks.")}
+              onRetry={() => void refetchTracks()}
+            />
+          </div>
+        )}
         {tracksData !== undefined && allTracks.length === 0 && (
-          <div className="rounded-xl border border-primary/10 bg-muted/30 py-12 text-center">
+          <div
+            ref={keepRowFocus}
+            className="rounded-xl border border-primary/10 bg-muted/30 py-12 text-center"
+          >
             <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-linear-to-br from-muted via-muted to-primary/40">
               <Music className="size-6 text-primary/40" aria-hidden="true" />
             </div>
@@ -461,7 +522,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           <PlaylistTracksList
             playlistId={playlistId}
             tracks={allTracks}
-            totalTracks={track_count}
+            totalTracks={rowCount ?? allTracks.length}
             canEdit={can_edit}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
@@ -472,6 +533,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
                 : null
             }
             dropOrder={dropOrder}
+            keepRowFocus={keepRowFocus}
             onPlayTrack={playFromRow}
             onRemoveTrack={removeTrack}
             onReorderTracks={reorderTracks}
@@ -493,6 +555,7 @@ type PlaylistTracksListProps = {
   fetchNextPage: FetchNextPage;
   loadMoreError: string | null;
   dropOrder: number[] | null;
+  keepRowFocus: ReturnType<typeof rowFocusKeeper>;
   /** Called with the rows as listed, which a pending reorder has moved. */
   onPlayTrack: (listed: PlaylistTrackType[], track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
@@ -500,6 +563,50 @@ type PlaylistTracksListProps = {
 };
 
 const DRAGGABLE_TRACK_LIMIT = 200;
+
+const focusTracksHeading = () =>
+  document.getElementById("tracks-heading")?.focus({ preventScroll: true });
+
+// A ref: its cleanup runs while the element is still in the page.
+const keepFocusOffBody = (element: HTMLElement | null) => () => {
+  if (element?.contains(document.activeElement)) focusTracksHeading();
+};
+
+// Reversed: a sortable row has a drag handle before the controls both lists have.
+const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
+
+/**
+ * A ref for the two lists that take turns, which replaces every row, and for
+ * the empty state: the same control of the same track takes focus again, or the
+ * heading where there is no such row (yet). The cleanup runs while the old rows
+ * are still there.
+ */
+function rowFocusKeeper() {
+  let kept: { trackId: string; control: number } | null = null;
+
+  return (list: HTMLDivElement) => {
+    if (kept) {
+      const row = list.querySelector(`[data-track-id="${kept.trackId}"]`);
+      const control = row && rowControls(row)[kept.control];
+      if (control) control.focus({ preventScroll: true });
+      else focusTracksHeading();
+      kept = null;
+    }
+
+    return () => {
+      const focused = document.activeElement;
+      // An open menu is outside its row and closes with it.
+      const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+      const control = triggerId ? document.getElementById(triggerId) : focused;
+      const row = control?.closest<HTMLElement>("[data-track-id]");
+      if (!row?.dataset.trackId) return;
+      kept = {
+        trackId: row.dataset.trackId,
+        control: rowControls(row).findIndex((button) => button === control),
+      };
+    };
+  };
+}
 
 function PlaylistTracksList({
   playlistId,
@@ -511,6 +618,7 @@ function PlaylistTracksList({
   fetchNextPage,
   loadMoreError,
   dropOrder,
+  keepRowFocus,
   onPlayTrack,
   onRemoveTrack,
   onReorderTracks,
@@ -537,6 +645,17 @@ function PlaylistTracksList({
   // still shows the spinner. Only the switch to dragging waits: a list that
   // stops being whole must stop taking drops at once.
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
+
+  // Keyed: a refresh takes a failed page's message away, not the footer.
+  const footer = (
+    <div key={loadMoreError === null ? "loading" : "failed"} ref={keepFocusOffBody}>
+      <InfiniteListFooter
+        isFetchingNextPage={isFetchingNextPage}
+        loadMoreError={loadMoreError}
+        onRetry={() => void fetchNextPage()}
+      />
+    </div>
+  );
   return (
     <Suspense
       fallback={
@@ -545,35 +664,33 @@ function PlaylistTracksList({
         </div>
       }
     >
-      {showDraggableList ? (
-        <>
-          <DraggableTrackList
+      <div key={showDraggableList ? "sortable" : "virtual"} ref={keepRowFocus}>
+        {showDraggableList ? (
+          <>
+            <DraggableTrackList
+              tracks={orderedTracks}
+              canEdit={canEdit}
+              onReorder={onReorderTracks}
+              onPlayTrack={handlePlayTrack}
+              onRemoveTrack={onRemoveTrack}
+            />
+            {footer}
+          </>
+        ) : (
+          <VirtualizedPlaylistTracksList
+            playlistId={playlistId}
             tracks={orderedTracks}
+            totalTracks={totalTracks}
             canEdit={canEdit}
-            onReorder={onReorderTracks}
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+            footer={footer}
             onPlayTrack={handlePlayTrack}
             onRemoveTrack={onRemoveTrack}
           />
-          <InfiniteListFooter
-            isFetchingNextPage={isFetchingNextPage}
-            loadMoreError={loadMoreError}
-            onRetry={() => void fetchNextPage()}
-          />
-        </>
-      ) : (
-        <VirtualizedPlaylistTracksList
-          playlistId={playlistId}
-          tracks={orderedTracks}
-          totalTracks={totalTracks}
-          canEdit={canEdit}
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          fetchNextPage={fetchNextPage}
-          loadMoreError={loadMoreError}
-          onPlayTrack={handlePlayTrack}
-          onRemoveTrack={onRemoveTrack}
-        />
-      )}
+        )}
+      </div>
     </Suspense>
   );
 }
@@ -586,7 +703,7 @@ type VirtualizedPlaylistTracksListProps = {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: FetchNextPage;
-  loadMoreError: string | null;
+  footer: ReactNode;
   onPlayTrack: (track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
 };
@@ -599,7 +716,7 @@ function VirtualizedPlaylistTracksList({
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
-  loadMoreError,
+  footer,
   onPlayTrack,
   onRemoveTrack,
 }: VirtualizedPlaylistTracksListProps) {
@@ -621,8 +738,7 @@ function VirtualizedPlaylistTracksList({
       className={DETAIL_TRACK_LIST_CONTAINER_CLASS}
       label="Playlist tracks"
       count={tracks.length}
-      // A removal can land before track_count catches up.
-      setSize={Math.max(totalTracks, tracks.length)}
+      setSize={totalTracks}
       getItemKey={(index) =>
         lastRowOf.get(tracks[index].id) === index ? tracks[index].id : `repeat-${index}`
       }
@@ -641,13 +757,7 @@ function VirtualizedPlaylistTracksList({
           />
         );
       }}
-      footer={
-        <InfiniteListFooter
-          isFetchingNextPage={isFetchingNextPage}
-          loadMoreError={loadMoreError}
-          onRetry={() => void fetchNextPage()}
-        />
-      }
+      footer={footer}
     />
   );
 }

@@ -1,5 +1,10 @@
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
-import { sessionEndedSince, sessionStamp, type SessionStamp } from "@/lib/session";
+import {
+  isStartingOver,
+  sessionEndedSince,
+  sessionStamp,
+  type SessionStamp,
+} from "@/lib/session";
 import { API_REQUEST_TIMEOUT_MS, AVATAR_UPLOAD_TIMEOUT_MS, WEB_CLIENT_HEADERS } from "@/lib/constants";
 import type {
   AddMoviesToPlaylistRequest,
@@ -167,6 +172,9 @@ export async function apiRequest<T extends Record<string, unknown>>(
     handlesUnauthorized = false,
     failedMessage = "The request could not be completed.",
   } = options;
+  // The first user's work still queued would go out with the new user's cookie.
+  if (isStartingOver()) return NETWORK_ERROR;
+
   // The browser writes the multipart Content-Type, boundary included.
   const formData = body instanceof FormData;
 
@@ -285,7 +293,7 @@ async function readEnvelope<T extends Record<string, unknown>>(
 }
 
 export const login = (email: string, password: string) =>
-  apiRequest("/api/auth/login", {
+  apiRequest<{ user: AuthUser }>("/api/auth/login", {
     method: "POST",
     body: { email, password },
     handlesUnauthorized: true,
@@ -475,12 +483,16 @@ export const setMovieWatched = (movieId: number, watched: boolean) =>
 export const deleteAlbum = (id: number) =>
   apiRequest<Record<string, never>>(`/api/music/albums/${id}`, { method: "DELETE" });
 
+/** `after`: the `next_cursor` of the page before, or "" for the first page. */
 export const getTracksPaginated = (
   limit: number,
-  offset: number,
+  after: string,
   signal?: AbortSignal,
 ) =>
-  getOffsetPage<TracksListResponseType>("/api/music/tracks", limit, offset, signal);
+  apiRequest<TracksListResponseType>(
+    withQuery("/api/music/tracks", { limit, after }),
+    { signal },
+  );
 
 // Comma-separated: one entry keeps the URL short.
 export const getShuffleTracks = (

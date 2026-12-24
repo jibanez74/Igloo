@@ -1,11 +1,17 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { requireSession } from "@/lib/require-session";
-import { isShellMounted, trackShellMounted } from "@/lib/session";
+import {
+  isShellMounted,
+  onSignInElsewhere,
+  startsOverFor,
+  trackShellMounted,
+} from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
@@ -29,13 +35,26 @@ export const Route = createFileRoute("/_auth")({
 // Under the shell: login never loads the player, and ending a session from
 // the shell can stop it first.
 function AuthLayout() {
+  const queryClient = useQueryClient();
+  const [dropped, setDropped] = useState(false);
+  useEffect(() => {
+    const user = authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey));
+    return trackShellMounted({
+      userId: user?.id,
+      // At once, effects cleaned up: a watch-room join that resumes next would
+      // connect as the new user.
+      drop: () => flushSync(() => setDropped(true)),
+    });
+  }, [queryClient]);
+
+  if (dropped) return <AppLoadingScreen />;
   return <AudioPlayerProvider><AuthShell /></AudioPlayerProvider>;
 }
 
 function AuthShell() {
   useSignOutOnSessionExpiry();
-  useEffect(trackShellMounted, []);
   useEffect(keepShellOnMissingScript, []);
+  useEffect(() => onSignInElsewhere(startsOverFor), []);
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({

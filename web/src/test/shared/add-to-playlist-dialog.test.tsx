@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddToPlaylistDialog from "@/components/shared/AddToPlaylistDialog";
@@ -18,6 +19,7 @@ import { showActionFailed, showAdded, showInfo } from "@/lib/toast-helpers";
 import { apiFailure, apiSuccess, deferred } from "../helpers/api";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { playlistSummary } from "../helpers/music";
+import { goOffline } from "../helpers/offline";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
 const getPlaylistsMock = vi.fn();
@@ -143,6 +145,29 @@ describe("AddToPlaylistDialog", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
     expect(getPlaylistsMock).toHaveBeenCalled();
+  });
+
+  it("does not say there are no playlists while the list waits for the connection", async () => {
+    goOffline();
+    getPlaylistsMock.mockResolvedValue(musicPlaylists());
+
+    renderWithQueryClient(
+      <AddToPlaylistDialog
+        kind="music"
+        open
+        onOpenChange={vi.fn()}
+        itemId={7}
+        itemTitle="First Contact"
+      />,
+    );
+
+    const emptyCopy = "No playlists yet. Create one to get started.";
+    expect(screen.queryByText(emptyCopy)).toBeNull();
+    expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("button", { name: /^Playlist 2/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
   });
 
   it("gives the playlist search input an accessible name", () => {

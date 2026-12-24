@@ -20,7 +20,7 @@ VALUES
   )
 ON CONFLICT (playlist_id, track_id) DO NOTHING;
 
--- name: RemoveTrackFromPlaylist :exec
+-- name: RemoveTrackFromPlaylist :execrows
 DELETE FROM playlist_tracks
 WHERE playlist_id = ?
   AND track_id = ?;

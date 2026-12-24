@@ -38,6 +38,8 @@ const capabilities = vi.hoisted((): BrowserCapabilities => ({
 type FakeLevelDetails = { live: boolean; endSN: number };
 
 type FakeHlsInstance = {
+  /** The playlist as last loaded. */
+  latestLevelDetails: { live: boolean; edge: number } | null;
   listeners: Map<string, FakeHlsListener[]>;
   trigger: (event: string, data: unknown) => void;
   /** Every event the component itself raised through `trigger`. */
@@ -82,6 +84,7 @@ vi.mock("hls.js/light", () => {
     };
 
     listeners = new Map<string, FakeHlsListener[]>();
+    latestLevelDetails: FakeHlsInstance["latestLevelDetails"] = null;
     triggered: Array<{ event: string; data: unknown }> = [];
     levels: Array<{ details?: FakeLevelDetails }> = [];
     destroyed = false;
@@ -2084,6 +2087,7 @@ describe("VideoPlayer HLS seek reporting", () => {
     fireEvent(video, new Event("seeking"));
     await settleSeeks();
 
+    expect(video.currentTime).toBe(10);
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
   });
 
@@ -2352,6 +2356,195 @@ describe("VideoPlayer HLS seek reporting", () => {
     seek(4000);
 
     expect(video.currentTime).toBe(3010);
+  });
+
+  describe("in a playlist still being written", () => {
+    async function renderGrowing(details: FakeHlsInstance["latestLevelDetails"]) {
+      const player = await renderSessionPlayer();
+      fakeHlsInstances[0].latestLevelDetails = details;
+      return player;
+    }
+
+    it("holds a seek from the page past what is written, and reports it", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing({ live: true, edge: 30 });
+      playTo(video, 12);
+
+      seek(1020.5);
+      await settleSeeks();
+
+      expect(video.currentTime).toBe(12);
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1020.5);
+    });
+
+    it.each([
+      ["up to what is written", { live: true, edge: 30 }],
+      ["anywhere once it is complete", { live: false, edge: 30 }],
+    ])("moves the element %s", async (_name, details) => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing(details);
+      const targetSec = details.live ? 1020 : 1050;
+      playTo(video, 12);
+
+      seek(targetSec);
+      await settleSeeks();
+
+      expect(video.currentTime).toBe(targetSec - 990);
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+    });
+
+    it("does not hold a seek whose window would open where this one did", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderSessionPlayer({
+        sessionStartSec: 0,
+        startSec: 0,
+      });
+      fakeHlsInstances[0].latestLevelDetails = { live: true, edge: 5 };
+
+      seek(10.9);
+      expect(video.currentTime).toBe(10.9);
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 5 } });
+      });
+      await settleSeeks();
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+
+      seek(11);
+      await settleSeeks();
+      expect(video.currentTime).toBe(10.9);
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(11);
+    });
+
+    // Chromium stops the element at 15 and has moved the end a little by the event.
+    it("keeps an early seek the browser stopped at the end of the playlist", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing(null);
+      seek(1010);
+      loadManifest(fakeHlsInstances[0]);
+      fakeHlsInstances[0].latestLevelDetails = { live: true, edge: 15 };
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 15 } });
+      });
+
+      Object.defineProperty(video, "seekable", {
+        configurable: true,
+        value: { length: 1, start: () => 0, end: () => 15.011 },
+      });
+      setPlayhead(video, 15, true);
+      fireEvent.seeking(video);
+      await settleSeeks();
+
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1010);
+    });
+
+    it.each([
+      ["just before an older seek near the end", 29.98, 29.95, 30],
+      ["at the end, after an older seek further back", 5, 15, 15.011],
+    ])("takes a seek for the viewer's: %s", async (_name, olderSec, viewerSec, seekableEnd) => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing({ live: false, edge: 30 });
+      Object.defineProperty(video, "seekable", {
+        configurable: true,
+        value: { length: 1, start: () => 0, end: () => seekableEnd },
+      });
+      seek(990 + olderSec);
+      setPlayhead(video, olderSec, true);
+      seek(4000);
+
+      setPlayhead(video, viewerSec, true);
+      fireEvent.seeking(video);
+      await settleSeeks();
+
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["past the end of a growing playlist", { live: true, edge: 15 }, [1010]],
+      ["inside a growing playlist", { live: true, edge: 30 }, []],
+      ["inside a complete playlist", { live: false, edge: 5000 }, []],
+    ])("judges a seek made before it loaded: %s", async (_name, details, reported) => {
+      const { seek, onSeekOutsideSession } = await renderGrowing(null);
+
+      seek(1010);
+      await settleSeeks();
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+      loadManifest(fakeHlsInstances[0]);
+      fakeHlsInstances[0].latestLevelDetails = details;
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details });
+      });
+      await settleSeeks();
+
+      expect(onSeekOutsideSession.mock.calls.flat()).toEqual(reported);
+    });
+  });
+});
+
+describe("VideoPlayer seek before the source has opened", () => {
+  it.each([
+    ["direct play", "/api/movies/1/stream", false, 0, 940],
+    ["native HLS", sessionSrc, true, 990, 995],
+  ])("opens there: %s", async (_name, src, isHlsSource, sessionStartSec, targetSec) => {
+    capabilities.nativeHls = true;
+    const onStartApplied = vi.fn();
+    const { video, seek } = await renderSessionPlayer({
+      src,
+      isHlsSource,
+      sessionStartSec,
+      onStartApplied,
+    });
+
+    seek(targetSec);
+    fireEvent.loadedMetadata(video);
+
+    expect(onStartApplied).toHaveBeenCalledExactlyOnceWith(targetSec);
+    expect(video.currentTime).toBe(targetSec - sessionStartSec);
+  });
+
+  it("loads from there with hls.js", async () => {
+    const { seek } = await renderSessionPlayer();
+
+    seek(990);
+    loadManifest(fakeHlsInstances[0]);
+
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([0]);
+  });
+
+  it("writes the place again once the manifest names the measured start", async () => {
+    const { video, seek, playerRef } = await renderSessionPlayer();
+    const hls = fakeHlsInstances[0];
+    let atLoad: number | undefined;
+    Object.assign(hls, { startLoad: () => (atLoad = video.currentTime) });
+
+    seek(1010);
+    expect(video.currentTime).toBe(20);
+    loadWithHeaders(hls, { "X-Igloo-Actual-Start": "988" });
+    loadManifest(hls);
+    expect(atLoad).toBe(22);
+    // The element's seek there says so only once it has metadata.
+    setPlayhead(video, video.currentTime, true);
+    fireEvent.seeking(video);
+
+    expect(playerRef.current?.seekTargetSec()).toBe(1010);
+  });
+
+  it("goes back there when hls.js had already begun to load its start", async () => {
+    const { video, seek } = await renderSessionPlayer();
+    loadManifest(fakeHlsInstances[0]);
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([10]);
+
+    seek(990);
+    // hls.js goes to its start as the first fragment buffers.
+    setPlayhead(video, 10, true);
+    act(() => {
+      fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+    });
+
+    expect(video.currentTime).toBe(0);
+  });
+
+  it("still opens at the start for a seek the session cannot serve", async () => {
+    const { seek } = await renderSessionPlayer();
+
+    seek(4000);
+    loadManifest(fakeHlsInstances[0]);
+
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([10]);
   });
 });
 

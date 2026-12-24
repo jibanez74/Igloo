@@ -1,7 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { apiFailure, deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { settingsQueryOpts } from "@/lib/query-opts";
+import { apiFailure, apiSuccess, deferredResponse, jsonResponse, stubApi } from "../helpers/api";
+import { goOffline } from "../helpers/offline";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { musicScanStatus, scanStatuses } from "../helpers/scan-status";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
@@ -40,6 +44,7 @@ function mockLibrariesFetch({
           shows_dir: "/media/shows",
           music_dir: "/media/music",
         },
+      "/api/movies/stats": { total_movies: 31 },
       "/api/music/stats": {
         total_albums: 12,
         total_tracks: 140,
@@ -72,6 +77,35 @@ describe("library count tiles", () => {
     expect(within(music).queryByText(/count unavailable/)).not.toBeInTheDocument();
 
     expect(screen.queryByLabelText("Movies library statistics")).not.toBeInTheDocument();
+  });
+});
+
+describe("library count tiles without a connection", () => {
+  it("waits with the counts of the saved paths, and shows them once it is back", async () => {
+    goOffline();
+    mockLibrariesFetch();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(
+      settingsQueryOpts().queryKey,
+      apiSuccess({
+        movies_dir: "/media/movies",
+        shows_dir: "/media/shows",
+        music_dir: "/media/music",
+      }),
+    );
+
+    await renderRoute("/settings/libraries", { queryClient });
+
+    for (const count of ["movies", "albums", "episodes"]) {
+      expect(await screen.findByText(`Loading ${count} count`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/count unavailable/)).toBeNull();
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("31")).toBeInTheDocument();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(await screen.findByText("Episodes count unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/^Loading .* count$/)).toBeNull();
   });
 });
 

@@ -3,7 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { onSessionExpired } from "@/lib/api";
-import { beginEndingSession, forgetEndedSession, isSessionEnding } from "@/lib/session";
+import {
+  beginEndingSession,
+  forgetEndedSession,
+  isSessionEnding,
+  isStartingOver,
+} from "@/lib/session";
 import { showInfo } from "@/lib/toast-helpers";
 
 /**
@@ -27,6 +32,7 @@ export function useEndSession() {
   // Where no player is mounted there is nothing to stop.
   const audioPlayer = useContext(AudioPlayerActionsContext);
   return async ({ returnTo }: EndSessionOptions = {}) => {
+    if (isStartingOver()) return;
     beginEndingSession();
     audioPlayer?.stop();
     await router.navigate({
@@ -65,7 +71,7 @@ export function useForgetEndedSession() {
   const loggedOut = useLocation({ select: (location) => arrivedLoggedOut(location.state) });
 
   useEffect(() => {
-    if (!loggedOut) return;
+    if (!loggedOut || isStartingOver()) return;
     forgetEndedSession();
     queryClient.clear();
     router.clearCache();

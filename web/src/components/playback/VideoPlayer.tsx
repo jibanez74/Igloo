@@ -23,7 +23,7 @@ import {
   HLS_SEGMENT_NOT_READY_MAX_RETRIES,
   HLS_SEGMENT_STATUS_HEADER,
   HLS_SEGMENT_STATUS_PAST_END,
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+  MEDIA_STATUS_OVERLAY_CLASS,
   MOVIE_BUFFERING_SPINNER_DELAY_MS,
   PLAYBACK_FAILED_MESSAGE,
   PLAYER_FRAME_CLASS,
@@ -33,10 +33,11 @@ import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
 import {
   hlsManifestUrl,
+  opensAtSameStart,
   releaseResponseBody,
   shouldRebaseHlsSession,
 } from "@/lib/video-playback";
-import { clearTimeoutRef, cn } from "@/lib/utils";
+import { clearTimeoutRef } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
 
 export type SubtitleTrackInfo = { url: string; label: string; srclang: string };
@@ -295,7 +296,6 @@ export default function VideoPlayer({
   // so the old source's reports during a swap use its own start.
   const sourceOriginRef = useRef(0);
   const titleTime = (elementSec: number) => sourceOriginRef.current + elementSec;
-  const elementStartSec = useEffectEvent(() => Math.max(0, startSec - sourceOriginRef.current));
   // Element time. Never set while a seek is pending: during a drag
   // currentTime is the last pending target, and measuring from it let chained
   // seeks walk far past the encoder without tripping the rebase rule.
@@ -305,6 +305,12 @@ export default function VideoPlayer({
   // viewer's latest seek wins whichever source it came from.
   const seekRunRef = useRef<SeekRun | null>(null);
   const seekRunTimerRef = useRef<number | null>(null);
+  // A seek made before the source has opened is where it opens.
+  const elementStartSec = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    const openAtSec = run && !run.held ? run.targetSec : startSec;
+    return Math.max(0, openAtSec - sourceOriginRef.current);
+  });
   // The element time of a pending seek that is not a newer choice of the
   // viewer's: one older than the run or already reported, or one the player or
   // hls.js made.
@@ -350,7 +356,18 @@ export default function VideoPlayer({
     return settled === null ? seekReportRef.current.startSec : titleTime(settled);
   };
 
-  const reportsSeeks = isHlsSource && onSeekOutsideSession !== undefined;
+  const reportsSeeks = onSeekOutsideSession !== undefined;
+
+  // The browser stops a seek at the end of a playlist still being written, and a
+  // new session reaches the place sooner, unless it would open where this one did.
+  const pastPublishedEnd = (targetSec: number) => {
+    const details = hlsRef.current?.latestLevelDetails;
+    return (
+      !!details?.live &&
+      targetSec > titleTime(details.edge) &&
+      !opensAtSameStart(true, targetSec, sessionStartSec)
+    );
+  };
 
   const outsideSession = (targetSec: number, fromSec: number) =>
     shouldRebaseHlsSession({
@@ -424,10 +441,11 @@ export default function VideoPlayer({
     if (endReachedRef.current && currentTime === 0 && !paused) return true;
     const disownedSec = disownedSeekSecRef.current;
     if (disownedSec === undefined) return false;
-    // WebKit reads the time as written until it clamps it, just before the
-    // event, to the end of a stream still growing.
+    if (currentTime === disownedSec) return true;
+    // A browser stops a seek past the end of a stream still growing at that end,
+    // WebKit only just before the event. The first fragment moves the end a little.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    return [disownedSec, Math.min(disownedSec, seekableEnd)].includes(currentTime);
+    return disownedSec > seekableEnd && Math.abs(seekableEnd - currentTime) < 0.1;
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {
@@ -435,7 +453,7 @@ export default function VideoPlayer({
     // The target a source change kept, whose event has only now come.
     if (run?.held && run.targetSec === titleTime(video.currentTime)) return;
     if (isDisownedSeek(video)) {
-      // Where WebKit left it: the stream's end grows past it while it seeks.
+      // Where the browser left it: the stream's end grows past it while it seeks.
       disownedSeekSecRef.current = video.currentTime;
       return;
     }
@@ -453,19 +471,26 @@ export default function VideoPlayer({
     if (video) video.currentTime = Math.max(0, sec - sourceOriginRef.current);
   };
 
+  const holdSeek = (targetSec: number) => {
+    startSeekRun({ targetSec, held: true });
+    disownPendingSeek();
+  };
+
   useImperativeHandle(ref, () => ({
     seek: (sec: number) => {
       const video = videoRef.current;
       if (!video) return false;
       const held =
         reportsSeeks &&
-        (leavingRef.current || outsideSession(sec, titleTime(video.currentTime)));
-      // From here on: before metadata an element seek's event waits for the stream.
-      if (reportsSeeks) startSeekRun({ targetSec: sec, held });
+        (leavingRef.current ||
+          pastPublishedEnd(sec) ||
+          outsideSession(sec, titleTime(video.currentTime)));
       if (held) {
-        disownPendingSeek();
+        holdSeek(sec);
         return false;
       }
+      // From here on: before metadata an element seek's event waits for the stream.
+      if (reportsSeeks) startSeekRun({ targetSec: sec, held });
       moveElement(sec);
       return true;
     },
@@ -554,7 +579,24 @@ export default function VideoPlayer({
     handleStartApplied(nextTime);
   });
 
+  // For a seek made before the playlist had loaded.
+  const holdSeekPastPublishedEnd = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    if (run && !run.held && pastPublishedEnd(run.targetSec)) holdSeek(run.targetSec);
+  });
+
   const hlsMovedPlayhead = useEffectEvent(disownPendingSeek);
+
+  const moveToEarlySeek = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    if (run && !run.held) moveElement(run.targetSec);
+  });
+
+  // To the start it was given, also when the viewer has sought since.
+  const hlsWentToStart = useEffectEvent(() => {
+    moveToEarlySeek();
+    disownPendingSeek();
+  });
 
   const handleCapacityBusy = useEffectEvent(
     (headers: ManifestHeaders | null): boolean => {
@@ -711,6 +753,8 @@ export default function VideoPlayer({
           levelsParsed = false;
           const loadStart = elementStartSec();
           loadStarted = true;
+          // Written before the manifest named the session's measured start.
+          moveToEarlySeek();
           hls.startLoad(loadStart);
           if (loadStart > 0) handleStartApplied(loadStart);
         };
@@ -721,6 +765,7 @@ export default function VideoPlayer({
         });
         hls.on(Hls.Events.LEVEL_UPDATED, (_event, { details }) => {
           reportStreamLength(details.live ? Infinity : details.edge);
+          holdSeekPastPublishedEnd();
         });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           levelsParsed = true;
@@ -773,7 +818,7 @@ export default function VideoPlayer({
           // load or a media recovery buffers. Browsers round what they store.
           if (startSeekDue && Math.abs(video.currentTime - hls.startPosition) < 0.001) {
             startSeekDue = false;
-            hlsMovedPlayhead();
+            hlsWentToStart();
           }
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
@@ -1149,12 +1194,7 @@ export default function VideoPlayer({
         />
       </div>
       {showBuffering && (
-        <div
-          className={cn(
-            MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-            "pointer-events-none absolute inset-0 z-10 flex items-center justify-center",
-          )}
-        >
+        <div className={MEDIA_STATUS_OVERLAY_CLASS}>
           <div className="flex size-16 items-center justify-center rounded-full bg-background/80 backdrop-blur-sm">
             <Spinner size="xl" tone="primary" aria-label="Buffering" />
           </div>

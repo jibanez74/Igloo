@@ -153,7 +153,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/SessionCookieMessageSuccess"
+            "$ref": "#/components/responses/SessionCookieAuthUserResponse"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3023,7 +3023,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at changes either way."
+        "description": "Owner or editing collaborator. Returns 200 even when the movie is not in the playlist; updated_at then stays as it was."
       }
     },
     "/api/movies/playlists": {
@@ -6089,7 +6089,7 @@
           "Music"
         ],
         "summary": "List tracks alphabetically",
-        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.",
+        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.\n\nThere are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between. Such a page can hold fewer tracks than `limit` while more follow: it ends early when the title of its last track is too long for an address.",
         "operationId": "getTracksAlphabetical",
         "parameters": [
           {
@@ -6097,11 +6097,24 @@
           },
           {
             "$ref": "#/components/parameters/OffsetQuery"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "allowEmptyValue": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Pages by place in the order: empty for the first page, then the `next_cursor` of the page before. The track it names may have been deleted since. `offset` is ignored when this is sent."
           }
         ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/TracksResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6759,7 +6772,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at changes either way. The remaining positions are not renumbered."
+        "description": "Owner or editing collaborator. Returns 200 even when the track is not in the playlist; updated_at then stays as it was. The remaining positions are not renumbered."
       }
     },
     "/api/music/playlists/{id}/tracks/reorder": {
@@ -8138,7 +8151,7 @@
         "description": "Successful JSON response with an optional message. When the request used the session cookie, the response sets or expires it.",
         "headers": {
           "Set-Cookie": {
-            "description": "The session cookie: issued under a fresh token on login and after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token.",
+            "description": "The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token.",
             "schema": {
               "type": "string"
             }
@@ -8208,6 +8221,24 @@
       },
       "AuthUserResponse": {
         "description": "Authenticated user response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthUserEnvelope"
+            }
+          }
+        }
+      },
+      "SessionCookieAuthUserResponse": {
+        "description": "The user who logged in, as GET /api/auth/user returns them, with a message.",
+        "headers": {
+          "Set-Cookie": {
+            "description": "The session cookie, issued under a fresh token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -16352,7 +16383,8 @@
           },
           "offset": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "The offset the page starts at; 0 when `after` was sent."
           },
           "limit": {
             "type": "integer",
@@ -16360,7 +16392,11 @@
           },
           "has_more": {
             "type": "boolean",
-            "description": "True when rows remain after offset + limit. False whenever offset is at or beyond total, including for the largest accepted offset."
+            "description": "True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset."
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain."
           }
         },
         "additionalProperties": false

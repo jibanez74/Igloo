@@ -20,7 +20,7 @@ VALUES
   )
 ON CONFLICT (playlist_id, movie_id) DO NOTHING;
 
--- name: RemoveMovieFromPlaylist :exec
+-- name: RemoveMovieFromPlaylist :execrows
 DELETE FROM playlist_movies
 WHERE playlist_id = ?
   AND movie_id = ?;

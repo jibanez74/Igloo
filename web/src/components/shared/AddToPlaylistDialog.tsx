@@ -55,7 +55,7 @@ export default function AddToPlaylistDialog({
   const itemLabel = capitalize(itemNoun.singular);
   const EmptyIcon = PICKER_EMPTY_ICONS[kind];
 
-  const { data: playlists, isLoading, refetch } = useQuery({
+  const { data: playlists, isPending, refetch } = useQuery({
     ...playlistPickerQueryOpts(kind),
     enabled: open,
   });
@@ -170,7 +170,7 @@ export default function AddToPlaylistDialog({
         {!loadFailed && (
           // -m-1 p-1: room for a row's focus ring inside the scroll box.
           <div className="-m-1 max-h-64 overflow-y-auto p-1">
-            {isLoading ? (
+            {isPending ? (
               <div className="flex justify-center py-8">
                 <Spinner size="lg" tone="primary" />
               </div>

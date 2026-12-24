@@ -392,6 +392,8 @@ type Querier interface {
 	// The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
 	// index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
 	// planner walks every track in index order.
+	// after_title and after_id name the track before the page; an empty title and 0
+	// start the list. The test on letter alone is the one the index can seek by.
 	GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error)
 	// Untagged tracks share track_index 0, so id keeps their order stable;
 	// idx_track_album ends in the rowid, which serves the third term.
@@ -580,8 +582,8 @@ type Querier interface {
 	ReleaseMusicAlbumSpotifyLock(ctx context.Context, id int64) error
 	ReleaseMusicianSpotifyLock(ctx context.Context, id int64) error
 	RemoveCollaborator(ctx context.Context, arg RemoveCollaboratorParams) error
-	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) error
-	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) error
+	RemoveMovieFromPlaylist(ctx context.Context, arg RemoveMovieFromPlaylistParams) (int64, error)
+	RemoveTrackFromPlaylist(ctx context.Context, arg RemoveTrackFromPlaylistParams) (int64, error)
 	RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoomMemberParams) (int64, error)
 	RenameDevice(ctx context.Context, arg RenameDeviceParams) (int64, error)
 	// Re-reads an album whose Spotify match fewer than half its tracks still pair:

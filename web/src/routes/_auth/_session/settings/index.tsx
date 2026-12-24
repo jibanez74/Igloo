@@ -121,11 +121,11 @@ function formsMatchSettings(form: UpdateGeneralSettingsRequest, settings: Genera
 }
 
 function GeneralSettings() {
-  const { data, isLoading } = useQuery(generalSettingsQueryOpts());
+  const { data, isPending } = useQuery(generalSettingsQueryOpts());
 
   const settings = data?.error === false && data.data?.settings ? data.data.settings : null;
 
-  if (isLoading) {
+  if (isPending) {
     return <SettingsLoadingCard label="Loading general settings..." />;
   }
 

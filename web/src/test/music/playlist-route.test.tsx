@@ -1,11 +1,12 @@
+import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants";
 import { playlistDetailsQueryOpts, playlistTracksInfiniteQueryOpts } from "@/lib/query-opts";
 import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import type { components } from "@/types/openapi.gen";
-import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import { apiFailure, deferred, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
@@ -787,6 +788,529 @@ describe("music playlist route", () => {
     });
   });
 
+  describe("a page left open while the playlist changes", () => {
+    const TITLES = ["Alabaster", "Borrowed Light", "Cinder", "Driftwood"];
+    const LONG_TITLE = "Embers";
+    const PAGE_ROWS = 2;
+    const DETAILS = "details";
+
+    // Two tracks a page. `reads` logs each answer: a page's offset, or DETAILS.
+    function mockChangingPlaylist() {
+      const all = [...TITLES, LONG_TITLE].map((title, index) =>
+        playlistTrack({
+          id: index + 1,
+          title,
+          position: index,
+          duration: title === LONG_TITLE ? 180_000 : 60_000,
+        }),
+      );
+      const server = {
+        name: "Road Trip",
+        ids: [1, 2, 3, 4],
+        updatedAt: "2026-12-23 10:00:00.000",
+        failTracks: false,
+        headerCount: undefined as number | undefined,
+        beforeHeader: undefined as (() => Promise<void>) | undefined,
+        beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
+        /** Holds an answer the server has already read. */
+        delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
+      };
+      const reads: (number | typeof DETAILS)[] = [];
+      mockPlaylistFetch(roadTrip({}, all), {
+        "GET /api/music/playlists/21": async () => {
+          await server.beforeHeader?.();
+          reads.push(DETAILS);
+          return playlistDetail({
+            playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
+            track_count: server.headerCount ?? server.ids.length,
+            duration: server.ids.reduce((sum, id) => sum + all[id - 1].duration, 0),
+          });
+        },
+        "/api/music/playlists/21/tracks": async ({ search }) => {
+          const offset = Number(search.get("offset"));
+          await server.beforePage?.(offset);
+          reads.push(offset);
+          if (server.failTracks) return jsonResponse(apiFailure("tracks query failed"), 503);
+          const rows = server.ids.slice(offset, offset + PAGE_ROWS);
+          const page = {
+            tracks: rows.map(id => all[id - 1]),
+            total: server.ids.length,
+            updated_at: server.updatedAt,
+            has_more: offset + rows.length < server.ids.length,
+            next_offset: offset + rows.length,
+          };
+          await server.delayPage?.(offset);
+          return page;
+        },
+      });
+      return { server, reads };
+    }
+
+    const listed = () =>
+      screen.getAllByText(new RegExp(`^(${TITLES.join("|")})$`)).map(row => row.textContent);
+    const expectStats = (tracks: string, duration: string) =>
+      waitFor(() => {
+        const stats = within(screen.getByRole("list", { name: "Playlist statistics" }));
+        expect(stats.getByText(tracks)).toBeInTheDocument();
+        expect(stats.getByText(duration)).toBeInTheDocument();
+      });
+
+    const openWhole = async () => {
+      const view = await renderRoute("/music/playlist/21");
+      await waitFor(() => expect(listed()).toEqual(TITLES));
+      await screen.findAllByRole("button", { name: "Drag to reorder" });
+      return view;
+    };
+
+    const removal = { ids: [1, 3, 4], updatedAt: "2026-12-23 10:00:00.500" };
+    // The scanner drops a deleted file's track without touching the playlist.
+    const libraryDeletion = { ids: [1, 3, 4] };
+
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("counts the rows on screen in the header after $change", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      await expectStats("4 tracks", "4m 0s");
+      reads.length = 0;
+
+      Object.assign(server, next);
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await expectStats("3 tracks", "3m 0s");
+      expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]);
+      expect(reads).toEqual([0, 2]);
+    });
+
+    it("gives the header's numbers, both of them, while pages are missing", async () => {
+      const { server } = mockChangingPlaylist();
+      server.beforePage = offset => (offset === 2 ? new Promise(() => {}) : undefined);
+
+      const { queryClient } = await renderRoute("/music/playlist/21");
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Borrowed Light"]));
+      await expectStats("4 tracks", "4m 0s");
+
+      Object.assign(server, removal);
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await expectStats("3 tracks", "3m 0s");
+    });
+
+    // Coming back to the tab reads only the header again.
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("reads the rows again when only the header was read after $change", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      reads.length = 0;
+
+      Object.assign(server, next);
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await expectStats("3 tracks", "3m 0s");
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("reads the rows again when another track has taken the place of one", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      await expectStats("4 tracks", "4m 0s");
+      reads.length = 0;
+
+      Object.assign(server, { ids: [1, 5, 3, 4], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      expect(await screen.findByText(LONG_TITLE)).toBeInTheDocument();
+      await expectStats("4 tracks", "6m 0s");
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("tries the rows again for the next edit after a refresh that failed", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+
+      Object.assign(server, removal, { failTracks: true });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+      const shuffle = screen.getByRole("button", { name: /^Shuffle all/ });
+      shuffle.focus();
+
+      Object.assign(server, { ids: [1, 3], updatedAt: "2026-12-23 10:00:00.900", failTracks: false });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder"]));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(shuffle).toHaveFocus();
+    });
+
+    it("asks for the rows once for each header that disagrees with them", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      server.headerCount = 3;
+      const { queryClient } = await openWhole();
+      const settled = () => waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      await settled();
+      reads.length = 0;
+
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await waitFor(() => expect(reads).toEqual([DETAILS, 0, 2]));
+      await settled();
+      expect(reads).toEqual([DETAILS, 0, 2]);
+
+      server.failTracks = true;
+      reads.length = 0;
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+      await settled();
+      expect(reads).toEqual([DETAILS, 0]);
+    });
+
+    it("lets a page that is loading finish when the header has another count", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { promise: held, resolve: release } = deferred<void>();
+      server.beforePage = offset => (offset === 2 ? held : undefined);
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await screen.findByRole("button", { name: "Play Borrowed Light" });
+      await waitFor(() => expect(reads.toSorted()).toEqual([0, DETAILS]));
+      reads.length = 0;
+
+      Object.assign(server, removal, { name: "Night Drive" });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      release();
+
+      // The page finds the edit itself and starts over.
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS, 2, 0, 2]);
+    });
+
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("reads the rows again when a page read before $change arrives after the header", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { promise: held, resolve: release } = deferred<void>();
+      server.delayPage = offset => (offset === 2 ? held : undefined);
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await waitFor(() => expect(reads.toSorted()).toEqual([0, 2, DETAILS]));
+      reads.length = 0;
+
+      Object.assign(server, next, { name: "Night Drive", delayPage: undefined });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      expect(reads).toEqual([DETAILS]);
+      release();
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await expectStats("3 tracks", "3m 0s");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("does not repeat a refresh that failed after the header came", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      const { promise: held, resolve: release } = deferred<void>();
+      Object.assign(server, removal, { failTracks: true, beforePage: () => held });
+      reads.length = 0;
+
+      const refreshed = queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      release();
+      await refreshed;
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS, 0]);
+    });
+
+    it("takes focus from Play All when a refresh finds the playlist empty", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      screen.getByRole("button", { name: /^Play all/ }).focus();
+
+      Object.assign(server, { ids: [], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Play all/ })).toBeNull());
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it.each([
+      { control: "a button of the last row", open: false },
+      { control: "the open menu of the last row", open: true },
+    ])("takes focus from $control when a refresh finds the playlist empty", async ({ open }) => {
+      const user = userEvent.setup();
+      const { server } = mockChangingPlaylist();
+      server.ids = [1];
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      const more = await screen.findByRole("button", { name: "More actions for Alabaster" });
+      more.focus();
+      if (open) {
+        await user.click(more);
+        await screen.findByRole("menu");
+      }
+
+      Object.assign(server, { ids: [], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await screen.findByText("No tracks in this playlist yet.");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    // The rows are back first, and the last header, which nothing has been
+    // compared with yet, is from before the edit.
+    it.each([
+      { header: "is being read", online: true },
+      { header: "waits for the connection", online: false },
+    ])("judges the rows only after a header that $header", async ({ online }) => {
+      onTestFinished(() => onlineManager.setOnline(true));
+      const { server, reads } = mockChangingPlaylist();
+      const { promise: page, resolve: releasePage } = deferred<void>();
+      server.beforePage = offset => (offset === 2 ? page : undefined);
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await screen.findByRole("button", { name: "Play Borrowed Light" });
+      server.name = "Night Drive";
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      reads.length = 0;
+      const { promise: header, resolve: releaseHeader } = deferred<void>();
+      onlineManager.setOnline(online);
+
+      Object.assign(server, removal, { beforeHeader: () => header });
+      const refreshed = queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      releasePage();
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await waitFor(() => expect(queryClient.isFetching(playlistTracksInfiniteQueryOpts(21))).toBe(0));
+      onlineManager.setOnline(true);
+      releaseHeader();
+      await refreshed;
+
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      await expectStats("3 tracks", "3m 0s");
+      expect(reads).toEqual([2, 0, 2, DETAILS]);
+    });
+
+    it("does not read the rows again for a new name", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      reads.length = 0;
+
+      Object.assign(server, { name: "Night Drive", updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS]);
+    });
+
+    it("reads nothing twice when both are refreshed at once", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      reads.length = 0;
+      const { promise: held, resolve: release } = deferred<void>();
+      server.beforePage = offset => (offset === 2 ? held : undefined);
+
+      Object.assign(server, removal);
+      const refreshed = Promise.all([
+        queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] }),
+        queryClient.invalidateQueries(playlistDetailsQueryOpts(21)),
+      ]);
+      // The header has the edit while the rows are still on their way.
+      await waitFor(() => {
+        const details = queryClient.getQueryData(playlistDetailsQueryOpts(21).queryKey);
+        expect(details).toMatchObject({ data: { track_count: 3 } });
+      });
+      await expectStats("4 tracks", "4m 0s");
+      release();
+      await refreshed;
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      expect(reads.toSorted()).toEqual([0, 2, DETAILS]);
+    });
+
+    it("keeps the rows and says so when their refresh fails, and Try again brings them up to date", async () => {
+      const user = userEvent.setup();
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+
+      Object.assign(server, removal, { failTracks: true });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn’t refresh this playlist’s tracks.",
+      );
+      expect(listed()).toEqual(TITLES);
+
+      server.failTracks = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      // The button went with the message.
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it("takes focus from Try again when a refresh nobody asked for removes it", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      server.failTracks = true;
+      const refresh = () =>
+        queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      await refresh();
+      (await screen.findByRole("button", { name: "Try again" })).focus();
+
+      server.failTracks = false;
+      await refresh();
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it("leaves focus alone when the message goes away without it", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      server.failTracks = true;
+      const refresh = () =>
+        queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      await refresh();
+      await screen.findByRole("alert");
+      expect(document.body).toHaveFocus();
+
+      server.failTracks = false;
+      await refresh();
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(document.body).toHaveFocus();
+    });
+
+    async function openWithFailedPage() {
+      const mock = mockChangingPlaylist();
+      mock.server.beforePage = offset => {
+        mock.server.failTracks = offset === 2;
+        return undefined;
+      };
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more tracks.");
+      return { ...mock, queryClient };
+    }
+
+    it("takes focus from a failed page's Try again when a refresh removes it", async () => {
+      const { server, queryClient } = await openWithFailedPage();
+      screen.getByRole("button", { name: "Try again" }).focus();
+      const { promise: held, resolve: release } = deferred<void>();
+      Object.assign(server, removal, { failTracks: false, beforePage: () => held });
+
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      release();
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder"]));
+    });
+
+    it("does not call a refresh failed that waits for the connection", async () => {
+      const { server, reads, queryClient } = await openWithFailedPage();
+      Object.assign(server, { failTracks: false, beforePage: undefined });
+      reads.length = 0;
+      onTestFinished(() => onlineManager.setOnline(true));
+      onlineManager.setOnline(false);
+
+      void queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await waitFor(() => expect(screen.queryByText("Couldn’t load more tracks.")).toBeNull());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(reads).toEqual([]);
+    });
+
+    it("does not call a refresh failed that follows a failed page", async () => {
+      const { server, queryClient } = await openWithFailedPage();
+
+      const { promise: held, resolve: release } = deferred<void>();
+      server.failTracks = false;
+      server.beforePage = () => held;
+      const refreshed = queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await waitFor(() => expect(screen.queryByText("Couldn’t load more tracks.")).toBeNull());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      release();
+      await refreshed;
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    describe("when the virtual and the sortable list take turns", () => {
+      async function openWithLastPageHeld() {
+        const { server } = mockChangingPlaylist();
+        const { promise: held, resolve: release } = deferred<void>();
+        server.beforePage = offset => (offset === 2 ? held : undefined);
+        await renderRoute("/music/playlist/21");
+        await screen.findByRole("button", { name: "Play Borrowed Light" });
+        return async () => {
+          release();
+          await screen.findAllByRole("button", { name: "Drag to reorder" });
+        };
+      }
+
+      it.each(["Play Borrowed Light", "More actions for Borrowed Light", "Add Borrowed Light to liked"])(
+        "keeps focus on %s",
+        async name => {
+          const becomeSortable = await openWithLastPageHeld();
+          const before = await screen.findByRole("button", { name });
+          before.focus();
+
+          await becomeSortable();
+
+          expect(before).not.toBeInTheDocument();
+          expect(screen.getByRole("button", { name })).toHaveFocus();
+        },
+      );
+
+      it("gives focus to the button of a menu that closes with its row", async () => {
+        const user = userEvent.setup();
+        const becomeSortable = await openWithLastPageHeld();
+        await user.click(screen.getByRole("button", { name: "More actions for Borrowed Light" }));
+        await screen.findByRole("menu");
+
+        await becomeSortable();
+
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        expect(screen.getByRole("button", { name: "More actions for Borrowed Light" })).toHaveFocus();
+      });
+
+      // Somebody adds a track to a playlist that had one full page.
+      it("gives focus to the Tracks heading when a new page follows", async () => {
+        const { server } = mockChangingPlaylist();
+        server.ids = [1, 2];
+        server.beforePage = offset => (offset === 2 ? new Promise(() => {}) : undefined);
+        const { queryClient } = await renderRoute("/music/playlist/21");
+        await screen.findAllByRole("button", { name: "Drag to reorder" });
+        screen.getByRole("button", { name: "Play Alabaster" }).focus();
+
+        Object.assign(server, { ids: [1, 2, 3], updatedAt: removal.updatedAt });
+        await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+        await waitFor(() => {
+          expect(screen.queryByRole("button", { name: "Drag to reorder" })).toBeNull();
+        });
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
+      it("leaves focus alone when it is not on a row", async () => {
+        const becomeSortable = await openWithLastPageHeld();
+        const playAll = screen.getByRole("button", { name: "Play all 4 tracks" });
+        playAll.focus();
+
+        await becomeSortable();
+
+        expect(playAll).toHaveFocus();
+      });
+    });
+  });
+
   it("reports a refused track removal instead of confirming it", async () => {
     const user = userEvent.setup();
     mockPlaylistFetch(roadTrip(), {
@@ -970,7 +1494,8 @@ describe("music playlist route", () => {
     await renderRoute("/music/playlist/21");
     await screen.findByText("Alabaster");
 
-    expect(await screen.findByText("Cinder")).toBeInTheDocument();
+    // Looked up afresh: the last page replaces every row.
+    await waitFor(() => expect(screen.getByText("Cinder")).toBeInTheDocument());
     expect(screen.getAllByText("Alabaster")).toHaveLength(1);
   });
 

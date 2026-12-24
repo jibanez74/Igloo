@@ -92,6 +92,7 @@ const fakeHls = vi.hoisted(() => ({
   instances: [] as Array<{
     src: string;
     media: HTMLMediaElement | null;
+    latestLevelDetails: { live: boolean; edge: number } | null;
     trigger: (event: string, data: unknown) => void;
   }>,
 }));
@@ -119,6 +120,7 @@ vi.mock("hls.js/light", () => {
     listeners = new Map<string, FakeHlsListener[]>();
     src = "";
     media: HTMLMediaElement | null = null;
+    latestLevelDetails: { live: boolean; edge: number } | null = null;
     constructor() {
       fakeHls.instances.push(this);
     }
@@ -1113,19 +1115,37 @@ describe("movie play route Try again after a playback failure", () => {
   }
 
   /** The remux at 900 through hls.js; `starts` are the sources attached. */
-  async function openHlsJsRemux() {
+  async function openHlsJsRemux({ startAt = 900 } = {}) {
     fakeHls.supported = true;
     fakeHls.instances.length = 0;
     const fetchMock = mockMovieApi();
-    const { router } = await renderMovieRoute(playSearch("remux", 900));
+    const { router } = await renderMovieRoute(playSearch("remux", startAt));
     const video = await movieVideo();
     const starts = () =>
       fakeHls.instances
         .filter(({ media }) => media === video)
         .map(({ src }) => new URL(src, "http://igloo.test").searchParams.get("start"));
-    await waitFor(() => expect(starts()).toEqual(["890"]));
+    await waitFor(() => expect(starts()).toEqual([`${Math.max(0, startAt - 10)}`]));
     return { fetchMock, router, video, starts };
   }
+
+  it("skips at once in the first seconds of a title, and back, in the same stream", async () => {
+    const { router, video } = await openHlsJsRemux({ startAt: 0 });
+    fakeHls.instances[0].latestLevelDetails = { live: true, edge: 8 };
+    stubVideo(video, "readyState", () => HTMLMediaElement.HAVE_ENOUGH_DATA);
+    const manifests = fakeHls.instances.length;
+
+    // The browser stops the element at what is written.
+    fireEvent.click(screen.getByRole("button", { name: /forward/i }));
+    expect(video.currentTime).toBe(10);
+    fireEvent.click(screen.getByRole("button", { name: /backward/i }));
+    expect(video.currentTime).toBe(0);
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+    expect(video.currentTime).toBe(0);
+    expect(fakeHls.instances).toHaveLength(manifests);
+    expect(searchOf(router).start).toBe(0);
+  });
 
   // The URL start is only rewritten by a rebase, so a direct play watched for
   // an hour still carried the start it opened with, and Try again reloaded
@@ -1445,6 +1465,21 @@ describe("movie play route Try again after a playback failure", () => {
     watchTo(video, 45);
     fireEvent.pause(video);
     await waitFor(() => expect(savedPositions(fetchMock)).toEqual([6000, 45]));
+  });
+
+  it("stays watched when the stream ended early and the tab is closed", async () => {
+    const { fetchMock, video } = await openRemux();
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
+    // 94 percent of the stored duration.
+    watchTo(video, 5640 - 890);
+    endOldWindow(video);
+    await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
+
+    fireEvent(window, new Event("pagehide"));
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+    expect(savedPositions(fetchMock).at(-1)).toBe(6000);
   });
 
   it.each([
