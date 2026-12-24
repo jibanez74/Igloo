@@ -162,3 +162,13 @@ func TestBinaryStartCleansFailedExtraction(t *testing.T) {
 		t.Fatalf("failed extraction was not removed: %v", statErr)
 	}
 }
+
+// The server does not start without this answer, which a cold disk can hold back.
+func TestVersionCheckOutlastsASlowStart(t *testing.T) {
+	t.Parallel()
+	slow := fakebin.Write(t, "fakebin", "sleep 6\necho 'fakebin version slow'\n")
+
+	output, err := runVersion(slow)
+	must.NoErr(t, err, "a binary that answered after six seconds")
+	must.Eq(t, "output", output, "fakebin version slow\n")
+}

@@ -376,7 +376,7 @@ func TestBuildHLSArgs_HLSOutputStructure(t *testing.T) {
 	requireArgumentValue(t, args, "-hls_list_size", "0")
 	requireArgumentValue(t, args, "-hls_time", fmt.Sprintf("%d", helpers.HLS_SEGMENT_TIME_SEC))
 	requireArgumentValue(t, args, "-hls_fmp4_init_filename", helpers.HLS_INIT_FILENAME)
-	requireArgumentValue(t, args, "-hls_segment_filename", filepath.Join(outDir, "segment_%d.m4s"))
+	requireArgumentValue(t, args, "-hls_segment_filename", "segment_%d.m4s")
 
 	wantPlaylist := filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME)
 	if args[len(args)-1] != wantPlaylist {
@@ -1373,7 +1373,7 @@ func TestRunHLSUsesAbsoluteOutputDirectoryAndInternalCapabilities(t *testing.T) 
 	if !slices.Contains(args, "h264_nvenc") || !slices.Contains(args, "cuda") {
 		t.Fatalf("internal capabilities were not used: %v", args)
 	}
-	requireArgumentValue(t, args, "-hls_segment_filename", filepath.Join(outDir, "segment_%d.m4s"))
+	requireArgumentValue(t, args, "-hls_segment_filename", "segment_%d.m4s")
 	if args[len(args)-1] != filepath.Join(outDir, helpers.HLS_PLAYLIST_FILENAME) {
 		t.Fatalf("playlist path = %q", args[len(args)-1])
 	}

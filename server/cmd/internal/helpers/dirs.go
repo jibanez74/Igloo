@@ -3,11 +3,26 @@ package helpers
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 // The extracted FFmpeg binaries in cmd/internal/mediabin deliberately use a
 // stricter mode.
 const dirMode = 0o755
+
+// AbsoluteAsWritten anchors a relative path to the working directory without
+// cleaning it, as filepath.Abs does: a ".." cleaned out after a symlink names
+// another file.
+func AbsoluteAsWritten(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	workDir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return workDir + string(filepath.Separator) + path, nil
+}
 
 func ValidateDir(path string) error {
 	info, err := os.Stat(path)

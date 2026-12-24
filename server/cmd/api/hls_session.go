@@ -257,6 +257,20 @@ func cleanupHLSSession(session *HLSSession) {
 	})
 }
 
+// The path is resolved because every file's path is joined onto it, and a join
+// cleans a "link/.." into another folder.
+func makeHLSSessionDir(transcodeRoot string) (string, error) {
+	root, err := helpers.AbsoluteAsWritten(transcodeRoot)
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, hlsSessionDirPrefix+"*")
+}
+
 var flockHLSSessionDir = syscall.Flock
 
 // The lock tells every server's cleanup that the directory is in use. The kernel
@@ -429,7 +443,7 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 	}
 	skipStartPad := explicit && !measureStart && (streams == nil || !streams.CanPadFrom(startSec))
 
-	tempDir, err := os.MkdirTemp(transcodeRoot, hlsSessionDirPrefix+"*")
+	tempDir, err := makeHLSSessionDir(transcodeRoot)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
