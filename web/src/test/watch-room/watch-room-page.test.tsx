@@ -2892,6 +2892,46 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(at);
     });
 
+    it("does not send a lost press again over a command it followed since", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 70)));
+
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 70, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.paused).toBe(true);
+    });
+
+    it("sends a seek made just before the snapshot of a room that changed", async () => {
+      const socket = await openPlayingRoom();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () => forward().click());
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", false, 20, { connected_user_ids: [1, 2] })),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+      });
+      expect(sent(next)).toEqual([{ type: "seek", position_sec: 60 }]);
+    });
+
+    it("gives a waiting Play up to a Pause that crossed this viewer's own", async () => {
+      const socket = await openPlayingRoom();
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      const { pause } = await pressPlayWithoutData();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 60)));
+
+      expect(pause).toHaveBeenCalled();
+      expect(mockVideoController.currentTime).toBe(60);
+    });
+
     it("gives up a waiting Play if the room was played and paused during the drop", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { socket } = await openRoom();
