@@ -44,6 +44,13 @@ export async function renderRoute(
   });
   trackedRouters.add(router);
 
+  // A second into a navigation the router shows the new page's loading view,
+  // its script loaded or not. On a busy machine it may not be, and React's
+  // development build reports that as an error, which fails the test.
+  await Promise.all(
+    Object.values(router.routesById).map((route) => route.options.pendingComponent?.preload?.()),
+  );
+
   await act(async () => {
     await router.load();
   });
