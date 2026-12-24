@@ -1137,6 +1137,16 @@ describe("music playlist route", () => {
 
         expect(play).toHaveFocus();
       });
+
+      it("leaves focus alone when it was nowhere", async () => {
+        const { server } = mockChangingPlaylist();
+        const { queryClient } = await openWhole();
+        expect(document.body).toHaveFocus();
+
+        await removeElsewhere(server, queryClient);
+
+        expect(document.body).toHaveFocus();
+      });
     });
 
     // The rows are back first, and the last header, which nothing has been
