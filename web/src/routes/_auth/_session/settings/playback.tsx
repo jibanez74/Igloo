@@ -98,11 +98,11 @@ function isServerUploadOutOfRange(form: UpdatePlaybackSettingsRequest) {
 function PlaybackSettings() {
   const { data: authData, isLoading: authLoading } = useQuery(authUserQueryOpts());
   const user = authUserFrom(authData);
-  const { data, isLoading } = useQuery(playbackSettingsQueryOpts());
+  const { data, isPending } = useQuery(playbackSettingsQueryOpts());
 
   const settings = playbackSettingsFromResponse(data);
 
-  if (authLoading || isLoading) {
+  if (authLoading || isPending) {
     return <SettingsLoadingCard label="Loading playback settings..." />;
   }
 

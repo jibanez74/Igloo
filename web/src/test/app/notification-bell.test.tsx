@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import type {
 } from "@/types/notifications";
 import { apiFailure, apiSuccess } from "../helpers/api";
 import { authUser } from "../helpers/fixtures";
+import { goOffline } from "../helpers/offline";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
 const apiMocks = vi.hoisted(() => ({
@@ -315,6 +317,19 @@ describe("NotificationBell", () => {
     await user.click(trigger);
 
     expect(await screen.findByText("You're all caught up.")).toBeVisible();
+  });
+
+  it("keeps loading while the list waits for the connection", async () => {
+    goOffline();
+    const user = userEvent.setup();
+    renderBell();
+
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByLabelText("Loading notifications")).toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Requester wants Dune")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading notifications")).toBeNull();
   });
 
   it("shows an alert for notification error envelopes without showing the empty state", async () => {

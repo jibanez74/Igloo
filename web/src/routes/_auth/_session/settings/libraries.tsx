@@ -167,9 +167,9 @@ function fieldFromLibraryError(message?: string): LibraryPathField | null {
 }
 
 function LibrariesSettings() {
-  const { data, isLoading } = useQuery(settingsQueryOpts());
+  const { data, isPending } = useQuery(settingsQueryOpts());
 
-  if (isLoading) {
+  if (isPending) {
     return <SettingsLoadingCard label="Loading library settings..." />;
   }
 
@@ -537,24 +537,24 @@ function libraryPathStatusText(hasSavedPath: boolean, hasPathValue: boolean, pat
 type StatsProps = { hasLibrary: boolean };
 
 function MoviesLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({ ...moviesStatsQueryOpts(), enabled: hasLibrary });
+  const { data, isPending } = useQuery({ ...moviesStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
   return (
-    <LibraryStats name="Movies" loading={isLoading} items={[["Movies", stats?.total_movies, Film]]} />
+    <LibraryStats name="Movies" loading={isPending} items={[["Movies", stats?.total_movies, Film]]} />
   );
 }
 
 function MusicLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({ ...musicStatsQueryOpts(), enabled: hasLibrary });
+  const { data, isPending } = useQuery({ ...musicStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
   return (
     <LibraryStats
       name="Music"
-      loading={isLoading}
+      loading={isPending}
       items={[
         ["Albums", stats?.total_albums, Disc3],
         ["Tracks", stats?.total_tracks, Music],
@@ -565,14 +565,14 @@ function MusicLibraryStats({ hasLibrary }: StatsProps) {
 }
 
 function ShowsLibraryStats({ hasLibrary }: StatsProps) {
-  const { data, isLoading } = useQuery({ ...showsStatsQueryOpts(), enabled: hasLibrary });
+  const { data, isPending } = useQuery({ ...showsStatsQueryOpts(), enabled: hasLibrary });
   const stats = data?.error === false ? data.data : null;
 
   if (!hasLibrary) return null;
   return (
     <LibraryStats
       name="TV shows"
-      loading={isLoading}
+      loading={isPending}
       items={[
         ["Shows", stats?.total_shows, Tv],
         ["Seasons", stats?.total_seasons, Layers],
