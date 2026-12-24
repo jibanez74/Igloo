@@ -2922,6 +2922,20 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toEqual([{ type: "seek", position_sec: 60 }]);
     });
 
+    it("puts a forgotten room back where a seek made just before the snapshot goes, once", async () => {
+      const socket = await openPlayingRoom();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () => forward().click());
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+      });
+      expect(sent(next)).toEqual([{ type: "play", position_sec: 60 }]);
+    });
+
     it("gives a waiting Play up to a Pause that crossed this viewer's own", async () => {
       const socket = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
