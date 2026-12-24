@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -176,7 +167,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const audioPlayer = useAudioPlayerActions();
   const [isLoadingRest, setIsLoadingRest] = useState(false);
 
-  const { playlist, track_count, duration, is_owner, can_edit, owner, artwork } = data;
+  const { playlist, is_owner, can_edit, owner, artwork } = data;
   const coverUrl = getMediaImageUrl(unwrapString(playlist.cover_image));
   const artUrls = playlistArtUrls(
     coverUrl ?? "",
@@ -204,32 +195,30 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   const allTracks = hasNextPage ? loadedTracks : dedupeById(loadedTracks);
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
-  const tracksHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const retryTracksRefresh = () => {
     // The button goes away while the retry runs.
-    tracksHeadingRef.current?.focus({ preventScroll: true });
+    focusTracksHeading();
     void refetchTracks();
   };
 
-  // The header and the rows are read apart, and an edit made elsewhere can show
-  // in one of them first: read the older one again. A track deleted from the
-  // library only lowers the count.
-  const rowsUpdatedAt = tracksData?.pages.at(-1)?.updated_at;
-  const rowsTotal = tracksData?.pages.at(-1)?.total;
-  useEffect(() => {
-    if (rowsUpdatedAt === undefined || rowsTotal === undefined) return;
-    const sameEdit = rowsUpdatedAt === playlist.updated_at;
-    if (sameEdit && rowsTotal === track_count) return;
+  // The header is read apart from the rows, and an edit made elsewhere can show
+  // in one of them first. The numbers are the rows'.
+  const latestPage = tracksData?.pages.at(-1);
+  const trackCount = latestPage?.total ?? data.track_count;
+  const duration =
+    latestPage === undefined || hasNextPage
+      ? data.duration
+      : allTracks.reduce((sum, track) => sum + track.duration, 0);
 
-    const rowsAreOlder = sameEdit
-      ? rowsTotal > track_count
-      : rowsUpdatedAt < playlist.updated_at;
-    const { queryKey } = rowsAreOlder
-      ? playlistTracksInfiniteQueryOpts(playlistId)
-      : playlistDetailsQueryOpts(playlistId);
-    void queryClient.refetchQueries({ queryKey }, { cancelRefetch: false });
-  }, [queryClient, playlistId, rowsUpdatedAt, rowsTotal, playlist.updated_at, track_count]);
+  // Coming back to the tab reads only the header again.
+  const headerHasNewerCount =
+    latestPage !== undefined &&
+    data.track_count !== latestPage.total &&
+    playlist.updated_at > latestPage.updated_at;
+  useEffect(() => {
+    if (headerHasNewerCount) void refetchTracks({ cancelRefetch: false });
+  }, [headerHasNewerCount, refetchTracks]);
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -313,8 +302,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     const pages = result.data?.pages ?? [];
     return {
       tracks: pages.flatMap((page) => page.tracks),
-      // An edit during the drain changes it from the rendered track_count.
-      total: pages.at(-1)?.total ?? track_count,
+      // An edit during the drain changes it from the rendered count.
+      total: pages.at(-1)?.total ?? trackCount,
       complete: result.data !== undefined && !result.hasNextPage,
     };
   };
@@ -424,7 +413,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           >
             <li className="flex items-center gap-1.5">
               <Music className="size-4 text-muted-foreground" aria-hidden="true" />
-              <span>{pluralize(track_count, "track")}</span>
+              <span>{pluralize(trackCount, "track")}</span>
             </li>
             <li className="flex items-center gap-1.5">
               <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -442,12 +431,12 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
               </li>
             )}
           </ul>
-          {track_count > 0 && (
+          {trackCount > 0 && (
             <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
                 playLabel="Play All"
-                playAriaLabel={`Play all ${pluralize(track_count, "track")}`}
-                shuffleAriaLabel={`Shuffle all ${pluralize(track_count, "track")}`}
+                playAriaLabel={`Play all ${pluralize(trackCount, "track")}`}
+                shuffleAriaLabel={`Shuffle all ${pluralize(trackCount, "track")}`}
                 onPlay={handlePlayAll}
                 onShuffle={handleShuffle}
                 isLoading={isLoadingRest}
@@ -465,7 +454,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       </header>
       <section aria-labelledby="tracks-heading">
         <h2
-          ref={tracksHeadingRef}
           id="tracks-heading"
           tabIndex={-1}
           className={cn(DETAIL_RAIL_HEADING_CLASS, "flex items-center gap-2")}
@@ -512,7 +500,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
           <PlaylistTracksList
             playlistId={playlistId}
             tracks={allTracks}
-            totalTracks={track_count}
+            totalTracks={trackCount}
             canEdit={can_edit}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
@@ -552,21 +540,41 @@ type PlaylistTracksListProps = {
 
 const DRAGGABLE_TRACK_LIMIT = 200;
 
-// Counted from the row's end: a sortable row has a drag handle before the rest.
-type RowControl = { trackId: string; fromEnd: number };
+const focusTracksHeading = () =>
+  document.getElementById("tracks-heading")?.focus({ preventScroll: true });
 
+// Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
 
-function focusedRowControl(): RowControl | null {
-  const focused = document.activeElement;
-  // An open menu is outside its row and closes with it.
-  const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
-  const control = triggerId ? document.getElementById(triggerId) : focused;
-  const row = control?.closest<HTMLElement>("[data-track-id]");
-  if (!row?.dataset.trackId) return null;
-  return {
-    trackId: row.dataset.trackId,
-    fromEnd: rowControls(row).findIndex((button) => button === control),
+/**
+ * A ref for the two lists that take turns, which replaces every row: the same
+ * control of the same track takes focus again, or the heading where the virtual
+ * list has no rows yet. The cleanup runs while the old rows are still there.
+ */
+function rowFocusKeeper() {
+  let kept: { trackId: string; control: number } | null = null;
+
+  return (list: HTMLDivElement) => {
+    if (kept) {
+      const row = list.querySelector(`[data-track-id="${kept.trackId}"]`);
+      const control = row && rowControls(row)[kept.control];
+      if (control) control.focus({ preventScroll: true });
+      else focusTracksHeading();
+      kept = null;
+    }
+
+    return () => {
+      const focused = document.activeElement;
+      // An open menu is outside its row and closes with it.
+      const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+      const control = triggerId ? document.getElementById(triggerId) : focused;
+      const row = control?.closest<HTMLElement>("[data-track-id]");
+      if (!row?.dataset.trackId) return;
+      kept = {
+        trackId: row.dataset.trackId,
+        control: rowControls(row).findIndex((button) => button === control),
+      };
+    };
   };
 }
 
@@ -607,25 +615,16 @@ function PlaylistTracksList({
   // stops being whole must stop taking drops at once.
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
 
-  // The swap replaces every row, the focused control's too.
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const focusedControlRef = useRef<RowControl | null>(null);
-  useLayoutEffect(() => {
-    const focused = focusedControlRef.current;
-    focusedControlRef.current = null;
-    if (!showDraggableList || !focused) return;
-    const row = listRef.current?.querySelector(`[data-track-id="${focused.trackId}"]`);
-    if (row) rowControls(row)[focused.fromEnd]?.focus({ preventScroll: true });
-  }, [showDraggableList]);
+  const [keepRowFocus] = useState(rowFocusKeeper);
   return (
-    <div ref={listRef}>
-      <Suspense
-        fallback={
-          <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
-            <Spinner size="xl" tone="primary" />
-          </div>
-        }
-      >
+    <Suspense
+      fallback={
+        <div className="flex justify-center rounded-xl border border-primary/10 bg-muted/30 py-12">
+          <Spinner size="xl" tone="primary" />
+        </div>
+      }
+    >
+      <div key={showDraggableList ? "sortable" : "virtual"} ref={keepRowFocus}>
         {showDraggableList ? (
           <>
             <DraggableTrackList
@@ -653,11 +652,10 @@ function PlaylistTracksList({
             loadMoreError={loadMoreError}
             onPlayTrack={handlePlayTrack}
             onRemoveTrack={onRemoveTrack}
-            focusedControlRef={focusedControlRef}
           />
         )}
-      </Suspense>
-    </div>
+      </div>
+    </Suspense>
   );
 }
 
@@ -672,8 +670,6 @@ type VirtualizedPlaylistTracksListProps = {
   loadMoreError: string | null;
   onPlayTrack: (track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
-  /** Where the control that has focus when the list goes away is kept. */
-  focusedControlRef: RefObject<RowControl | null>;
 };
 
 function VirtualizedPlaylistTracksList({
@@ -687,21 +683,12 @@ function VirtualizedPlaylistTracksList({
   loadMoreError,
   onPlayTrack,
   onRemoveTrack,
-  focusedControlRef,
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
   // Keyed by track: an edit made elsewhere can move the rows under an open menu.
   // A list that is not whole yet can repeat a track.
   const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
-
-  // A layout cleanup runs while the rows are still in the page.
-  useLayoutEffect(
-    () => () => {
-      focusedControlRef.current = focusedRowControl();
-    },
-    [focusedControlRef],
-  );
 
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,
@@ -715,8 +702,7 @@ function VirtualizedPlaylistTracksList({
       className={DETAIL_TRACK_LIST_CONTAINER_CLASS}
       label="Playlist tracks"
       count={tracks.length}
-      // A removal can land before track_count catches up.
-      setSize={Math.max(totalTracks, tracks.length)}
+      setSize={totalTracks}
       getItemKey={(index) =>
         lastRowOf.get(tracks[index].id) === index ? tracks[index].id : `repeat-${index}`
       }

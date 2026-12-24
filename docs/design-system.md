@@ -663,7 +663,8 @@ of its own, as tall as its text: the size for the two link variants).
     playlist's rows, the Tracks heading).
   - A playlist's virtual list becomes the sortable one with its last page,
     which replaces every row: the same control of the same track takes focus
-    again. A menu open at that moment closes, and its button takes focus.
+    again. A menu open at that moment closes, and its button takes focus. The
+    other way round, when a list stops being whole, the Tracks heading does.
   - A server answer that marks a field (a refused password change) focuses
     it only while focus is still in the form that sent the request: a
     reader who moved on keeps their place.
