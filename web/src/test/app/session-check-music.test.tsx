@@ -1,22 +1,29 @@
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { MutationObserver, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { lazyRouteComponent } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { authUserQueryOpts, showsStatsQueryOpts } from "@/lib/query-opts";
 import { Route as MoviePlayRoute } from "@/routes/_auth/_session/movies/$id/play";
 import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
 import { Route as EpisodePlayRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
 import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
-import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
+import {
+  apiFailure,
+  deferred,
+  jsonResponse,
+  requestURL,
+  stubApi,
+  type StubApiRequest,
+} from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
-import { nullableInt64, nullableString } from "../helpers/fixtures";
+import { authUser, nullableInt64, nullableString } from "../helpers/fixtures";
 import { queueTrack, trackListItem } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
 
-/** The music library with its shuffle playing in the mini bar. */
-async function playMusic() {
+/** The music library's Tracks tab, with a server that can be taken away. */
+async function openMusicLibrary() {
   const api = stubApi(
     {
       "/api/spotify/status": { available: false },
@@ -30,6 +37,15 @@ async function playMusic() {
         limit: Number(search.get("limit")),
         has_more: false,
       }),
+      "/api/music/albums": {
+        albums: [
+          { id: 9, title: "Glacier Sessions", musician: nullableString("The Band"), cover: nullableString(), year: nullableInt64(2020) },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 24,
+        total_pages: 1,
+      },
       "/api/music/tracks/shuffle": {
         tracks: [queueTrack(1, { title: "Alabaster" }), queueTrack(2, { title: "Basalt" })],
       },
@@ -58,6 +74,12 @@ async function playMusic() {
     server.answer ? server.answer(input) : api(input, init),
   );
   const view = await renderRoute("/music?tab=tracks");
+  return { ...view, server };
+}
+
+/** The music library with its shuffle playing in the mini bar. */
+async function playMusic() {
+  const view = await openMusicLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "Shuffle all tracks" }));
   const audio = await waitFor(() => {
     const element = document.querySelector("audio");
@@ -65,7 +87,7 @@ async function playMusic() {
     return element!;
   });
   fireEvent.click(screen.getByRole("button", { name: /^Minimize player/ }));
-  return { ...view, server, audio };
+  return { ...view, audio };
 }
 
 /** Minimizing hands focus to the mini bar a moment later. */
@@ -319,6 +341,93 @@ describe("music while the shell's session check fails", () => {
       expect(await retried(view, 2)).not.toHaveFocus();
     });
 
+    // The page takes the card's place, and with it the focus its button held.
+    describe("after a retry that worked", () => {
+      const page = () => screen.findByRole("link", { name: /Harbor Lights/ });
+      const main = () => document.getElementById("main");
+
+      it("goes to the page", async () => {
+        const user = userEvent.setup();
+        const view = await failingGuard();
+        view.server.answer = undefined;
+        screen.getByRole("button", { name: "Try again" }).focus();
+
+        await user.keyboard("{Enter}");
+
+        await page();
+        await waitFor(() => expect(main()).toHaveFocus());
+      });
+
+      // The card listens for the connection only while it shows.
+      it("goes to the page when the card tried again by itself", async () => {
+        onTestFinished(() => onlineManager.setOnline(true));
+        const view = await failingGuard();
+        act(() => onlineManager.setOnline(false));
+        screen.getByRole("button", { name: "Try again" }).focus();
+        view.server.answer = undefined;
+
+        act(() => onlineManager.setOnline(true));
+
+        await page();
+        await waitFor(() => expect(main()).toHaveFocus());
+      });
+
+      /** Presses Try again from the keyboard; the check answers on `release`. */
+      const retryHeld = async () => {
+        const user = userEvent.setup();
+        const view = await failingGuard();
+        const gate = deferred<void>();
+        view.server.answer = async () => {
+          await gate.promise;
+          return jsonResponse(authUser());
+        };
+        screen.getByRole("button", { name: "Try again" }).focus();
+        await user.keyboard("{Enter}");
+        const release = async () => {
+          view.server.answer = undefined;
+          gate.resolve();
+          await page();
+          await waitFor(() => expect(view.router.state.status).toBe("idle"));
+        };
+        return { ...view, release };
+      };
+
+      it("stays where the reader has moved it while the retry ran", async () => {
+        const { release } = await retryHeld();
+        const search = screen.getByRole("searchbox");
+        act(() => search.focus());
+
+        await release();
+
+        expect(search).toHaveFocus();
+      });
+
+      it.each([
+        ["pressed something else", () => fireEvent.keyDown(document.body, { key: "Shift" })],
+        ["clicked something else", () => fireEvent.click(document.body)],
+        ["stepped through the browser's history", () => fireEvent.popState(window)],
+      ])("is not taken once the reader has %s", async (_name, move) => {
+        const { release } = await retryHeld();
+
+        move();
+        await release();
+
+        expect(document.body).toHaveFocus();
+      });
+
+      it("is not taken when the pressed button did not hold it", async () => {
+        const view = await failingGuard();
+        view.server.answer = undefined;
+        blur();
+
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+        await page();
+        await waitFor(() => expect(view.router.state.status).toBe("idle"));
+        expect(document.body).toHaveFocus();
+      });
+    });
+
     it("is not taken by a card that comes without a press", async () => {
       const view = await failingGuard();
       blur();
@@ -335,6 +444,140 @@ describe("music while the shell's session check fails", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
       expect(await retried(view, 1)).not.toHaveFocus();
+    });
+  });
+
+  // The guard answers from its cache for a minute, and the page's own
+  // requests would then wait for the connection without a word.
+  describe("without a connection, shortly after a check", () => {
+    const offline = async () => {
+      onTestFinished(() => onlineManager.setOnline(true));
+      const view = await playMusic();
+      const asked: string[] = [];
+      const goOffline = () => {
+        onlineManager.setOnline(false);
+        view.server.answer = input => {
+          asked.push(requestURL(input));
+          return Promise.reject(new TypeError("Failed to fetch"));
+        };
+      };
+      const reconnect = () => {
+        view.server.answer = undefined;
+        act(() => onlineManager.setOnline(true));
+      };
+      return { ...view, asked, goOffline, reconnect };
+    };
+
+    it("says so at once, and opens the page when the connection is back", async () => {
+      const { router, audio, asked, goOffline, reconnect } = await offline();
+      goOffline();
+
+      act(() => void router.navigate({ to: "/tv-shows" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^Couldn’t load Igloo\. You’re offline\.$/,
+      );
+      expect(asked).toEqual([]);
+      expect(document.querySelector("audio")).toBe(audio);
+      expect(screen.getByRole("search")).toBeInTheDocument();
+
+      reconnect();
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(document.querySelector("audio")).toBe(audio);
+    });
+
+    // The router runs a retry as it does a change inside a page, which
+    // does not wait for its requests.
+    it("keeps the card through a Try again without a connection", async () => {
+      const user = userEvent.setup();
+      const { router, asked, goOffline, reconnect } = await offline();
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus());
+      goOffline();
+      act(() => void router.navigate({ to: "/tv-shows" }));
+      const retry = await screen.findByRole("button", { name: "Try again" });
+
+      retry.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^Couldn’t load Igloo\. You’re offline\.$/,
+      );
+      expect(screen.queryByRole("heading", { level: 1, name: "TV Show Library" })).toBeNull();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+      expect(asked).toEqual([]);
+
+      reconnect();
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    });
+
+    // An in-page navigation does not wait for its requests: the page's
+    // skeleton would stand for the wait instead.
+    it("says so for a tab of the page on show", async () => {
+      const user = userEvent.setup();
+      const { goOffline, reconnect } = await offline();
+      goOffline();
+
+      await user.click(screen.getByRole("tab", { name: "Albums" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("You’re offline.");
+
+      reconnect();
+      expect(await screen.findByRole("link", { name: /Glacier Sessions/ })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Albums", selected: true })).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn’t load Igloo/)).toBeNull();
+    });
+
+    // TanStack Query sends what the reader did offline first, and holds the
+    // page's requests until that is through.
+    it("does not call the library empty while a change made offline is still going out", async () => {
+      const { router, queryClient, goOffline, reconnect } = await offline();
+      await queryClient.query(showsStatsQueryOpts());
+      goOffline();
+      const sent = deferred<null>();
+      void new MutationObserver(queryClient, { mutationFn: () => sent.promise }).mutate();
+      act(() => void router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+
+      reconnect();
+
+      expect(await screen.findByRole("heading", { level: 1, name: "TV Show Library" })).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Loading shows" })).toBeInTheDocument();
+      expect(screen.queryByText(/No shows found/)).toBeNull();
+
+      sent.resolve(null);
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    });
+
+    it("still opens a page it has cached", async () => {
+      const { router, asked, goOffline } = await offline();
+      await act(() => router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("link", { name: /Harbor Lights/ });
+      await act(() => router.navigate({ to: "/music", search: { tab: "tracks" } }));
+      await screen.findByRole("button", { name: "Shuffle all tracks" });
+      goOffline();
+
+      await act(() => router.navigate({ to: "/tv-shows" }));
+
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(asked).toEqual([]);
+    });
+
+    // The pointer over a link loads that link's page ahead of the click.
+    it("opens a page later that a pointer warmed in vain", async () => {
+      const { router, goOffline, reconnect } = await offline();
+      goOffline();
+
+      await act(() => router.preloadRoute({ to: "/tv-shows" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Shuffle all tracks" })).toBeInTheDocument();
+
+      reconnect();
+      await act(() => router.navigate({ to: "/tv-shows" }));
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 
@@ -442,6 +685,47 @@ describe("music while a page's script is missing", () => {
     expect(screen.getByRole("button", { name: "Reload Igloo" })).toBeInTheDocument();
     expect(document.querySelector("audio")).toBe(audio);
     expect(screen.getByRole("button", { name: /^Expand player/ })).toBeInTheDocument();
+  });
+
+  // That layout has no padding of its own, and keeps no room for the mini
+  // player.
+  describe("the card of an immersive page", () => {
+    const PAGE_PADDING = ["px-4", "py-6", "sm:px-6", "lg:px-8"];
+    const MINI_PLAYER_ROOM = ["pb-28", "md:pb-24"];
+    const frame = async () => {
+      const alert = await screen.findByRole("alert");
+      return alert.closest("main > div")!;
+    };
+
+    it("gets the page padding, and room for the mini player under it", async () => {
+      const { router } = await playMusic();
+      loseScript(WatchRoomRoute);
+
+      act(() => router.history.push("/watch-rooms/7"));
+
+      expect(await frame()).toHaveClass(...PAGE_PADDING, ...MINI_PLAYER_ROOM);
+      expect((await frame()).parentElement).toHaveAttribute("data-immersive");
+    });
+
+    it("keeps no room for a mini player that is not there", async () => {
+      const { router } = await openMusicLibrary();
+      loseScript(WatchRoomRoute);
+
+      act(() => router.history.push("/watch-rooms/7"));
+
+      expect(await frame()).toHaveClass(...PAGE_PADDING);
+      expect((await frame()).className).toBe(PAGE_PADDING.join(" "));
+    });
+
+    it("leaves the padding to the shell when the shell draws it", async () => {
+      const { router } = await playMusic();
+      loseTvShowsScript();
+
+      await act(() => router.navigate({ to: "/tv-shows" }));
+
+      expect((await frame()).className).toBe("");
+      expect((await frame()).parentElement).toHaveClass(...PAGE_PADDING, ...MINI_PLAYER_ROOM);
+    });
   });
 
   // A server update: no answer while it restarts, and another build after.

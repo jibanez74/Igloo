@@ -1,9 +1,22 @@
 import BrandMark from "@/components/app/BrandMark";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
-import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
+import { useImmersiveLayout } from "@/hooks/useImmersiveLayout";
+import { useIsMiniPlayerVisible } from "@/hooks/useIsMiniPlayerVisible";
+import {
+  MINI_PLAYER_CLEARANCE_PADDING_CLASS,
+  MOTION_LOADING_STATE_CLASS,
+  SHELL_CONTENT_PADDING_CLASS,
+} from "@/lib/constants";
 import { takeFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { isMissingScript } from "@/lib/missing-script";
@@ -64,20 +77,31 @@ export function AppLoadError({ error }: ErrorComponentProps) {
 
 /** The same in the page's place, with the shell and its music player still up. */
 export function ShellLoadError({ error }: ErrorComponentProps) {
+  // An immersive page that failed to render keeps its layout, which has
+  // neither the page padding nor room for the mini player.
+  const immersive = useImmersiveLayout();
+  const isMiniPlayerVisible = useIsMiniPlayerVisible();
   return (
-    <div className="flex min-h-[50svh] items-center justify-center">
-      <AppCard>
-        <LoadErrorMessage error={error} />
-      </AppCard>
+    <div
+      className={cn(
+        immersive && SHELL_CONTENT_PADDING_CLASS,
+        immersive && isMiniPlayerVisible && MINI_PLAYER_CLEARANCE_PADDING_CLASS,
+      )}
+    >
+      <div className="flex min-h-[50svh] items-center justify-center">
+        <AppCard>
+          <LoadErrorMessage error={error} />
+        </AppCard>
+      </div>
     </div>
   );
 }
 
 // A retry puts the loading view in the card's place, which drops the focus
 // its button held. The card that comes back takes it (a page that crashes
-// mounts more than one for a single retry) until the reader's next press,
-// click (a screen reader's comes without a press) or step through the
-// browser's history.
+// mounts more than one for a single retry), and so does the page that comes
+// instead, until the reader's next press, click (a screen reader's comes
+// without a press) or step through the browser's history.
 let retryHeldFocus = false;
 
 const releaseRetryFocus = () => {
@@ -93,17 +117,31 @@ function holdRetryFocus() {
   window.addEventListener("popstate", releaseRetryFocus, { once: true, capture: true });
 }
 
+const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(onChange);
+const isOnline = () => onlineManager.isOnline();
+
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const router = useRouter();
   const retryRef = useRef<HTMLButtonElement>(null);
+  const connected = useSyncExternalStore(subscribeOnline, isOnline);
   const serverFailed = error instanceof ApiFailureError;
   // Another try cannot bring back a file the server no longer has.
   const scriptMissing = isMissingScript(error);
   const message = serverFailed ? "Couldn’t load Igloo." : "Couldn’t load this page.";
 
+  const reload = async () => {
+    await router.invalidate();
+    // The page came (the router settles once it is rendered): its landmark
+    // takes the focus the button held, unless the page or the reader has
+    // placed it since.
+    const pageCame = document.querySelector("[data-load-error]") === null;
+    if (retryHeldFocus && pageCame && document.activeElement === document.body) {
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
+  };
   const retry = () => {
     if (document.activeElement === retryRef.current) holdRetryFocus();
-    void router.invalidate();
+    void reload();
   };
 
   useEffect(() => {
@@ -125,7 +163,11 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
-      <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
+      <p role="alert" data-load-error="" className="mt-2 text-sm text-muted-foreground">
+        {message}
+        {/* The browser's own report, and only where the card waits for it. */}
+        {retriesOnReconnect && !connected && " You’re offline."}
+      </p>
       {scriptMissing ? (
         <RetryButton ref={retryRef} onRetry={() => window.location.reload()}>
           Reload Igloo
