@@ -16,11 +16,6 @@ Port 3000 or 8080 may already be in use on the machine. `E2E_WEB_PORT` and
 `vite.config.ts` read them. Give each run that shares the machine its own
 `--output` directory.
 
-On the dev server "a slow auth re-check on navigation keeps the shell and the
-current page" (`album-details.spec.ts`) always fails: a second into a
-navigation the router shows the new page's loading view even if its script is
-still loading, and only React's development build reports that as an error.
-
 ## Two modes
 
 - **Mocked (default).** Playwright starts `mock-api-server.ts` and Vite, or

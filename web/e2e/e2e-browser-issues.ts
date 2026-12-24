@@ -183,9 +183,13 @@ export type TrackBrowserIssuesOptions = {
   ignoreRequestFailure?: (request: Request) => boolean;
 };
 
+const NETWORK_FAILURE =
+  "ApiFailureError: 500 - A network error occurred while processing your request.";
+
 /**
- * The requests a test fails on purpose and the app's reports of them. The
- * dev server's build words the last two differently from the built app.
+ * The requests a test fails on purpose and the app's reports of them. On the
+ * dev server React puts its format in front of the failure, and the router
+ * also names the session guard that failed.
  */
 export function failedRequests(
   errorText: string,
@@ -197,8 +201,9 @@ export function failedRequests(
       failing() &&
       (text === `Failed to load resource: ${errorText}` ||
         text.startsWith("apiRequest failed: ") ||
-        text.includes("ApiFailureError: ") ||
-        text.startsWith("Warning: Error in route match")),
+        text.startsWith(NETWORK_FAILURE) ||
+        text.startsWith(`%o\n\n%s\n\n%s\n ${NETWORK_FAILURE}`) ||
+        /^Warning: Error in route match: \/_auth\/(_session\/)?$/.test(text)),
   };
 }
 

@@ -309,6 +309,10 @@ test("a slow detail load shows the page's skeleton inside the app shell", async 
 });
 
 test("a slow auth re-check on navigation keeps the shell and the current page", async ({ page }) => {
+  test.skip(
+    process.env.E2E_PRODUCTION !== "1",
+    "The check outlasts the wait for the next page's loading view, and React's development build reports a view shown before its script has loaded",
+  );
   await mockAlbumDetailsApi(page);
   await page.clock.install();
 
