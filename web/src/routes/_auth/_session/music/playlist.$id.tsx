@@ -244,13 +244,16 @@ function PlaylistContent({
 
   const [keepRowFocus] = useState(() => rowFocusKeeper());
 
+  const removedTrackId = useRef<number | null>(null);
+
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
-    onSuccess: async result => {
+    onSuccess: async (result, trackId) => {
       if (result.error) {
         showActionFailed("remove track", result);
         return;
       }
+      removedTrackId.current = trackId;
       showRemoved("Track", "from playlist");
       await invalidatePlaylistContents(queryClient, "music", [playlistId]);
     },
@@ -258,6 +261,14 @@ function PlaylistContent({
       showActionFailed("remove track");
     },
   });
+
+  // The reader's own removal takes the row their focus was in.
+  useEffect(() => {
+    const removed = removedTrackId.current;
+    if (removed === null || allTracks.some(track => track.id === removed)) return;
+    removedTrackId.current = null;
+    if (document.activeElement === document.body) focusTracksHeading();
+  }, [allTracks]);
 
   // A second removal of the same track would only fail once the first lands.
   const removeTrack = (trackId: number) => {

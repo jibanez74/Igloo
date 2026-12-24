@@ -666,6 +666,10 @@ of its own, as tall as its text: the size for the two link variants).
     playlist's rows, the Tracks heading; above the Tracks tab's rows, the tab
     panel). A refresh nobody asked for that takes either of the playlist's
     "Try again" buttons away, or the Tracks tab's, does the same.
+  - Removing an item from a playlist takes its row or card away, and with it
+    the menu button focus went back to: a heading takes focus, the playlist's
+    title for movies and the Tracks heading for music, unless the reader has
+    gone elsewhere since.
   - A playlist's virtual list becomes the sortable one with its last page,
     which replaces every row: the same control of the same track takes focus
     again. A menu open at that moment closes, and its button takes focus. The

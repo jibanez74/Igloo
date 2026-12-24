@@ -1413,6 +1413,44 @@ describe("music playlist route", () => {
     });
   });
 
+  describe("focus after removing a track", () => {
+    const removeAlabaster = async () => {
+      const user = userEvent.setup();
+      const mock = roadTrip();
+      const answer = deferred<Response>();
+      mockPlaylistFetch(mock, {
+        "DELETE /api/music/playlists/21/tracks/1": () => answer.promise,
+      });
+      await renderRoute("/music/playlist/21");
+      const menuButton = await screen.findByRole("button", { name: "More actions for Alabaster" });
+      act(() => menuButton.focus());
+      await user.keyboard("{Enter}");
+      const remove = await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
+      act(() => remove.focus());
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(menuButton).toHaveFocus());
+      return async () => {
+        Object.assign(mock, roadTrip({}, mock.tracks.slice(1)));
+        answer.resolve(jsonResponse({ error: false, message: "Track removed" }));
+        await waitFor(() => expect(menuButton).not.toBeInTheDocument());
+      };
+    };
+
+    it("gives it to the Tracks heading, since the row it was in is gone", async () => {
+      const answerRemoval = await removeAlabaster();
+      await answerRemoval();
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus());
+    });
+
+    it("leaves it where the reader has gone since", async () => {
+      const answerRemoval = await removeAlabaster();
+      const other = screen.getByRole("button", { name: "More actions for Borrowed Light" });
+      act(() => other.focus());
+      await answerRemoval();
+      expect(other).toHaveFocus();
+    });
+  });
+
   it("falls back to the server's order when a reorder is refused", async () => {
     const reorderRequests: unknown[] = [];
     mockPlaylistFetch(roadTrip(), {
