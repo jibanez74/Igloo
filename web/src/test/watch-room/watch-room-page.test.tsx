@@ -2794,6 +2794,22 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toEqual([{ type: "play", position_sec: 60 }]);
     });
 
+    it("gives up a Play that took a Pause back if the room is paused after the drop", async () => {
+      const socket = await openPlayingRoom();
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      const { started } = await pressPlayWithoutData();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 55, { connected_user_ids: [1, 2] })),
+      );
+      await act(async () => started.resolve());
+
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.paused).toBe(true);
+      expect(mockVideoController.currentTime).toBe(55);
+    });
+
     it("keeps a Play pressed offline from a room that plays on", async () => {
       const socket = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
@@ -2821,24 +2837,21 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]);
     });
 
-    it.each([
-      { room: "has gone back", at: 20, resent: [] },
-      { room: "is still at the end", at: 122, resent: [{ type: "pause", position_sec: 120 }] },
-    ])("resends the Pause of a video that ended only if the room $room", async ({ at, resent }) => {
+    it("does not send the Pause of a video that ended again over a rewind", async () => {
       const socket = await openPlayingRoom();
-      const video = mockVideoController.element!;
       mockVideoController.currentTime = 120;
       mockVideoController.paused = true;
-      Object.defineProperty(video, "ended", { configurable: true, value: true });
       await act(async () => lastVideoPlayerProps.current?.onEnded?.());
       expect(lastSent(socket)).toEqual({ type: "pause", position_sec: 120 });
 
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
       await act(async () =>
-        next.emitMessage(playback("room_snapshot", false, at, { connected_user_ids: [1, 2] })),
+        next.emitMessage(playback("room_snapshot", false, 20, { connected_user_ids: [1, 2] })),
       );
-      expect(sent(next)).toEqual(resent);
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.currentTime).toBe(20);
+      expect(mockVideoController.paused).toBe(false);
     });
 
     it("counts a press's age from the press through links that keep breaking", async () => {
@@ -2953,10 +2966,40 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toHaveLength(1);
     });
 
-    it("puts a forgotten room back paused until a waiting Play has started", async () => {
+    it.each([
+      { press: "Pause playback", pausedAlone: false, commands: ["pause"] },
+      { press: "Play playback", pausedAlone: true, commands: ["play"] },
+      { press: /^Fast-forward/, pausedAlone: false, commands: ["seek", "play"] },
+    ])("puts a forgotten room back with $commands after $press ahead of the snapshot", async ({
+      press,
+      pausedAlone,
+      commands,
+    }) => {
+      const socket = await openPlayingRoom();
+      await act(async () => socket.serverClose());
+      if (pausedAlone) {
+        await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      }
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () => screen.getByRole("button", { name: press }).click());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+      });
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+      );
+      expect(sent(next).map(({ type }) => type)).toEqual(commands);
+    });
+
+    it.each([
+      ["before the drop", false],
+      ["while reconnecting", true],
+    ])("puts a forgotten room back paused until a Play pressed %s has started", async (_when, offline) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { socket } = await openRoom();
       await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      if (offline) await act(async () => socket.serverClose());
       const { started, pause } = await pressPlayWithoutData();
 
       await dropAndReconnect(socket);

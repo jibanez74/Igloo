@@ -274,7 +274,7 @@ export function useWatchRoomConnection({
   const sendCommand = (
     type: WatchRoomPlaybackEventType,
     positionSec: number,
-    pressedAt = Date.now(),
+    pressedAt: number,
   ) => {
     const socket = socketRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return false;
@@ -286,8 +286,12 @@ export function useWatchRoomConnection({
   };
 
   /** The room goes on from the press once it has it. */
-  const sendPress = (type: WatchRoomPlaybackEventType, press: RoomPlaybackSnapshot) => {
-    const sent = sendCommand(type, press.state.position_sec);
+  const sendPress = (
+    type: WatchRoomPlaybackEventType,
+    press: RoomPlaybackSnapshot,
+    pressedAt: number,
+  ) => {
+    const sent = sendCommand(type, press.state.position_sec, pressedAt);
     if (sent) startClock(press);
   };
 
@@ -329,31 +333,33 @@ export function useWatchRoomConnection({
     const alone =
       connected !== undefined && selfUserId !== null && connected.every(id => id === selfUserId);
 
+    const restores = forgotten && alone;
+    const { PAUSE, PLAY, SEEK } = WATCH_ROOM_CLIENT_EVENT_TYPES;
+    // A paused room may be this Pause or another member's: the room wins.
+    const takenBack = press?.type === PAUSE && waitingPlayRef.current !== null;
+    const roomPaused = isNewPause(playback) || (takenBack && playback.paused);
+    if (!restores && (waitingPlayRef.current?.reconnecting || roomPaused)) {
+      waitingPlayRef.current = null;
+    }
+
+    // Sent since this socket opened: the room has it, and its answer is next.
+    // The page never sends `join`, so a socket brings one snapshot. A seek does
+    // not tell a room that forgot whether it plays.
+    const sentHere = press?.socket !== undefined && press.socket === socketRef.current;
+    if (sentHere && !(restores && press.type === SEEK)) {
+      unansweredPressRef.current = press;
+      return;
+    }
+
     let resent: Pick<UnansweredPress, "type" | "pressedAt"> | null = null;
-    if (forgotten && alone) {
+    if (restores) {
       const ownPaused =
         waitingPlayRef.current !== null ||
         (pendingPlaybackRef.current?.room.state.paused ?? video?.paused === true);
-      const { PAUSE, PLAY } = WATCH_ROOM_CLIENT_EVENT_TYPES;
-      // Not a press of the viewer's, so it is not sent again after a drop.
       resent = { type: ownPaused ? PAUSE : PLAY, pressedAt: 0 };
     } else {
-      const takenBack =
-        press?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE && waitingPlayRef.current !== null;
-      if (waitingPlayRef.current?.reconnecting || isNewPause(playback)) {
-        waitingPlayRef.current = null;
-      }
-      // Sent since this socket opened: the room has it, and its answer is next.
-      if (press?.socket !== undefined && press.socket === socketRef.current) {
-        unansweredPressRef.current = press;
-        return;
-      }
       const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
-      // The Pause of a video that ended must not undo another member's rewind.
-      const rewound =
-        video?.ended === true &&
-        playback.position_sec < ownPosition - WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
-      if (recent && !takenBack && !rewound) resent = press;
+      if (recent && !takenBack) resent = press;
     }
     if (!resent) {
       await followRoom(playback);
@@ -361,9 +367,7 @@ export function useWatchRoomConnection({
     }
 
     sendCommand(resent.type, ownPosition, resent.pressedAt);
-    const paused = resent.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK
-      ? playback.paused
-      : resent.type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE;
+    const paused = resent.type === SEEK ? playback.paused : resent.type === PAUSE;
     await followRoom({ ...playback, paused, position_sec: ownPosition });
   });
 
@@ -627,8 +631,16 @@ export function useWatchRoomConnection({
     return press;
   };
 
-  /** A seek waits for the next one, so a scrub reaches the room once. */
-  const sendPlaybackEvent = (type: WatchRoomPlaybackEventType, positionSec: number) => {
+  /**
+   * A seek waits for the next one, so a scrub reaches the room once. A
+   * `pressedAt` of 0 is for what the viewer did not press: it is not sent again
+   * after a drop.
+   */
+  const sendPlaybackEvent = (
+    type: WatchRoomPlaybackEventType,
+    positionSec: number,
+    pressedAt = Date.now(),
+  ) => {
     const press = rememberPress(type, positionSec);
     const isSeek = type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK;
     clearTimeoutRef(seekTimeoutRef);
@@ -642,14 +654,14 @@ export function useWatchRoomConnection({
     }
 
     if (!isSeek) {
-      sendPress(type, press);
+      sendPress(type, press, pressedAt);
       return;
     }
 
-    unansweredPressRef.current = { type, positionSec, pressedAt: Date.now() };
+    unansweredPressRef.current = { type, positionSec, pressedAt };
     seekTimeoutRef.current = window.setTimeout(() => {
       seekTimeoutRef.current = null;
-      sendPress(type, press);
+      sendPress(type, press, pressedAt);
     }, WATCH_ROOM_SEEK_COALESCE_MS);
   };
 
