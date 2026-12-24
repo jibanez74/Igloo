@@ -16,7 +16,7 @@ function mockPerson(profile: PersonData | (() => PersonData), status = 200) {
   });
 }
 
-// Looked up as a paragraph: the live region repeats the text 100 ms later.
+// Looked up as a paragraph: the live region repeats the text a moment later.
 const NO_CREDITS = "No credits match these filters.";
 
 describe("person route", () => {

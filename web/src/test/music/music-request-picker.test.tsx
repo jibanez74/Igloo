@@ -65,7 +65,7 @@ function renderPicker(
   return { searchFn };
 }
 
-/** The count in the dialog; the live region repeats it 100 ms later. */
+/** The count in the dialog; the live region repeats it a moment later. */
 function findResultCount(text: string) {
   return screen.findByText(text, { selector: "p" });
 }
