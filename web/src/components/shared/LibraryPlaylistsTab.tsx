@@ -63,7 +63,7 @@ export default function LibraryPlaylistsTab<
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const likedButtonRef = useRef<HTMLButtonElement | null>(null);
   const focusIntentRef = useRef<FocusIntent | null>(null);
-  const { data, isLoading, isError, refetch } = useQuery({ ...queryOpts, enabled: !liked });
+  const { data, isPending, isError, refetch } = useQuery({ ...queryOpts, enabled: !liked });
 
   const playlists = data?.error === false ? data.data.playlists : [];
   const loadFailed = isError || isApiFailure(data);
@@ -100,7 +100,7 @@ export default function LibraryPlaylistsTab<
     </div>
   );
 
-  if (isLoading) {
+  if (isPending) {
     body = (
       <SkeletonStatus label="Loading playlists">
         <div className={MUSIC_CARD_GRID_CLASS}>
@@ -120,7 +120,7 @@ export default function LibraryPlaylistsTab<
   }
   return (
     <div>
-      {announceCount && !isLoading && !loadFailed && (
+      {announceCount && !isPending && !loadFailed && (
         <LiveAnnouncer
           message={
             playlists.length === 0
@@ -130,7 +130,7 @@ export default function LibraryPlaylistsTab<
         />
       )}
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {isLoading ? (
+        {isPending ? (
           <div className="flex h-5 items-center">
             <Skeleton pulse className="h-4 w-24" />
           </div>

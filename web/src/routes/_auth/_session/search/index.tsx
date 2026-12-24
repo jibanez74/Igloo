@@ -17,7 +17,7 @@ import { useContentFadeTransition } from "@/hooks/useContentFadeTransition";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import { trackRowProps } from "@/lib/track-row-props";
-import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
+import { apiErrorMessage } from "@/lib/is-api-failure";
 import { searchAllQueryOpts, searchCategoryQueryOpts } from "@/lib/query-opts";
 import {
   FOCUS_VISIBLE_RING_CLASS,
@@ -192,23 +192,19 @@ function SearchPage() {
 }
 
 function AllResultsTab({ q }: { q: string }) {
-  const { data, isLoading, isError, refetch } = useQuery(searchAllQueryOpts(q));
+  const { data, isPending, isError, refetch } = useQuery(searchAllQueryOpts(q));
 
-  if (isLoading) {
+  if (isPending) {
     return <AllResultsSkeleton />;
   }
 
-  if (isError || isApiFailure(data)) {
+  if (isError || data.error) {
     return (
       <LoadErrorAlert
         message={apiErrorMessage(data, "Couldn’t run that search.")}
         onRetry={() => void refetch()}
       />
     );
-  }
-
-  if (data?.error !== false) {
-    return null;
   }
 
   const { movies, shows, albums, musicians, tracks } = data.data;
@@ -298,7 +294,7 @@ type CategoryResultsTabProps = { kind: PagedSearchTab; q: string; page: number }
 
 function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
   const patchSearch = searchPatcher(Route.useNavigate(), "/search");
-  const { data, isLoading, isError, refetch } = useQuery(
+  const { data, isPending, isError, refetch } = useQuery(
     searchCategoryQueryOpts(kind, q, page, SEARCH_PER_PAGE),
   );
 
@@ -307,11 +303,11 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
     scrollWindowToTop();
   };
 
-  if (isLoading) {
+  if (isPending) {
     return <CategorySkeleton />;
   }
 
-  if (isError || isApiFailure(data)) {
+  if (isError || data.error) {
     return (
       <LoadErrorAlert
         message={apiErrorMessage(data, `Couldn’t load ${kind}.`)}
@@ -320,10 +316,7 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
     );
   }
 
-  const results = data?.error === false ? data.data.results : [];
-  const total = data?.error === false ? data.data.total : 0;
-  const currentPage = data?.error === false ? data.data.page : page;
-  const totalPages = data?.error === false ? data.data.total_pages : 0;
+  const { results, total, page: currentPage, total_pages: totalPages } = data.data;
 
   if (results.length === 0) {
     return (

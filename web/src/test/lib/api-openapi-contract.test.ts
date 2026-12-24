@@ -26,7 +26,14 @@ function documentedRoute(method: string, path: string) {
 }
 
 // Transport and paging helpers, not endpoints of their own.
-const HELPERS = new Set(["apiRequest", "getOffsetPage", "getPage", "onSessionExpired", "withQuery"]);
+const HELPERS = new Set([
+  "NETWORK_ERROR",
+  "apiRequest",
+  "getOffsetPage",
+  "getPage",
+  "onSessionExpired",
+  "withQuery",
+]);
 
 const BODY = {} as never;
 const MOVIE = movieMediaRef(7);

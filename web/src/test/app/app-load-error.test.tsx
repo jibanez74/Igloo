@@ -53,6 +53,31 @@ describe("AppLoadError", () => {
     expect(router.invalidate).toHaveBeenCalledOnce();
   });
 
+  // The browser's own report is no guess, unlike any other cause.
+  describe("while the browser reports no connection", () => {
+    it("says so beside a failed API check, for as long as it lasts", () => {
+      renderError(new ApiFailureError({ error: true, message: "Failed to fetch", status: 500 }));
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent(/^Couldn’t load Igloo\.$/);
+
+      act(() => onlineManager.setOnline(false));
+      expect(alert).toHaveTextContent(/^Couldn’t load Igloo\. You’re offline\.$/);
+
+      act(() => onlineManager.setOnline(true));
+      expect(alert).toHaveTextContent(/^Couldn’t load Igloo\.$/);
+    });
+
+    // A page that fails to render does so with or without a connection, and
+    // its card does not wait for one.
+    it("does not blame the connection for a page's own error", () => {
+      onlineManager.setOnline(false);
+
+      renderError(new TypeError("Cannot read properties of undefined"));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn’t load this page\.$/);
+    });
+  });
+
   describe("for a check that failed without a connection", () => {
     function failedOffline() {
       const error = new ApiFailureError({ error: true, message: "Failed to fetch", status: 500 });
@@ -101,6 +126,29 @@ describe("AppLoadError", () => {
   });
 
   // A page that failed to render fails the same way with a connection.
+  // The card that comes back takes the focus itself, in an effect that can
+  // run after the retry has settled.
+  it("leaves the focus to a card that is still there when the retry settles", async () => {
+    const user = userEvent.setup();
+    render(
+      <main id="main" tabIndex={-1}>
+        <AppLoadError error={new TypeError("Cannot read properties of undefined")} reset={vi.fn()} />
+      </main>,
+    );
+    const retry = screen.getByRole("button", { name: "Try again" });
+    // As the loading view does when it takes the card's place.
+    router.invalidate.mockImplementationOnce(() => {
+      retry.blur();
+      return Promise.resolve();
+    });
+
+    retry.focus();
+    await user.keyboard("{Enter}");
+
+    expect(router.invalidate).toHaveBeenCalledOnce();
+    expect(document.body).toHaveFocus();
+  });
+
   it("leaves a page's own error alone when the connection is back", () => {
     renderError(new TypeError("Cannot read properties of undefined"));
 
@@ -136,6 +184,16 @@ describe("AppLoadError", () => {
 
       expect(reload).toHaveBeenCalledOnce();
       expect(router.invalidate).not.toHaveBeenCalled();
+    });
+
+    it("says that the browser is offline while it is", () => {
+      onlineManager.setOnline(false);
+
+      renderError(missingScript());
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /^Couldn’t load this page\. You’re offline\.$/,
+      );
     });
 
     it("tries again at once when it failed offline and the connection is already back", () => {
