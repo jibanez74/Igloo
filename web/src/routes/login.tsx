@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 import { showSuccess, showError } from "@/lib/toast-helpers";
 import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
 import AppLoadingScreen, { AppLoadError } from "@/components/app/AppLoadingScreen";
@@ -8,7 +8,7 @@ import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
 import { askSession } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
-import { announceSignIn, isStartingOver } from "@/lib/session";
+import { announceSignIn, isStartingOver, mayReturn } from "@/lib/session";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
@@ -63,6 +63,7 @@ function LoginPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const navigate = Route.useNavigate();
   const { redirect: redirectTo } = Route.useSearch();
+  const historyState = useLocation({ select: location => location.state });
   const { queryClient } = Route.useRouteContext();
   const theme = useSyncExternalStore(subscribeTheme, getActiveTheme);
   const loginBg = theme === "light" ? loginBgLight : loginBgDark;
@@ -123,7 +124,8 @@ function LoginPage() {
 
       showSuccess("Welcome back!", res.message || "Login successful");
 
-      await navigate({ to: redirectTo, replace: true });
+      const to = mayReturn(historyState, authRes.data.user.id) ? redirectTo : "/";
+      await navigate({ to, replace: true });
     } catch (err) {
       console.debug("login post-auth flow failed", err);
       showError("Login failed", "Couldn’t finish signing in.");

@@ -4,7 +4,7 @@ import { takeFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { createQueryClient } from "@/lib/query-client";
 import { requireSession } from "@/lib/require-session";
-import { beginEndingSession, forgetEndedSession } from "@/lib/session";
+import { beginEndingSession, forgetEndedSession, trackShellMounted } from "@/lib/session";
 import { jsonResponse } from "../helpers/api";
 import { authUser } from "../helpers/fixtures";
 
@@ -64,5 +64,29 @@ it("sends to the login page when the session begins to end during the check, wha
 
   await expect(requireSession(createQueryClient(), "/movies")).rejects.toMatchObject({
     options: { to: "/login", search: { redirect: "/movies" } },
+  });
+});
+
+// Who may return to the page: see `mayReturn`.
+it.each([
+  ["the shell's user, whose session ended", 7],
+  ["nobody at boot: the shell never had a user", undefined],
+])("tells the login page of %s", async (_name, endedUserId) => {
+  if (endedUserId !== undefined) {
+    onTestFinished(trackShellMounted({ userId: endedUserId, drop: () => {} }));
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => jsonResponse({ error: true, message: "not authorized" }, 401)),
+  );
+
+  const thrown = (await requireSession(createQueryClient(), "/movies").catch(
+    (error: unknown) => error,
+  )) as { options: { state: (previous: object) => object } };
+
+  expect(thrown.options.state({ key: "kept" })).toEqual({
+    key: "kept",
+    loggedOut: true,
+    endedUserId,
   });
 });
