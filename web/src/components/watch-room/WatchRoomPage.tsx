@@ -283,17 +283,23 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
   const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
 
-  // Nothing plays while this member waits, so no event moves the time on.
+  // Nothing plays while this member waits, so no event moves the time on. Apart
+  // from `currentTime`, which is the seek bar's too: the bar stays the stream's.
+  const [roomTimeSec, setRoomTimeSec] = useState<number | null>(null);
   const showRoomTime = useEffectEvent(() => {
     const video = videoRef.current;
-    if (video) setCurrentTime(viewerSec(video));
+    if (video) setRoomTimeSec(viewerSec(video));
   });
   useEffect(() => {
     if (catchingUpWith !== "playing") return;
     showRoomTime();
     const intervalId = window.setInterval(showRoomTime, 1000);
-    return () => window.clearInterval(intervalId);
-  }, [catchingUpWith]);
+    return () => {
+      window.clearInterval(intervalId);
+      setRoomTimeSec(null);
+    };
+    // A skip changes `currentTime`, and shows at once.
+  }, [catchingUpWith, currentTime]);
 
   const catchingUp = catchingUpWith !== null;
   const [catchUpNoticeDue, setCatchUpNoticeDue] = useState(false);
@@ -424,6 +430,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             videoRef={videoRef}
             playing={showsPause}
             currentTime={currentTime}
+            readoutSec={roomTimeSec ?? currentTime}
             duration={duration}
             playbackError={playbackError}
             playerFullscreenMode={playerFullscreenMode}
@@ -629,6 +636,7 @@ type WatchRoomPlayerPanelProps = {
   videoRef: RefObject<HTMLVideoElement | null>;
   playing: boolean;
   currentTime: number;
+  readoutSec: number;
   duration: number;
   playbackError: string | null;
   playerFullscreenMode: boolean;
@@ -664,6 +672,7 @@ function WatchRoomPlayerPanel({
   videoRef,
   playing,
   currentTime,
+  readoutSec,
   duration,
   playbackError,
   playerFullscreenMode,
@@ -788,7 +797,7 @@ function WatchRoomPlayerPanel({
             </div>
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
-                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}
+                {formatTimecode(readoutSec, { forceHours: duration >= 3600 })}
                 {/* The stream's end is no total while this member waits past it. */}
                 {!catchingUp && ` / ${formatTimecode(duration)}`}
               </p>

@@ -2058,6 +2058,12 @@ describe("WatchRoomPageContent", () => {
         expect(shownSec() - before).toBeGreaterThanOrEqual(5);
         expect(shownSec() - before).toBeLessThan(8);
         expect(mockVideoController.currentTime).toBe(80);
+        // The seek bar does not run on with the room: its keys count from its value.
+        expect(screen.getByTestId("progress-bar")).toHaveAttribute("data-current-time", "178");
+
+        const beforeSkip = shownSec();
+        act(() => void pressKey("ArrowRight"));
+        expect(shownSec() - beforeSkip).toBeGreaterThanOrEqual(MOVIE_SEEK_STEP_SEC);
       } finally {
         vi.useRealTimers();
       }
