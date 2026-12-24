@@ -95,7 +95,7 @@ const crossOriginMessage = "This request did not come from Igloo's own page. Rel
 // compared with Host there: a reverse proxy may have changed Host or dropped its
 // port. The web client's header decides instead, because a page of another origin
 // can add one only after a preflight, which Igloo never grants. Clients that are
-// not browsers send neither header.
+// not browsers send neither Sec-Fetch-Site nor Origin.
 func fromAnotherOrigin(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "same-origin", "none":
