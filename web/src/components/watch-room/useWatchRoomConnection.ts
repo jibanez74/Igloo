@@ -61,6 +61,9 @@ type UnansweredPress = {
  */
 export type WatchRoomConnectionState = "connecting" | "live" | "reconnecting";
 
+/** What the room does while this member's copied stream has yet to reach it. */
+export type WatchRoomCatchUp = "playing" | "paused" | null;
+
 type WatchRoomEndReason = "deleted" | "revoked";
 
 type UseWatchRoomConnectionOptions = {
@@ -144,6 +147,7 @@ export function useWatchRoomConnection({
     { text: string; token: number } | undefined
   >(undefined);
   const [connectedUserIds, setConnectedUserIds] = useState<number[]>([]);
+  const [catchingUpWith, setCatchingUpWith] = useState<WatchRoomCatchUp>(null);
   const [connectionState, setConnectionState] = useState<WatchRoomConnectionState>("connecting");
   const [reconnectKey, setReconnectKey] = useState(0);
 
@@ -212,6 +216,14 @@ export function useWatchRoomConnection({
     if (!pending || !streamCanGrow(video)) return null;
     const roomSec = projectedPosition(pending.room);
     return roomSec > video.duration ? roomSec : null;
+  };
+
+  /** For the page to show: taken again whenever the room's state is applied or pressed. */
+  const noteCatchUp = () => {
+    const video = videoRef.current;
+    const room = pendingPlaybackRef.current?.room;
+    const behind = !!video && !!room && roomAheadSec(video) !== null;
+    setCatchingUpWith(!behind ? null : room.state.paused ? "paused" : "playing");
   };
 
   const applyPlaybackState = useEffectEvent(
@@ -301,6 +313,7 @@ export function useWatchRoomConnection({
       pendingPlaybackRef.current = null;
       if (pending.room.held) startClock(pending.room);
     }
+    noteCatchUp();
   });
 
   const followRoom = useEffectEvent(async (playback: WatchRoomPlaybackStateType) => {
@@ -693,6 +706,7 @@ export function useWatchRoomConnection({
   /** A seek waits for the next one, so a scrub reaches the room once. */
   const sendPlaybackEvent = (type: WatchRoomPlaybackEventType, positionSec: number) => {
     const press = rememberPress(type, positionSec);
+    noteCatchUp();
     const isSeek = type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK;
     clearTimeoutRef(seekTimeoutRef);
 
@@ -773,6 +787,7 @@ export function useWatchRoomConnection({
     syncAnnouncementKey,
     connectedUserIds,
     connectionState,
+    catchingUpWith,
     closeRoomConnection,
     sendPlaybackEvent,
     play,

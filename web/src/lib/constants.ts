@@ -584,6 +584,9 @@ export const WATCH_ROOM_SEEK_COALESCE_MS = 400;
 // A press the room had not answered when the link broke is sent again after a
 // reconnect, unless it is older than this: the others have long moved on.
 export const WATCH_ROOM_PRESS_RESEND_MS = 30_000;
+// A wait for the room's stream is said only once it has lasted this long, so
+// one that is over at once does not flash its notice.
+export const WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS = 1000;
 
 // So the live region is in the DOM first. Tests advance past it to prove a
 // message was never spoken.

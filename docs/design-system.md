@@ -1959,7 +1959,18 @@ require the full playback test pass.
   while the socket reconnects, the card repeats the header's warning as a
   destructive status line. The room's transport row stays in flow (no idle
   hiding) and is a `group` named "Playback controls", as the movie player's
-  is.
+  is. A member whose copied stream has not reached the room yet
+  (`docs/ffmpeg.md`, timeline) is told so where "Waiting for server
+  capacity…" goes, in a muted line between the video and the transport row:
+  "Catching up with the room…". It shows once the wait has lasted
+  `WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS` (1 s), so a wait that is over at once
+  says nothing, and leaves when the member is there. The line has no live
+  role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it once,
+  politely. Until then the transport shows the room, not the stalled video:
+  Pause while the room plays (a press pauses the room), and the room's
+  position as the time, counted on each second while it plays. That position
+  is also where the timeline ends, on the bar and in both readouts: the
+  stream's own end is not the film's and jumps as the stream grows.
   **One time readout per width**: from `sm` up it sits in the transport row
   and the progress bar's own labels are hidden; below `sm` the row cannot hold
   it beside seven controls, so the bar shows the labels and the row hides its
@@ -1986,7 +1997,8 @@ require the full playback test pass.
   via five
   `LiveAnnouncer`s (play/pause state, capacity waiting, chapter jumps,
   direct-play fallback, and HLS session recovery — the watch room announces
-  recovery the same way). Fatal playback errors self-announce: the status
+  recovery the same way, and that it is catching up). Fatal playback errors
+  self-announce: the status
   screen's non-loading variants and the watch-room error box carry
   `role="alert"` because the player subtree (and its live regions) unmounts
   before they appear.
