@@ -17,6 +17,7 @@ const initAppHelperEnv = "IGLOO_TEST_INIT_APP_HELPER"
 // The hardware device used to be blamed for an FFmpeg that answers -version and
 // nothing else, and FFmpeg's own reason was dropped.
 func TestInitAppLogsAnFFmpegThatCannotRunAndStarts(t *testing.T) {
+	clearRuntimeConfigEnv(t)
 	const reason = "libva.so.2: cannot open shared object file"
 	working := fakebin.WriteSpec(t, "ffprobe", fakebin.Spec{})
 	broken := fakebin.Write(t, "ffmpeg", `
