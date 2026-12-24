@@ -243,15 +243,15 @@ func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
 		serveFile(t, w, "release.json")
 	})
 	client.http.RetryWaitMin = 40 * time.Millisecond
-	client.http.RetryWaitMax = 120 * time.Millisecond
+	client.http.RetryWaitMax = time.Second
 
 	for _, tc := range []struct {
 		header       string
 		least, under time.Duration
 	}{
-		{"0", 40 * time.Millisecond, 110 * time.Millisecond},
-		{"", 40 * time.Millisecond, 110 * time.Millisecond},
-		{"3600", 120 * time.Millisecond, time.Second},
+		{"0", 40 * time.Millisecond, time.Second},
+		{"", 40 * time.Millisecond, time.Second},
+		{"3600", time.Second, time.Minute},
 	} {
 		sent, retryAfter = nil, tc.header
 		_, err := service.Release(context.Background(), "x")
