@@ -6,7 +6,7 @@ import AppLoadingScreen from "@/components/app/AppLoadingScreen";
 import BrandMark from "@/components/app/BrandMark";
 import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
-import { askSession, authUserFrom } from "@/lib/query-opts";
+import { askSession } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
 import { announceSignIn, isStartingOver } from "@/lib/session";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
@@ -107,8 +107,8 @@ function LoginPage() {
 
       // Nothing the previous session cached may carry over to this user.
       queryClient.clear();
+      announceSignIn(res.data.user.id);
       const authRes = await askSession(queryClient);
-      announceSignIn(authUserFrom(authRes)?.id ?? null);
       if (authRes.error) {
         showError(
           "Login failed",

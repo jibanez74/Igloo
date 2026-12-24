@@ -293,7 +293,7 @@ async function readEnvelope<T extends Record<string, unknown>>(
 }
 
 export const login = (email: string, password: string) =>
-  apiRequest("/api/auth/login", {
+  apiRequest<{ user: AuthUser }>("/api/auth/login", {
     method: "POST",
     body: { email, password },
     handlesUnauthorized: true,

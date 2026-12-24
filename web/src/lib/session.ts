@@ -77,18 +77,15 @@ export function startsOverFor(userId: number | undefined) {
 
 const SIGN_IN_CHANNEL = "igloo-sign-in";
 
-/**
- * The other tabs share the cookie, so they belong to the new user too. The id
- * is null when the check after the sign-in failed.
- */
-export function announceSignIn(userId: number | null) {
+/** The other tabs share the cookie, so they belong to the new user too. */
+export function announceSignIn(userId: number) {
   const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
   channel.postMessage(userId);
   channel.close();
 }
 
-export function onSignInElsewhere(listener: (userId: number | null) => void) {
+export function onSignInElsewhere(listener: (userId: number) => void) {
   const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
-  channel.onmessage = (event: MessageEvent<number | null>) => listener(event.data);
+  channel.onmessage = (event: MessageEvent<number>) => listener(event.data);
   return () => channel.close();
 }

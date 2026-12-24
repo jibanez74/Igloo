@@ -1878,7 +1878,8 @@ is unknown or empty.
     again (`startsOverFor`, `lib/session.ts`). A sign-in tells the other tabs
     who it was (`BroadcastChannel`); a tab that missed it finds out at its next
     session check. A sign-in as the same user changes nothing, and the music
-    plays on.
+    plays on. Left out: a video's position since its last periodic save is
+    lost, because a save by now would go to the new user.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.
   - **The UI owns the words for failures it can name.** `apiRequest` stamps the
     HTTP `status` on every failure envelope it returns, and a surface maps the

@@ -3,7 +3,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { apiRequest } from "@/lib/api";
-import { askSession, authUserFrom, authUserQueryOpts, setSignedInUser } from "@/lib/query-opts";
+import { authUserFrom, authUserQueryOpts, setSignedInUser } from "@/lib/query-opts";
 import {
   announceSignIn,
   beginEndingSession,
@@ -176,22 +176,6 @@ describe("another tab signs in", () => {
     expect(screen.getByText("Starting Igloo...")).toBeInTheDocument();
     expect(router.state.location.pathname).not.toBe("/login");
     expect(server.requests).toEqual(["/api/auth/user"]);
-  });
-
-  // The check from before is about the old cookie.
-  it("but could not tell who: asks, and not by the check already under way", async () => {
-    const { server, queryClient } = await openHome();
-    const before = deferredResponse();
-    server.held = before.promise;
-    void askSession(queryClient);
-    await waitFor(() => expect(server.requests).toHaveLength(1));
-    server.user = GRACE;
-
-    announceSignIn(null);
-    await waitFor(() => expect(server.requests).toHaveLength(2));
-    before.resolve(jsonResponse(authUser(ADA)));
-
-    await expectStartedOver();
   });
 });
 

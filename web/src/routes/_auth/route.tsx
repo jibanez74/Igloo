@@ -46,21 +46,9 @@ function AuthLayout() {
 }
 
 function AuthShell() {
-  const queryClient = useQueryClient();
   useSignOutOnSessionExpiry();
   useEffect(keepShellOnMissingScript, []);
-  useEffect(
-    () =>
-      onSignInElsewhere(userId => {
-        if (userId !== null) {
-          startsOverFor(userId);
-          return;
-        }
-        // An invalidation: a guard's check would join one sent before the sign-in.
-        void queryClient.invalidateQueries({ queryKey: authUserQueryOpts().queryKey });
-      }),
-    [queryClient],
-  );
+  useEffect(() => onSignInElsewhere(startsOverFor), []);
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({

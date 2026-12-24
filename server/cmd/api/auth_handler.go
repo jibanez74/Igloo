@@ -96,6 +96,9 @@ func (app *Application) AuthenticateUser(w http.ResponseWriter, r *http.Request)
 
 	res := helpers.JSONResponse{
 		Message: fmt.Sprintf("Hello %s, welcome to your media library!", user.Name),
+		Data: map[string]any{
+			"user": newUserResponse(user.ID, user.Name, user.Email, user.IsAdmin, user.Avatar, user.Pin.Valid, user.CreatedAt, user.UpdatedAt),
+		},
 	}
 
 	app.Logger.Info("user logged in successfully", "user", user.Name, "id", user.ID)
