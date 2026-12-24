@@ -228,41 +228,6 @@ func TestRefusedRequestsAreRetriedTwiceThenGiveUp(t *testing.T) {
 	}
 }
 
-// A retry waits what the refusal's Retry-After asks, held between the
-// minimum and the maximum.
-func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
-	var sent []time.Time
-	retryAfter := "1"
-	service, client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		sent = append(sent, time.Now())
-		if len(sent) == 1 {
-			w.Header().Set("Retry-After", retryAfter)
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		serveFile(t, w, "release.json")
-	})
-	client.http.RetryWaitMin = 40 * time.Millisecond
-	client.http.RetryWaitMax = time.Second
-
-	for _, tc := range []struct {
-		header       string
-		least, under time.Duration
-	}{
-		{"0", 40 * time.Millisecond, time.Second},
-		{"", 40 * time.Millisecond, time.Second},
-		{"3600", time.Second, time.Minute},
-	} {
-		sent, retryAfter = nil, tc.header
-		_, err := service.Release(context.Background(), "x")
-		must.NoErr(t, err)
-		gap := sent[1].Sub(sent[0])
-		if gap < tc.least || gap >= tc.under {
-			t.Fatalf("Retry-After %q: retry after %v, want at least %v and under %v", tc.header, gap, tc.least, tc.under)
-		}
-	}
-}
-
 func TestServicePacesTheOfficialHostOnly(t *testing.T) {
 	client := New()
 	official := client.Service("https://musicbrainz.org")

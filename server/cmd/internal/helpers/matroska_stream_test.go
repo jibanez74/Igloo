@@ -324,9 +324,9 @@ func TestRelayMatroskaElementsReturnsReadAndWriteErrors(t *testing.T) {
 func expectRelayed(t *testing.T, recorder *relayRecorder, want ...[]byte) {
 	t.Helper()
 	synctest.Wait()
-	relayed := recorder.bytes()
-	if !bytes.Equal(relayed, slices.Concat(want...)) {
-		t.Fatalf("relayed = %x\nwant      %x", relayed, slices.Concat(want...))
+	relayed, expected := recorder.bytes(), slices.Concat(want...)
+	if !bytes.Equal(relayed, expected) {
+		t.Fatalf("relayed = %x\nwant      %x", relayed, expected)
 	}
 }
 
@@ -397,6 +397,10 @@ func TestRelayMatroskaElementsCopiesRawAfterAnUnknownSize(t *testing.T) {
 		must.NoErr(t, err, "write cluster content")
 		time.Sleep(10 * keepalive)
 		expectRelayed(t, recorder, unknownCluster, content)
+		trailing := []byte{0xA3, 0x81, 0x01}
+		_, err = pipeWriter.Write(trailing)
+		must.NoErr(t, err, "write trailing bytes")
+		expectRelayed(t, recorder, unknownCluster, content, trailing)
 		err = pipeWriter.Close()
 		must.NoErr(t, err, "close pipe")
 
@@ -404,6 +408,6 @@ func TestRelayMatroskaElementsCopiesRawAfterAnUnknownSize(t *testing.T) {
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Fatalf("RelayMatroskaElements error = %v, want the cut inside an element of unknown size", err)
 		}
-		expectRelayed(t, recorder, unknownCluster, content)
+		expectRelayed(t, recorder, unknownCluster, content, trailing)
 	})
 }
