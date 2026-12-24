@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,11 +8,14 @@ import {
   MUSICIANS_PER_PAGE,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
+import { albumsPaginatedQueryOpts, musicStatsQueryOpts } from "@/lib/query-opts";
 import { apiFailure, jsonResponse, stubApi } from "../helpers/api";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { playlistSummary, trackListItem } from "../helpers/music";
+import { goOffline } from "../helpers/offline";
+import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 
@@ -282,6 +286,29 @@ describe("music route more menu", () => {
     });
 
     expect(requestAlbumItem).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not call a search unavailable while its status waits for the connection", async () => {
+    const user = userEvent.setup();
+    mockMusicFetch();
+    const queryClient = createTestQueryClient();
+    await queryClient.query(musicStatsQueryOpts());
+    await queryClient.query(albumsPaginatedQueryOpts(1));
+    goOffline();
+    await renderRoute("/music/", { queryClient });
+
+    await user.click(screen.getByRole("button", { name: "More options" }));
+    for (const [item, provider] of [["Request Album", "Album"], ["Request Track", "Spotify"]]) {
+      expect(
+        await screen.findByRole("menuitem", {
+          name: `${item} unavailable. ${provider} search status is still loading.`,
+        }),
+      ).toBeInTheDocument();
+    }
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("menuitem", { name: "Request Album" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Request Track" })).toBeInTheDocument();
   });
 });
 
