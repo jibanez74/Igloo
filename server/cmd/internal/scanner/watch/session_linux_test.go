@@ -1478,6 +1478,8 @@ func TestWatcherHoldsChangesWhileTheCatchUpIsRefused(t *testing.T) {
 		t.Fatal("expected the first catch-up")
 	}
 
+	// Nothing is lost: the events are handed over one by one, so the session
+	// has both changes before the clock moves.
 	lossy.losing.Store(true)
 	scannertest.WriteFile(t, fixture.path("new.mkv"), "new")
 	lossy.pass(t, opCloseWrite)
