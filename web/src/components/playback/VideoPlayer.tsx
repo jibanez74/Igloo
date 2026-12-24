@@ -31,7 +31,11 @@ import {
 } from "@/lib/constants";
 import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
-import { releaseResponseBody, shouldRebaseHlsSession } from "@/lib/video-playback";
+import {
+  hlsManifestUrl,
+  releaseResponseBody,
+  shouldRebaseHlsSession,
+} from "@/lib/video-playback";
 import { clearTimeoutRef, cn } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
 
@@ -108,6 +112,8 @@ type VideoPlayerProps = {
   onSessionLost?: (sec: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
   onManifestLoaded?: () => void;
+  /** hls.js only: where the playlist ends, `Infinity` while it is still being written. */
+  onStreamLength?: (sec: number) => void;
   /** Differs from the request when the remux safety gate forced a transcode. */
   onEffectiveProfile?: (profileId: string) => void;
   onActualStart?: (startSec: number) => void;
@@ -274,6 +280,7 @@ export default function VideoPlayer({
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
+  onStreamLength,
   onEffectiveProfile,
   onActualStart,
   onSeekOutsideSession,
@@ -577,7 +584,9 @@ export default function VideoPlayer({
     },
   );
 
+  const reportStreamLength = useEffectEvent((sec: number) => onStreamLength?.(sec));
   const currentSessionStartSec = useEffectEvent(() => sessionStartSec);
+  const manifestUrl = useEffectEvent(() => hlsManifestUrl(src, sessionStartSec, startSec));
 
   const needsNativeManifestPreflight =
     isHlsSource &&
@@ -682,7 +691,7 @@ export default function VideoPlayer({
           }
         };
 
-        hls.loadSource(src);
+        hls.loadSource(manifestUrl());
         hls.attachMedia(video);
         // Not earlier: attaching (ManagedMediaSource calls load()) aborts a
         // pending play.
@@ -709,6 +718,9 @@ export default function VideoPlayer({
           reportManifestMetadata(manifestHeadersFromNetworkDetails(data.networkDetails));
           manifestRead = true;
           startLoadWhenReady();
+        });
+        hls.on(Hls.Events.LEVEL_UPDATED, (_event, { details }) => {
+          reportStreamLength(details.live ? Infinity : details.edge);
         });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           levelsParsed = true;
@@ -870,7 +882,7 @@ export default function VideoPlayer({
             networkRecoveryTimer = window.setTimeout(() => {
               // Without a manifest startLoad() has nothing to resume.
               if (manifestDetails.includes(data.details)) {
-                hls.loadSource(src);
+                hls.loadSource(manifestUrl());
               } else {
                 restartLoad();
               }
@@ -930,7 +942,10 @@ export default function VideoPlayer({
 
         // A stalled manifest connection would leave native playback sourceless.
         timeoutId = window.setTimeout(() => controller.abort(), HLS_JS_LOAD_TIMEOUT_MS);
-        const response = await fetch(src, { credentials: "include", signal: controller.signal });
+        const response = await fetch(manifestUrl(), {
+          credentials: "include",
+          signal: controller.signal,
+        });
         window.clearTimeout(timeoutId);
         await releaseResponseBody(response);
         if (cancelled) return;
