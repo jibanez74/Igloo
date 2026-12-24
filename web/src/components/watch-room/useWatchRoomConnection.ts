@@ -26,6 +26,7 @@ import { clearTimeoutRef } from "@/lib/utils";
 const MAX_RECONNECT_DELAY_MS = 16_000;
 /** An element this close to its stream's reported length has all of it. */
 const STREAM_LENGTH_TOLERANCE_SEC = 0.05;
+const STREAM_GROWTH_POLL_MS = 250;
 
 type WatchRoomPlaybackEventType =
   | typeof WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY
@@ -664,6 +665,7 @@ export function useWatchRoomConnection({
     const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     const beyondStream = !!video && streamCanGrow(video) && positionSec > video.duration;
+    waitsForStreamRef.current = beyondStream;
     const held = !!video && (owesPlay || sourceReady(video) < needed || beyondStream);
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
@@ -735,6 +737,13 @@ export function useWatchRoomConnection({
     } catch (error) {
       if (waitingPlayRef.current === press) waitingPlayRef.current = null;
       throw error;
+    }
+    // No browser is known to settle a play at the end of a growing stream. Sent
+    // from there, it would start the room before this viewer can follow.
+    while (waitsForStreamRef.current) {
+      await new Promise(resolve => window.setTimeout(resolve, STREAM_GROWTH_POLL_MS));
+      if (video.paused && waitingPlayRef.current === press) waitingPlayRef.current = null;
+      if (waitingPlayRef.current !== press) return;
     }
     // The room's state won while the video loaded.
     if (waitingPlayRef.current !== press) return;

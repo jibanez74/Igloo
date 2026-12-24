@@ -1764,24 +1764,79 @@ describe("WatchRoomPageContent", () => {
     });
 
     it.each([
-      { press: "Play playback", paused: true, type: "play", from: 178 },
-      { press: "Play playback", paused: false, type: "play", from: 178 },
-      { press: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`, paused: true, type: "seek", from: 178 - MOVIE_SEEK_STEP_SEC },
-      { press: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`, paused: true, type: "seek", from: 178 },
-    ])("sends $press from where the room is (paused: $paused)", async ({ press, paused, type, from }) => {
-      const socket = await waitAtStreamEnd(paused);
-      // Browsers hold a play until there is data past the stream's end.
-      stubPlay(async () => {
-        mockVideoController.paused = false;
-      });
+      { press: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`, from: 178 - MOVIE_SEEK_STEP_SEC },
+      { press: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`, from: 178 },
+    ])("sends $press from where the room is", async ({ press, from }) => {
+      const socket = await waitAtStreamEnd(true);
 
       fireEvent.click(screen.getByRole("button", { name: press }));
 
-      await waitFor(() => expect(sent(socket)).toHaveLength(1));
-      const command = sent(socket)[0];
-      expect(command.type).toBe(type);
-      expect(command.position_sec).toBeGreaterThanOrEqual(from);
-      expect(command.position_sec).toBeLessThan(from + 2);
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: from }]));
+    });
+
+    // Browsers hold a play until there is data past the stream's end; this one
+    // settles it there.
+    const playAtStreamEnd = async (paused: boolean) => {
+      const socket = await waitAtStreamEnd(paused);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      stubPlay(async () => {
+        mockVideoController.paused = false;
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(sent(socket)).toEqual([]);
+      return socket;
+    };
+
+    it.each([true, false])(
+      "sends a Play from where the room is once the stream is there (paused: %s)",
+      async paused => {
+        const socket = await playAtStreamEnd(paused);
+        growStream(220);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+
+        const commands = sent(socket);
+        expect(commands).toEqual([{ type: "play", position_sec: expect.any(Number) }]);
+        expect(commands[0].position_sec).toBeGreaterThanOrEqual(178);
+        expect(commands[0].position_sec).toBeLessThan(182);
+      },
+    );
+
+    it.each(["the viewer pauses again", "another member pauses"])(
+      "gives up a Play that waits for the stream when %s",
+      async why => {
+        const socket = await playAtStreamEnd(true);
+        if (why === "another member pauses") {
+          await act(async () =>
+            socket.emitMessage(playback("playback_changed", true, 178, { command: "pause" })),
+          );
+        } else {
+          act(() => mockVideoController.onPlay?.());
+          fireEvent.click(screen.getByRole("button", { name: "Pause playback" }));
+        }
+        growStream(220);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+
+        expect(sent(socket).map(({ type }) => type)).not.toContain("play");
+        expect(mockVideoController.paused).toBe(true);
+      },
+    );
+
+    it("sends a Play that waits for the stream after a jump back into it", async () => {
+      const socket = await playAtStreamEnd(true);
+      fireEvent.keyDown(document.body, { key: "Home" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(sent(socket).map(({ type }) => type)).toContain("play");
+      expect(mockVideoController.currentTime).toBe(0);
     });
 
     it("keeps following the stream's end while a Play pressed there waits for data", async () => {
@@ -1797,6 +1852,7 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBe(120));
       growStream(140);
       await waitFor(() => expect(mockVideoController.currentTime).toBe(140));
+      growStream(220);
       played.resolve();
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 178 }]));
