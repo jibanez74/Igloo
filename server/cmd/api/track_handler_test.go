@@ -277,6 +277,20 @@ func TestGetTracksAlphabetical_CursorKeepsItsPlaceWhileTheLibraryChanges(t *test
 	}
 }
 
+func TestGetTracksAlphabetical_CursorOfALongTitleStaysShort(t *testing.T) {
+	_, fetch, add := tracksPager(t)
+	ids := []int64{add("Aria"), add("Long" + strings.Repeat("g", 10_000)), add("Zebra")}
+
+	first := fetch(url.Values{"limit": {"2"}, "after": {""}})
+	assertOrder(t, "first page", first.ids(), ids[:2])
+	must.Eq(t, "has a next_cursor", first.NextCursor != nil, true)
+	if len(*first.NextCursor) > 2000 {
+		t.Errorf("next_cursor is %d bytes long", len(*first.NextCursor))
+	}
+	second := fetch(url.Values{"limit": {"2"}, "after": {*first.NextCursor}})
+	assertOrder(t, "second page", second.ids(), ids[2:])
+}
+
 func TestGetTracksAlphabetical_RejectsABadCursor(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Listener", "listener@example.com", false)
@@ -288,6 +302,7 @@ func TestGetTracksAlphabetical_RejectsABadCursor(t *testing.T) {
 	for name, after := range map[string]string{
 		"not base64":   "%25%25",
 		"no id":        encode("Track"),
+		"id only":      encode("1"),
 		"id zero":      encode("0:Track"),
 		"negative id":  encode("-1:Track"),
 		"id too large": encode("9223372036854775808:Track"),

@@ -150,10 +150,18 @@ type trackCursor struct {
 	id    int64
 }
 
+// Longer titles are cut, because a reverse proxy refuses a long URL.
+const maxTrackCursorTitle = 1000
+
 // Base64, because a title taken from a file name need not be valid UTF-8 and
 // JSON would change it.
 func (c trackCursor) String() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.id, 10) + ":" + c.title))
+	title := c.title
+	if len(title) > maxTrackCursorTitle {
+		// 0xff sorts after any text, so the place is still behind this track.
+		title = title[:maxTrackCursorTitle] + "\xff"
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.id, 10) + ":" + title))
 }
 
 func parseTrackCursor(value string) (trackCursor, bool) {
@@ -166,9 +174,9 @@ func parseTrackCursor(value string) (trackCursor, bool) {
 		return trackCursor{}, false
 	}
 
-	idText, title, _ := strings.Cut(string(decoded), ":")
+	idText, title, found := strings.Cut(string(decoded), ":")
 	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil || id <= 0 {
+	if !found || err != nil || id <= 0 {
 		return trackCursor{}, false
 	}
 	return trackCursor{title: title, id: id}, true
@@ -179,9 +187,6 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 
 	query := r.URL.Query()
 	pagesByCursor := query.Has("after")
-	if pagesByCursor {
-		offset = 0
-	}
 	after, ok := parseTrackCursor(query.Get("after"))
 	if !ok {
 		helpers.ErrorJSON(w, errors.New("invalid after cursor"), http.StatusBadRequest)
@@ -194,11 +199,16 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// One row past the page tells whether more follow.
+	rowLimit := limit
+	if pagesByCursor {
+		offset = 0
+		// One row past the page tells whether more follow.
+		rowLimit++
+	}
 	tracks, err := app.Queries.GetTracksAlphabetical(r.Context(), database.GetTracksAlphabeticalParams{
 		AfterTitle: after.title,
 		AfterID:    after.id,
-		RowLimit:   limit + 1,
+		RowLimit:   rowLimit,
 		RowOffset:  offset,
 	})
 	if err != nil {
@@ -206,9 +216,11 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	hasMore := int64(len(tracks)) > limit
-	if hasMore {
-		tracks = tracks[:limit]
+	// Subtracting avoids offset+limit overflow at the maximum offset.
+	hasMore := total-offset > limit
+	if pagesByCursor {
+		hasMore = int64(len(tracks)) > limit
+		tracks = tracks[:min(int64(len(tracks)), limit)]
 	}
 
 	data := map[string]any{

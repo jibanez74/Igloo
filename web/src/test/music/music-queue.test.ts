@@ -16,6 +16,9 @@ function opened(queueId: number | null): number {
 const range = (from: number, count: number) =>
   Array.from({ length: count }, (_, index) => from + index);
 
+// The offset of the page a playAllPage cursor names; "" is the first.
+const offsetAfter = (after: string) => Number(after.replace("after-", ""));
+
 const songs = (from: number, count: number) =>
   range(from, count).map(id => queueTrack(id));
 
@@ -775,7 +778,7 @@ describe("an endless play-all queue", () => {
   const LIBRARY_SIZE = 1000;
 
   const libraryPage = (after: string) =>
-    playAllPage(range(Number(after) + 1, BATCH_SIZE), LIBRARY_SIZE, Number(after));
+    playAllPage(range(offsetAfter(after) + 1, BATCH_SIZE), LIBRARY_SIZE, offsetAfter(after));
 
   it("walks the library page by page from where the first one ended", async () => {
     const { queue, getTracksPaginated, advanceTo } = makeQueue();
@@ -788,8 +791,8 @@ describe("an endless play-all queue", () => {
 
     expect(getTracksPaginated.mock.calls.map(([limit, after]) => [limit, after])).toEqual([
       [50, ""],
-      [50, "10"],
-      [50, "20"],
+      [50, "after-10"],
+      [50, "after-20"],
     ]);
     expect(queue.getView()).toMatchObject({ position: 13, total: 30 });
   });
@@ -797,7 +800,7 @@ describe("an endless play-all queue", () => {
   it("stops at the end of the library", async () => {
     const { queue, getTracksPaginated, advanceTo } = makeQueue();
     getTracksPaginated.mockImplementation(async (_limit, after) =>
-      playAllPage(range(Number(after) + 1, BATCH_SIZE), 2 * BATCH_SIZE, Number(after)),
+      playAllPage(range(offsetAfter(after) + 1, BATCH_SIZE), 2 * BATCH_SIZE, offsetAfter(after)),
     );
 
     await queue.startEndless("playAll");
@@ -815,7 +818,7 @@ describe("an endless play-all queue", () => {
     const orphaned: Held<ReturnType<typeof libraryPage>>[] = [];
     getTracksPaginated.mockImplementation((_limit, after) => {
       // Hold only the first refill, the one the restart orphans.
-      if (after === "10" && orphaned.length === 0) {
+      if (after === "after-10" && orphaned.length === 0) {
         return new Promise(resolve => {
           orphaned.push({ resolve });
         });
@@ -830,14 +833,14 @@ describe("an endless play-all queue", () => {
 
     // The restart reads the library from the top again.
     await queue.startEndless("playAll");
-    orphaned[0].resolve(libraryPage("10"));
+    orphaned[0].resolve(libraryPage("after-10"));
     await settle();
     expect(queue.getView().total).toBe(BATCH_SIZE);
 
     queue.step(1);
     await settle();
 
-    expect(getTracksPaginated.mock.calls.at(-1)?.[1]).toBe("10");
+    expect(getTracksPaginated.mock.calls.at(-1)?.[1]).toBe("after-10");
     expect(queue.getView().total).toBe(2 * BATCH_SIZE);
   });
 
@@ -868,7 +871,7 @@ describe("an endless play-all queue", () => {
     await queue.startEndless("playAll");
     await advanceTo(3);
 
-    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "10", "10"]);
+    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "after-10", "after-10"]);
     expect(queue.getView().total).toBe(2 * BATCH_SIZE);
   });
 
@@ -901,12 +904,12 @@ describe("an endless play-all queue", () => {
       .mockResolvedValueOnce(
         playAllPage(range(1, BATCH_SIZE), LIBRARY_SIZE, BATCH_SIZE),
       )
-      .mockResolvedValueOnce(libraryPage("20"));
+      .mockResolvedValueOnce(libraryPage("after-20"));
 
     await queue.startEndless("playAll");
     await advanceTo(2);
 
-    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "10", "20"]);
+    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "after-10", "after-20"]);
     expect(queue.getView().total).toBe(2 * BATCH_SIZE);
   });
 
@@ -915,13 +918,13 @@ describe("an endless play-all queue", () => {
     getTracksPaginated
       .mockResolvedValueOnce(playAllPage(range(1, BATCH_SIZE), 2 * BATCH_SIZE, 0))
       .mockImplementation(async (_limit, after) =>
-        playAllPage(range(Number(after) + 1, BATCH_SIZE), 3 * BATCH_SIZE, Number(after)),
+        playAllPage(range(offsetAfter(after) + 1, BATCH_SIZE), 3 * BATCH_SIZE, offsetAfter(after)),
       );
 
     await queue.startEndless("playAll");
     await advanceTo(2 * BATCH_SIZE);
 
-    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "10", "20"]);
+    expect(getTracksPaginated.mock.calls.map(call => call[1])).toEqual(["", "after-10", "after-20"]);
     expect(queue.getView().total).toBe(3 * BATCH_SIZE);
   });
 });
@@ -932,7 +935,7 @@ describe("a queue started from a row of the library's track list", () => {
   const LIBRARY_SIZE = 1000;
 
   const libraryPage = (after: string) =>
-    playAllPage(range(Number(after) + 1, BATCH_SIZE), LIBRARY_SIZE, Number(after));
+    playAllPage(range(offsetAfter(after) + 1, BATCH_SIZE), LIBRARY_SIZE, offsetAfter(after));
 
   it("goes on through the library from where the loaded tracks end", async () => {
     const { queue, getTracksPaginated, advanceTo, title } = makeQueue();
@@ -942,14 +945,14 @@ describe("a queue started from a row of the library's track list", () => {
 
     queue.start(songs(1, 2 * BATCH_SIZE), {
       startTrackId: 15,
-      libraryCursor: "20",
+      libraryCursor: "after-20",
     });
     expect(title()).toBe("Song 15");
     await advanceTo(2 * BATCH_SIZE + 3);
 
     expect(getTracksPaginated.mock.calls.map(([limit, after]) => [limit, after])).toEqual([
-      [50, "20"],
-      [50, "30"],
+      [50, "after-20"],
+      [50, "after-30"],
     ]);
     expect(title()).toBe(`Song ${2 * BATCH_SIZE + 3}`);
     expect(queue.getView()).toMatchObject({ total: 4 * BATCH_SIZE });

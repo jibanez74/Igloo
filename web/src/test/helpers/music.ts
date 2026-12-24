@@ -227,7 +227,7 @@ export const shufflePage = (ids: number[]) => ({
 
 /**
  * A Play all page of queueTrack rows, `limit` 10, at `offset` in a library of
- * `total`. Its cursor is the offset of the next page.
+ * `total`. The cursor `after-10` names the page at offset 10.
  */
 export const playAllPage = (ids: number[], total = ids.length, offset = 0) => ({
   error: false as const,
@@ -237,6 +237,6 @@ export const playAllPage = (ids: number[], total = ids.length, offset = 0) => ({
     offset,
     limit: 10,
     has_more: offset + ids.length < total,
-    ...(offset + ids.length < total ? { next_cursor: String(offset + ids.length) } : {}),
+    ...(offset + ids.length < total ? { next_cursor: `after-${offset + ids.length}` } : {}),
   },
 });
