@@ -488,7 +488,7 @@ func TestRefreshQueryPlannerStats(t *testing.T) {
 func TestInitDB_DefaultPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	changeWorkingDirectory(t, tmpDir)
-	t.Setenv("DB_PATH", "")
+	clearRuntimeConfigEnv(t)
 
 	dbFile := filepath.Join(tmpDir, defaultDBPath)
 
