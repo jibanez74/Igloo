@@ -314,8 +314,12 @@ export function useWatchRoomConnection({
   };
 
   /** The room goes on from the press once it has it. */
-  const sendPress = (type: WatchRoomPlaybackEventType, press: RoomPlaybackSnapshot) => {
-    const sent = sendCommand(type, press.state.position_sec);
+  const sendPress = (
+    type: WatchRoomPlaybackEventType,
+    press: RoomPlaybackSnapshot,
+    pressedAt?: number,
+  ) => {
+    const sent = sendCommand(type, press.state.position_sec, pressedAt);
     if (sent) startClock(press);
   };
 
@@ -690,7 +694,8 @@ export function useWatchRoomConnection({
     };
     seekTimeoutRef.current = window.setTimeout(() => {
       seekTimeoutRef.current = null;
-      sendPress(type, press);
+      // Sent with the age it has: a command followed meanwhile made it too old to send again.
+      sendPress(type, press, unansweredPressRef.current?.pressedAt);
     }, WATCH_ROOM_SEEK_COALESCE_MS);
   };
 

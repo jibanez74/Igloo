@@ -3214,6 +3214,23 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.paused).toBe(true);
     });
 
+    it("does not send a lost seek again that another member's seek overtook before it left", async () => {
+      const socket = await openPlayingRoom();
+      await act(async () => forward().click());
+      await act(async () => socket.emitMessage(playback("playback_changed", false, 90)));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+      });
+      expect(sent(socket)).toEqual([{ type: "seek", position_sec: 60 }]);
+
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", false, 90, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(next)).toEqual([]);
+    });
+
     it("sends a seek made just before the snapshot of a room that changed", async () => {
       const socket = await openPlayingRoom();
       await dropAndReconnect(socket);
