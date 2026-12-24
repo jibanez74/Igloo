@@ -5,7 +5,7 @@ import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
 import BrandMark from "@/components/app/BrandMark";
 import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { askSession } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/login")({
     // page is still on screen.
     if (arrivedLoggedOut(location.state)) return;
 
-    const res = await context.queryClient.query(authUserQueryOpts({ revalidate: true }));
+    const res = await askSession(context.queryClient);
 
     if (!res.error) {
       throw redirect({ href: search.redirect });
@@ -105,7 +105,7 @@ function LoginPage() {
 
       // Nothing the previous session cached may carry over to this user.
       queryClient.clear();
-      const authRes = await queryClient.query(authUserQueryOpts({ revalidate: true }));
+      const authRes = await askSession(queryClient);
       if (authRes.error) {
         showError(
           "Login failed",

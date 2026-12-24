@@ -1,7 +1,6 @@
 import { browserCapabilities } from "@/lib/browser-capabilities";
 import { PLAYBACK_FAILED_MESSAGE } from "@/lib/constants";
 import { unwrapString } from "@/lib/nullable";
-import { isBlockedPlayError } from "@/lib/video-playback";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { TrackType } from "@/types/music";
 
@@ -18,7 +17,10 @@ export async function playMediaElement(media: HTMLMediaElement | null) {
   try {
     await media.play();
   } catch (error) {
-    if (isBlockedPlayError(error)) media.dispatchEvent(new Event(PLAY_BLOCKED_EVENT));
+    // The autoplay policy refused a start with no press behind it.
+    if (error instanceof DOMException && error.name === "NotAllowedError") {
+      media.dispatchEvent(new Event(PLAY_BLOCKED_EVENT));
+    }
   }
 }
 

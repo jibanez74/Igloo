@@ -1,9 +1,14 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { lazyRouteComponent } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import { Route as MoviePlayRoute } from "@/routes/_auth/_session/movies/$id/play";
+import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
+import { Route as EpisodePlayRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
+import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
@@ -63,6 +68,13 @@ async function playMusic() {
   return { ...view, server, audio };
 }
 
+/** Minimizing hands focus to the mini bar a moment later. */
+async function playMusicFocused() {
+  const view = await playMusic();
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus());
+  return view;
+}
+
 /** Past the minute in which the guard answers from the cache. */
 function ageSessionCheck(queryClient: QueryClient) {
   queryClient
@@ -102,7 +114,7 @@ describe("music while the shell's session check fails", () => {
     expect(alert).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
 
-    // The failure is cached over the user by now.
+    // The last check has failed by now.
     await act(() => router.navigate({ to: "/tv-shows" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
     expect(document.querySelector("audio")).toBe(audio);
@@ -114,6 +126,50 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("audio")).toBe(audio);
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
     expect(await screen.findAllByRole("button", { name: /Basalt/ })).not.toHaveLength(0);
+  });
+
+  it("says so at once when the browser is offline, and opens the page when the connection is back", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server, audio } = await playMusic();
+    ageSessionCheck(queryClient);
+    onlineManager.setOnline(false);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    act(() => void router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(document.querySelector("audio")).toBe(audio);
+
+    server.answer = undefined;
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn’t load Igloo.")).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
+  });
+
+  // The card cannot hear a connection that came back before it was shown.
+  it("checks again once when the connection came back while the offline check failed", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server } = await playMusic();
+    const invalidate = vi.spyOn(router, "invalidate");
+    ageSessionCheck(queryClient);
+    onlineManager.setOnline(false);
+    let asked = 0;
+    // The browser is back online and the server is still away.
+    server.answer = () => {
+      asked += 1;
+      onlineManager.setOnline(true);
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    // The retry's own check fails with the browser online: no third one.
+    await waitFor(() => expect(asked).toBeGreaterThan(1));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(invalidate).toHaveBeenCalledOnce();
   });
 
   it("shows the failure without waiting for the page's own requests", async () => {
@@ -159,6 +215,129 @@ describe("music while the shell's session check fails", () => {
     expect(await screen.findByRole("alert")).toBeVisible();
   });
 
+  describe("focus on Try again", () => {
+    // What the reader's next press does: the hold outlives a test.
+    afterEach(() => {
+      fireEvent.keyDown(document.body);
+    });
+
+    const failingGuard = async () => {
+      const view = await playMusicFocused();
+      ageSessionCheck(view.queryClient);
+      let attempts = 0;
+      view.server.answer = () => {
+        attempts += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      };
+      await act(() => view.router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+      return { ...view, attempts: () => attempts };
+    };
+
+    const crashingPage = async () => {
+      const view = await playMusicFocused();
+      const { component } = TvShowsRoute.options;
+      onTestFinished(() => void TvShowsRoute.update({ component }));
+      let attempts = 0;
+      TvShowsRoute.update({
+        component: () => {
+          attempts += 1;
+          throw new Error("crash");
+        },
+      });
+      await act(() => view.router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+      return { ...view, attempts: () => attempts };
+    };
+
+    const blur = () => act(() => (document.activeElement as HTMLElement).blur());
+
+    // The card may come back as a new one, more than once, or stay.
+    const retried = async ({ router, attempts }: Awaited<ReturnType<typeof failingGuard>>, from: number) => {
+      await waitFor(() => expect(attempts()).toBeGreaterThan(from));
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+      return screen.findByRole("button", { name: "Try again" });
+    };
+
+    it.each([
+      ["the server is still away", failingGuard],
+      ["the page crashes again", crashingPage],
+    ])("comes back to the button when %s", async (_name, open) => {
+      const user = userEvent.setup();
+      const view = await open();
+      const from = view.attempts();
+      screen.getByRole("button", { name: "Try again" }).focus();
+
+      await user.keyboard("{Enter}");
+
+      await retried(view, from);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    });
+
+    // A screen reader moves focus without a key the page hears.
+    it("stays where the reader has moved it while the retry ran", async () => {
+      const user = userEvent.setup();
+      const view = await failingGuard();
+      let fail = () => {};
+      let asked = 0;
+      view.server.answer = () =>
+        new Promise((_resolve, reject) => {
+          asked += 1;
+          fail = () => reject(new TypeError("Failed to fetch"));
+        });
+      screen.getByRole("button", { name: "Try again" }).focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(asked).toBe(1));
+
+      const search = screen.getByRole("searchbox");
+      act(() => search.focus());
+      fail();
+
+      await waitFor(() => expect(view.router.state.status).toBe("idle"));
+      await screen.findByRole("button", { name: "Try again" });
+      expect(search).toHaveFocus();
+    });
+
+    it.each([
+      ["pressed something else", () => fireEvent.keyDown(document.body, { key: "Shift" })],
+      // A screen reader can click a link without a key or pointer press.
+      ["clicked something else", () => fireEvent.click(document.body)],
+      // Back and Forward in the browser's toolbar send the page no press.
+      ["stepped through the browser's history", () => fireEvent.popState(window)],
+    ])("is not taken again once the reader has %s", async (_name, move) => {
+      const user = userEvent.setup();
+      const view = await failingGuard();
+      screen.getByRole("button", { name: "Try again" }).focus();
+      await user.keyboard("{Enter}");
+      const again = await retried(view, 1);
+      await waitFor(() => expect(again).toHaveFocus());
+
+      move();
+      blur();
+      await act(() => view.router.invalidate());
+
+      expect(await retried(view, 2)).not.toHaveFocus();
+    });
+
+    it("is not taken by a card that comes without a press", async () => {
+      const view = await failingGuard();
+      blur();
+
+      await act(() => view.router.invalidate());
+
+      expect(await retried(view, 1)).not.toHaveFocus();
+    });
+
+    it("is not taken when the pressed button did not hold it", async () => {
+      const view = await failingGuard();
+      blur();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(await retried(view, 1)).not.toHaveFocus();
+    });
+  });
+
   it("keeps the player when a page crashes", async () => {
     const { router, audio } = await playMusic();
     const { component } = TvShowsRoute.options;
@@ -187,5 +366,99 @@ describe("music while the shell's session check fails", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(document.querySelector("audio")).toBeNull();
+  });
+});
+
+describe("music while a page's script is missing", () => {
+  const MISSING = "Failed to fetch dynamically imported module: http://igloo.test/assets/tv-shows-1.js";
+
+  beforeEach(() => {
+    stubMediaElement();
+    for (const level of ["error", "warn"] as const) {
+      const report = console[level];
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        const expected = (arg: unknown) =>
+          String(arg).includes(MISSING) || EXPECTED_LOGS.test(String(arg));
+        if (!args.some(expected)) report(...args);
+      });
+    }
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  type PageRoute = { options: { component?: unknown }; update: (options: never) => unknown };
+
+  /** A page with a script the server no longer has. */
+  function loseScript(route: PageRoute) {
+    const { component } = route.options;
+    onTestFinished(() => void route.update({ component } as never));
+    route.update({
+      component: lazyRouteComponent(() => {
+        const error = new TypeError(MISSING);
+        // What the build's import helper does with a failed `import()`.
+        const event = new Event("vite:preloadError", { cancelable: true }) as VitePreloadErrorEvent;
+        event.payload = error;
+        window.dispatchEvent(event);
+        return Promise.reject(error);
+      }),
+    } as never);
+  }
+
+  const loseTvShowsScript = () => loseScript(TvShowsRoute);
+
+  // The router's own answer is to reload the document.
+  it("keeps the player and offers to reload Igloo", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    const { router, audio } = await playMusic();
+    loseTvShowsScript();
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    expect(screen.getByRole("button", { name: "Reload Igloo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
+  // An immersive page has no sidebar or header, and neither has its card:
+  // the mini player under it is the way to the music.
+  it.each([
+    ["a movie's player", MoviePlayRoute, "/movies/5/play?mode=direct"],
+    ["an episode's player", EpisodePlayRoute, "/tv-shows/3/episodes/9/play?mode=direct"],
+    ["a watch room", WatchRoomRoute, "/watch-rooms/7"],
+    ["a trailer", TrailerRoute, "/trailer?videoKey=abc"],
+  ])("keeps the mini player in reach under the card of %s", async (_name, route, href) => {
+    const { router, audio } = await playMusic();
+    loseScript(route);
+
+    act(() => router.history.push(href));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    expect(screen.getByRole("button", { name: "Reload Igloo" })).toBeInTheDocument();
+    expect(document.querySelector("audio")).toBe(audio);
+    expect(screen.getByRole("button", { name: /^Expand player/ })).toBeInTheDocument();
+  });
+
+  // A server update: no answer while it restarts, and another build after.
+  it("gives Reload Igloo the focus Try again held when the retry finds the script gone", async () => {
+    const user = userEvent.setup();
+    const { router, queryClient, server } = await playMusicFocused();
+    // What the reader's next press does: the hold outlives a test.
+    onTestFinished(() => void fireEvent.keyDown(document.body));
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    (await screen.findByRole("button", { name: "Try again" })).focus();
+    server.answer = undefined;
+    loseTvShowsScript();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload Igloo" })).toHaveFocus());
   });
 });
