@@ -399,7 +399,10 @@ function VideoPlaybackSession({
 
     const nextStart = Math.floor(clampedTargetTime);
     const sameUrl = streamUrlAt(nextStart) === streamUrl;
-    if (sessionLost && sameUrl) {
+    // Loaded again from there, the same stream waits until it is written.
+    const reload =
+      sameUrl && (sessionLost || !!playerRef.current?.pastPublishedEnd(clampedTargetTime));
+    if (reload) {
       setStreamReloadKey((prev) => prev + 1);
       setRetryStart({
         windowKey: sessionWindowKey,
@@ -409,7 +412,7 @@ function VideoPlaybackSession({
     }
 
     positionNavigationsRef.current += 1;
-    const leaving = sessionLost || !sameUrl;
+    const leaving = reload || !sameUrl;
     // A recovery that carries out a far seek still leaves by it.
     leavingBySeekRef.current = bySeek || seekLeavesWindow();
     leavingStreamUrlRef.current = leaving ? streamUrl : null;

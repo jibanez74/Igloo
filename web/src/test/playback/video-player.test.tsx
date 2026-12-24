@@ -2401,8 +2401,8 @@ describe("VideoPlayer HLS seek reporting", () => {
       seek(1010);
       await settleSeeks();
       expect(onSeekOutsideSession).not.toHaveBeenCalled();
-      fakeHlsInstances[0].latestLevelDetails = details;
       loadManifest(fakeHlsInstances[0]);
+      fakeHlsInstances[0].latestLevelDetails = details;
       act(() => {
         fakeHlsInstances[0].trigger("hlsLevelUpdated", { details });
       });

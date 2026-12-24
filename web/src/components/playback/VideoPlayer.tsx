@@ -55,6 +55,8 @@ export type VideoPlayerHandle = {
   seekTargetSec: () => number | null;
   /** A target from `seek` waits for its window. */
   holdsSeek: () => boolean;
+  /** The playlist is still being written, and what the player has of it ends before `sec`. */
+  pastPublishedEnd: (sec: number) => boolean;
   /**
    * The page answers the seeks so far by opening another window. One made from
    * then on replaces the change.
@@ -490,6 +492,7 @@ export default function VideoPlayer({
     },
     seekTargetSec,
     holdsSeek: () => seekRunRef.current?.held === true,
+    pastPublishedEnd,
     leaveWindow: () => {
       dropSeekRun();
       disownPendingSeek();

@@ -92,6 +92,7 @@ const fakeHls = vi.hoisted(() => ({
   instances: [] as Array<{
     src: string;
     media: HTMLMediaElement | null;
+    latestLevelDetails: { live: boolean; edge: number } | null;
     trigger: (event: string, data: unknown) => void;
   }>,
 }));
@@ -119,6 +120,7 @@ vi.mock("hls.js/light", () => {
     listeners = new Map<string, FakeHlsListener[]>();
     src = "";
     media: HTMLMediaElement | null = null;
+    latestLevelDetails: { live: boolean; edge: number } | null = null;
     constructor() {
       fakeHls.instances.push(this);
     }
@@ -1113,19 +1115,39 @@ describe("movie play route Try again after a playback failure", () => {
   }
 
   /** The remux at 900 through hls.js; `starts` are the sources attached. */
-  async function openHlsJsRemux() {
+  async function openHlsJsRemux({ startAt = 900 } = {}) {
     fakeHls.supported = true;
     fakeHls.instances.length = 0;
     const fetchMock = mockMovieApi();
-    const { router } = await renderMovieRoute(playSearch("remux", 900));
+    const { router } = await renderMovieRoute(playSearch("remux", startAt));
     const video = await movieVideo();
     const starts = () =>
       fakeHls.instances
         .filter(({ media }) => media === video)
         .map(({ src }) => new URL(src, "http://igloo.test").searchParams.get("start"));
-    await waitFor(() => expect(starts()).toEqual(["890"]));
+    await waitFor(() => expect(starts()).toEqual([`${Math.max(0, startAt - 10)}`]));
     return { fetchMock, router, video, starts };
   }
+
+  it.each([
+    ["loads the stream again for a skip past what is written of it", 8, ["0", "0"], 0],
+    ["skips inside what is written of the stream", 12, ["0"], 10],
+  ])("%s, in the first seconds of a title", async (_name, edge, windows, playheadSec) => {
+    const { router, video, starts } = await openHlsJsRemux({ startAt: 0 });
+    fakeHls.instances[0].latestLevelDetails = { live: true, edge };
+    stubVideo(video, "readyState", () => HTMLMediaElement.HAVE_ENOUGH_DATA);
+
+    fireEvent.click(screen.getByRole("button", { name: /forward/i }));
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+    await waitFor(() => expect(starts()).toEqual(windows));
+    expect(video.currentTime).toBe(playheadSec);
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    const playOffset = new URL(fakeHls.instances.at(-1)!.src, "http://igloo.test").searchParams.get(
+      "play_offset",
+    );
+    expect(playOffset).toBe(windows.length > 1 ? "10" : null);
+  });
 
   // The URL start is only rewritten by a rebase, so a direct play watched for
   // an hour still carried the start it opened with, and Try again reloaded
