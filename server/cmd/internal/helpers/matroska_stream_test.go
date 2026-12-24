@@ -359,6 +359,7 @@ func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 		secondHeader := second[:len(testClusterID)+1]
 		_, err = pipeWriter.Write(second[:split])
 		must.NoErr(t, err, "write half a cluster")
+		expectRelayed(t, recorder, first, matroskaVoid, secondHeader)
 		time.Sleep(10 * keepalive)
 		expectRelayed(t, recorder, first, matroskaVoid, secondHeader)
 

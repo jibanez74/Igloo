@@ -819,7 +819,7 @@ func TestWatcherFollowsRetargetedParentSymlink(t *testing.T) {
 					defer changing.Unlock()
 					return resolveRoot(root)
 				}
-				retarget := func(target string) {
+				leaveOldParent := func(target string) {
 					changing.Lock()
 					defer changing.Unlock()
 					scannertest.WriteFile(t, filepath.Join(oldRoot, "pending.mkv"), "obsolete")
@@ -835,10 +835,12 @@ func TestWatcherFollowsRetargetedParentSymlink(t *testing.T) {
 				}
 				fixture.scanner.quiet(t, 3*sessionTestPolling.interval)
 				if broken {
-					retarget(filepath.Join(t.TempDir(), "missing"))
+					leaveOldParent(filepath.Join(t.TempDir(), "missing"))
 					fixture.scanner.quiet(t, 5*sessionTestPolling.recheck)
+					retargetSymlink(t, link, newParent)
+				} else {
+					leaveOldParent(newParent)
 				}
-				retarget(newParent)
 				catchUp = fixture.scanner.next(t)
 				if !catchUp.CatchUp {
 					t.Fatal("retargeting must catch up before dispatching changes")
