@@ -2821,6 +2821,26 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]);
     });
 
+    it.each([
+      { room: "has gone back", at: 20, resent: [] },
+      { room: "is still at the end", at: 122, resent: [{ type: "pause", position_sec: 120 }] },
+    ])("resends the Pause of a video that ended only if the room $room", async ({ at, resent }) => {
+      const socket = await openPlayingRoom();
+      const video = mockVideoController.element!;
+      mockVideoController.currentTime = 120;
+      mockVideoController.paused = true;
+      Object.defineProperty(video, "ended", { configurable: true, value: true });
+      await act(async () => lastVideoPlayerProps.current?.onEnded?.());
+      expect(lastSent(socket)).toEqual({ type: "pause", position_sec: 120 });
+
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", false, at, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(next)).toEqual(resent);
+    });
+
     it("counts a press's age from the press through links that keep breaking", async () => {
       const first = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());

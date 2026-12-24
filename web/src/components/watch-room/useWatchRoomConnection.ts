@@ -349,7 +349,11 @@ export function useWatchRoomConnection({
         return;
       }
       const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
-      if (recent && !takenBack) resent = press;
+      // The Pause of a video that ended must not undo another member's rewind.
+      const rewound =
+        video?.ended === true &&
+        playback.position_sec < ownPosition - WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
+      if (recent && !takenBack && !rewound) resent = press;
     }
     if (!resent) {
       await followRoom(playback);
