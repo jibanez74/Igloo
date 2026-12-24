@@ -3,6 +3,7 @@ package providerhttp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
@@ -106,6 +107,44 @@ func TestRefusalHoldsThePacerBeforeItsBodyDrains(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatalf("retry err = %v", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A retry waits what the refusal's Retry-After asks, held between the
+// minimum and the maximum.
+func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		want   time.Duration
+	}{
+		{"", 2 * time.Second},
+		{"0", 2 * time.Second},
+		{"5", 5 * time.Second},
+		{"3600", 9 * time.Second},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var sent []time.Time
+			client := New()
+			client.RetryWaitMin, client.RetryWaitMax = 2*time.Second, 9*time.Second
+			client.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				sent = append(sent, time.Now())
+				resp := httptest.NewRecorder()
+				if len(sent) == 1 {
+					resp.Header().Set("Retry-After", tc.header)
+					resp.WriteHeader(http.StatusServiceUnavailable)
+				}
+				_, _ = resp.WriteString(`{}`)
+				return resp.Result(), nil
+			})
+
+			err := client.GetJSON(context.Background(), &Pacer{}, "thing", "http://provider.test", &struct{}{})
+			must.NoErr(t, err)
+			must.Eq(t, fmt.Sprintf("wait after Retry-After %q", tc.header), sent[1].Sub(sent[0]), tc.want)
+		})
 	}
 }
 
