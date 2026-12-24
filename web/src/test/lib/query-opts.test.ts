@@ -105,10 +105,13 @@ describe("the library's track list", () => {
       const rest = library.filter(id => id > Number(searchParams.get("after")));
       const tracks = rest.slice(0, limit).map(id => trackListItem({ id, title: `Track ${id}` }));
       const hasMore = rest.length > limit;
+      const total = library.length;
+      // The last track of the first page goes too, and one comes in above it.
+      library = [0.5, ...library.filter(id => id >= 1 && id !== 50 && (id < 5 || id > 14))];
       return jsonResponse(
         apiSuccess({
           tracks,
-          total: library.length,
+          total,
           offset: 0,
           limit,
           has_more: hasMore,
@@ -116,18 +119,12 @@ describe("the library's track list", () => {
         }),
       );
     });
-    const { result } = renderHook(() => useInfiniteQuery(tracksInfiniteQueryOpts()), {
-      wrapper: queryClientWrapper(createTestQueryClient()),
+    const { pages } = await createTestQueryClient().infiniteQuery({
+      ...tracksInfiniteQueryOpts(),
+      pages: 5,
     });
-    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
 
-    // The last track of the first page goes too, and one comes in above it.
-    library = [0.5, ...library.filter(id => id < 5 || (id > 14 && id !== 50))];
-    for (let page = 2; page <= 5 && result.current.hasNextPage; page++) {
-      await act(() => result.current.fetchNextPage());
-    }
-
-    const listed = result.current.data?.pages.flatMap(page => page.tracks.map(({ id }) => id));
+    const listed = pages.flatMap(page => page.tracks.map(({ id }) => id));
     expect(listed).toEqual(Array.from({ length: 120 }, (_, index) => index + 1));
   });
 });
