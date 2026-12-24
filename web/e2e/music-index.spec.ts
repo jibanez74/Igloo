@@ -586,7 +586,10 @@ test("Request Album searches MusicBrainz and files the picked album for an admin
   await dialog.getByRole("button", { name: "Search", exact: true }).click();
 
   await expect.poll(() => albumSearches).toEqual([{ title: "Parachutes", artist: "Coldplay" }]);
-  await expect(dialog.getByText("2 results found")).toBeVisible();
+  // The live region repeats this text once its 100 ms delay has passed.
+  await expect(
+    dialog.getByRole("paragraph").filter({ hasText: "2 results found" }),
+  ).toBeVisible();
   await expect(
     dialog.getByText("This album is already in your library. Submitting will open the existing album page."),
   ).toBeVisible();
