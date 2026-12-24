@@ -16,6 +16,7 @@ import {
 } from "@/lib/query-opts";
 import {
   buildStreamUrl,
+  hlsManifestUrl,
   displayedMediaDuration,
   hasEligibleResumeProgress,
   isInterruptedPlayError,
@@ -72,6 +73,22 @@ describe("buildStreamUrl", () => {
       `/api/movies/9/hls/remux/playlist.m3u8?playback_session=${session}${query}`,
     );
   });
+});
+
+describe("hlsManifestUrl", () => {
+  const url = "/api/movies/9/hls/remux/playlist.m3u8?start=0";
+
+  it.each([
+    { startSec: 0, sessionStartSec: 0, query: "" },
+    { startSec: 8, sessionStartSec: 0, query: "&play_offset=8" },
+    { startSec: 10.5, sessionStartSec: 0.5, query: "&play_offset=11" },
+    { startSec: 11, sessionStartSec: 1, query: "" },
+  ])(
+    "asks a window at $sessionStartSec s for a start at $startSec s",
+    ({ startSec, sessionStartSec, query }) => {
+      expect(hlsManifestUrl(url, sessionStartSec, startSec)).toBe(`${url}${query}`);
+    },
+  );
 });
 
 describe("media query keys", () => {
