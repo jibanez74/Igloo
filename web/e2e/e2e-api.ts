@@ -136,7 +136,7 @@ export async function expectApiRequest(
  */
 export async function gateRoute(
   page: Page,
-  pattern: string | RegExp,
+  pattern: Parameters<Page["route"]>[0],
   respond: (route: Route) => Promise<void> = route => route.fallback(),
 ) {
   let release!: () => void;

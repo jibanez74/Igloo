@@ -423,19 +423,21 @@ describe("the shell's guard once someone is signed in", () => {
     expect(router.state.location.pathname).toBe("/");
   });
 
-  it("asks the server, rather than reuse a fresh user, while the session is ending, and leaves on its 401", async () => {
+  // A server that hangs must not hold the way there.
+  it("leaves for the login page without asking while the session is ending", async () => {
     const server = countingServer();
-    const { router } = await renderShell().view;
+    const { router, queryClient } = await renderShell().view;
     await screen.findByRole("button", { name: /^Account: / });
     expect(server.authRequests).toBe(1);
 
+    ageAuthEntry(queryClient);
     beginEndingSession();
-    server.unauthorized = true;
+    server.auth = deferredResponse();
     try {
       await act(async () => {
         await router.invalidate();
       });
-      expect(server.authRequests).toBe(2);
+      expect(server.authRequests).toBe(1);
       await waitFor(() => {
         expect(router.state.location.pathname).toBe("/login");
       });

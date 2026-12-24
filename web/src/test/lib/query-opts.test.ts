@@ -248,6 +248,17 @@ describe("the session check", () => {
     });
   });
 
+  // Only an open shell has anything of the first user's to leave behind.
+  it("takes another user's answer where no shell is up", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => jsonResponse(authUser({ id: 2, name: "Grace" }))));
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(queryKey, authUser({ id: 1, name: "Ada" }));
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: false });
+
+    expect(cachedUser(queryClient)).toMatchObject({ name: "Grace" });
+  });
+
   it("takes the user of a new answer", async () => {
     vi.stubGlobal("fetch", vi.fn(() => jsonResponse(authUser({ name: "Grace" }))));
     const queryClient = createQueryClient();

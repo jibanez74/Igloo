@@ -3,7 +3,7 @@ import { redirect } from "@tanstack/react-router";
 import { markFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { signedInUser } from "@/lib/query-opts";
-import { isSessionEnding } from "@/lib/session";
+import { isSessionEnding, isStartingOver } from "@/lib/session";
 
 /** A route guard: redirects a signed-out reader to the login page. */
 export async function requireSession(queryClient: QueryClient, href: string) {
@@ -11,6 +11,8 @@ export async function requireSession(queryClient: QueryClient, href: string) {
   // A session on its way out leaves whatever the server says, so nothing waits
   // for its answer: only the login page forgets it.
   const res = isSessionEnding() ? null : await signedInUser(queryClient);
+  // Someone else's document is on its way: no page opens in this one.
+  if (isStartingOver()) return new Promise<void>(() => {});
 
   if (res === null || isSessionEnding() || (res.error && res.status === 401)) {
     // Like a logout: the login page skips asking and forgets the session's

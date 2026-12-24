@@ -126,9 +126,6 @@ test("the first tab starts over at Home as the new user, without a row of the fi
 
 // Without the other tab's word, the check of the next navigation finds out.
 test("a navigation past the minute starts over too", async ({ page, context }) => {
-  await page.addInitScript(() => {
-    BroadcastChannel.prototype.postMessage = () => {};
-  });
   await context.addInitScript(() => {
     BroadcastChannel.prototype.postMessage = () => {};
   });
@@ -141,7 +138,7 @@ test("a navigation past the minute starts over too", async ({ page, context }) =
   await expect(account(page, admin.name)).toBeVisible();
 
   await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 61_000);
-  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("link", { name: "Movies", exact: true }).click();
 
   await expect.poll(rows.requested).toBe(true);
   await expect(page.getByText(FIRST_ROW)).toHaveCount(0);

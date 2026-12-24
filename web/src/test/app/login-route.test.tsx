@@ -1,8 +1,9 @@
 import type React from "react";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { MOVIES_IN_THEATERS_KEY, MOVIES_PER_PAGE } from "@/lib/constants";
+import { onSignInElsewhere } from "@/lib/session";
 import { authUserData } from "../helpers/fixtures";
 import { apiFailure, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { scanStatuses } from "../helpers/scan-status";
@@ -291,6 +292,29 @@ describe("login route redirects", () => {
       "Welcome back!",
       "Hello Admin, welcome to your media library!",
     );
+  });
+
+  it("tells the browser's other tabs once the server has taken the sign-in", async () => {
+    let refused = true;
+    const { fetchMock } = await renderLoginRouteTree("/login");
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) =>
+      refused && requestURL(input) === "/api/auth/login"
+        ? jsonResponse(apiFailure("invalid credentials"), 401)
+        : answer(input, init),
+    );
+    const heard = vi.fn();
+    onTestFinished(onSignInElsewhere(heard));
+    await screen.findByRole("button", { name: "Sign in" });
+
+    await signIn();
+    await waitFor(() => expect(toastMocks.showError).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(heard).not.toHaveBeenCalled();
+
+    refused = false;
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(heard).toHaveBeenCalledOnce());
   });
 
   it("reenables login controls after an API error response", async () => {

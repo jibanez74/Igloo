@@ -9,7 +9,7 @@
 let endedSessions = 0;
 
 // So a 401 landing meanwhile does not end the session a second time.
-let endingSession = false;
+let endingSession: "sign-out" | "start-over" | null = null;
 
 export type SessionStamp = { session: number };
 
@@ -18,20 +18,24 @@ export function sessionStamp(): SessionStamp {
 }
 
 export function sessionEndedSince(stamp: SessionStamp | undefined) {
-  return endingSession || stamp?.session !== endedSessions;
+  return isSessionEnding() || stamp?.session !== endedSessions;
 }
 
 export function beginEndingSession() {
-  endingSession = true;
+  endingSession = "sign-out";
 }
 
 export function isSessionEnding() {
-  return endingSession;
+  return endingSession !== null;
+}
+
+export function isStartingOver() {
+  return endingSession === "start-over";
 }
 
 export function forgetEndedSession() {
   endedSessions += 1;
-  endingSession = false;
+  endingSession = null;
 }
 
 let dropShell: (() => void) | null = null;
@@ -54,8 +58,10 @@ export function isShellMounted() {
  * goes with the document, and the shell without waiting for that.
  */
 export function startOver() {
-  beginEndingSession();
+  endingSession = "start-over";
   dropShell?.();
+  // Back can bring this document out of the browser's page cache.
+  window.addEventListener("pageshow", () => window.location.reload());
   window.location.replace("/");
 }
 
