@@ -96,3 +96,14 @@ export async function submitLogin(page: Page, email: string, password: string) {
     return loginResponsePromise;
   });
 }
+
+/**
+ * Moves the page's clock past the minute in which the shell's guard answers
+ * from the cached session check, without firing the timers in between. Counted
+ * from the page's own time: the check is made some time after the clock was
+ * installed, and a slow load makes that long. Needs `page.clock.install()`.
+ */
+export async function ageSessionCheck(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(now + 61_000);
+}
