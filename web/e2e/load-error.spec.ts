@@ -108,6 +108,36 @@ test("the keyboard stays on Try again when a retry fails, with the shell up", as
   await expect(page.getByRole("search")).toBeVisible();
 });
 
+// Back in the browser's toolbar is no press the page hears.
+test("another page's card leaves the keyboard alone after a retry that worked", async ({
+  page,
+  browserIssues,
+}) => {
+  let serverDown = false;
+  browserIssues.ignore(failedRequests("net::ERR_CONNECTION_REFUSED", () => serverDown));
+  await openAlbum(page);
+  await ageSessionCheck(page);
+  const tryAgain = page.getByRole("button", { name: "Try again" });
+
+  serverDown = true;
+  await page.route("**/api/auth/user", refuse);
+  await page.getByRole("link", { name: "TV Shows" }).first().click();
+  await expect(tryAgain).toBeVisible();
+  await page.unroute("**/api/auth/user", refuse);
+  await tryAgain.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "TV Show Library" })).toBeVisible();
+
+  await ageSessionCheck(page);
+  await page.route("**/api/auth/user", refuse);
+  await page.goBack();
+
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load Igloo.");
+  await expect(page).toHaveURL(new RegExp(`/music/album/${GLACIER_SESSIONS_ID}$`));
+  await expect(tryAgain).toBeVisible();
+  await expect(tryAgain).not.toBeFocused();
+});
+
 test("the keyboard stays on Try again when a retry fails, at start", async ({
   page,
   browserIssues,

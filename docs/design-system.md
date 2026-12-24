@@ -628,10 +628,10 @@ of its own, as tall as its text: the size for the two link variants).
     the episode Fix Match dialog's "Use This Match".
   - The load error card's "Try again" (§3.4) is removed by its own press:
     the loading view takes the card's place while the retry runs. When the
-    retry fails, the card that comes back gives the button focus again, if
-    the button held it at the press and focus is still on the body. The
-    reader's next key or pointer press ends that, so a later card never takes
-    focus by itself.
+    retry fails, the card that comes back at the same address gives its
+    button focus again, if the button held it at the press and focus is still
+    on the body. The reader's next key or pointer press ends that, so a later
+    card never takes focus by itself.
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
