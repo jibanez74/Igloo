@@ -212,8 +212,8 @@ function streamModeIds<T extends readonly { id: string }[]>(modes: T) {
 export const STREAM_MODE_IDS = streamModeIds(STREAM_MODES);
 
 /**
- * Goes on every request that changes something. The server takes it as proof
- * of Igloo's own page (RejectCrossOrigin in server/cmd/api/middleware.go).
+ * Every request that changes something needs it: the server refuses the rest
+ * over plain http (fromAnotherOrigin in server/cmd/api/middleware.go).
  */
 export const WEB_CLIENT_HEADERS = { "X-Igloo-Web-Client": "1" } as const;
 

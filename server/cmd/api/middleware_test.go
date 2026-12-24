@@ -283,9 +283,8 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 }
 
 // Igloo's cookie is sent by every page on the same host, whatever its port, so
-// a change needs more: a browser's own word, an Origin equal to Host, or the web
-// client's header.
-func TestRejectCrossOrigin(t *testing.T) {
+// a change needs more: the browser's own word, or the web client's header.
+func TestRejectCrossOriginChanges(t *testing.T) {
 	const refused, accepted = http.StatusForbidden, http.StatusCreated
 
 	tests := []struct {
@@ -302,12 +301,15 @@ func TestRejectCrossOrigin(t *testing.T) {
 		{"another app without an Origin", "nas:8080", "same-site", "", false, refused},
 		{"a page that hides its origin", "nas:8080", "", "null", false, refused},
 		{"an app on a sibling name", "igloo.home.lan", "", "http://app.home.lan", false, refused},
+		{"an app whose origin equals a Host that lost its port", "nas", "", "http://nas", false, refused},
+		{"a header let through by a proxy that answers preflights", "nas:8080", "same-site", "https://nas:9000", true, refused},
 
 		{"a script or a native app", "nas:8080", "", "", false, accepted},
-		{"the page itself, plain http", "nas:8080", "", "http://nas:8080", false, accepted},
 		{"the page itself, https or localhost", "nas:8080", "same-origin", "https://nas:8080", false, accepted},
 		{"an address typed by the user", "nas:8080", "none", "", false, accepted},
 
+		{"the web client, plain http", "nas:8080", "", "http://nas:8080", true, accepted},
+		{"the web client, https or localhost", "nas:8080", "same-origin", "https://nas:8080", true, accepted},
 		{"the web client on an IP address", "192.168.1.10:8080", "", "http://192.168.1.10:8080", true, accepted},
 		{"the web client behind a proxy that rewrites Host", "127.0.0.1:8080", "", "http://nas", true, accepted},
 		{"the web client behind a proxy to the same name", "nas:8080", "", "http://nas", true, accepted},
@@ -344,7 +346,7 @@ func TestRejectCrossOrigin(t *testing.T) {
 	}
 }
 
-// RejectCrossOrigin trusts a header that a page of another origin could send if
+// RejectCrossOriginChanges trusts a header that a page of another origin could send if
 // Igloo ever answered its preflight.
 func TestRouter_GrantsNoPreflight(t *testing.T) {
 	app := setupSessionTestApp(t)
@@ -365,6 +367,24 @@ func TestRouter_GrantsNoPreflight(t *testing.T) {
 					t.Errorf("answered %s: %q", name, w.Header().Get(name))
 				}
 			}
+		})
+	}
+}
+
+func TestRejectCrossOriginChanges_LeavesReadsAlone(t *testing.T) {
+	app := setupSessionTestApp(t)
+	handler := authenticatedRouter(t, app, 42)
+	createTestMovie(t, app, "Linked", "/movies/linked.mkv")
+
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "/api/movies/1/stream", nil)
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			req.Header.Set("Origin", "http://nas:9000")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			must.Eq(t, "refused", w.Code == http.StatusForbidden, false)
 		})
 	}
 }

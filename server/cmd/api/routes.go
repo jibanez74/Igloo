@@ -21,7 +21,7 @@ func (app *Application) InitRouter() {
 	router.Get("/api/openapi.json", app.ServeOpenAPIDocument)
 
 	router.Group(func(r chi.Router) {
-		r.Use(app.RejectCrossOrigin)
+		r.Use(app.RejectCrossOriginChanges)
 		r.Use(app.LoadAndSaveSession)
 		// The session middleware is where io.ReaderFrom is lost, so restore it
 		// immediately inside.
