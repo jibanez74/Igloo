@@ -41,8 +41,8 @@ function AuthLayout() {
     const user = authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey));
     return trackShellMounted({
       userId: user?.id,
-      // At once: an answer still on its way would find a page that goes on, and
-      // a watch room would connect as the new user.
+      // At once, effects cleaned up: a watch-room join that resumes next would
+      // connect as the new user.
       drop: () => flushSync(() => setDropped(true)),
     });
   }, [queryClient]);

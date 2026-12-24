@@ -135,7 +135,7 @@ describe("another tab signs in", () => {
     await expectNothingSent(server);
   });
 
-  it("as someone else: the page is gone, its effects undone, before anything else runs", async () => {
+  it("as someone else: the page is gone, its effects undone, by the time the document is replaced", async () => {
     await openHome();
     const close = vi.spyOn(BroadcastChannel.prototype, "close");
     let left: { page: Element | null; stopped: boolean } | undefined;

@@ -1265,6 +1265,12 @@ function handleMoviesRoutes(
   url: URL,
   user: User,
 ) {
+  if (request.method === "PUT" && /^\/api\/movies\/\d+\/watch-progress$/.test(url.pathname)) {
+    progressSavers.push(user.id);
+    sendSuccess(response, { watched: false });
+    return true;
+  }
+
   if ((request.method ?? "GET") !== "GET") {
     return false;
   }
@@ -1343,7 +1349,7 @@ function handleMoviesRoutes(
     return true;
   }
 
-  // The mocked player never plays far enough to save progress.
+  // Nothing reads a saved position back.
   if (/^\/api\/movies\/\d+\/watch-progress$/.test(url.pathname)) {
     sendSuccess(response, noWatchProgress);
     return true;
@@ -1599,7 +1605,12 @@ const watchRooms = createMockWatchRooms({
   readJSONBody,
 });
 
+// The user of every movie position saved. A page's last save is a keepalive
+// request, which Playwright does not report.
+const progressSavers: number[] = [];
+
 function resetState() {
+  progressSavers.splice(0);
   nextUserId = 2;
   nextDeviceId = 1;
   sessions.clear();
@@ -1641,6 +1652,10 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse)
 
   try {
     if (watchRooms.handleTestRoute(response, url)) return;
+    if (url.pathname === "/api/e2e/progress-savers") {
+      sendSuccess(response, { user_ids: progressSavers });
+      return;
+    }
     if (await handleAuthRoutes(request, response, url)) return;
     if (await handleQuickConnectPublicRoutes(request, response, url)) return;
 

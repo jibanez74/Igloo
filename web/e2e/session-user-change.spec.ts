@@ -38,9 +38,11 @@ const secondUser = {
 async function openTwoTabs(page: Page, context: BrowserContext, path: string) {
   const loginTab = await context.newPage();
   await loginTab.goto("/login");
+  // Its own check is over by then: later it would find the admin's cookie.
+  await expect(loginTab.getByRole("button", { name: "Sign in" })).toBeVisible();
   await loginViaApi(context.request);
   const { user: admin } = await getApiData<{ user: AuthUser }>(context.request, "/api/auth/user");
-  await createUser(context.request, secondUser);
+  const second = await createUser(context.request, secondUser);
 
   await page.route("**/api/continue-watching", async route => {
     const { user } = await getApiData<{ user: AuthUser }>(context.request, "/api/auth/user");
@@ -74,6 +76,7 @@ async function openTwoTabs(page: Page, context: BrowserContext, path: string) {
 
   return {
     admin,
+    second,
     documentLoads: () => documentLoads,
     signInElsewhere: async (credentials: Credentials) => {
       await submitLogin(loginTab, credentials.email, credentials.password);
@@ -206,7 +209,7 @@ test("a playing video stops without saving its position for the new user", async
 }) => {
   const movie = { kind: "movie", id: MOCK_MOVIE_ID } as const;
   await serveClip(page, movie);
-  const { signInElsewhere } = await openTwoTabs(
+  const { second, signInElsewhere } = await openTwoTabs(
     page,
     context,
     `/movies/${MOCK_MOVIE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
@@ -221,18 +224,16 @@ test("a playing video stops without saving its position for the new user", async
   });
   await expect.poll(playhead).toBeGreaterThan(35);
 
-  const saves: string[] = [];
-  context.on("request", request => {
-    if (request.method() === "PUT" && request.url().endsWith("/watch-progress")) {
-      saves.push(request.postData() ?? "");
-    }
-  });
   await signInElsewhere(secondUser);
 
   await expect(account(page, secondUser.name)).toBeVisible();
   await expect(page).toHaveURL(url => url.pathname === "/");
   await expect(video).toHaveCount(0);
-  expect(saves).toEqual([]);
+  const { user_ids: savers } = await getApiData<{ user_ids: number[] }>(
+    context.request,
+    "/api/e2e/progress-savers",
+  );
+  expect(savers).not.toContain(second.id);
 });
 
 test("the first tab leaves the first user's watch room", async ({ page, context }) => {
