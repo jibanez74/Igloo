@@ -203,8 +203,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 	}
 
 	// Between two formats FFmpeg holds a hard space as "\h", which a TV app would
-	// show as those two characters.
-	t.Run("a WebVTT track's hard space", func(t *testing.T) {
+	// show as those two characters. An empty line ends the cue there.
+	t.Run("a WebVTT track's hard space and line of only a tag", func(t *testing.T) {
 		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, ConvertToSubRip: true}
 		requireText := func(label string, body []byte, want string) {
 			t.Helper()
@@ -214,12 +214,12 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			}
 		}
 
-		requireText("the stream", get(t, movieSubtitleStreamPath(matroskaID, "3", "")), "Three\u00a0four")
+		requireText("the stream", get(t, movieSubtitleStreamPath(matroskaID, "3", "")), "Three\u00a0four\nfive")
 		app.cacheSubtitleTrack(ref)
 		copied, readErr := os.ReadFile(app.cachedSubtitleTrack(ref))
 		must.NoErr(t, readErr, "read the cached copy")
-		requireText("the cached copy", copied, "Three\u00a0four")
-		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four")
+		requireText("the cached copy", copied, "Three\u00a0four\nfive")
+		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four\nfive")
 	})
 
 	// The viewer sees none of the WebVTT tags a SubRip file carries, and all of

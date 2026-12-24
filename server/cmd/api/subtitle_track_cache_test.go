@@ -150,7 +150,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 
 	ref.ConvertToSubRip = true
 	converted := subtitleTrackCachePath("/transcode", ref, info)
-	wantConverted := strings.TrimSuffix(want, ".mkv") + "-srt-r3.mkv"
+	wantConverted := strings.TrimSuffix(want, ".mkv") + "-srt-r4.mkv"
 	if converted != wantConverted {
 		t.Fatalf("cache path of a track converted to SubRip = %q, want %q", converted, wantConverted)
 	}
@@ -158,7 +158,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	ref.ConvertToSubRip = false
 	ref.AsWebVTT = true
 	kept := subtitleTrackCachePath("/transcode", ref, info)
-	wantKept := strings.TrimSuffix(want, ".mkv") + "-r3.vtt"
+	wantKept := strings.TrimSuffix(want, ".mkv") + "-r4.vtt"
 	if kept != wantKept {
 		t.Fatalf("cache path of a track kept as WebVTT = %q, want %q", kept, wantKept)
 	}

@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants";
@@ -11,6 +11,8 @@ import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
 import { playlist, playlistDetail, playlistTrack } from "../helpers/music";
+import { goOffline } from "../helpers/offline";
+import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
@@ -259,6 +261,26 @@ describe("music playlist route", () => {
 
     expect(await screen.findByText("Alabaster")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps loading while the tracks wait for the connection", async () => {
+    const user = userEvent.setup();
+    mockPlaylistFetch(roadTrip());
+    const queryClient = createTestQueryClient();
+    await queryClient.query(playlistDetailsQueryOpts(21));
+    goOffline();
+    await renderRoute("/music/playlist/21", { queryClient });
+
+    expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Play all 2 tracks" }));
+    expect(showActionFailedMock).toHaveBeenLastCalledWith(
+      "play playlist",
+      "The tracks are not loaded yet.",
+    );
+
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Alabaster")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
   });
 
   // A viewer's playlist renders through the virtual list, which mounts only a

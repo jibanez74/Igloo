@@ -8,6 +8,7 @@ import {
   forgetEndedSession,
   isSessionEnding,
   isStartingOver,
+  loggedOutState,
 } from "@/lib/session";
 import { showInfo } from "@/lib/toast-helpers";
 
@@ -41,7 +42,7 @@ export function useEndSession() {
       replace: true,
       // The player's exit blocker has nothing to save once the session is gone.
       ignoreBlocker: true,
-      state: (previous) => ({ ...previous, loggedOut: true }),
+      state: loggedOutState,
     });
   };
 }

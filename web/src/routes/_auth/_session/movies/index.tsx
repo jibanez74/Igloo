@@ -218,7 +218,7 @@ function MoreMenu({ onOpenLikedMovies, onOpenMoviePlaylists }: MoreMenuProps) {
   const moreOptionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [requestMovieOpen, setRequestMovieOpen] = useState(false);
-  const { data: tmdbStatusData, isLoading: tmdbStatusLoading } = useQuery(tmdbStatusQueryOpts());
+  const { data: tmdbStatusData, isPending: tmdbStatusPending } = useQuery(tmdbStatusQueryOpts());
   const tmdbAvailable = tmdbStatusData?.error === false ? tmdbStatusData.data.available : false;
   return (
     <>
@@ -236,7 +236,7 @@ function MoreMenu({ onOpenLikedMovies, onOpenMoviePlaylists }: MoreMenuProps) {
           label="Request Movie"
           provider="TMDB"
           available={tmdbAvailable}
-          statusLoading={tmdbStatusLoading}
+          statusLoading={tmdbStatusPending}
           onSelect={() => setRequestMovieOpen(true)}
         />
       </LibraryMoreMenu>

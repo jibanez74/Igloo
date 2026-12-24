@@ -235,10 +235,10 @@ function MoreMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [requestAlbumOpen, setRequestAlbumOpen] = useState(false);
   const [requestTrackOpen, setRequestTrackOpen] = useState(false);
-  const { data: spotifyStatusData, isLoading: spotifyStatusLoading } = useQuery(
+  const { data: spotifyStatusData, isPending: spotifyStatusPending } = useQuery(
     spotifyStatusQueryOpts(),
   );
-  const { data: albumSearchStatusData, isLoading: albumSearchStatusLoading } =
+  const { data: albumSearchStatusData, isPending: albumSearchStatusPending } =
     useQuery(albumSearchStatusQueryOpts());
 
   const spotifyAvailable =
@@ -253,14 +253,14 @@ function MoreMenu() {
           label="Request Album"
           provider="Album"
           available={albumSearchAvailable}
-          statusLoading={albumSearchStatusLoading}
+          statusLoading={albumSearchStatusPending}
           onSelect={() => setRequestAlbumOpen(true)}
         />
         <RequestMediaMenuItem
           label="Request Track"
           provider="Spotify"
           available={spotifyAvailable}
-          statusLoading={spotifyStatusLoading}
+          statusLoading={spotifyStatusPending}
           onSelect={() => setRequestTrackOpen(true)}
         />
       </LibraryMoreMenu>

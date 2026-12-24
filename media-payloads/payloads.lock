@@ -7,7 +7,7 @@
 # Both platforms: Igloo's own build, published by
 # https://github.com/jibanez74/igloo-ffmpeg (its build.yml workflow). The
 # release also holds each platform's BUILDINFO and the corresponding source.
-ffmpeg_linux_amd64   ce0fff9adaedf3ca7b9ce6a7af59c5324a74377a6ea9400faf1586ba748af4a3  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffmpeg_linux_amd64
-ffprobe_linux_amd64  92c23db450a1071650196e79ab97e1114cb0fe9c9d18aec8a14d171ef124901e  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffprobe_linux_amd64
-ffmpeg_darwin_arm64  cea276a354bc95f39bfd7fa4911ad5466708694650ad42ed0fc3ecc557582c1c  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffmpeg_darwin_arm64
-ffprobe_darwin_arm64 3782e75d8d763e7cd35c8d67e59969dc43c72a9f4349aef8beeb4c4613c2e0c1  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.6/ffprobe_darwin_arm64
+ffmpeg_linux_amd64   0ea636d24112f39c2a6463042336df5158c494367852d1098f6e1b9ae3ede959  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.7/ffmpeg_linux_amd64
+ffprobe_linux_amd64  639bacca8aa0db12ff8a25abc06fe53001efa77182ed054963c52d8ccfc9a2fe  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.7/ffprobe_linux_amd64
+ffmpeg_darwin_arm64  840cc5c5aee99ed66bfa163b17f08bb99a2cf14e03097d2f0cbc7846cc71e989  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.7/ffmpeg_darwin_arm64
+ffprobe_darwin_arm64 c47e06e0b73bdb08e2988a1e6156f1d6a14849236c849bc78fc614c2da7ebd8a  https://github.com/jibanez74/igloo-ffmpeg/releases/download/media-8.1.3-igloo.7/ffprobe_darwin_arm64
