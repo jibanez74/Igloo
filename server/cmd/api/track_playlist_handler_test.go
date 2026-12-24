@@ -245,28 +245,42 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 	}
 }
 
-// The web client aborts page reads all the time. A temporary table lives and
-// dies with its connection, so it tells whether an abort cost the server its
-// only one. The aborts land at every stage of the request.
+// The web client aborts page reads all the time, and a transaction on the
+// request's context would cost the server its only connection each time. The
+// temporary view stands in front of the table and never ends, so every abort
+// lands inside the transaction; it is gone when its connection is.
 func TestGetPlaylistTracks_AbortedReadKeepsTheConnection(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
 	path := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10) + "/tracks"
 	handler := authenticatedRouter(t, app, fixtures.owner.ID)
-	execOrFatal(t, app, "CREATE TEMP TABLE connection_marker (id INTEGER)")
+	execOrFatal(t, app, `CREATE TEMP VIEW playlist_tracks AS
+		WITH RECURSIVE endless (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM endless)
+		SELECT n AS id, `+strconv.FormatInt(fixtures.trackPlaylist.ID, 10)+` AS playlist_id FROM endless`)
 
-	for i := range 300 {
+	for range 10 {
 		ctx, cancel := context.WithCancel(t.Context())
-		abort := time.AfterFunc(time.Duration(i)*2*time.Microsecond, cancel)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx))
-		abort.Stop()
-		cancel()
+		answered := make(chan int, 1)
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx))
+			answered <- w.Code
+		}()
 
-		var marker int
-		err := app.DB.QueryRow("SELECT COUNT(*) FROM temp.connection_marker").Scan(&marker)
-		if err != nil {
-			t.Fatalf("abort %d (status %d) discarded the connection: %v", i, w.Code, err)
+		// Only the endless query holds the connection this long.
+		deadline := time.Now().Add(10 * time.Second)
+		for held := 0; held < 20 && time.Now().Before(deadline); held++ {
+			if app.DB.Stats().InUse == 0 {
+				held = -1
+			}
+			time.Sleep(time.Millisecond)
 		}
+		cancel()
+		must.Eq(t, "status of the aborted read", <-answered, http.StatusInternalServerError)
+
+		var views int
+		err := app.DB.QueryRow("SELECT COUNT(*) FROM temp.sqlite_schema WHERE name = 'playlist_tracks'").Scan(&views)
+		must.NoErr(t, err)
+		must.Eq(t, "the temporary view on the connection", views, 1)
 	}
 }
