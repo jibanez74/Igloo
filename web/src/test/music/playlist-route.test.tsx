@@ -790,17 +790,23 @@ describe("music playlist route", () => {
 
   describe("a page left open while the playlist changes", () => {
     const TITLES = ["Alabaster", "Borrowed Light", "Cinder", "Driftwood"];
+    const LONG_TITLE = "Embers";
     const PAGE_ROWS = 2;
     const DETAILS = "details";
 
     // Two tracks a page. `reads` logs each answer: a page's offset, or DETAILS.
     function mockChangingPlaylist() {
-      const all = TITLES.map((title, index) =>
-        playlistTrack({ id: index + 1, title, position: index, duration: 60_000 }),
+      const all = [...TITLES, LONG_TITLE].map((title, index) =>
+        playlistTrack({
+          id: index + 1,
+          title,
+          position: index,
+          duration: title === LONG_TITLE ? 180_000 : 60_000,
+        }),
       );
       const server = {
         name: "Road Trip",
-        ids: all.map(track => track.id),
+        ids: [1, 2, 3, 4],
         updatedAt: "2026-12-23 10:00:00.000",
         failTracks: false,
         headerCount: undefined as number | undefined,
@@ -817,7 +823,7 @@ describe("music playlist route", () => {
           return playlistDetail({
             playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
             track_count: server.headerCount ?? server.ids.length,
-            duration: server.ids.length * 60_000,
+            duration: server.ids.reduce((sum, id) => sum + all[id - 1].duration, 0),
           });
         },
         "/api/music/playlists/21/tracks": async ({ search }) => {
@@ -905,6 +911,20 @@ describe("music playlist route", () => {
 
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
       await expectStats("3 tracks", "3m 0s");
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("reads the rows again when another track has taken the place of one", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      await expectStats("4 tracks", "4m 0s");
+      reads.length = 0;
+
+      Object.assign(server, { ids: [1, 5, 3, 4], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      expect(await screen.findByText(LONG_TITLE)).toBeInTheDocument();
+      await expectStats("4 tracks", "6m 0s");
       expect(reads).toEqual([DETAILS, 0, 2]);
     });
 
@@ -1044,7 +1064,11 @@ describe("music playlist route", () => {
 
     // The rows are back first, and the last header, which nothing has been
     // compared with yet, is from before the edit.
-    it("waits for the header that is being read before it judges the rows", async () => {
+    it.each([
+      { header: "is being read", online: true },
+      { header: "waits for the connection", online: false },
+    ])("judges the rows only after a header that $header", async ({ online }) => {
+      onTestFinished(() => onlineManager.setOnline(true));
       const { server, reads } = mockChangingPlaylist();
       const { promise: page, resolve: releasePage } = deferred<void>();
       server.beforePage = offset => (offset === 2 ? page : undefined);
@@ -1055,12 +1079,14 @@ describe("music playlist route", () => {
       await screen.findByRole("heading", { level: 1, name: "Night Drive" });
       reads.length = 0;
       const { promise: header, resolve: releaseHeader } = deferred<void>();
+      onlineManager.setOnline(online);
 
       Object.assign(server, removal, { beforeHeader: () => header });
       const refreshed = queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
       releasePage();
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
       await waitFor(() => expect(queryClient.isFetching(playlistTracksInfiniteQueryOpts(21))).toBe(0));
+      onlineManager.setOnline(true);
       releaseHeader();
       await refreshed;
 

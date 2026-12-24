@@ -142,7 +142,7 @@ function PlaylistPage() {
   const playlistId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel); the guard rejects it.
-  const { data, dataUpdatedAt, isFetching, isPending, isError, refetch } =
+  const { data, dataUpdatedAt, fetchStatus, isPending, isError, refetch } =
     useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
   return (
     <MediaDetailGuard
@@ -162,7 +162,7 @@ function PlaylistPage() {
           playlistId={id}
           data={loaded}
           headerReadAt={dataUpdatedAt}
-          headerAtRest={!isFetching}
+          headerAtRest={fetchStatus === "idle"}
         />
       )}
     </MediaDetailGuard>
@@ -233,7 +233,8 @@ function PlaylistContent({
   // the rows has its own Try again.
   const comparedHeader = useRef(0);
   const bothAtRest = headerAtRest && rowCount !== undefined && tracksFetchStatus === "idle";
-  const rowsOutdated = data.track_count !== rowCount && headerReadAt > tracksFailedAt;
+  const rowsDiffer = data.track_count !== rowCount || data.duration !== duration;
+  const rowsOutdated = rowsDiffer && headerReadAt > tracksFailedAt;
   useEffect(() => {
     if (!bothAtRest || comparedHeader.current === headerReadAt) return;
     comparedHeader.current = headerReadAt;
