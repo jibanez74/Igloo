@@ -820,6 +820,8 @@ function VideoPlaybackSession({
       }}
       onEnded={() => {
         if (seekLeavesWindow()) return;
+        // A recovery under way must not play the last seconds again.
+        pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
         setEnded(true);

@@ -1762,7 +1762,12 @@ describe("movie play route Try again after a playback failure", () => {
       endOldWindow(video);
 
       await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
+      playSpy().mockClear();
       await act(async () => release());
+      await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "990"]));
+      reportCanPlay(video);
+      await settle();
+      expect(playSpy()).not.toHaveBeenCalled();
     });
 
     it.each(["the page's", "the browser's"])(
@@ -1968,6 +1973,26 @@ describe("movie play route Try again after a playback failure", () => {
         expect(searchOf(router).start).toBe(1500);
         // The request can wait for a slot, too.
         expect(screen.getAllByText("Waiting for server capacity…")).not.toHaveLength(0);
+      });
+
+      it("does not play the title's last seconds again when it ends before the retry opens", async () => {
+        const { fetchMock, router, video, starts } = await openPlaying(openHlsJsRemux);
+        watchTo(video, 5107);
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const release = holdNavigations(router);
+        await retryAtLimit();
+        expect(router.navigate).toHaveBeenCalledOnce();
+        endOldWindow(video);
+        await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
+
+        playSpy().mockClear();
+        await act(async () => release());
+        await waitFor(() => expect(starts()).toEqual(["890", "5987"]));
+        reportCanPlay(video);
+        await settle();
+
+        expect(playSpy()).not.toHaveBeenCalled();
+        expect(savedPositions(fetchMock).at(-1)).toBe(6000);
       });
 
       it("opens the stream again at a browser seek that followed a far one", async () => {

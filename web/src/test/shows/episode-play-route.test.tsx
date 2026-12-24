@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import { EPISODE_KEY, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
-import { stubMediaElement } from "../helpers/dom";
+import { fireMediaError, stubMediaElement, stubMediaError } from "../helpers/dom";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
 import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -140,6 +141,9 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
     [`GET ${episodes(NEXT_EPISODE_ID)}/watch-progress`]: unwatchedProgress,
     [`PUT ${episodes(EPISODE_ID)}/watch-progress`]: savedProgress,
     [`PUT ${episodes(NEXT_EPISODE_ID)}/watch-progress`]: savedProgress,
+    // Native HLS preflights the manifest before handing it to the element.
+    [`GET ${episodes(EPISODE_ID)}/hls/remux/playlist.m3u8`]: () => new Response("#EXTM3U\n"),
+    [`POST ${episodes(EPISODE_ID)}/hls/session/stop`]: {},
     // Starting over clears the saved position and ends the playback session
     // the resume prompt held.
     [`DELETE ${episodes(EPISODE_ID)}/watch-progress`]: { cleared: true },
@@ -353,6 +357,63 @@ describe("episode play route", () => {
     fireEvent.seeked(video);
 
     expect(upNext()).not.toBeInTheDocument();
+  });
+
+  it("keeps up next when a lost stream opens again after the episode's end", async () => {
+    vi.spyOn(browserCapabilities, "nativeHls", "get").mockReturnValue(true);
+    stubMediaError();
+    const fetchMock = mockEpisodeApi();
+    const { router } = await renderEpisodeRoute(
+      `${playPath(EPISODE_ID)}?mode=remux&audio_track=0&subtitle_track=off&start=2600`,
+    );
+    const player = await screen.findByRole("region", { name: /Video player for/ });
+    const video = player.querySelector("video")!;
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start=2590"));
+    let paused = false;
+    let ended = false;
+    Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+    Object.defineProperty(video, "ended", { configurable: true, get: () => ended });
+    let readyState = 4;
+    Object.defineProperty(video, "readyState", { configurable: true, get: () => readyState });
+    fireEvent.play(video);
+    video.currentTime = 107;
+    fireEvent.timeUpdate(video);
+
+    const navigate = router.navigate.bind(router);
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    vi.spyOn(router, "navigate").mockImplementation((options) =>
+      opened.then(() => navigate(options)),
+    );
+    fireMediaError(video, MediaError.MEDIA_ERR_NETWORK);
+    await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+    paused = true;
+    ended = true;
+    video.currentTime = 110;
+    fireEvent.timeUpdate(video);
+    fireEvent.pause(video);
+    fireEvent.ended(video);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([, init]) =>
+            init?.method === "PUT" && JSON.parse(String(init.body)).progress_sec === 2700,
+        ),
+      ).toBe(true),
+    );
+
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async () => {
+      fireEvent.play(video);
+    });
+    ended = false;
+    readyState = 0;
+    await act(async () => open());
+    await waitFor(() => expect(video.getAttribute("src")).toContain("start=2687"));
+    fireEvent.canPlay(video);
+    await act(async () => {});
+
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect(upNext()).toBeInTheDocument();
   });
 
   it("keeps up next while an emptied element reads its start", async () => {
