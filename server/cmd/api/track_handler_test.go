@@ -277,6 +277,42 @@ func TestGetTracksAlphabetical_CursorKeepsItsPlaceWhileTheLibraryChanges(t *test
 	}
 }
 
+func TestGetTracksAlphabetical_KeepsALongTitleOutOfTheCursor(t *testing.T) {
+	_, fetch, add := tracksPager(t)
+
+	long := strings.Repeat("Long ", 1300)
+	var ids []int64
+	for _, title := range []string{"Intro", long + "1", long + "2", "Middle", long + "3", "Nocturne", "Outro"} {
+		ids = append(ids, add(title))
+	}
+	// L comes before M, so the third long title moves up.
+	ordered := []int64{ids[0], ids[1], ids[2], ids[4], ids[3], ids[5], ids[6]}
+
+	first := fetch(url.Values{"limit": {"3"}, "after": {""}})
+	assertOrder(t, "first page", first.ids(), ordered[:1])
+	must.Eq(t, "has_more", first.HasMore, true)
+	if len(*first.NextCursor) > 2000 {
+		t.Errorf("the cursor has %d characters, want it to fit an address", len(*first.NextCursor))
+	}
+
+	// Pages of long titles only still move on.
+	for _, limit := range []string{"1", "2", "3", "4", "5"} {
+		t.Run("limit="+limit, func(t *testing.T) {
+			var walked []int64
+			after := ""
+			for len(walked) <= len(ordered) {
+				page := fetch(url.Values{"limit": {limit}, "after": {after}})
+				walked = append(walked, page.ids()...)
+				if page.NextCursor == nil {
+					break
+				}
+				after = *page.NextCursor
+			}
+			assertOrder(t, "walked", walked, ordered)
+		})
+	}
+}
+
 func TestGetTracksAlphabetical_RejectsABadCursor(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Listener", "listener@example.com", false)

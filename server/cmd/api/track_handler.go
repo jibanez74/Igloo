@@ -174,6 +174,22 @@ func parseTrackCursor(value string) (trackCursor, bool) {
 	return trackCursor{title: title, id: id}, true
 }
 
+// A cursor goes into the address of the next request, and proxies commonly
+// refuse one over 8 KB.
+const maxCursorTitleBytes = 1024
+
+// endOnShortTitle leaves the tracks after the last title that fits a cursor to
+// the next page. Cutting the title instead could skip or repeat tracks. A page
+// of longer titles only stays whole, so that every page moves on.
+func endOnShortTitle(tracks []database.GetTracksAlphabeticalRow) []database.GetTracksAlphabeticalRow {
+	for end := len(tracks); end > 0; end-- {
+		if len(tracks[end-1].Title) <= maxCursorTitleBytes {
+			return tracks[:end]
+		}
+	}
+	return tracks
+}
+
 func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parseLimitOffsetParams(r, 50, 100)
 
@@ -212,7 +228,9 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 	hasMore := total-offset > limit
 	if pagesByCursor {
 		hasMore = int64(len(tracks)) > limit
-		tracks = tracks[:min(int64(len(tracks)), limit)]
+		if hasMore {
+			tracks = endOnShortTitle(tracks[:limit])
+		}
 	}
 
 	data := map[string]any{
@@ -223,7 +241,7 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		"has_more": hasMore,
 	}
 	if pagesByCursor && hasMore {
-		last := tracks[limit-1]
+		last := tracks[len(tracks)-1]
 		data["next_cursor"] = trackCursor{title: last.Title, id: last.ID}.String()
 	}
 
