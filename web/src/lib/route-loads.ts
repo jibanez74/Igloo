@@ -1,4 +1,8 @@
+import { noop } from "@tanstack/react-query";
 import type { QueryClient, QueryExecuteOptions, QueryKey } from "@tanstack/react-query";
+import { NETWORK_ERROR } from "@/lib/api";
+import { markFailedOffline } from "@/lib/failed-offline";
+import { ApiFailureError } from "@/lib/is-api-failure";
 
 type LoaderCause = "enter" | "stay" | "preload";
 
@@ -25,10 +29,24 @@ async function settle(load: Promise<unknown>) {
   }
 }
 
-/** A loader's read: cached data of any age, a fetch only when there is none. */
+/**
+ * A loader's read: cached data of any age, a fetch only when there is none.
+ * Without a connection that fetch waits for one, and the page with it, so the
+ * read throws at once instead, also where the loader does not await it. The
+ * load error card says why and reopens the page when the connection is back;
+ * the request itself goes out then too.
+ */
 export function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
   queryClient: QueryClient,
   options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
 ) {
-  return queryClient.query({ ...options, staleTime: "static" });
+  const load = queryClient.query({ ...options, staleTime: "static" });
+  const state = queryClient.getQueryState(options.queryKey);
+  if (state?.fetchStatus === "paused" && state.data === undefined) {
+    void load.catch(noop);
+    const failure = new ApiFailureError(NETWORK_ERROR);
+    markFailedOffline(failure);
+    throw failure;
+  }
+  return load;
 }

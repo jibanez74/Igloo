@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onlineManager, QueryObserver } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   MOVIES_INDEX_DEFAULT_SEARCH,
   MUSIC_INDEX_DEFAULT_SEARCH,
   SHOWS_INDEX_DEFAULT_SEARCH,
 } from "@/lib/constants";
-import { loadOnEntry } from "@/lib/route-loads";
-import { showDetailsQueryOpts } from "@/lib/query-opts";
+import { takeFailedOffline } from "@/lib/failed-offline";
+import { ApiFailureError } from "@/lib/is-api-failure";
+import { loadOnEntry, loadStatic } from "@/lib/route-loads";
+import { authUserQueryOpts, showDetailsQueryOpts } from "@/lib/query-opts";
 import { Route as MoviesRoute } from "@/routes/_auth/_session/movies/index";
 import { Route as MusicRoute } from "@/routes/_auth/_session/music/index";
 import { Route as SearchRoute } from "@/routes/_auth/_session/search/index";
@@ -58,6 +61,115 @@ describe("loadOnEntry", () => {
     } finally {
       process.off("unhandledRejection", unhandled);
     }
+  });
+});
+
+// A request made without a connection waits for one, and so would the page
+// whose loader reads it.
+describe("a loader's read without a connection", () => {
+  const details = () => showDetailsQueryOpts(SHOW_ID);
+
+  function goOffline() {
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(() =>
+      jsonResponse(apiSuccess(showDetails())),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const thrownBy = (read: () => unknown) => {
+    try {
+      read();
+    } catch (thrown) {
+      return thrown;
+    }
+    return undefined;
+  };
+
+  it("fails at once, marked for the card's retry, when nothing is cached", () => {
+    const fetchMock = goOffline();
+
+    const failure = thrownBy(() => loadStatic(createTestQueryClient(), details()));
+
+    expect(failure).toBeInstanceOf(ApiFailureError);
+    expect(takeFailedOffline(failure)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves the request to go out when the connection is back, and no rejection behind", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    onTestFinished(() => void process.off("unhandledRejection", unhandled));
+    const fetchMock = goOffline();
+    const queryClient = createTestQueryClient();
+    queryClient.mount();
+    onTestFinished(() => queryClient.unmount());
+    thrownBy(() => loadStatic(queryClient, details()));
+
+    onlineManager.setOnline(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(queryClient.getQueryData(details().queryKey)).toEqual(apiSuccess(showDetails()));
+    // What a sign-out does to a request still waiting.
+    onlineManager.setOnline(false);
+    thrownBy(() => loadStatic(queryClient, showDetailsQueryOpts(SHOW_ID + 1)));
+    queryClient.clear();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("answers from the cache", async () => {
+    const fetchMock = goOffline();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(details().queryKey, apiSuccess(showDetails()));
+
+    await expect(loadStatic(queryClient, details())).resolves.toEqual(apiSuccess(showDetails()));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // The page's own refetch of what it shows waits for the connection too.
+  it("answers from the cache while a refetch of it waits", async () => {
+    goOffline();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(details().queryKey, apiSuccess(showDetails()), { updatedAt: 1 });
+    const observer = new QueryObserver(queryClient, details());
+    onTestFinished(observer.subscribe(() => {}));
+    expect(queryClient.getQueryState(details().queryKey)?.fetchStatus).toBe("paused");
+
+    await expect(loadStatic(queryClient, details())).resolves.toEqual(apiSuccess(showDetails()));
+  });
+
+  // The session check runs without a connection and reports its own failure.
+  it("lets a request through that does not wait for a connection", async () => {
+    const fetchMock = goOffline();
+
+    await loadStatic(createTestQueryClient(), authUserQueryOpts());
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("is awaited as before with a connection", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => jsonResponse(apiSuccess(showDetails()))));
+
+    await expect(loadStatic(createTestQueryClient(), details())).resolves.toEqual(
+      apiSuccess(showDetails()),
+    );
+  });
+
+  // An in-page navigation does not await its loads, and would wait in the
+  // page's skeleton instead.
+  it.each(["enter", "stay"] as const)("fails the TV shows loader on %s", async cause => {
+    goOffline();
+    const load = runLoader(TvShowsRoute, {
+      context: { queryClient: createTestQueryClient() },
+      cause,
+      deps: { ...SHOWS_INDEX_DEFAULT_SEARCH },
+    });
+
+    await expect(load).rejects.toBeInstanceOf(ApiFailureError);
   });
 });
 
