@@ -4688,7 +4688,7 @@ export interface components {
             tracks: components["schemas"]["TrackListItem"][];
             /**
              * Format: int64
-             * @description Tracks in the library, never fewer than the rows up to the end of this page. A scan that deletes tracks during the request can leave it too high.
+             * @description Tracks in the library, never fewer than the rows up to the end of this page. A scan during the request can leave it too low or too high; `has_more` says whether to go on.
              */
             total: number;
             /**

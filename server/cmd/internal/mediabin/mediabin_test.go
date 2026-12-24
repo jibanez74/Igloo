@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -288,17 +289,21 @@ func TestLockCacheEntryHoldsTheEntryMadeAfterARemoval(t *testing.T) {
 }
 
 func TestRemoveUnusedCacheEntry(t *testing.T) {
+	const linuxOPath = 0x200000
 	for _, tt := range []struct {
 		name   string
-		change func(t *testing.T, entry *os.File, dir string)
+		flag   int
+		change func(t *testing.T, dir string)
 		stays  bool
 	}{
-		{"unused", func(*testing.T, *os.File, string) {}, false},
-		// A closed file fails to lock with EBADF, as a directory on NFS does.
-		{"cannot be locked", func(t *testing.T, entry *os.File, _ string) {
-			must.NoErr(t, entry.Close())
+		{"unused", os.O_RDONLY, func(*testing.T, string) {}, false},
+		// flock refuses an O_PATH descriptor with EBADF, as NFS does a read-only one.
+		{"cannot be locked", linuxOPath, func(t *testing.T, _ string) {
+			if runtime.GOOS != "linux" {
+				t.Skip("O_PATH is Linux only")
+			}
 		}, true},
-		{"removed and made anew since it was opened", func(t *testing.T, _ *os.File, dir string) {
+		{"removed and made anew since it was opened", os.O_RDONLY, func(t *testing.T, dir string) {
 			must.NoErr(t, os.Remove(dir))
 			must.NoErr(t, os.Mkdir(dir, 0o700))
 		}, true},
@@ -306,11 +311,11 @@ func TestRemoveUnusedCacheEntry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "fakebin-1")
 			must.NoErr(t, os.Mkdir(dir, 0o700))
-			entry, err := os.Open(dir)
+			entry, err := os.OpenFile(dir, tt.flag, 0)
 			must.NoErr(t, err)
 			defer entry.Close()
 
-			tt.change(t, entry, dir)
+			tt.change(t, dir)
 			removeUnusedCacheEntry(entry, dir)
 			_, err = os.Stat(dir)
 			must.Eq(t, "stays", err == nil, tt.stays)
