@@ -2745,6 +2745,45 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.paused).toBe(false);
     });
 
+    it("does not send a Pause again that a waiting Play took back", async () => {
+      const socket = await openPlayingRoom();
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      const { started, pause } = await pressPlayWithoutData();
+      const next = await rejoinPlayingRoom(socket);
+      expect(sent(next)).toEqual([]);
+      expect(pause).not.toHaveBeenCalled();
+
+      await act(async () => started.resolve());
+      expect(sent(next)).toEqual([{ type: "play", position_sec: 60 }]);
+    });
+
+    it("keeps a Play pressed offline from a room that plays on", async () => {
+      const socket = await openPlayingRoom();
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      await act(async () => socket.emitMessage(answer(socket, true, 50)));
+      await act(async () => socket.serverClose());
+      const { started } = await pressPlayWithoutData();
+      const next = await rejoinPlayingRoom(socket);
+      await act(async () => started.resolve());
+
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.paused).toBe(false);
+      expect(mockVideoController.currentTime).toBe(60);
+    });
+
+    it("sends the second of two Plays when the first is cut short", async () => {
+      const { socket } = await openRoom();
+      const plays = [deferred<void>(), deferred<void>()];
+      let pressed = 0;
+      stubPlay(() => plays[pressed++].promise);
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => plays[0].reject(new DOMException("new load", "AbortError")));
+      await act(async () => plays[1].resolve());
+
+      expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]);
+    });
+
     it("counts a press's age from the press through links that keep breaking", async () => {
       const first = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());

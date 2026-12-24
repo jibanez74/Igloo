@@ -161,16 +161,22 @@ test.describe("Watch rooms", () => {
     const guest = await createGuest(owner.context.request, "Link Guest");
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
     const { page: guestPage } = await guestViewer(browser, guest);
+    await guestPage.clock.install();
     await owner.page.goto(`/watch-rooms/${roomId}`);
     await guestPage.goto(`/watch-rooms/${roomId}`);
     await expectLive(owner.page, 2);
     await expectLive(guestPage, 2);
 
-    // Only the guest's link breaks, so the room keeps its state.
+    // Only the guest's link breaks, so the room keeps its state. Their clock
+    // stands still until then, so the seek is still waiting to be sent.
+    await guestPage.clock.pauseAt(new Date(Date.now() + 1000));
     await guestPage
       .getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` })
       .click();
     await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/drop?user=${guest.id}`);
+    await expect(guestPage.getByText(/^Reconnecting/)).toBeVisible();
+    expect(await videoCurrentTime(owner.page)).toBe(0);
+    await guestPage.clock.resume();
 
     await expect.poll(() => videoCurrentTime(owner.page)).toBe(MOVIE_SEEK_STEP_SEC);
     expect(await videoCurrentTime(guestPage)).toBe(MOVIE_SEEK_STEP_SEC);

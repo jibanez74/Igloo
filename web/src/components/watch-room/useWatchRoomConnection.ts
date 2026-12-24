@@ -336,10 +336,13 @@ export function useWatchRoomConnection({
       const { PAUSE, PLAY } = WATCH_ROOM_CLIENT_EVENT_TYPES;
       resent = { type: ownPaused ? PAUSE : PLAY, pressedAt: Date.now() };
     } else {
+      const takenBack =
+        press?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE && waitingPlayRef.current !== null;
       if (waitingPlayRef.current?.reconnecting || isNewPause(playback)) {
         waitingPlayRef.current = null;
       }
-      if (press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS) resent = press;
+      const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
+      if (recent && !takenBack) resent = press;
     }
     if (!resent) {
       await followRoom(playback);
@@ -654,14 +657,17 @@ export function useWatchRoomConnection({
 
   /** Rejects as `play()` does; the room is told only once the video plays. */
   const play = async (video: HTMLVideoElement) => {
-    waitingPlayRef.current = { reconnecting: connectionState === "reconnecting" };
+    const press = { reconnecting: connectionState === "reconnecting" };
+    waitingPlayRef.current = press;
     syncToPendingPlayback(video);
     try {
       await video.play();
     } catch (error) {
-      waitingPlayRef.current = null;
+      if (waitingPlayRef.current === press) waitingPlayRef.current = null;
       throw error;
     }
+    // The room's state won while the video loaded.
+    if (waitingPlayRef.current !== press) return;
     waitingPlayRef.current = null;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, video.currentTime);
   };
