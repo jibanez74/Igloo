@@ -150,7 +150,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 
 	ref.ConvertToSubRip = true
 	converted := subtitleTrackCachePath("/transcode", ref, info)
-	wantConverted := strings.TrimSuffix(want, ".mkv") + "-srt.mkv"
+	wantConverted := strings.TrimSuffix(want, ".mkv") + "-srt-r3.mkv"
 	if converted != wantConverted {
 		t.Fatalf("cache path of a track converted to SubRip = %q, want %q", converted, wantConverted)
 	}
@@ -158,7 +158,7 @@ func TestSubtitleTrackCachePath_KeysOnTheTrackAndTheSourceVersion(t *testing.T) 
 	ref.ConvertToSubRip = false
 	ref.AsWebVTT = true
 	kept := subtitleTrackCachePath("/transcode", ref, info)
-	wantKept := strings.TrimSuffix(want, ".mkv") + ".vtt"
+	wantKept := strings.TrimSuffix(want, ".mkv") + "-r3.vtt"
 	if kept != wantKept {
 		t.Fatalf("cache path of a track kept as WebVTT = %q, want %q", kept, wantKept)
 	}
@@ -192,6 +192,39 @@ func TestCachedSubtitleTrack_KeepsTheTracksOtherForm(t *testing.T) {
 	requireNoFile(t, staleKept)
 	_, err = os.Stat(streamedPath)
 	must.NoErr(t, err, "the kept WebVTT's lookup removed the Matroska copy")
+}
+
+// What an earlier FFmpeg build converted keeps that build's faults, and each use
+// renews its retention, so it would never be converted again.
+func TestCachedSubtitleTrack_DoesNotServeAConversionOfAnEarlierBuild(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
+	kept := testTrackRef(movieID, sourcePath)
+	kept.AsWebVTT = true
+	streamed := testTrackRef(movieID, sourcePath)
+	streamed.ConvertToSubRip = true
+	source := strings.TrimSuffix(expectedCachePath(t, app, testTrackRef(movieID, sourcePath)), subtitleTrackCacheExt)
+	tests := []struct {
+		name        string
+		ref         subtitleTrackRef
+		earlierPath string
+	}{
+		{name: "WebVTT", ref: kept, earlierPath: source + ".vtt"},
+		{name: "WebVTT of revision 2", ref: kept, earlierPath: source + "-r2.vtt"},
+		{name: "SubRip", ref: streamed, earlierPath: source + "-srt.mkv"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			writeCachedTrack(t, tt.earlierPath, time.Now())
+
+			served := app.cachedSubtitleTrack(tt.ref)
+
+			if served != "" {
+				t.Fatalf("served %q, converted by an earlier build", served)
+			}
+			requireNoFile(t, tt.earlierPath)
+		})
+	}
 }
 
 // A request that read the file's rows before a rescan can copy the replaced

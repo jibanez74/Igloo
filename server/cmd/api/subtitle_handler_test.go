@@ -86,8 +86,8 @@ func TestSubtitleWebVTT_ShiftsCuesBySessionStart(t *testing.T) {
 	}
 }
 
-// FFmpeg writes a "<" that was text in the source as it is, and a browser reads
-// it as the start of a tag: "1 < 2 > 0" would show as "1  0".
+// An upstream FFmpeg writes a "<" that was text in the source as it is, and a
+// browser reads it as the start of a tag: "1 < 2 > 0" would show as "1  0".
 func TestSubtitleWebVTT_EscapesTextABrowserWouldReadAsATag(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)

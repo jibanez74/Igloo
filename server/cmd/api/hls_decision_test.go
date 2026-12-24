@@ -286,6 +286,17 @@ func TestDecideHLSPlayback_AudioSelection(t *testing.T) {
 			wantErr:     &encoder,
 			wantMessage: `"eac3"`,
 		},
+		{
+			name: "ExplicitAudioEncoderUnavailable/an unread encoder list is not a missing encoder",
+			edits: []func(*hlsDecisionInput){
+				func(in *hlsDecisionInput) {
+					in.Capabilities = ffmpeg.Capabilities{Probed: true, EncodersUnknown: true}
+				},
+				explicit(helpers.HLSAudioCodecEAC3, 6),
+			},
+			wantErr:     &encoder,
+			wantMessage: "ffmpeg could not list its encoders",
+		},
 		{name: "ExplicitAudioEncoderUnavailable/legacy audio still starts", edits: []func(*hlsDecisionInput){aacOnlyBuild}},
 	}
 

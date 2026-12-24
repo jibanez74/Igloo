@@ -184,9 +184,14 @@ test-music-race: check-server-test-tools
 # pipefail, so piping deadcode into grep would hand the pipeline grep's status,
 # and the `|| true` that an empty grep result needs would then also swallow a
 # deadcode failure and leave an empty report that passes the emptiness test.
+#
+# The darwin vet type-checks the macOS-only files on Linux, where CI runs. It
+# leaves out cmd/api, which needs SQLite's cgo half and with it a macOS SDK, and
+# the payload embeds, which the externalbin tag excludes.
 lint-server: check-server-test-tools prepare-webdist-placeholder prepare-openapi-embed
 	@mkdir -p $(DIST_DIR)
 	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go vet -tags "$(TEST_TAGS)" ./...
+	@cd $(SERVER_DIR) && env GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet -tags "$(TEST_TAGS)" ./cmd/internal/...
 	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go run $(DEADCODE_TOOL) -test -tags "$(TEST_TAGS)" ./... > $(DEADCODE_REPORT_REL)
 	@test ! -s $(DEADCODE_REPORT) || (echo "unreachable code:"; cat $(DEADCODE_REPORT); rm -f $(DEADCODE_REPORT); exit 1)
 	@rm -f $(DEADCODE_REPORT)

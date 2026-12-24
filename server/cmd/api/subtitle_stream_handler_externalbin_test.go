@@ -139,17 +139,15 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 
 	// The first request makes the track's copy and converts it; the next,
 	// with the WebVTT cache emptied, converts the copy it finds. Both must
-	// match what the media file itself converts to, with its text escaped as
-	// the route sends it.
+	// match what the media file itself converts to: Igloo's FFmpeg escapes the
+	// text of a cue, and the route must not escape it again.
 	webVTTTracks := []struct {
 		name       string
 		movieID    int64
 		trackIndex string
 		ref        subtitleTrackRef
-		// wantCue is a cue FFmpeg writes and wantSent that cue as the route
-		// sends it.
-		wantCue  string
-		wantSent string
+		// A cue as FFmpeg writes it and the route sends it.
+		wantCue string
 	}{
 		{
 			name: "WebVTT through the copy", movieID: matroskaID, trackIndex: "1",
@@ -162,16 +160,18 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			ref: subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaSubRipStream, SourcePath: fixtures.ShiftedMatroska},
 		},
 		{
-			// A SubRip copy would break one cue's line and drop text from
-			// another, so the request keeps the media file's own conversion.
+			// A SubRip copy would break a cue's line at a <br> that is text,
+			// so the request keeps the media file's own conversion. The
+			// viewer sees "I <3 you > everybody".
 			name: "a WebVTT track from its kept WebVTT", movieID: matroskaID, trackIndex: "3",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, AsWebVTT: true},
-			wantCue: "I <3 you > everybody", wantSent: "I &lt;3 you > everybody",
+			wantCue: "I &lt;3 you &gt; everybody",
 		},
 		{
+			// The viewer sees "First <br> second", on one line.
 			name: "a WebVTT track from its kept WebVTT, source with a nonzero start", movieID: shiftedID, trackIndex: "1",
 			ref:     subtitleTrackRef{Kind: mediaKindMovie, FileID: shiftedID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.ShiftedMatroska, AsWebVTT: true},
-			wantCue: "First <br> second", wantSent: "First &lt;br> second",
+			wantCue: "First &lt;br&gt; second",
 		},
 	}
 	for _, track := range webVTTTracks {
@@ -179,23 +179,15 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			const startSec = 3.5
 			unshifted, _, extractErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), track.ref.SourcePath, track.ref.StreamIndex)
 			must.NoErr(t, extractErr, "convert the media file")
-			hasCue := bytes.Contains(unshifted, []byte("-->")) && bytes.Contains(unshifted, []byte(track.wantCue))
+			fromMediaFile := helpers.ShiftWebVTT(unshifted, startSec)
+			hasCue := bytes.Contains(fromMediaFile, []byte("-->")) && bytes.Contains(fromMediaFile, []byte(track.wantCue))
 			if !hasCue {
-				t.Fatalf("no cues to compare, or none reading %q:\n%s", track.wantCue, unshifted)
-			}
-			fromMediaFile := helpers.ShiftWebVTT(helpers.EscapeWebVTTText(unshifted), startSec)
-			hasShiftedCue := bytes.Contains(fromMediaFile, []byte("-->"))
-			if !hasShiftedCue {
-				t.Fatalf("no cues left to compare after the shift:\n%s", fromMediaFile)
+				t.Fatalf("no cues to compare after the shift, or none reading %q:\n%s\nFFmpeg wrote:\n%s", track.wantCue, fromMediaFile, unshifted)
 			}
 			vttPath := fmt.Sprintf("/api/movies/%d/subtitles/%s/web.vtt?start=%g", track.movieID, track.trackIndex, startSec)
 			fromNewCopy := get(t, vttPath)
 			if !bytes.Equal(fromNewCopy, fromMediaFile) {
 				t.Fatalf("WebVTT differs:\nmedia file:\n%s\nnew copy:\n%s", fromMediaFile, fromNewCopy)
-			}
-			sentEscaped := bytes.Contains(fromNewCopy, []byte(track.wantSent))
-			if !sentEscaped {
-				t.Fatalf("no cue sent as %q:\n%s", track.wantSent, fromNewCopy)
 			}
 			published := app.cachedSubtitleTrack(track.ref)
 			if published == "" {
@@ -210,24 +202,54 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		})
 	}
 
-	// What the escape rests on: FFmpeg's SubRip decoder passes WebVTT markup
-	// with a class, and a timestamp, on as text, which a browser reads as the
-	// markup it is, beside text with a "<" that is no markup at all.
-	t.Run("markup a SubRip file carries is sent as markup", func(t *testing.T) {
+	// Between two formats FFmpeg holds a hard space as "\h", which a TV app would
+	// show as those two characters.
+	t.Run("a WebVTT track's hard space", func(t *testing.T) {
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, ConvertToSubRip: true}
+		requireText := func(label string, body []byte, want string) {
+			t.Helper()
+			hasText := bytes.Contains(body, []byte(want))
+			if !hasText {
+				t.Errorf("%s does not hold %q", label, want)
+			}
+		}
+
+		requireText("the stream", get(t, movieSubtitleStreamPath(matroskaID, "3", "")), "Three\u00a0four")
+		app.cacheSubtitleTrack(ref)
+		copied, readErr := os.ReadFile(app.cachedSubtitleTrack(ref))
+		must.NoErr(t, readErr, "read the cached copy")
+		requireText("the cached copy", copied, "Three\u00a0four")
+		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four")
+	})
+
+	// The viewer sees none of the WebVTT tags a SubRip file carries, and all of
+	// its words in angle brackets. A voice tag with a "<" in the speaker's name
+	// is no tag to FFmpeg, so the viewer sees that one whole. A cue goes on after a
+	// blank line.
+	t.Run("a SubRip file's words in angle brackets are sent as text, without its WebVTT tags", func(t *testing.T) {
 		srt := "1\n00:00:01,000 --> 00:00:02,000\n<c.yellow>a</c> <c>b</c>\n" +
-			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n<v.speaker Alice < Bob>hi\n1 < 2 & 3 > 2\n\n"
+			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n<v.speaker Alice>hey\n<v.speaker Alice < Bob>hi\n" +
+			"1 < 2 & 3 > 2\nI <3 you > <y> <i>all</i>\n\n" +
+			"2\n00:00:03,000 --> 00:00:04,000\nbefore\n \nafter\n\n" +
+			"3\n00:00:05,000 --> 00:00:06,000\n< i>slanted\n\n" +
+			"4\n00:00:07,000 --> 00:00:08,000\nif (a <v && b > d)\n\n"
 		srtPath := filepath.Join(t.TempDir(), "markup.srt")
 		must.NoErr(t, os.WriteFile(srtPath, []byte(srt), 0o600), "write the SubRip file")
 
 		converted, _, convertErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), srtPath, 0)
 
 		must.NoErr(t, convertErr, "convert the SubRip file")
-		sent := helpers.EscapeWebVTTText(converted)
-		wantCue := "<c.yellow>a b\n<00:00:01.280> hello<00:00:01.600> world\n<v.speaker Alice < Bob>hi\n1 &lt; 2 & 3 > 2\n"
-		sentAsMarkup := bytes.Contains(sent, []byte(wantCue))
-		if !sentAsMarkup {
-			t.Fatalf("sent:\n%s\nwant a cue reading:\n%s\nFFmpeg wrote:\n%s", sent, wantCue, converted)
+		wantCue := " --> 00:02.000\na b\n hello world\nhey\n&lt;v.speaker Alice &lt; Bob&gt;hi\n" +
+			"1 &lt; 2 & 3 &gt; 2\nI &lt;3 you &gt; &lt;y&gt; <i>all</i>\n\n" +
+			"00:03.000 --> 00:04.000\nbefore\nafter\n\n" +
+			"00:05.000 --> 00:06.000\n<i>slanted</i>\n\n" +
+			"00:07.000 --> 00:08.000\nif (a &lt;v && b &gt; d)\n"
+		hasCue := bytes.Contains(converted, []byte(wantCue))
+		if !hasCue {
+			t.Fatalf("FFmpeg wrote:\n%s\nwant cues reading:\n%s", converted, wantCue)
 		}
+		sent := helpers.EscapeWebVTTText(converted)
+		must.Eq(t, "sent, against what FFmpeg wrote", string(sent), string(converted))
 	})
 
 	// FFmpeg exits 0 on a file that ends early and logs that it did. The copy

@@ -30,6 +30,15 @@ func (f *ffmpeg) Capabilities() Capabilities {
 	return cloneCapabilities(f.capabilities)
 }
 
+// Its own process group keeps a terminal Ctrl-C from reaching FFmpeg, so
+// shutdown stops sessions in order. The startup probes stay in the server's:
+// nothing else would stop them on macOS, since shutdown is not listening yet.
+func (f *ffmpeg) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := mediabin.Command(ctx, f.bin, args...)
+	cmd.SysProcAttr.Setpgid = true
+	return cmd
+}
+
 var instance = mediabin.Binary[FFmpegInterface]{
 	Name:     "ffmpeg",
 	EnvVar:   "IGLOO_FFMPEG_PATH",
