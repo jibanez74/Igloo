@@ -31,29 +31,37 @@ async function settle(load: Promise<unknown>) {
 
 /**
  * A loader's read: cached data of any age, a fetch only when there is none.
- * Without a connection that fetch waits for one, and a page that awaits it
- * waits too, so the read fails at once instead. The load error card says why
- * and reopens the page when the connection is back; the request itself goes
- * out then too. An in-page change does not await its reads (`loadOnEntry`),
- * and stays with the page as before.
+ * Without a connection that fetch waits for one, and the page with it, so the
+ * read throws at once instead, also where the loader does not await it. The
+ * load error card says why and reopens the page when the connection is back;
+ * the request itself goes out then too.
  */
 export function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
   queryClient: QueryClient,
   options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
 ) {
-  const load = queryClient.query({ ...options, staleTime: "static" });
+  const load = warmStatic(queryClient, options);
   const state = queryClient.getQueryState(options.queryKey);
   // Back online a read can still be held, behind what the reader changed
   // offline: that one is about to go out.
-  if (state?.fetchStatus !== "paused" || state.data !== undefined || onlineManager.isOnline()) {
-    return load;
+  if (state?.fetchStatus === "paused" && state.data === undefined && !onlineManager.isOnline()) {
+    const failure = new ApiFailureError(NETWORK_ERROR);
+    markFailedOffline(failure);
+    throw failure;
   }
+  return load;
+}
 
-  const failure = new ApiFailureError(NETWORK_ERROR);
-  markFailedOffline(failure);
-  const failed: typeof load = Promise.reject(failure);
-  // Not every loader awaits its read, and none awaits the held one now.
-  void failed.catch(noop);
+/**
+ * Starts that read without judging it, for a loader that asks ahead of
+ * knowing whether its page needs the answer. A loader that fails leaves its
+ * other reads behind, so each has a handler for its rejection from the start.
+ */
+export function warmStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
+  queryClient: QueryClient,
+  options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
+) {
+  const load = queryClient.query({ ...options, staleTime: "static" });
   void load.catch(noop);
-  return failed;
+  return load;
 }

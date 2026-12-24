@@ -478,19 +478,44 @@ describe("music while the shell's session check fails", () => {
       expect(document.querySelector("audio")).toBe(audio);
     });
 
-    // An in-page change is the page's own: it keeps its controls, and what
-    // it has cached stays one press away.
-    it("leaves a tab of the page on show to the page", async () => {
-      const { router, goOffline } = await offline();
+    // The router runs a retry as it does a change inside a page, which
+    // does not wait for its requests.
+    it("keeps the card through a Try again without a connection", async () => {
+      const user = userEvent.setup();
+      const { router, asked, goOffline, reconnect } = await offline();
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus());
+      goOffline();
+      act(() => void router.navigate({ to: "/tv-shows" }));
+      const retry = await screen.findByRole("button", { name: "Try again" });
+
+      retry.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^Couldn’t load Igloo\. You’re offline\.$/,
+      );
+      expect(screen.queryByRole("heading", { level: 1, name: "TV Show Library" })).toBeNull();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+      expect(asked).toEqual([]);
+
+      reconnect();
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
+    });
+
+    // An in-page navigation does not wait for its requests: the page's
+    // skeleton would stand for the wait instead.
+    it("says so for a tab of the page on show", async () => {
+      const { router, goOffline, reconnect } = await offline();
       goOffline();
 
-      await act(() => router.navigate({ to: "/music", search: { tab: "albums" } }));
+      act(() => void router.navigate({ to: "/music", search: { tab: "albums" } }));
 
+      expect(await screen.findByRole("alert")).toHaveTextContent("You’re offline.");
+
+      reconnect();
       expect(await screen.findByRole("tab", { name: "Albums", selected: true })).toBeInTheDocument();
       expect(screen.queryByText(/Couldn’t load Igloo/)).toBeNull();
-
-      await act(() => router.navigate({ to: "/music", search: { tab: "tracks" } }));
-      expect(await screen.findByRole("button", { name: "Shuffle all tracks" })).toBeInTheDocument();
     });
 
     it("still opens a page it has cached", async () => {
