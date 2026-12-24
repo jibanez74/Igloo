@@ -1,4 +1,13 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -580,22 +589,24 @@ const focusedRowControl = () => {
  * A row's ref: a removal, here or elsewhere, or a deleted file takes the row
  * away. The cleanup runs while it is still in the page. Its open menu holds
  * focus until both are gone, and a menu that has just closed has yet to give
- * it back. The virtual list also lets go of rows whose track `stays`.
+ * it back. The virtual list also lets go of rows whose track is still `listed`,
+ * and a reader who leaves the page takes every row away.
  */
 const rowFocusHandOver =
-  (stays: (trackId: number) => boolean) => (row: HTMLElement | null) => () => {
+  (listed?: { current: ReadonlyMap<number, unknown> }) => (row: HTMLElement | null) => () => {
     const inRow =
       document.activeElement === document.body
         ? row?.querySelector("[data-focus-returning]") != null
         : row?.contains(focusedRowControl());
     if (!row || !inRow) return;
+    const heading = document.getElementById("tracks-heading");
     queueMicrotask(() => {
-      if (document.activeElement !== document.body) return;
-      if (!stays(Number(row.dataset.trackId))) focusTracksHeading();
+      if (document.activeElement !== document.body || !heading?.isConnected) return;
+      if (!listed?.current.has(Number(row.dataset.trackId))) focusTracksHeading();
     });
   };
 
-const keepRowFocusOffBody = rowFocusHandOver(() => false);
+const keepRowFocusOffBody = rowFocusHandOver();
 
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
@@ -744,19 +755,18 @@ function VirtualizedPlaylistTracksList({
   onRemoveTrack,
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
-  const queryClient = useQueryClient();
 
   // Keyed by track: an edit made elsewhere can move the rows under an open menu.
   // A list that is not whole yet can repeat a track.
   const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
 
-  // Asked once the row is gone, so of the list as it is then.
-  const keepRemovedRowFocusOffBody = rowFocusHandOver(
-    (trackId) =>
-      queryClient
-        .getQueryData(playlistTracksInfiniteQueryOpts(playlistId).queryKey)
-        ?.pages.some((page) => page.tracks.some((track) => track.id === trackId)) ?? false,
-  );
+  // A row that has gone asks for the list as it is by then; its own ref is
+  // from the render before.
+  const listed = useRef(lastRowOf);
+  useLayoutEffect(() => {
+    listed.current = lastRowOf;
+  });
+  const keepRemovedRowFocusOffBody = rowFocusHandOver(listed);
 
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,

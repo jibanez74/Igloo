@@ -9,8 +9,13 @@ import type { components } from "@/types/openapi.gen";
 import { apiFailure, deferred, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
-import { nullableString, userSummary } from "../helpers/fixtures";
-import { playlist, playlistDetail, playlistTrack } from "../helpers/music";
+import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
+import {
+  musicianDetailsResponse,
+  playlist,
+  playlistDetail,
+  playlistTrack,
+} from "../helpers/music";
 import { goOffline } from "../helpers/offline";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -834,6 +839,7 @@ describe("music playlist route", () => {
         headerCount: undefined as number | undefined,
         beforeHeader: undefined as (() => Promise<void>) | undefined,
         beforeRemoval: undefined as (() => Promise<void>) | undefined,
+        canEdit: true,
         beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
         /** Holds an answer the server has already read. */
         delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
@@ -847,6 +853,8 @@ describe("music playlist route", () => {
             playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
             track_count: server.headerCount ?? server.ids.length,
             duration: server.ids.reduce((sum, id) => sum + all[id - 1].duration, 0),
+            is_owner: server.canEdit,
+            can_edit: server.canEdit,
           });
         },
         "DELETE /api/music/playlists/21/tracks/2": async () => {
@@ -1148,6 +1156,51 @@ describe("music playlist route", () => {
         await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
         expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
       });
+
+      // A viewer's list stays the virtual one. The page that finds the removal
+      // starts over, and the page read before it is still in the cache.
+      it("gives the Tracks heading focus when a later page finds the track removed", async () => {
+        const { server } = mockChangingPlaylist();
+        const { promise: held, resolve: release } = deferred<void>();
+        Object.assign(server, { canEdit: false, beforePage: (offset: number) => (offset === 2 ? held : undefined) });
+        await renderRoute("/music/playlist/21");
+        (await screen.findByRole("button", { name: "Play Borrowed Light" })).focus();
+
+        Object.assign(server, removal);
+        release();
+
+        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
+      // The artist's page has a Tracks heading of its own, further down.
+      it.each(["the keyboard", "the mouse"])(
+        "leaves focus to the artist's page when %s follows Go to Artist",
+        async (input) => {
+          const user = userEvent.setup();
+          const tracks = [
+            playlistTrack({ id: 1, title: "Alabaster", position: 1, musician_id: nullableInt64(20) }),
+          ];
+          mockPlaylistFetch(roadTrip({}, tracks), {
+            "/api/music/musicians/20": musicianDetailsResponse(),
+          });
+          await renderRoute("/music/playlist/21");
+          await screen.findByRole("button", { name: "Drag to reorder" });
+          screen.getByRole("button", { name: "More actions for Alabaster" }).focus();
+
+          await user.keyboard("{Enter}");
+          const link = await screen.findByRole("menuitem", { name: "Go to Artist" });
+          if (input === "the mouse") await user.click(link);
+          else {
+            link.focus();
+            await user.keyboard("{Enter}");
+          }
+
+          const heading = await screen.findByRole("heading", { name: "All Tracks" });
+          await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+          expect(heading).not.toHaveFocus();
+        },
+      );
 
       // Here the row goes after the menu has closed and before its button has
       // focus again.

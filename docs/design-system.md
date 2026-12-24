@@ -676,6 +676,7 @@ of its own, as tall as its text: the size for the two link variants).
     hands focus to the Tracks heading: a track removed here or by somebody
     else, a deleted file. A row the virtual list lets go of as the page
     scrolls does not: its track is still there, and the reader is reading on.
+    Nor does a row that goes because the reader leaves the page.
   - A server answer that marks a field (a refused password change) focuses
     it only while focus is still in the form that sent the request: a
     reader who moved on keeps their place.

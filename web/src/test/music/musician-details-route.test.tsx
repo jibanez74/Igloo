@@ -2,9 +2,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { musicianDetailsQueryOpts } from "@/lib/query-opts";
-import type { MusicianDetailsResponseType, MusicianTrackType } from "@/types/music";
+import type { MusicianDetailsResponseType } from "@/types/music";
 import { countFetchRequests, stubApi, type StubApiRoute } from "../helpers/api";
-import { nullableInt64, nullableString } from "../helpers/fixtures";
+import { nullableString } from "../helpers/fixtures";
+import { musicianDetailsResponse } from "../helpers/music";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
@@ -16,104 +17,6 @@ import {
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
-
-function musicianTrack(
-  id: number,
-  title: string,
-  albumId = 7,
-  albumTitle = "Blue Record",
-): MusicianTrackType {
-  return {
-    id,
-    title,
-    duration: 180,
-    codec: "flac",
-    mime_type: "audio/flac",
-    bit_rate: 900000,
-    album_id: nullableInt64(albumId),
-    album_title: nullableString(albumTitle),
-    album_cover: nullableString(""),
-  };
-}
-
-type MusicianDetailsFixtureOptions = {
-  id?: number;
-  name?: string;
-  sortName?: string;
-  summary?: string;
-  albumId?: number;
-  albumTitle?: string;
-  // Per-track album titles, for an artist whose tracks span several albums.
-  // Falls back to albumTitle for any track it does not cover.
-  trackAlbumTitles?: string[];
-  trackIds?: number[];
-  trackTitles?: string[];
-  genres?: string[];
-  // null for a musician Spotify never matched.
-  spotifyUrl?: string | null;
-  musicBrainzUrl?: string | null;
-  thumb?: string;
-  fanart?: string;
-};
-
-function musicianDetailsResponse({
-  id = 20,
-  name = "The Band",
-  sortName = "Band, The",
-  summary = "A focused test artist with two tracks.",
-  albumId = 7,
-  albumTitle = "Blue Record",
-  trackAlbumTitles = [],
-  trackIds = [1, 2],
-  trackTitles = ["Alabaster", "Borrowed Light"],
-  genres = ["Alternative"],
-  spotifyUrl = `https://open.spotify.com/artist/spotify-${id}`,
-  musicBrainzUrl = null,
-  thumb = "",
-  fanart = "",
-}: MusicianDetailsFixtureOptions = {}): MusicianDetailsResponseType {
-  const tracks = trackTitles.map((title, index) =>
-    musicianTrack(
-      trackIds[index] ?? id * 100 + index,
-      title,
-      albumId,
-      trackAlbumTitles[index] ?? albumTitle,
-    ),
-  );
-
-  return {
-    musician: {
-      id,
-      name,
-      sort_name: sortName,
-      summary: nullableString(summary),
-      spotify_id: nullableString(`spotify-${id}`),
-      spotify_url: spotifyUrl,
-      musicbrainz_url: musicBrainzUrl,
-      match_locked: null,
-      thumb: nullableString(thumb),
-      fanart: nullableString(fanart),
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    },
-    albums: [
-      {
-        id: albumId,
-        title: albumTitle,
-        cover: nullableString(""),
-        year: nullableInt64(2026),
-        release_date: nullableString("2026-01-01"),
-        track_count: tracks.length,
-      },
-    ],
-    tracks,
-    genres,
-    total_duration: tracks.reduce(
-      (total, track) => total + track.duration * 1000,
-      0,
-    ),
-  };
-}
 
 const silentMusician = musicianDetailsResponse({
   id: 23,
