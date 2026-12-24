@@ -9,7 +9,7 @@ import {
   nullableInt64,
   nullableString,
 } from "./e2e-api";
-import { loginViaApi, submitLogin } from "./e2e-auth";
+import { ageSessionCheck, loginViaApi, submitLogin } from "./e2e-auth";
 import { readE2EEnv, requireMockApi, type Credentials } from "./e2e-env";
 import { silentWav } from "./e2e-mock-api";
 import { createUser } from "./e2e-users";
@@ -137,7 +137,7 @@ test("a navigation past the minute starts over too", async ({ page, context }) =
   await signInElsewhere(secondUser);
   await expect(account(page, admin.name)).toBeVisible();
 
-  await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 61_000);
+  await ageSessionCheck(page);
   await page.getByRole("link", { name: "Movies", exact: true }).click();
 
   await expect.poll(rows.requested).toBe(true);
