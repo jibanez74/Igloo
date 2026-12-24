@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"strconv"
@@ -98,8 +99,20 @@ func (app *Application) serveStreamFile(w http.ResponseWriter, r *http.Request, 
 
 	err = serveMediaFile(w, r, file.Path, file.Name, file.ContentType)
 	if err != nil {
-		app.Logger.Error("failed to stream media file", "error", err, "path", file.Path, "media", media.String())
+		app.logStreamFailure(err, "failed to stream media file", "path", file.Path, "media", media.String())
 	}
+}
+
+// A missing file (404) or audio with no WAV form (415) says something about the
+// library, not that the server failed.
+func (app *Application) logStreamFailure(err error, message string, attrs ...any) {
+	args := append([]any{"error", err}, attrs...)
+	answered := errors.Is(err, fs.ErrNotExist) || errors.Is(err, aiff.ErrUnsupported)
+	if answered {
+		app.Logger.Warn(message, args...)
+		return
+	}
+	app.Logger.Error(message, args...)
 }
 
 func (app *Application) trackStreamFile(ctx context.Context, trackID int64) (streamFile, error) {

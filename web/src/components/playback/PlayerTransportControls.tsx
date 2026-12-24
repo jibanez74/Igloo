@@ -80,10 +80,9 @@ export default function PlayerTransportControls({
         type="button"
         ref={playPauseButtonRef}
         onClick={onTogglePlay}
-        aria-disabled={isLoading || undefined}
         aria-busy={isLoading || undefined}
         className={cn(PLAYER_PRIMARY_BUTTON_CLASS, styles.playButton)}
-        aria-label={isLoading ? "Loading" : playPauseAriaLabel}
+        aria-label={playPauseAriaLabel}
       >
         {isLoading ? (
           <Spinner className={styles.playIcon} />

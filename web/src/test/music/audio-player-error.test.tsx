@@ -130,8 +130,12 @@ describe("AudioPlayer playback failures", () => {
     canPlay(type => (type === "audio/ogg" ? "" : "maybe"));
     const { audio, rejectSource, onPlayStateChange } = renderPlayer();
 
+    fireEvent.play(audio);
     fireEvent(audio, new Event("loadstart"));
-    expect(within(miniBar()).getByRole("button", { name: "Loading" })).toBeInTheDocument();
+    expect(within(miniBar()).getByRole("button", { name: "Pause" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
 
     rejectSource();
 

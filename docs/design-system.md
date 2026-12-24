@@ -2097,7 +2097,13 @@ require the full playback test pass.
   both views (the modal's `hideOthers` leaves `aria-live` regions exposed), and
   the "Paused" that follows does not replace it. Any play control (the
   player's, a track row, the media keys) starts the track again, loading a
-  failed one afresh first; nothing skips ahead on its own. Every track row carries the
+  failed one afresh first; nothing skips ahead on its own. While a track loads,
+  play/pause shows a spinner (`aria-busy`) and keeps its name and its work: a
+  press pauses the track before it starts, and it then waits for the next press.
+  A track counts as played once 30 seconds or 80% of it was heard, whichever is
+  less, and once each time the queue comes to it. The audio element's `played`
+  ranges are the measure, so time paused, spent loading or skipped over is
+  not in it. Every track row carries the
   `TrackActionsMenu` (Add to Playlist, which opens the shared
   `AddToPlaylistDialog` of §3.2, then the links that lead somewhere
   else: an album row offers "Go to Artist", a musician row "Go to Album"),
