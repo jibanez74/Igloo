@@ -196,12 +196,6 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   // A failed later page keeps the pages shown and offers its own retry.
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 
-  const retryTracksRefresh = () => {
-    // The button goes away while the retry runs.
-    focusTracksHeading();
-    void refetchTracks();
-  };
-
   // The header is read apart from the rows, and an edit made elsewhere can show
   // in one of them first. The numbers are the rows'.
   const latestPage = tracksData?.pages.at(-1);
@@ -216,9 +210,10 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     latestPage !== undefined &&
     data.track_count !== latestPage.total &&
     playlist.updated_at > latestPage.updated_at;
+  const newerEdit = headerHasNewerCount ? playlist.updated_at : null;
   useEffect(() => {
-    if (headerHasNewerCount) void refetchTracks({ cancelRefetch: false });
-  }, [headerHasNewerCount, refetchTracks]);
+    if (newerEdit !== null) void refetchTracks({ cancelRefetch: false });
+  }, [newerEdit, refetchTracks]);
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -472,16 +467,12 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             onRetry={() => void refetchTracks()}
           />
         )}
-        {tracksRefreshFailed && isRefreshingTracks && (
-          <div className="flex justify-center py-4">
-            <Spinner size="lg" tone="primary" />
-          </div>
-        )}
+        {/* During a refresh the error can still be a failed page's. */}
         {tracksRefreshFailed && !isRefreshingTracks && (
-          <div className="mb-4">
+          <div ref={keepFocusOffBody} className="mb-4">
             <LoadErrorAlert
               message={apiErrorMessage(tracksError, "Couldn’t refresh this playlist’s tracks.")}
-              onRetry={retryTracksRefresh}
+              onRetry={() => void refetchTracks()}
             />
           </div>
         )}
@@ -542,6 +533,11 @@ const DRAGGABLE_TRACK_LIMIT = 200;
 
 const focusTracksHeading = () =>
   document.getElementById("tracks-heading")?.focus({ preventScroll: true });
+
+// A ref: its cleanup runs while the element is still in the page.
+const keepFocusOffBody = (element: HTMLElement | null) => () => {
+  if (element?.contains(document.activeElement)) focusTracksHeading();
+};
 
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
@@ -615,7 +611,7 @@ function PlaylistTracksList({
   // stops being whole must stop taking drops at once.
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
 
-  const [keepRowFocus] = useState(rowFocusKeeper);
+  const [keepRowFocus] = useState(() => rowFocusKeeper());
   return (
     <Suspense
       fallback={

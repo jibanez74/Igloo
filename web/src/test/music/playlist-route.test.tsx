@@ -893,6 +893,21 @@ describe("music playlist route", () => {
       expect(reads).toEqual([DETAILS, 0, 2]);
     });
 
+    it("tries the rows again for the next edit after a refresh that failed", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+
+      Object.assign(server, removal, { failTracks: true });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+
+      Object.assign(server, { ids: [1, 3], updatedAt: "2026-12-23 10:00:00.900", failTracks: false });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder"]));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("does not read the rows again for a new name", async () => {
       const { server, reads } = mockChangingPlaylist();
       const { queryClient } = await openWhole();
@@ -950,6 +965,22 @@ describe("music playlist route", () => {
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       // The button went with the message.
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it("takes focus from Try again when a refresh nobody asked for removes it", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      server.failTracks = true;
+      const refresh = () =>
+        queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      await refresh();
+      (await screen.findByRole("button", { name: "Try again" })).focus();
+
+      server.failTracks = false;
+      await refresh();
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
       expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
     });
 

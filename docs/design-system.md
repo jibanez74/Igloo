@@ -660,7 +660,8 @@ of its own, as tall as its text: the size for the two link variants).
     inside a dialog still returns to its trigger.
   - A button that removes itself focuses what it acted on first ("Clear
     movies library path" focuses the path field; "Try again" above a
-    playlist's rows, the Tracks heading).
+    playlist's rows, the Tracks heading, also when a refresh nobody asked for
+    takes the button away).
   - A playlist's virtual list becomes the sortable one with its last page,
     which replaces every row: the same control of the same track takes focus
     again. A menu open at that moment closes, and its button takes focus. The
@@ -1818,7 +1819,8 @@ is unknown or empty.
     their detection is `isError && !data`.
   - A refresh of a playlist's tracks while its rows are on screen → the rows
     stay, and a `LoadErrorAlert` above them reads "Couldn’t refresh this
-    playlist’s tracks."; a spinner takes its place while a retry runs.
+    playlist’s tracks." It goes away while a refresh runs and comes back when
+    that fails too.
   - A Settings card → `SettingsErrorCard` (and `SettingsLoadingCard` for its
     pending state), so the card keeps its place in the page.
   - The four ways a detail page fails to show its subject — an invalid id, a
