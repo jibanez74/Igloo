@@ -301,8 +301,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 
 	args = append(args, "-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "1024")
 
-	segmentFilenamePattern := helpers.HLS_SEGMENT_FILENAME_PREFIX + "%d" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segmentPattern := filepath.Join(p.OutDir, segmentFilenamePattern)
+	// Relative to p.OutDir, where FFmpeg runs: it would fill in a "%d" in the
+	// directory's own name as well.
+	segmentPattern := helpers.HLS_SEGMENT_FILENAME_PREFIX + "%d" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
 	args = append(args,
 		"-f", "hls",
 		"-hls_segment_type", "fmp4",
@@ -576,16 +577,12 @@ func (f *ffmpeg) RunHLS(
 
 	// FFmpeg runs in the output directory, where a source path relative to
 	// the server's working directory (a relative library path) would not
-	// resolve. Joined as written, not through filepath.Abs: a ".." cleaned
-	// out of the path names another file when the working directory was
-	// reached through a symlink. A blank path is left for buildHLSArgs to
-	// reject.
-	if strings.TrimSpace(params.SourcePath) != "" && !filepath.IsAbs(params.SourcePath) {
-		workDir, err := os.Getwd()
+	// resolve. A blank path is left for buildHLSArgs to reject.
+	if strings.TrimSpace(params.SourcePath) != "" {
+		params.SourcePath, err = helpers.AbsoluteAsWritten(params.SourcePath)
 		if err != nil {
 			return nil, fmt.Errorf("resolve source path: %w", err)
 		}
-		params.SourcePath = workDir + string(filepath.Separator) + params.SourcePath
 	}
 
 	if !params.Capabilities.Probed {

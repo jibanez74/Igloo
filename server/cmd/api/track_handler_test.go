@@ -143,6 +143,71 @@ func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 	}
 }
 
+// scanBetweenTrackReads runs scan before the second statement that reads tracks.
+type scanBetweenTrackReads struct {
+	database.DBTX
+	scan  func()
+	reads int
+}
+
+func (db *scanBetweenTrackReads) before(query string) {
+	readsTracks := strings.HasPrefix(query, "-- name: GetTracks")
+	if !readsTracks {
+		return
+	}
+	db.reads++
+	if db.reads == 2 {
+		db.scan()
+	}
+}
+
+func (db *scanBetweenTrackReads) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	db.before(query)
+	return db.DBTX.QueryContext(ctx, query, args...)
+}
+
+func (db *scanBetweenTrackReads) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	db.before(query)
+	return db.DBTX.QueryRowContext(ctx, query, args...)
+}
+
+// A list paged by offset ended where a scan had just added tracks.
+func TestGetTracksAlphabetical_OffsetPageCountsWhatAScanChangedMeanwhile(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		before        []string
+		offset        string
+		scan          func(app *Application, add func(string) int64)
+		wantTracks    int
+		wantTotal     int64
+		wantMoreAfter bool
+	}{
+		{"tracks added after a full page", []string{"A", "B"}, "0", func(_ *Application, add func(string) int64) { add("C") }, 2, 3, true},
+		{"the page filled", []string{"A"}, "0", func(_ *Application, add func(string) int64) { add("B") }, 2, 2, false},
+		{"tracks added where the list ended", []string{"A"}, "1", func(_ *Application, add func(string) int64) { add("B") }, 1, 2, false},
+		{"the rest deleted", []string{"A", "B", "C"}, "0", func(app *Application, _ func(string) int64) {
+			execOrFatal(t, app, "DELETE FROM tracks WHERE title = 'C'")
+		}, 2, 3, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app, fetch, add := tracksPager(t)
+			for _, title := range tt.before {
+				add(title)
+			}
+			queries := app.Queries
+			app.Queries = database.New(&scanBetweenTrackReads{DBTX: app.DB, scan: func() {
+				app.Queries = queries
+				tt.scan(app, add)
+			}})
+
+			page := fetch(url.Values{"limit": {"2"}, "offset": {tt.offset}})
+			must.Eq(t, "tracks", len(page.Tracks), tt.wantTracks)
+			must.Eq(t, "total", page.Total, tt.wantTotal)
+			must.Eq(t, "has_more", page.HasMore, tt.wantMoreAfter)
+		})
+	}
+}
+
 type tracksCursorPage struct {
 	Tracks []struct {
 		ID    int64  `json:"id"`

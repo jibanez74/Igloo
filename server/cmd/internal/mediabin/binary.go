@@ -2,14 +2,23 @@ package mediabin
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
 )
 
-const versionCheckTimeout = 5 * time.Second
+const (
+	// The server does not start without an answer, so this outlasts a cold disk or
+	// macOS checking a program it has not run before. A broken binary fails at once.
+	versionCheckTimeout = time.Minute
+	// How long an ended check waits for its output pipe, which a child of a
+	// wrapper script can hold open.
+	CheckWaitDelay = 2 * time.Second
+)
 
 type Binary[T any] struct {
 	Name     string
@@ -21,6 +30,8 @@ type Binary[T any] struct {
 	value        T
 	ready        bool
 	extractedDir string
+	// Open until the server ends; see lockCacheEntry.
+	cacheLock *os.File
 }
 
 func (b *Binary[T]) Get() (T, error) {
@@ -76,6 +87,8 @@ func (b *Binary[T]) Cleanup() error {
 	b.value = zero
 	b.ready = false
 	b.extractedDir = ""
+	_ = b.cacheLock.Close()
+	b.cacheLock = nil
 	return nil
 }
 
@@ -91,13 +104,24 @@ func runVersion(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionCheckTimeout)
 	defer cancel()
 
-	output, err := Command(ctx, path, "-version").CombinedOutput()
-	ctxErr := ctx.Err()
-	if ctxErr != nil {
-		return "", ctxErr
+	return RunCheck(ctx, path, "-version")
+}
+
+// RunCheck runs a short check of the binary and returns what it wrote.
+func RunCheck(ctx context.Context, path string, args ...string) (string, error) {
+	cmd := Command(ctx, path, args...)
+	cmd.WaitDelay = CheckWaitDelay
+	output, err := cmd.CombinedOutput()
+	// Only a run that exited with 0 by itself ends with this error.
+	passed := errors.Is(err, exec.ErrWaitDelay)
+	if passed {
+		return string(output), nil
+	}
+	if ctx.Err() != nil {
+		return string(output), ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+		return string(output), fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return string(output), nil
 }

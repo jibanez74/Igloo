@@ -16379,7 +16379,8 @@
           },
           "total": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Tracks in the library, never fewer than the rows up to the end of this page. A scan during the request can leave it too low or too high; `has_more` says whether to go on."
           },
           "offset": {
             "type": "integer",
@@ -16392,7 +16393,7 @@
           },
           "has_more": {
             "type": "boolean",
-            "description": "True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset."
+            "description": "True when rows remain after this page. By `offset` it is false whenever offset is at or beyond the end, including for the largest accepted offset."
           },
           "next_cursor": {
             "type": "string",

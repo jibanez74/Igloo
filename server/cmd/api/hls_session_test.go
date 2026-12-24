@@ -557,6 +557,54 @@ func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing
 	}
 }
 
+// A join cleans "link/.." into another folder, so FFmpeg and the segment
+// requests looked for the session beside the folder it was made in.
+func TestStartHLSSession_PlaysFromATranscodeDirBehindALinkedParent(t *testing.T) {
+	for _, tt := range []struct {
+		name, workDir, transcodeDir string
+	}{
+		{"absolute", "", "link/../transcode"},
+		{"relative to a linked working directory", "link", "../transcode"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			err := os.MkdirAll(filepath.Join(root, "disk", "igloo"), 0o755)
+			must.NoErr(t, err)
+			err = os.Symlink(filepath.Join(root, "disk", "igloo"), filepath.Join(root, "link"))
+			must.NoErr(t, err)
+
+			app := setupTestApp(t)
+			settings := *app.CurrentSettings()
+			settings.TranscodeDir = tt.transcodeDir
+			if tt.workDir == "" {
+				settings.TranscodeDir = root + "/" + tt.transcodeDir
+			}
+			// Also sets PWD, the spelling os.Getwd then reports.
+			t.Chdir(filepath.Join(root, tt.workDir))
+			app.SetSettings(&settings)
+			fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(safeRemuxFixture)}}
+			app.FFmpeg = fake
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+
+			session, err := createTestHLSSession(app, context.Background(), movieID, helpers.HLS_PROFILE_720P_3MBPS, testIntPtr(0), testPlaybackSessionID, 0, false)
+			must.NoErr(t, err, "start a session")
+			defer cleanupHLSSession(session)
+
+			outDir := fake.Calls()[0].OutDir
+			if outDir != session.TempDir || !filepath.IsAbs(outDir) {
+				t.Fatalf("FFmpeg writes to %q and the server reads %q, want one absolute path", outDir, session.TempDir)
+			}
+			got, err := os.Stat(filepath.Dir(filepath.Join(outDir, helpers.HLS_INIT_FILENAME)))
+			must.NoErr(t, err, "the folder of the joined file path")
+			want, err := os.Stat(filepath.Join(root, "disk", "transcode", filepath.Base(outDir)))
+			must.NoErr(t, err, "the session's folder in the configured one")
+			if !os.SameFile(got, want) {
+				t.Fatal("the session's files are read from another folder")
+			}
+		})
+	}
+}
+
 func refuseHLSSessionDirLocks(t *testing.T, refusal error) {
 	t.Helper()
 	flockHLSSessionDir = func(int, int) error { return refusal }

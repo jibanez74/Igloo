@@ -4686,7 +4686,10 @@ export interface components {
         };
         TracksData: {
             tracks: components["schemas"]["TrackListItem"][];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Tracks in the library, never fewer than the rows up to the end of this page. A scan during the request can leave it too low or too high; `has_more` says whether to go on.
+             */
             total: number;
             /**
              * Format: int64
@@ -4695,7 +4698,7 @@ export interface components {
             offset: number;
             /** Format: int64 */
             limit: number;
-            /** @description True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset. */
+            /** @description True when rows remain after this page. By `offset` it is false whenever offset is at or beyond the end, including for the largest accepted offset. */
             has_more: boolean;
             /** @description What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain. */
             next_cursor?: string;
