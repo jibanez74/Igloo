@@ -157,6 +157,55 @@ describe("AudioPlayer source and keys", () => {
   });
 });
 
+describe("AudioPlayer while a track loads", () => {
+  // jsdom's element neither plays nor pauses, so these keep its state.
+  function renderLoading(isExpanded: boolean) {
+    const view = renderPlayer({ isExpanded });
+    const { audio } = view;
+    let paused = false;
+    Object.defineProperty(audio, "paused", { configurable: true, get: () => paused });
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async () => {
+      paused = false;
+      fireEvent.play(audio);
+    });
+    vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(() => {
+      paused = true;
+      fireEvent.pause(audio);
+    });
+    fireEvent.play(audio);
+    fireEvent(audio, new Event("loadstart"));
+    return audio;
+  }
+
+  const playPause = (name: "Play" | "Pause") => screen.getByRole("button", { name });
+
+  it.each([
+    ["button", "mini bar", false],
+    ["button", "full player", true],
+    ["Space", "mini bar", false],
+    ["Space", "full player", true],
+  ] as const)("pauses it and plays it again with %s in the %s", async (control, _view, isExpanded) => {
+    const user = userEvent.setup();
+    const audio = renderLoading(isExpanded);
+    const press = (name: "Play" | "Pause") =>
+      control === "Space" ? user.keyboard(" ") : user.click(playPause(name));
+    expect(playPause("Pause")).toHaveAttribute("aria-busy", "true");
+    expect(playPause("Pause")).not.toHaveAttribute("aria-disabled");
+
+    await press("Pause");
+    expect(audio.paused).toBe(true);
+    // Paused, it waits for the listener and not for the server.
+    expect(playPause("Play")).not.toHaveAttribute("aria-busy");
+
+    await press("Play");
+    expect(audio.paused).toBe(false);
+    expect(playPause("Pause")).toHaveAttribute("aria-busy", "true");
+
+    fireEvent(audio, new Event("canplay"));
+    expect(playPause("Pause")).not.toHaveAttribute("aria-busy");
+  });
+});
+
 describe("AudioPlayer Previous", () => {
   it("goes back a track within the first 3 seconds, the 3rd included", async () => {
     const user = userEvent.setup();

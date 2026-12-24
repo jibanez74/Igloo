@@ -325,6 +325,26 @@ describe("AudioPlayer Media Session", () => {
     expect(new Set(seekValues())).toEqual(new Set(["0"]));
   });
 
+  // A paused or failed track sends no timeline of its own to replace the old one.
+  it("clears the last track's timeline from the OS controls with its title", () => {
+    const mediaSession = mockMediaSession();
+    const { audio, playTrack } = renderAudioPlayer({ tracks: [track(), secondTrack()] });
+    setAudioNumber(audio, "duration", 120);
+    setAudioNumber(audio, "currentTime", 60);
+    fireEvent.timeUpdate(audio);
+    expect(positionReports(mediaSession)).toHaveLength(1);
+
+    vi.mocked(HTMLMediaElement.prototype.load).mockImplementation(() => {
+      setAudioNumber(audio, "duration", Number.NaN);
+      setAudioNumber(audio, "currentTime", 0);
+    });
+    playTrack(secondTrack());
+
+    expect(mediaSession.metadata).toMatchObject({ title: "Basalt" });
+    expect(positionReports(mediaSession)).toHaveLength(1);
+    expect(mediaSession.setPositionState).toHaveBeenLastCalledWith();
+  });
+
   it("keeps minimized audio chrome labelled and reduced-motion safe", () => {
     renderAudioPlayer({ onClose: vi.fn() });
 
@@ -396,32 +416,6 @@ describe("AudioPlayer Media Session", () => {
         ...FOCUS_VISIBLE_RING_CLASS.split(" "),
       );
     }
-  });
-
-  it("keeps play/pause focusable while loading via aria-disabled, and ignores clicks", () => {
-    const { audio } = renderAudioPlayer({ onClose: vi.fn() });
-
-    const playButton = screen.getByRole("button", { name: "Play" });
-    expect(playButton).not.toHaveAttribute("disabled");
-    expect(playButton).not.toHaveAttribute("aria-disabled");
-
-    fireEvent(audio, new Event("loadstart"));
-
-    const loadingButton = screen.getByRole("button", { name: "Loading" });
-    expect(loadingButton).not.toHaveAttribute("disabled");
-    expect(loadingButton).toHaveAttribute("aria-disabled", "true");
-    expect(loadingButton).toHaveAttribute("aria-busy", "true");
-
-    // The click guard replaces `disabled`: no play/pause while loading.
-    playMock().mockClear();
-    fireEvent.click(loadingButton);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
-    expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
-
-    fireEvent(audio, new Event("canplay"));
-    expect(
-      screen.getByRole("button", { name: "Play" }),
-    ).not.toHaveAttribute("aria-disabled");
   });
 
   it("focuses playback controls when the expanded player opens", async () => {
@@ -713,17 +707,6 @@ describe("AudioPlayer Media Session", () => {
 
       expect(pressOn(target(), "Home")).toBe(true);
       expect(setCurrentTime).not.toHaveBeenCalled();
-    });
-
-    it("prevents Space without toggling playback while audio is loading", () => {
-      const { audio } = renderAudioPlayer();
-
-      fireEvent(audio, new Event("loadstart"));
-      playMock().mockClear();
-
-      expect(fireEvent.keyDown(document.body, { key: " " })).toBe(false);
-      expect(playMock()).not.toHaveBeenCalled();
-      expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
     });
 
     it("keeps letter shortcuts working from the player's own sliders, leaving arrows to the slider", () => {
