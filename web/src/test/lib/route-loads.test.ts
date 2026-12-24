@@ -79,34 +79,35 @@ describe("a loader's read without a connection", () => {
     return fetchMock;
   }
 
-  const thrownBy = (read: () => unknown) => {
-    try {
-      read();
-    } catch (thrown) {
-      return thrown;
-    }
-    return undefined;
-  };
+  function watchUnhandledRejections() {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    onTestFinished(() => void process.off("unhandledRejection", unhandled));
+    return unhandled;
+  }
 
-  it("fails at once, marked for the card's retry, when nothing is cached", () => {
+  it("fails at once, marked for the card's retry, when nothing is cached", async () => {
     const fetchMock = goOffline();
 
-    const failure = thrownBy(() => loadStatic(createTestQueryClient(), details()));
+    const failure: unknown = await loadStatic(createTestQueryClient(), details()).catch(
+      (error: unknown) => error,
+    );
 
     expect(failure).toBeInstanceOf(ApiFailureError);
     expect(takeFailedOffline(failure)).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // Not every loader awaits its read.
   it("leaves the request to go out when the connection is back, and no rejection behind", async () => {
-    const unhandled = vi.fn();
-    process.on("unhandledRejection", unhandled);
-    onTestFinished(() => void process.off("unhandledRejection", unhandled));
+    const unhandled = watchUnhandledRejections();
     const fetchMock = goOffline();
     const queryClient = createTestQueryClient();
     queryClient.mount();
     onTestFinished(() => queryClient.unmount());
-    thrownBy(() => loadStatic(queryClient, details()));
+    void loadStatic(queryClient, details());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(unhandled).not.toHaveBeenCalled();
 
     onlineManager.setOnline(true);
     await vi.advanceTimersByTimeAsync(0);
@@ -115,27 +116,9 @@ describe("a loader's read without a connection", () => {
     expect(queryClient.getQueryData(details().queryKey)).toEqual(apiSuccess(showDetails()));
     // What a sign-out does to a request still waiting.
     onlineManager.setOnline(false);
-    thrownBy(() => loadStatic(queryClient, showDetailsQueryOpts(SHOW_ID + 1)));
+    await expect(loadStatic(queryClient, showDetailsQueryOpts(SHOW_ID + 1))).rejects.toThrow();
     queryClient.clear();
     await vi.advanceTimersByTimeAsync(0);
-    expect(unhandled).not.toHaveBeenCalled();
-  });
-
-  // A page that leaves cancels its request, and a read that joined it is
-  // left behind when a later read of the same loader fails.
-  it("leaves no rejection behind for a read that an earlier one joined", async () => {
-    const unhandled = vi.fn();
-    process.on("unhandledRejection", unhandled);
-    onTestFinished(() => void process.off("unhandledRejection", unhandled));
-    stubHangingFetch();
-    const queryClient = createTestQueryClient();
-    void loadStatic(queryClient, details());
-    goOffline();
-    thrownBy(() => loadStatic(queryClient, showDetailsQueryOpts(SHOW_ID + 1)));
-
-    void queryClient.cancelQueries({ queryKey: details().queryKey });
-    await vi.advanceTimersByTimeAsync(0);
-
     expect(unhandled).not.toHaveBeenCalled();
   });
 
@@ -149,7 +132,7 @@ describe("a loader's read without a connection", () => {
     onTestFinished(() => queryClient.unmount());
     const sent = deferred<null>();
     void new MutationObserver(queryClient, { mutationFn: () => sent.promise }).mutate();
-    expect(thrownBy(() => loadStatic(queryClient, details()))).toBeInstanceOf(ApiFailureError);
+    await expect(loadStatic(queryClient, details())).rejects.toBeInstanceOf(ApiFailureError);
 
     onlineManager.setOnline(true);
     await vi.advanceTimersByTimeAsync(0);
@@ -200,22 +183,33 @@ describe("a loader's read without a connection", () => {
     );
   });
 
-  // An in-page navigation does not await its loads, and would wait in the
-  // page's skeleton instead.
-  it.each(["enter", "stay"] as const)("fails the TV shows loader on %s", async cause => {
-    goOffline();
-    const load = runLoader(TvShowsRoute, {
+  const showsLoad = (cause: "enter" | "preload" | "stay") =>
+    runLoader(TvShowsRoute, {
       context: { queryClient: createTestQueryClient() },
       cause,
       deps: { ...SHOWS_INDEX_DEFAULT_SEARCH },
     });
 
-    await expect(load).rejects.toBeInstanceOf(ApiFailureError);
+  it.each(["enter", "preload"] as const)("fails the TV shows loader on %s", async cause => {
+    goOffline();
+
+    await expect(showsLoad(cause)).rejects.toBeInstanceOf(ApiFailureError);
+  });
+
+  // The page on show keeps its controls and what it has cached: its own
+  // queries wait, as they do for any in-page change.
+  it("leaves an in-page change of the TV shows page to the page", async () => {
+    const unhandled = watchUnhandledRejections();
+    goOffline();
+
+    expect(await settles(showsLoad("stay"))).toBe(true);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   // The season is asked for beside the details, before the loader knows
   // that the show has it.
   it("still sends a cached show's missing season to its first one", async () => {
+    const unhandled = watchUnhandledRejections();
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(details().queryKey, apiSuccess(showDetails()));
     goOffline();
@@ -230,16 +224,18 @@ describe("a loader's read without a connection", () => {
     await expect(load).rejects.toMatchObject({
       options: { search: { season: SEASONS[0].season_number } },
     });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
-  it("fails a cached show's season that is not cached", async () => {
+  it("fails a cached show opened at a season that is not cached", async () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(details().queryKey, apiSuccess(showDetails()));
     goOffline();
 
     const load = runLoader(ShowDetailsRoute, {
       context: { queryClient },
-      cause: "stay",
+      cause: "enter",
       params: { id: String(SHOW_ID) },
       deps: { season: SEASONS[1].season_number },
     });

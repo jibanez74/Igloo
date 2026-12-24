@@ -131,8 +131,9 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
 
   const reload = async () => {
     await router.invalidate();
-    // The page came: its landmark takes the focus the button held, unless
-    // the page or the reader has placed it since.
+    // The page came (the router settles once it is rendered): its landmark
+    // takes the focus the button held, unless the page or the reader has
+    // placed it since.
     const pageCame = document.querySelector("[data-load-error]") === null;
     if (retryHeldFocus && pageCame && document.activeElement === document.body) {
       document.getElementById("main")?.focus({ preventScroll: true });

@@ -1747,13 +1747,14 @@ is unknown or empty.
   `_auth` layout before the shell exists, shows the full-screen
   `AppLoadingScreen` ("Starting Igloo..."); that layout sets it as its own
   `pendingComponent`. A loader reads through `loadStatic`
-  (`src/lib/route-loads.ts`), and **no navigation waits for a connection**:
-  TanStack Query holds a request made offline until the browser is back
-  online, so a read that would wait with nothing cached throws at once and
-  the load error card shows instead (below). A page whose data is cached
-  opens offline as before. A read the loader starts ahead of knowing that
-  the page needs it (a show's season, beside the details that say whether
-  the show has it) goes through `warmStatic`, which never fails the load. An **in-page navigation never waits in the loader**:
+  (`src/lib/route-loads.ts`), and **no loader waits for a connection while
+  the browser is offline**: TanStack Query holds a request made offline
+  until the browser is back online, so a read that would wait with nothing
+  cached fails at once, and a page that awaits it shows the load error card
+  instead (below). A page whose data is cached opens offline as before.
+  Reads a loader does not await are not covered and wait in the page's own
+  loading state: an in-page change (next) and the player opened with a
+  playback mode in its URL. An **in-page navigation never waits in the loader**:
   a tab, page, sort, genre, search or season change re-runs the same route's
   loader with `cause: "stay"`. `loadOnEntry` (`src/lib/route-loads.ts`) then
   only starts the queries, so the URL change commits at once and the page's
@@ -1860,9 +1861,10 @@ is unknown or empty.
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online, also when it was
     back before the card showed. For the minute in which the guard answers
-    from its cache, the page's own loads fail the same way (`loadStatic`,
-    above), an in-page tab or page change included: the same card, and the
-    same retry. While the browser reports that it is offline, the card says
+    from its cache, the loads a page's entry awaits fail the same way
+    (`loadStatic`, above): the same card, and the same retry. An in-page tab
+    or page change stays with the page, which keeps its controls and what
+    it has cached. While the browser reports that it is offline, the card says
     so after its sentence ("Couldn’t load Igloo. You’re offline."), for the
     failures it tries again on reconnect and no others. No page has a
     boundary of its own, so that card also catches one that fails to render
