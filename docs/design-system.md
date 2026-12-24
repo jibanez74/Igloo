@@ -2010,7 +2010,25 @@ require the full playback test pass.
   while the socket reconnects, the card repeats the header's warning as a
   destructive status line. The room's transport row stays in flow (no idle
   hiding) and is a `group` named "Playback controls", as the movie player's
-  is.
+  is. A member whose copied stream has not reached the room yet
+  (`docs/ffmpeg.md`, timeline) is told so over the video: "Catching up with
+  the room…" in the player's overlay pill (`bg-background/80
+  backdrop-blur-sm`, `text-foreground`, in `MEDIA_STATUS_OVERLAY_CLASS`, the
+  centred overlay of the buffering spinner and of the movie player's "Waiting
+  for server capacity…"), just above the centre of the video, which is the
+  buffering spinner's; captions have the bottom. It is not a line in the
+  card's flow: one that comes a second into the wait, and goes when the wait
+  is over, moves the transport row under a press. It shows once the wait has
+  lasted `WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS` (1 s), so a wait that is over
+  at once says nothing, and leaves when the member is there. The pill has no
+  live role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it
+  once, politely. Until then the transport shows the room, not the stalled
+  video: Pause while the room plays (a press pauses the room), and in the
+  row's readout the room's position, counted on each second while it plays,
+  without a total, since the stream's own end is not the film's and jumps as
+  the stream grows. The seek bar stays the stream's, as far as it is written,
+  and so do the bar's own labels, which are the readout below `sm`. A playback
+  error ends all of it, the notice included: nothing is coming then.
   **One time readout per width**: from `sm` up it sits in the transport row
   and the progress bar's own labels are hidden; below `sm` the row cannot hold
   it beside seven controls, so the bar shows the labels and the row hides its
@@ -2037,7 +2055,8 @@ require the full playback test pass.
   via five
   `LiveAnnouncer`s (play/pause state, capacity waiting, chapter jumps,
   direct-play fallback, and HLS session recovery — the watch room announces
-  recovery the same way). Fatal playback errors self-announce: the status
+  recovery the same way, and that it is catching up). Fatal playback errors
+  self-announce: the status
   screen's non-loading variants and the watch-room error box carry
   `role="alert"` because the player subtree (and its live regions) unmounts
   before they appear.
