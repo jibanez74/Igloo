@@ -247,6 +247,8 @@ export function useWatchRoomConnection({
         if (!video.paused) {
           video.pause();
         }
+        // Not its viewer's pause: a seek back plays on with the room.
+        if (over) sourcePlayedRef.current = false;
         onPlayingChange(false);
         setPlaybackError(null);
         return !waiting;
@@ -521,6 +523,7 @@ export function useWatchRoomConnection({
       // The link died without a word. Its close event can take a minute more.
       if (awaitsPongRef.current) {
         handleSocketClose(socketInstanceIdRef.current);
+        socketRef.current = null;
         ws.close();
         return;
       }

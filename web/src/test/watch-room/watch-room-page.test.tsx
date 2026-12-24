@@ -1994,6 +1994,21 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
     });
 
+    it("plays on with the room from a rewind after the page stopped at the end", async () => {
+      const socket = await openFinishedFilm();
+      await act(async () => socket.emitMessage(playback("room_snapshot", false, 98)));
+      expect(mockVideoController.paused).toBe(false);
+      await act(async () => socket.emitMessage(playback("playback_changed", false, 99.95)));
+      expect(mockVideoController.paused).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }));
+      await waitFor(() => expect(sent(socket)).toHaveLength(1));
+      await act(async () => socket.emitMessage(answer(socket, false, 100 - MOVIE_SEEK_STEP_SEC)));
+
+      await waitFor(() => expect(mockVideoController.paused).toBe(false));
+      expect(mockVideoController.currentTime).toBeLessThan(91);
+    });
+
     it("stops waiting once the stream is finished", async () => {
       const socket = await waitAtStreamEnd(true);
       reportLength(80);
@@ -3756,6 +3771,24 @@ describe("WatchRoomPageContent", () => {
         expect(joinWatchRoomMock).toHaveBeenCalledTimes(2);
       });
       expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it("connects again when its owner's close fails on a link that died", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket, answer } = await startOwnerClose();
+      socket.close = () => {
+        socket.readyState = FakeWebSocket.CLOSING;
+      };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
+      });
+      expect(joinWatchRoomMock).toHaveBeenCalledTimes(1);
+
+      await answer(apiFailure("failed to delete watch room", 500));
+
+      await waitFor(() => {
+        expect(joinWatchRoomMock).toHaveBeenCalledTimes(2);
+      });
     });
 
     // Pausing while a reload's new source has no metadata must not read its
