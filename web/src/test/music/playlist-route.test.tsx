@@ -804,13 +804,15 @@ describe("music playlist route", () => {
         updatedAt: "2026-12-23 10:00:00.000",
         failTracks: false,
         headerCount: undefined as number | undefined,
+        beforeHeader: undefined as (() => Promise<void>) | undefined,
         beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
         /** Holds an answer the server has already read. */
         delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
       };
       const reads: (number | typeof DETAILS)[] = [];
       mockPlaylistFetch(roadTrip({}, all), {
-        "GET /api/music/playlists/21": () => {
+        "GET /api/music/playlists/21": async () => {
+          await server.beforeHeader?.();
           reads.push(DETAILS);
           return playlistDetail({
             playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
@@ -875,14 +877,18 @@ describe("music playlist route", () => {
       expect(reads).toEqual([0, 2]);
     });
 
-    it("gives the whole playlist's length while pages are missing", async () => {
+    it("gives the header's numbers, both of them, while pages are missing", async () => {
       const { server } = mockChangingPlaylist();
       server.beforePage = offset => (offset === 2 ? new Promise(() => {}) : undefined);
 
-      await renderRoute("/music/playlist/21");
+      const { queryClient } = await renderRoute("/music/playlist/21");
 
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Borrowed Light"]));
       await expectStats("4 tracks", "4m 0s");
+
+      Object.assign(server, removal);
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await expectStats("3 tracks", "3m 0s");
     });
 
     // Coming back to the tab reads only the header again.
@@ -1011,6 +1017,56 @@ describe("music playlist route", () => {
 
       await waitFor(() => expect(screen.queryByRole("button", { name: /^Play all/ })).toBeNull());
       expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it.each([
+      { control: "a button of the last row", open: false },
+      { control: "the open menu of the last row", open: true },
+    ])("takes focus from $control when a refresh finds the playlist empty", async ({ open }) => {
+      const user = userEvent.setup();
+      const { server } = mockChangingPlaylist();
+      server.ids = [1];
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      const more = await screen.findByRole("button", { name: "More actions for Alabaster" });
+      more.focus();
+      if (open) {
+        await user.click(more);
+        await screen.findByRole("menu");
+      }
+
+      Object.assign(server, { ids: [], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await screen.findByText("No tracks in this playlist yet.");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    // The rows are back first, and the last header, which nothing has been
+    // compared with yet, is from before the edit.
+    it("waits for the header that is being read before it judges the rows", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { promise: page, resolve: releasePage } = deferred<void>();
+      server.beforePage = offset => (offset === 2 ? page : undefined);
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await screen.findByRole("button", { name: "Play Borrowed Light" });
+      server.name = "Night Drive";
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      reads.length = 0;
+      const { promise: header, resolve: releaseHeader } = deferred<void>();
+
+      Object.assign(server, removal, { beforeHeader: () => header });
+      const refreshed = queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      releasePage();
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await waitFor(() => expect(queryClient.isFetching(playlistTracksInfiniteQueryOpts(21))).toBe(0));
+      releaseHeader();
+      await refreshed;
+
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      await expectStats("3 tracks", "3m 0s");
+      expect(reads).toEqual([2, 0, 2, DETAILS]);
     });
 
     it("does not read the rows again for a new name", async () => {
@@ -1412,7 +1468,8 @@ describe("music playlist route", () => {
     await renderRoute("/music/playlist/21");
     await screen.findByText("Alabaster");
 
-    expect(await screen.findByText("Cinder")).toBeInTheDocument();
+    // Looked up afresh: the last page replaces every row.
+    await waitFor(() => expect(screen.getByText("Cinder")).toBeInTheDocument());
     expect(screen.getAllByText("Alabaster")).toHaveLength(1);
   });
 

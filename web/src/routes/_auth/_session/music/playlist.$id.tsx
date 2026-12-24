@@ -142,7 +142,7 @@ function PlaylistPage() {
   const playlistId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel); the guard rejects it.
-  const { data, dataUpdatedAt, isPending, isError, refetch } =
+  const { data, dataUpdatedAt, isFetching, isPending, isError, refetch } =
     useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
   return (
     <MediaDetailGuard
@@ -157,7 +157,13 @@ function PlaylistPage() {
       skeleton={<PlaylistDetailsSkeleton />}
     >
       {(loaded, id) => (
-        <PlaylistContent key={id} playlistId={id} data={loaded} headerReadAt={dataUpdatedAt} />
+        <PlaylistContent
+          key={id}
+          playlistId={id}
+          data={loaded}
+          headerReadAt={dataUpdatedAt}
+          headerAtRest={!isFetching}
+        />
       )}
     </MediaDetailGuard>
   );
@@ -167,9 +173,15 @@ type PlaylistContentProps = {
   playlistId: number;
   data: PlaylistDetailResponseType;
   headerReadAt: number;
+  headerAtRest: boolean;
 };
 
-function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProps) {
+function PlaylistContent({
+  playlistId,
+  data,
+  headerReadAt,
+  headerAtRest,
+}: PlaylistContentProps) {
   const queryClient = useQueryClient();
   const audioPlayer = useAudioPlayerActions();
   const [isLoadingRest, setIsLoadingRest] = useState(false);
@@ -205,25 +217,30 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
   const tracksLoadFailed = tracksFailed && tracksData === undefined;
 
   // The header is read apart from the rows, and an edit made elsewhere can show
-  // in one of them first. The numbers are the rows'.
-  const latestPage = tracksData?.pages.at(-1);
-  const trackCount = latestPage?.total ?? data.track_count;
-  const duration =
-    latestPage === undefined || hasNextPage
-      ? data.duration
-      : allTracks.reduce((sum, track) => sum + track.duration, 0);
+  // in one of them first. Both numbers come from the same read: the rows once
+  // all of them are here.
+  const rowCount = tracksData?.pages.at(-1)?.total;
+  const { track_count: trackCount, duration } =
+    rowCount === undefined || hasNextPage
+      ? data
+      : {
+          track_count: rowCount,
+          duration: allTracks.reduce((sum, track) => sum + track.duration, 0),
+        };
 
   // Coming back to the tab reads only the header again. Each answer is compared
-  // with the rows once, after any read of theirs under way, which can be older.
-  // One that failed has its own Try again.
+  // with the rows once, after any read of either under way. A failed read of
+  // the rows has its own Try again.
   const comparedHeader = useRef(0);
-  const rowsAtRest = latestPage !== undefined && tracksFetchStatus === "idle";
-  const rowsOutdated = data.track_count !== trackCount && headerReadAt > tracksFailedAt;
+  const bothAtRest = headerAtRest && rowCount !== undefined && tracksFetchStatus === "idle";
+  const rowsOutdated = data.track_count !== rowCount && headerReadAt > tracksFailedAt;
   useEffect(() => {
-    if (!rowsAtRest || comparedHeader.current === headerReadAt) return;
+    if (!bothAtRest || comparedHeader.current === headerReadAt) return;
     comparedHeader.current = headerReadAt;
     if (rowsOutdated) void refetchTracks({ cancelRefetch: false });
-  }, [rowsAtRest, rowsOutdated, headerReadAt, refetchTracks]);
+  }, [bothAtRest, rowsOutdated, headerReadAt, refetchTracks]);
+
+  const [keepRowFocus] = useState(() => rowFocusKeeper());
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -487,7 +504,10 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
           </div>
         )}
         {tracksData !== undefined && allTracks.length === 0 && (
-          <div className="rounded-xl border border-primary/10 bg-muted/30 py-12 text-center">
+          <div
+            ref={keepRowFocus}
+            className="rounded-xl border border-primary/10 bg-muted/30 py-12 text-center"
+          >
             <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-linear-to-br from-muted via-muted to-primary/40">
               <Music className="size-6 text-primary/40" aria-hidden="true" />
             </div>
@@ -501,7 +521,7 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
           <PlaylistTracksList
             playlistId={playlistId}
             tracks={allTracks}
-            totalTracks={trackCount}
+            totalTracks={rowCount ?? allTracks.length}
             canEdit={can_edit}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
@@ -512,6 +532,7 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
                 : null
             }
             dropOrder={dropOrder}
+            keepRowFocus={keepRowFocus}
             onPlayTrack={playFromRow}
             onRemoveTrack={removeTrack}
             onReorderTracks={reorderTracks}
@@ -533,6 +554,7 @@ type PlaylistTracksListProps = {
   fetchNextPage: FetchNextPage;
   loadMoreError: string | null;
   dropOrder: number[] | null;
+  keepRowFocus: ReturnType<typeof rowFocusKeeper>;
   /** Called with the rows as listed, which a pending reorder has moved. */
   onPlayTrack: (listed: PlaylistTrackType[], track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
@@ -553,9 +575,10 @@ const keepFocusOffBody = (element: HTMLElement | null) => () => {
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
 
 /**
- * A ref for the two lists that take turns, which replaces every row: the same
- * control of the same track takes focus again, or the heading where the virtual
- * list has no rows yet. The cleanup runs while the old rows are still there.
+ * A ref for the two lists that take turns, which replaces every row, and for
+ * the empty state: the same control of the same track takes focus again, or the
+ * heading where there is no such row (yet). The cleanup runs while the old rows
+ * are still there.
  */
 function rowFocusKeeper() {
   let kept: { trackId: string; control: number } | null = null;
@@ -594,6 +617,7 @@ function PlaylistTracksList({
   fetchNextPage,
   loadMoreError,
   dropOrder,
+  keepRowFocus,
   onPlayTrack,
   onRemoveTrack,
   onReorderTracks,
@@ -620,8 +644,6 @@ function PlaylistTracksList({
   // still shows the spinner. Only the switch to dragging waits: a list that
   // stops being whole must stop taking drops at once.
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
-
-  const [keepRowFocus] = useState(() => rowFocusKeeper());
 
   // Keyed: a refresh takes a failed page's message away, not the footer.
   const footer = (
