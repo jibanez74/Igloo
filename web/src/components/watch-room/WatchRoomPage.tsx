@@ -309,16 +309,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     };
   }, [catchingUp]);
   const showCatchUpNotice = catchingUp && catchUpNoticeDue;
-  // The stream's end is not the film's while it is still written, and jumps:
-  // until this member is there, the timeline ends where the room is.
-  const timelineEndSec = catchingUp ? Math.max(duration || 0, currentTime) : duration;
 
   useVideoMediaSession({
     videoRef,
     title: movieTitle || "Watch room",
     artworkUrl: posterUrl,
     currentTime,
-    duration: timelineEndSec,
+    duration,
     playing: showsPause,
     seekStepSec: MOVIE_SEEK_STEP_SEC,
     onPlay: playVideo,
@@ -417,7 +414,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             isHlsRoom={isHlsRoom}
             subtitleTrack={subtitleTrack}
             waitingForCapacity={waitingForCapacity}
-            catchingUp={showCatchUpNotice}
+            catchingUp={catchingUp}
+            catchUpNotice={showCatchUpNotice}
             reconnecting={connectionState === "reconnecting"}
             onSessionLost={streamWindow.sessionLost}
             onCapacityBusy={streamWindow.capacityBusy}
@@ -426,7 +424,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             videoRef={videoRef}
             playing={showsPause}
             currentTime={currentTime}
-            duration={timelineEndSec}
+            duration={duration}
             playbackError={playbackError}
             playerFullscreenMode={playerFullscreenMode}
             isFullscreen={isFullscreen}
@@ -638,6 +636,7 @@ type WatchRoomPlayerPanelProps = {
   isImmersiveViewport: boolean;
   waitingForCapacity: boolean;
   catchingUp: boolean;
+  catchUpNotice: boolean;
   reconnecting: boolean;
   onSessionLost: (currentTime: number) => void;
   onCapacityBusy: (retryAfterSec: number) => void;
@@ -672,6 +671,7 @@ function WatchRoomPlayerPanel({
   isImmersiveViewport,
   waitingForCapacity,
   catchingUp,
+  catchUpNotice,
   reconnecting,
   onSessionLost,
   onCapacityBusy,
@@ -688,14 +688,6 @@ function WatchRoomPlayerPanel({
   onTogglePlay,
   onToggleFullscreen,
 }: WatchRoomPlayerPanelProps) {
-  // The bar keeps the range a drag began with: while this member waits its end
-  // is the room's position, and following that would rescale the track under
-  // the pointer. Firefox reads the pointer against the range once more after
-  // `pointerup`, so the range is let go a task later.
-  const [dragEndSec, setDragEndSec] = useState<number | null>(null);
-  const endDrag = () => window.setTimeout(() => setDragEndSec(null));
-  const barEndSec = dragEndSec ?? duration;
-
   return (
     <section
       ref={playerRef}
@@ -733,7 +725,7 @@ function WatchRoomPlayerPanel({
           {/* Over the video, so no control moves under a press, and above its
              centre, which is the buffering spinner's. Spoken by the page's
              announcer, which is in the DOM before it. */}
-          {catchingUp && (
+          {catchUpNotice && (
             <div className={cn(MEDIA_STATUS_OVERLAY_CLASS, "px-4")}>
               <p className="-translate-y-13 rounded-full bg-background/80 px-4 py-1.5 text-sm font-medium text-foreground backdrop-blur-sm">
                 {CATCHING_UP_MESSAGE}
@@ -763,19 +755,12 @@ function WatchRoomPlayerPanel({
           role="group"
           aria-label="Playback controls"
         >
-          <div
-            onPointerDown={() => setDragEndSec(duration)}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            onBlur={endDrag}
-          >
-            <ProgressBar
-              currentTime={currentTime}
-              duration={barEndSec}
-              onSeek={onSeek}
-              variant="video"
-            />
-          </div>
+          <ProgressBar
+            currentTime={currentTime}
+            duration={duration}
+            onSeek={onSeek}
+            variant="video"
+          />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <PlayerIconButton
@@ -803,8 +788,9 @@ function WatchRoomPlayerPanel({
             </div>
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
-                {formatTimecode(currentTime, { forceHours: barEndSec >= 3600 })}{" "}
-                / {formatTimecode(barEndSec)}
+                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}
+                {/* The stream's end is no total while this member waits past it. */}
+                {!catchingUp && ` / ${formatTimecode(duration)}`}
               </p>
               <VolumeControl mediaRef={videoRef} />
               <PlayerIconButton

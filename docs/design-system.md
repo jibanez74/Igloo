@@ -2003,12 +2003,12 @@ require the full playback test pass.
   at once says nothing, and leaves when the member is there. The pill has no
   live role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it
   once, politely. Until then the transport shows the room, not the stalled
-  video: Pause while the room plays (a press pauses the room), and the room's
-  position as the time, counted on each second while it plays. That position
-  is also where the timeline ends, on the bar and in both readouts: the
-  stream's own end is not the film's and jumps as the stream grows. The seek
-  bar keeps the range a drag began with until the pointer lets go, so an end
-  that follows the time cannot rescale the track under it.
+  video: Pause while the room plays (a press pauses the room), and in the
+  row's readout the room's position, counted on each second while it plays,
+  without a total, since the stream's own end is not the film's and jumps as
+  the stream grows. The seek bar stays the stream's, as far as it is written,
+  and so do the bar's own labels, which are the readout below `sm`. A playback
+  error ends all of it, the notice included: nothing is coming then.
   **One time readout per width**: from `sm` up it sits in the transport row
   and the progress bar's own labels are hidden; below `sm` the row cannot hold
   it beside seven controls, so the bar shows the labels and the row hides its

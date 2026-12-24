@@ -787,7 +787,8 @@ export function useWatchRoomConnection({
     syncAnnouncementKey,
     connectedUserIds,
     connectionState,
-    catchingUpWith,
+    // Nothing is coming once the stream has failed.
+    catchingUpWith: playbackError ? null : catchingUpWith,
     closeRoomConnection,
     sendPlaybackEvent,
     play,
