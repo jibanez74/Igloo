@@ -42,6 +42,8 @@ export type TrackItemProps = {
   isDraggable?: boolean;
   isDragging?: boolean;
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
+
+  ref?: React.Ref<HTMLDivElement>;
 };
 
 // 40 px fits inside the two text lines, so the row keeps
@@ -99,6 +101,7 @@ export default function TrackItem({
   isDraggable = false,
   isDragging = false,
   dragHandleProps,
+  ref,
 }: TrackItemProps) {
   const likeButton = useLikeButtonState(id, title);
   const durationLabel = formatTrackDuration(duration);
@@ -129,6 +132,7 @@ export default function TrackItem({
   );
   return (
     <div
+      ref={ref}
       data-track-id={id}
       className={cn(
         "group flex items-center gap-2 p-3 hover:bg-muted/50 sm:gap-4 sm:px-4",

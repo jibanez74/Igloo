@@ -32,6 +32,7 @@ type DraggableTrackListProps = {
   onReorder: (trackIds: number[]) => void;
   onPlayTrack: (track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
+  rowRef?: React.Ref<HTMLDivElement>;
 };
 
 export default function DraggableTrackList({
@@ -40,6 +41,7 @@ export default function DraggableTrackList({
   onReorder,
   onPlayTrack,
   onRemoveTrack,
+  rowRef,
 }: DraggableTrackListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
   const { showShortcutHints } = useShortcutHints();
@@ -145,6 +147,7 @@ export default function DraggableTrackList({
             {tracks.map((track) => (
               <SortableTrackItem
                 key={track.id}
+                ref={rowRef}
                 sortableId={track.id}
                 {...trackRowProps(track)}
                 variant="playlist"

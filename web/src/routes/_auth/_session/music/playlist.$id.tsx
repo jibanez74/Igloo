@@ -569,6 +569,23 @@ const focusTracksHeading = () =>
 
 const keepFocusOffBody = handFocusOn(focusTracksHeading);
 
+// An open menu is outside its row and closes with it.
+const focusedRowControl = () => {
+  const focused = document.activeElement;
+  const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+  return triggerId ? document.getElementById(triggerId) : focused;
+};
+
+// A row's ref: a removal, here or elsewhere, or a deleted file takes the row
+// away. The cleanup runs while it is still in the page, and its open menu
+// holds focus until both are gone.
+const keepRowFocusOffBody = (row: HTMLElement | null) => () => {
+  if (!row?.contains(focusedRowControl())) return;
+  queueMicrotask(() => {
+    if (document.activeElement === document.body) focusTracksHeading();
+  });
+};
+
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
 
@@ -591,10 +608,7 @@ function rowFocusKeeper() {
     }
 
     return () => {
-      const focused = document.activeElement;
-      // An open menu is outside its row and closes with it.
-      const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
-      const control = triggerId ? document.getElementById(triggerId) : focused;
+      const control = focusedRowControl();
       const row = control?.closest<HTMLElement>("[data-track-id]");
       if (!row?.dataset.trackId) return;
       kept = {
@@ -670,6 +684,7 @@ function PlaylistTracksList({
               onReorder={onReorderTracks}
               onPlayTrack={handlePlayTrack}
               onRemoveTrack={onRemoveTrack}
+              rowRef={keepRowFocusOffBody}
             />
             {footer}
           </>
@@ -744,6 +759,7 @@ function VirtualizedPlaylistTracksList({
         const track = tracks[index];
         return (
           <TrackItem
+            ref={keepRowFocusOffBody}
             {...trackRowProps(track)}
             variant="playlist"
             {...matchTrackPlayback(track.id)}

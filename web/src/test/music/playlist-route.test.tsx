@@ -1,4 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -811,6 +811,7 @@ describe("music playlist route", () => {
         failTracks: false,
         headerCount: undefined as number | undefined,
         beforeHeader: undefined as (() => Promise<void>) | undefined,
+        beforeRemoval: undefined as (() => Promise<void>) | undefined,
         beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
         /** Holds an answer the server has already read. */
         delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
@@ -825,6 +826,11 @@ describe("music playlist route", () => {
             track_count: server.headerCount ?? server.ids.length,
             duration: server.ids.reduce((sum, id) => sum + all[id - 1].duration, 0),
           });
+        },
+        "DELETE /api/music/playlists/21/tracks/2": async () => {
+          await server.beforeRemoval?.();
+          Object.assign(server, removal);
+          return jsonResponse({ error: false, message: "Track removed" });
         },
         "/api/music/playlists/21/tracks": async ({ search }) => {
           const offset = Number(search.get("offset"));
@@ -1060,6 +1066,77 @@ describe("music playlist route", () => {
       await screen.findByText("No tracks in this playlist yet.");
       expect(screen.queryByRole("menu")).toBeNull();
       expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    });
+
+    describe("a row that goes away with focus inside it", () => {
+      const removeElsewhere = async (server: object, queryClient: QueryClient) => {
+        Object.assign(server, removal);
+        await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+        await waitFor(() => expect(screen.queryByText("Borrowed Light")).toBeNull());
+      };
+
+      it.each([
+        { control: "a button", open: false },
+        { control: "the open menu", open: true },
+      ])("gives the Tracks heading focus from $control of a track removed elsewhere", async ({ open }) => {
+        const user = userEvent.setup();
+        const { server } = mockChangingPlaylist();
+        const { queryClient } = await openWhole();
+        const more = screen.getByRole("button", { name: "More actions for Borrowed Light" });
+        more.focus();
+        if (open) {
+          await user.click(more);
+          await screen.findByRole("menu");
+        }
+
+        await removeElsewhere(server, queryClient);
+
+        expect(screen.queryByRole("menu")).toBeNull();
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
+      it("gives the Tracks heading focus in a list that is not whole yet", async () => {
+        const { server } = mockChangingPlaylist();
+        server.beforePage = offset => (offset === 2 ? new Promise(() => {}) : undefined);
+        const { queryClient } = await renderRoute("/music/playlist/21");
+        (await screen.findByRole("button", { name: "Play Borrowed Light" })).focus();
+
+        await removeElsewhere(server, queryClient);
+
+        expect(screen.queryByRole("button", { name: "Drag to reorder" })).toBeNull();
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
+      // The menu has closed and its button has focus again when the row goes.
+      it("gives the Tracks heading focus when the reader removes the track", async () => {
+        const user = userEvent.setup();
+        const { server } = mockChangingPlaylist();
+        const { promise: held, resolve: release } = deferred<void>();
+        server.beforeRemoval = () => held;
+        await openWhole();
+        const more = screen.getByRole("button", { name: "More actions for Borrowed Light" });
+        more.focus();
+
+        await user.keyboard("{Enter}");
+        await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
+        await user.keyboard("{End}{Enter}");
+        await waitFor(() => expect(more).toHaveFocus());
+        release();
+
+        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
+      it("leaves focus on another row", async () => {
+        const { server } = mockChangingPlaylist();
+        const { queryClient } = await openWhole();
+        const play = screen.getByRole("button", { name: "Play Cinder" });
+        play.focus();
+
+        await removeElsewhere(server, queryClient);
+
+        expect(play).toHaveFocus();
+      });
     });
 
     // The rows are back first, and the last header, which nothing has been

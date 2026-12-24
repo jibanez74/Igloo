@@ -671,6 +671,9 @@ of its own, as tall as its text: the size for the two link variants).
     again. A menu open at that moment closes, and its button takes focus. The
     other way round, when a list stops being whole, the Tracks heading does,
     and when a refresh finds the playlist empty.
+  - A playlist row that leaves the page with focus inside it, or in its open
+    menu, hands focus to the Tracks heading: a track removed here or by
+    somebody else, a deleted file, a row the virtual list lets go of.
   - A server answer that marks a field (a refused password change) focuses
     it only while focus is still in the form that sent the request: a
     reader who moved on keeps their place.
