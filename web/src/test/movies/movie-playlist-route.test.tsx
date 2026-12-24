@@ -227,6 +227,23 @@ describe("movie playlist route", () => {
     ).toBe(true);
   });
 
+  // The header and the list are two reads, and a new sort reads only the list.
+  it("counts the movies listed below it after somebody else removed one", async () => {
+    const playlists = {
+      11: { name: "Weekend Picks", movies: [movie(1, "Arrival", 2016), movie(2, "Heat", 1995)] },
+    };
+    mockPlaylistsFetch(playlists);
+    const user = userEvent.setup();
+    await renderRoute("/movies/playlist/11");
+    expect(await screen.findByText("2 movies")).toBeInTheDocument();
+
+    playlists[11].movies = [movie(1, "Arrival", 2016)];
+    await user.click(screen.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }));
+
+    await waitFor(() => expect(screen.queryByText("Heat")).not.toBeInTheDocument());
+    expect(screen.getByText("1 movie")).toBeInTheDocument();
+  });
+
   it("keeps focus on the heading while removal is pending and after it fails", async () => {
     const removalRequest = deferredResponse();
     const fetchMock = mockPlaylistFetch([movie(1, "Arrival", 2016), movie(2, "Heat", 1995)]);

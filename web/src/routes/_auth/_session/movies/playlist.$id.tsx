@@ -91,8 +91,16 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   const queryClient = useQueryClient();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
-  const { playlist, movie_count, is_owner, can_edit, owner } = data;
+  const { playlist, is_owner, can_edit, owner } = data;
   const desc = unwrapString(playlist.description);
+
+  // The same key LibraryAllTab runs, so both share one request. The list is
+  // read apart from the header, and the count above it is the list's own once
+  // it is here.
+  const { data: listed } = useQuery(
+    moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort),
+  );
+  const movieCount = listed?.error === false ? listed.data.total : data.movie_count;
 
   // Reversible, so no confirmation. The list, the header count and the
   // Playlists card all carry the count.
@@ -132,7 +140,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
               {playlist.name}
             </h1>
             {desc ? <p className="mt-2 text-muted-foreground">{desc}</p> : null}
-            <p className="mt-2 text-sm text-muted-foreground">{pluralize(movie_count, "movie")}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{pluralize(movieCount, "movie")}</p>
             {!is_owner && (
               <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                 <User className="size-4" aria-hidden="true" />

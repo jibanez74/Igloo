@@ -1412,7 +1412,9 @@ liked-tracks view passes `TRACK_LIST_CONTAINER_CLASS` as its grid and a
 `TrackRowSkeleton` (the Tracks tab's placeholder row) as its skeleton card. The movie playlist page is
 the same shape: its header above a `LibraryAllTab` whose `toolbarStartSlot`
 names the list and whose `emptyMessage` scopes the empty copy to the playlist
-rather than the library. Both Playlists tabs are one `LibraryPlaylistsTab`: its
+rather than the library. The header's count is the list's own total once the
+list is read (the two are separate requests), so it never disagrees with the
+cards under it. Both Playlists tabs are one `LibraryPlaylistsTab`: its
 toolbar (count on the left; the liked view and "New playlist"
 pills on the right) renders while loading and on error too, with the
 count left out until the list lands, its grid loads as `PlaylistCardSkeleton`s
