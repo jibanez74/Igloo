@@ -456,6 +456,8 @@ export const MOTION_PLAYER_CHROME_PANEL_CLASS =
   "transition-[opacity,transform] duration-standard ease-out motion-reduce:transform-none motion-reduce:transition-none";
 export const MOTION_MEDIA_OVERLAY_ENTER_CLASS =
   "animate-in duration-standard ease-out fill-mode-both zoom-in-95 fade-in slide-in-from-bottom-2 motion-reduce:translate-y-0 motion-reduce:scale-100 motion-reduce:animate-none motion-reduce:opacity-100";
+/** A status over the picture: centred, and no target for the pointer. */
+export const MEDIA_STATUS_OVERLAY_CLASS = `${MOTION_MEDIA_OVERLAY_ENTER_CLASS} pointer-events-none absolute inset-0 z-10 flex items-center justify-center`;
 export const MOTION_PLAYER_CHROME_ENTER_CLASS =
   "animate-in duration-standard ease-out fill-mode-both fade-in slide-in-from-bottom motion-reduce:translate-y-0 motion-reduce:animate-none motion-reduce:opacity-100";
 export const MOTION_PLAYER_CHROME_BUTTON_CLASS = MOTION_MICRO_CONTROL_CLASS;
@@ -587,6 +589,9 @@ export const WATCH_ROOM_SEEK_COALESCE_MS = 400;
 // A press the room had not answered when the link broke is sent again after a
 // reconnect, unless it is older than this: the others have long moved on.
 export const WATCH_ROOM_PRESS_RESEND_MS = 30_000;
+// A wait for the room's stream is said only once it has lasted this long, so
+// one that is over at once does not flash its notice.
+export const WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS = 1000;
 
 // So the live region is in the DOM first. Tests advance past it to prove a
 // message was never spoken.
