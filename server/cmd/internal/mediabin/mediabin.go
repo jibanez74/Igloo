@@ -204,8 +204,7 @@ func fileSHA256(path string) (string, error) {
 
 // A running server holds this shared lock on the entry it runs FFmpeg from, so
 // that a second build starting beside it leaves the entry in place. The kernel
-// drops it when the server ends, however that happens. On a filesystem without
-// locks the second build removes the entry.
+// drops it when the server ends, however that happens.
 func lockCacheEntry(binaryName string, compressed []byte) *os.File {
 	dir, err := cacheEntryDir(binaryName, compressed)
 	if err != nil {
@@ -225,10 +224,7 @@ func lockCacheEntry(binaryName string, compressed []byte) *os.File {
 		}
 		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH)
 
-		// Another build may have removed the entry before the lock was taken.
-		locked, lockedErr := lock.Stat()
-		current, currentErr := os.Stat(dir)
-		isCurrent := lockedErr == nil && currentErr == nil && os.SameFile(locked, current)
+		isCurrent := isCacheEntryAt(lock, dir)
 		if isCurrent {
 			return lock
 		}
@@ -259,22 +255,32 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 		if !entry.IsDir() || name == keep || !strings.HasPrefix(name, binaryName+"-") {
 			continue
 		}
-		removeUnusedCacheEntry(filepath.Join(binRoot, name))
+		staleDir := filepath.Join(binRoot, name)
+		stale, err := os.Open(staleDir)
+		if err != nil {
+			continue
+		}
+		removeUnusedCacheEntry(stale, staleDir)
+		_ = stale.Close()
 	}
 }
 
-func removeUnusedCacheEntry(dir string) {
-	entry, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	// Held until the entry is gone, so that a server cannot start from it meanwhile.
-	defer entry.Close()
-	err = syscall.Flock(int(entry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	inUse := errors.Is(err, syscall.EWOULDBLOCK)
-	if !inUse {
+// entry stays open, and with it the lock, until dir is gone: a server cannot
+// start from it meanwhile. Without the lock, dir may be a running server's.
+func removeUnusedCacheEntry(entry *os.File, dir string) {
+	err := syscall.Flock(int(entry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	unused := err == nil && isCacheEntryAt(entry, dir)
+	if unused {
 		os.RemoveAll(dir)
 	}
+}
+
+// Another build may remove an entry, and a server make it anew, between opening
+// and locking it.
+func isCacheEntryAt(entry *os.File, dir string) bool {
+	opened, openedErr := entry.Stat()
+	current, currentErr := os.Stat(dir)
+	return openedErr == nil && currentErr == nil && os.SameFile(opened, current)
 }
 
 // dir is "" for a cached or external binary, and os.RemoveAll("") is a no-op;

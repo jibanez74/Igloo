@@ -279,9 +279,43 @@ func TestLockCacheEntryHoldsTheEntryMadeAfterARemoval(t *testing.T) {
 
 	path, _, err := extractEmbeddedZstd("fakebin", payload)
 	must.NoErr(t, err)
-	removeUnusedCacheEntry(dir)
+	entry, err := os.Open(dir)
+	must.NoErr(t, err)
+	defer entry.Close()
+	removeUnusedCacheEntry(entry, dir)
 	_, err = os.Stat(path)
 	must.NoErr(t, err, "the running server's binary was removed")
+}
+
+func TestRemoveUnusedCacheEntry(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(t *testing.T, entry *os.File, dir string)
+		stays  bool
+	}{
+		{"unused", func(*testing.T, *os.File, string) {}, false},
+		// A closed file fails to lock with EBADF, as a directory on NFS does.
+		{"cannot be locked", func(t *testing.T, entry *os.File, _ string) {
+			must.NoErr(t, entry.Close())
+		}, true},
+		{"removed and made anew since it was opened", func(t *testing.T, _ *os.File, dir string) {
+			must.NoErr(t, os.Remove(dir))
+			must.NoErr(t, os.Mkdir(dir, 0o700))
+		}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "fakebin-1")
+			must.NoErr(t, os.Mkdir(dir, 0o700))
+			entry, err := os.Open(dir)
+			must.NoErr(t, err)
+			defer entry.Close()
+
+			tt.change(t, entry, dir)
+			removeUnusedCacheEntry(entry, dir)
+			_, err = os.Stat(dir)
+			must.Eq(t, "stays", err == nil, tt.stays)
+		})
+	}
 }
 
 // ffmpeg and ffprobe share one cache root, so pruning one binary's old
