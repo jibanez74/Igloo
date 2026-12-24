@@ -118,6 +118,11 @@ type VideoPlayerProps = {
    * `leaveWindow` any target counts: the next window opens somewhere else.
    */
   onSeekOutsideSession?: (sec: number) => void;
+  /**
+   * The viewer moves the element: not its source's start, a move of hls.js's or
+   * a Play after the end.
+   */
+  onElementSeek?: () => void;
 };
 
 // hls.js loads in its own chunk, so its ErrorTypes enum is named here by
@@ -272,6 +277,7 @@ export default function VideoPlayer({
   onEffectiveProfile,
   onActualStart,
   onSeekOutsideSession,
+  onElementSeek,
 }: VideoPlayerProps) {
   const hlsRef = useRef<Hls | null>(null);
   // Nothing buffered since the spent recovery started, so the playhead is still
@@ -426,7 +432,10 @@ export default function VideoPlayer({
       disownedSeekSecRef.current = video.currentTime;
       return;
     }
-    startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
+    onElementSeek?.();
+    if (reportsSeeks) {
+      startSeekRun({ targetSec: titleTime(video.currentTime), held: false });
+    }
   };
 
   // An element emptied since reads 0, with `seeking` false.
@@ -1053,7 +1062,7 @@ export default function VideoPlayer({
             const video = e.currentTarget;
             scheduleBufferingIndicator();
             resumeHlsLoadAfterEnd(video);
-            if (reportsSeeks) elementSeeking(video);
+            elementSeeking(video);
           }}
           onPlaying={clearBufferingIndicator}
           onCanPlay={clearBufferingIndicator}

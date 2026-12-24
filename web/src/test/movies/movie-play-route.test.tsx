@@ -1982,17 +1982,27 @@ describe("movie play route Try again after a playback failure", () => {
         const release = holdNavigations(router);
         await retryAtLimit();
         expect(router.navigate).toHaveBeenCalledOnce();
+        watchTo(video, 5110);
         endOldWindow(video);
         await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
 
         playSpy().mockClear();
         await act(async () => release());
         await waitFor(() => expect(starts()).toEqual(["890", "5987"]));
+        const hls = fakeHls.instances.at(-1)!;
+        act(() => {
+          hls.trigger("hlsManifestLoaded", {});
+          hls.trigger("hlsManifestParsed", {});
+        });
         reportCanPlay(video);
         await settle();
 
         expect(playSpy()).not.toHaveBeenCalled();
+        fireEvent(window, new Event("pagehide"));
         expect(savedPositions(fetchMock).at(-1)).toBe(6000);
+
+        fireEvent.play(video);
+        await waitFor(() => expect(starts()).toEqual(["890", "5987", "0"]));
       });
 
       it("opens the stream again at a browser seek that followed a far one", async () => {

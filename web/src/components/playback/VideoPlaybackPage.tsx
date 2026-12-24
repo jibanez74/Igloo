@@ -325,7 +325,13 @@ function VideoPlaybackSession({
     setUpNextDismissed(false);
   };
 
+  // The title ended while a recovery opened this window, near its end.
+  const endedInReplacedWindow = () =>
+    endedStreamUrlRef.current !== null && endedStreamUrlRef.current !== streamUrl;
+
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    // The end stays the position to save.
+    if (endedInReplacedWindow()) return;
     const changing = changingWindow();
     // The element has left the end it reached: the viewer sought back.
     const endLeft = endedStreamUrlRef.current === streamUrl && !videoRef.current?.ended;
@@ -788,11 +794,15 @@ function VideoPlaybackSession({
       onPlay={() => {
         const video = videoRef.current;
         // Played again after its end, the element starts over where its session
-        // does, not where the title does. Before the paused return: a Pause that
-        // overtook the press leaves the title open at its beginning.
+        // does, not where the title does; a recovery's window opens near the end.
+        // Before the paused return: a Pause that overtook the press leaves the
+        // title open at its beginning.
         const restarted =
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (restarted && actualHlsStartSec > 0 && !changingWindow()) {
+        if (
+          endedInReplacedWindow() ||
+          (restarted && (actualHlsStartSec > 0 || changingWindow()))
+        ) {
           seek(0);
           replayedStreamUrlRef.current = streamUrl;
         }
@@ -847,6 +857,9 @@ function VideoPlaybackSession({
       }
       onActualStart={handleActualHlsStart}
       onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
+      onElementSeek={() => {
+        if (endedInReplacedWindow()) retractUpNext();
+      }}
     />
   );
 
