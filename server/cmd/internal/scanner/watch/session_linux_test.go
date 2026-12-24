@@ -811,6 +811,20 @@ func TestWatcherFollowsRetargetedParentSymlink(t *testing.T) {
 						return sql.NullString{String: filepath.Join(link, "media"), Valid: true}
 					}
 				})
+				// The watcher resolves the root before it applies anything, so it
+				// applies nothing between the two steps of the change below.
+				var changing sync.Mutex
+				fixture.watcher.resolve = func(root string) (string, error) {
+					changing.Lock()
+					defer changing.Unlock()
+					return resolveRoot(root)
+				}
+				retarget := func(target string) {
+					changing.Lock()
+					defer changing.Unlock()
+					scannertest.WriteFile(t, filepath.Join(oldRoot, "pending.mkv"), "obsolete")
+					retargetSymlink(t, link, target)
+				}
 				if polling {
 					fixture.watcher.open = func(*sync.WaitGroup) (notifier, error) { return nil, errNotifierUnsupported }
 				}
@@ -820,12 +834,11 @@ func TestWatcherFollowsRetargetedParentSymlink(t *testing.T) {
 					t.Fatal("expected initial catch-up")
 				}
 				fixture.scanner.quiet(t, 3*sessionTestPolling.interval)
-				scannertest.WriteFile(t, filepath.Join(oldRoot, "pending.mkv"), "obsolete")
 				if broken {
-					retargetSymlink(t, link, filepath.Join(t.TempDir(), "missing"))
+					retarget(filepath.Join(t.TempDir(), "missing"))
 					fixture.scanner.quiet(t, 5*sessionTestPolling.recheck)
 				}
-				retargetSymlink(t, link, newParent)
+				retarget(newParent)
 				catchUp = fixture.scanner.next(t)
 				if !catchUp.CatchUp {
 					t.Fatal("retargeting must catch up before dispatching changes")
