@@ -1457,18 +1457,8 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 // The catch-up comes first however often the scanner refuses it, and the
 // changes seen meanwhile, long due by then, follow it in one run.
 func TestWatcherHoldsChangesWhileTheCatchUpIsRefused(t *testing.T) {
-	var refusing atomic.Bool
-	refusing.Store(true)
-	fixture := newWatcherFixture(t, func(lib *Library) {
-		start := lib.StartChanges
-		lib.StartChanges = func(changes scanner.Changes) scanner.StartResult {
-			result := start(changes)
-			if changes.CatchUp && refusing.Load() {
-				result.Status = scanner.StartAlreadyRunning
-			}
-			return result
-		}
-	})
+	fixture := newWatcherFixture(t, nil)
+	fixture.scanner.script = []scanner.StartStatus{scanner.StartAlreadyRunning, scanner.StartAlreadyRunning, scanner.StartAlreadyRunning}
 	advance := fixture.controlClock()
 	lossy, open := newLossyNotifier(t)
 	fixture.watcher.open = open
@@ -1494,14 +1484,13 @@ func TestWatcherHoldsChangesWhileTheCatchUpIsRefused(t *testing.T) {
 		}
 	}
 
-	refusing.Store(false)
 	lossy.dispatchLater(t, advance)
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("the catch-up must come before the held changes")
 	}
 	held := fixture.scanner.next(t)
-	if held.CatchUp || !slices.Equal(held.Paths, []string{"new.mkv", "old.mkv"}) {
-		t.Fatalf("the changes held back: %+v", held)
+	if held.CatchUp || !slices.Equal(held.Paths, []string{"new.mkv", "old.mkv"}) || len(fixture.scanner.calls) > 0 {
+		t.Fatalf("the changes held back must follow in one run: %+v and %d more", held, len(fixture.scanner.calls))
 	}
 }
 
