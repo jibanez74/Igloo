@@ -14,6 +14,9 @@ DEV_BINARY_PATH := $(SERVER_DIR)/$(DEV_BINARY)
 PID_FILE := $(DIST_DIR)/$(BINARY_NAME).pid
 LOG_FILE := $(DIST_DIR)/$(BINARY_NAME).log
 
+# The checked-in database code is this version's output; another one rewrites it.
+SQLC_TOOL := github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
 # Pinned so a CI run cannot pick up a tool release that changes the analysis.
 DEADCODE_TOOL := golang.org/x/tools/cmd/deadcode@v0.52.0
 DEADCODE_REPORT_REL := dist/deadcode.txt
@@ -46,7 +49,7 @@ MEDIA_BIN_DIR := $(DIST_DIR)/media-bin
 .DEFAULT_GOAL := dev
 
 .PHONY: dev dev-profile build start stop clean help check test test-server test-music-race lint-server test-tmdb-integration test-spotify-integration test-itunes-integration test-web test-visual test-visual-docker test-visual-docker-update lint-web build-web test-openapi lint-openapi generate-openapi check-openapi preview-openapi
-.PHONY: check-go-tools check-web-tools check-sqlc-tools check-media-tools check-dev-tools check-build-tools check-server-test-tools check-platform media-payloads media-bin compress-media-payloads generate prepare-webdist-placeholder prepare-openapi-embed prepare-web
+.PHONY: check-go-tools check-web-tools check-media-tools check-dev-tools check-build-tools check-server-test-tools check-platform media-payloads media-bin compress-media-payloads generate check-generate prepare-webdist-placeholder prepare-openapi-embed prepare-web
 
 dev: check-dev-tools generate prepare-webdist-placeholder prepare-openapi-embed
 	@echo "Starting development server..."
@@ -61,7 +64,7 @@ dev-profile: check-dev-tools generate prepare-webdist-placeholder prepare-openap
 	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go build -tags "$(PROFILE_TAGS)" -o $(DEV_BINARY) ./cmd/api
 	@env VITE_DEV_SERVER=http://localhost:3000 "$(DEV_BINARY_PATH)"
 
-build: check-build-tools media-payloads compress-media-payloads generate prepare-web prepare-openapi-embed
+build: check-build-tools media-payloads compress-media-payloads prepare-web prepare-openapi-embed
 	@echo "Building $(BINARY_NAME) for $(PLATFORM)..."
 	@mkdir -p $(DIST_DIR)
 	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go build -trimpath -tags "$(GO_TAGS)" -ldflags="$(LDFLAGS)" -o $(SERVER_BINARY) ./cmd/api
@@ -136,7 +139,9 @@ help:
 	@echo "  make clean         Remove ignored build artifacts"
 	@echo "  make media-payloads Download this platform's pinned ffmpeg/ffprobe payloads (media-payloads/payloads.lock)"
 	@echo "  make media-bin     Also link them as ffmpeg/ffprobe in server/dist/media-bin, for PATH"
-	@echo "  make check         Run contract checks, backend lint and tests, web lint, web tests, and web build"
+	@echo "  make generate      Regenerate the database code after a schema or query change"
+	@echo "  make check-generate Verify the committed database code is current"
+	@echo "  make check         Run generated-code and contract checks, backend lint and tests, web lint, web tests, and web build"
 	@echo "  make test          Run backend and web unit tests"
 	@echo "  make test-server   Run backend tests with required build tags"
 	@echo "  make test-music-race Run music scanner, Spotify and iTunes tests with the race detector"
@@ -156,7 +161,7 @@ help:
 	@echo "  make check-openapi Verify committed generated OpenAPI schemas are current"
 	@echo "  make preview-openapi Build and serve local OpenAPI documentation on localhost"
 
-check: test-openapi check-openapi lint-server test-server lint-web test-web build-web
+check: check-generate test-openapi check-openapi lint-server test-server lint-web test-web build-web
 
 test: test-server test-web
 
@@ -290,16 +295,13 @@ check-go-tools:
 check-web-tools:
 	@command -v bun >/dev/null || (echo "bun is required"; exit 1)
 
-check-sqlc-tools:
-	@command -v sqlc >/dev/null || (echo "sqlc is required"; exit 1)
-
 check-media-tools:
 	@command -v ffmpeg >/dev/null || (echo "ffmpeg is required on PATH"; exit 1)
 	@command -v ffprobe >/dev/null || (echo "ffprobe is required on PATH"; exit 1)
 
-check-dev-tools: check-go-tools check-sqlc-tools check-media-tools
+check-dev-tools: check-go-tools check-media-tools
 
-check-build-tools: check-go-tools check-sqlc-tools check-web-tools
+check-build-tools: check-go-tools check-web-tools
 
 check-server-test-tools: check-go-tools check-media-tools
 
@@ -341,8 +343,13 @@ $(FFPROBE_PAYLOAD_ZST): $(FFPROBE_PAYLOAD)
 	@echo "Compressing ffprobe payload..."
 	@zstd -19 -T0 -f -q -o $@ $<
 
-generate:
-	@cd $(SERVER_DIR)/sqlc && sqlc generate
+generate: check-go-tools
+	@cd $(SERVER_DIR)/sqlc && env CGO_ENABLED=1 go run $(SQLC_TOOL) generate
+
+# Writes nothing. `make build` compiles the checked-in code as it is, so this is
+# what notices a schema or query change that was not generated.
+check-generate: check-go-tools
+	@cd $(SERVER_DIR)/sqlc && env CGO_ENABLED=1 go run $(SQLC_TOOL) diff || (echo "generated database code is out of date: run make generate"; exit 1)
 
 prepare-webdist-placeholder:
 	@mkdir -p $(WEB_EMBED_DIR)

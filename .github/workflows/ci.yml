@@ -29,6 +29,9 @@ jobs:
           make media-bin
           echo "$PWD/server/dist/media-bin" >> "$GITHUB_PATH"
 
+      - name: Detect generated database code drift
+        run: make check-generate
+
       - name: Vet and check for unreachable code
         run: make lint-server
 
