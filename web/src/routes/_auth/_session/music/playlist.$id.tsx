@@ -205,7 +205,7 @@ function PlaylistContent({
     isError: tracksFailed,
     isFetchingNextPage,
     isFetchNextPageError,
-    isLoading: isLoadingTracks,
+    isPending: tracksPending,
     isRefetchError: tracksRefreshFailed,
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
@@ -359,7 +359,7 @@ function PlaylistContent({
     const action = shuffle ? "shuffle playlist" : "play playlist";
 
     if (allTracks.length === 0) {
-      showActionFailed(action, "This playlist has no tracks to play yet.");
+      showActionFailed(action, "The tracks are not loaded yet.");
       return;
     }
 
@@ -485,7 +485,7 @@ function PlaylistContent({
           <List className="size-5 text-primary" aria-hidden="true" />
           Tracks
         </h2>
-        {isLoadingTracks && (
+        {tracksPending && (
           <div className="flex justify-center py-12">
             <Spinner size="xl" tone="primary" />
           </div>
