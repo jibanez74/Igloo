@@ -102,6 +102,7 @@ describe("library count tiles without a connection", () => {
     expect(screen.queryByText(/count unavailable/)).toBeNull();
 
     act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("31")).toBeInTheDocument();
     expect(await screen.findByText("12")).toBeInTheDocument();
     expect(await screen.findByText("Episodes count unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/^Loading .* count$/)).toBeNull();
