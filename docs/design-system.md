@@ -1841,7 +1841,8 @@ is unknown or empty.
     immersive one, and nothing of the page loads. Only a 401 means signed
     out, so a failure never sends a signed-in reader to log in, and a check
     without an answer never replaces the signed-in user: the name in the
-    sidebar and the admin controls stay. The check runs without a connection
+    sidebar and the admin controls stay (a session on its way out is not
+    kept). The check runs without a connection
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online. No page has a
     boundary of its own, so that card also catches one that fails to render
@@ -1852,10 +1853,11 @@ is unknown or empty.
     reading "Reload Igloo" (`window.location.reload()`): another try cannot
     bring back a file the server no longer has. Nothing reloads the page by
     itself, since a reload ends the music and its queue; the card tries again
-    only when the browser comes back online. `lib/missing-script.ts` marks
-    these errors and keeps the router from reloading the document for them.
-    Before the shell is up, and on the way to the login page, the router's
-    own single reload stays.
+    only when the browser comes back online, which reopens a page but not a
+    dialog or list loaded with `React.lazy` (that keeps its failure until
+    the reload). `lib/missing-script.ts` marks these errors and keeps the
+    router from reloading the document for them. Before the shell is up, and
+    on the way to the login page, the router's own single reload stays.
   - The session ends mid-visit (expired, revoked, the user deleted) → a 401
     from any request whose caller does not answer one itself
     (`handlesUnauthorized`: login, logout, the current password or PIN)

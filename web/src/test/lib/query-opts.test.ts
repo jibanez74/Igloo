@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { focusManager, onlineManager, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import {
   tracksInfiniteQueryOpts,
 } from "@/lib/query-opts";
 import { createQueryClient } from "@/lib/query-client";
+import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import {
   LIKED_TRACK_IDS_URL,
   apiFailure,
@@ -184,6 +185,19 @@ describe("the session check", () => {
 
     expect(cachedUser(queryClient)).toBeNull();
     expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 401 });
+  });
+
+  it("does not keep the user of a session on its way out when the check gets no answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(queryKey, authUser({ name: "Ada" }));
+    beginEndingSession();
+    onTestFinished(forgetEndedSession);
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status: 500 });
+
+    expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 500 });
   });
 
   it("caches the failure while nobody is known to be signed in", async () => {

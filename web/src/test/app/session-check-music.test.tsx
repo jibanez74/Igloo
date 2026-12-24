@@ -64,6 +64,13 @@ async function playMusic() {
   return { ...view, server, audio };
 }
 
+/** Minimizing hands focus to the mini bar a moment later. */
+async function playMusicFocused() {
+  const view = await playMusic();
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus());
+  return view;
+}
+
 /** Past the minute in which the guard answers from the cache. */
 function ageSessionCheck(queryClient: QueryClient) {
   queryClient
@@ -184,15 +191,6 @@ describe("music while the shell's session check fails", () => {
     afterEach(() => {
       fireEvent.keyDown(document.body);
     });
-
-    // Minimizing hands focus to the mini bar a moment later.
-    const playMusicFocused = async () => {
-      const view = await playMusic();
-      await waitFor(() =>
-        expect(screen.getByRole("button", { name: /^Expand player/ })).toHaveFocus(),
-      );
-      return view;
-    };
 
     const failingGuard = async () => {
       const view = await playMusicFocused();
@@ -345,7 +343,7 @@ describe("music while a page's script is missing", () => {
       const report = console[level];
       vi.spyOn(console, level).mockImplementation((...args) => {
         const expected = (arg: unknown) =>
-          String(arg).includes(MISSING) || String(arg).includes("Error in route match");
+          String(arg).includes(MISSING) || EXPECTED_LOGS.test(String(arg));
         if (!args.some(expected)) report(...args);
       });
     }
@@ -386,5 +384,23 @@ describe("music while a page's script is missing", () => {
     expect(document.querySelector("audio")).toBe(audio);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
+  // A server update: no answer while it restarts, and another build after.
+  it("gives Reload Igloo the focus Try again held when the retry finds the script gone", async () => {
+    const user = userEvent.setup();
+    const { router, queryClient, server } = await playMusicFocused();
+    // What the reader's next press does: the hold outlives a test.
+    onTestFinished(() => void fireEvent.keyDown(document.body));
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    (await screen.findByRole("button", { name: "Try again" })).focus();
+    server.answer = undefined;
+    loseTvShowsScript();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload Igloo" })).toHaveFocus());
   });
 });

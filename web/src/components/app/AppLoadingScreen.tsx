@@ -120,7 +120,9 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Igloo</h1>
       <p role="alert" className="mt-2 text-sm text-muted-foreground">{message}</p>
       {scriptMissing ? (
-        <RetryButton onRetry={() => window.location.reload()}>Reload Igloo</RetryButton>
+        <RetryButton ref={retryRef} onRetry={() => window.location.reload()}>
+          Reload Igloo
+        </RetryButton>
       ) : (
         <RetryButton ref={retryRef} onRetry={retry} />
       )}
