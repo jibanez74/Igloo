@@ -201,12 +201,6 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	total, err := app.Queries.GetTracksCount(r.Context())
-	if err != nil {
-		app.serverError(w, err, "failed to get tracks count", "failed to fetch tracks count")
-		return
-	}
-
 	rowLimit := limit
 	if pagesByCursor {
 		offset = 0
@@ -224,8 +218,15 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Subtracting avoids offset+limit overflow at the maximum offset.
-	hasMore := total-offset > limit
+	// After the rows: a scan can add tracks between the two reads, and a total
+	// from before them would end the list early.
+	total, err := app.Queries.GetTracksCount(r.Context())
+	if err != nil {
+		app.serverError(w, err, "failed to get tracks count", "failed to fetch tracks count")
+		return
+	}
+
+	hasMore := total > offset+int64(len(tracks))
 	if pagesByCursor {
 		hasMore = int64(len(tracks)) > limit
 		if hasMore {
