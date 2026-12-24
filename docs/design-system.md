@@ -631,7 +631,7 @@ of its own, as tall as its text: the size for the two link variants).
     retry fails, the card that comes back gives its button focus again, if
     the button held it at the press and focus is still on the body. The
     reader's next key or pointer press, or step through the browser's
-    history, ends that, so a later card never takes focus by itself.
+    history, ends that.
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
