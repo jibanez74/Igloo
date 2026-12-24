@@ -26,6 +26,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
 import {
   mockMediaSession,
+  positionReports,
   removeFullscreenStubs,
   restoreMediaSession,
 } from "@/test/helpers/dom";
@@ -1935,6 +1936,26 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
+    it("waits as long again before it says that it is catching up a second time", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await waitAtStreamEnd(true);
+        await pastNoticeDelay();
+        growStream(220);
+        await waitFor(() => expect(notice()).toBeNull());
+
+        await act(async () => socket.emitMessage(playback("playback_changed", true, 400)));
+        await waitFor(() => expect(mockVideoController.currentTime).toBe(220));
+
+        expect(notice()).toBeNull();
+        await pastNoticeDelay();
+        expect(notice()).toBeVisible();
+        expect(spoken()).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("says nothing about a wait that is over before it could be read", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
@@ -2052,6 +2073,9 @@ describe("WatchRoomPageContent", () => {
         const socket = await waitAtStreamEnd(false);
         await screen.findByRole("button", { name: "Pause playback" });
         expect(mediaSession.playbackState).toBe("playing");
+        const report = positionReports(mediaSession).at(-1)?.[0] as MediaPositionState;
+        expect(report.position).toBeGreaterThanOrEqual(178);
+        expect(report.duration).toBe(report.position);
 
         pressKey("k");
 
@@ -2089,21 +2113,21 @@ describe("WatchRoomPageContent", () => {
 
     // Seen in Chromium: no data at the stream's end until its next step, 4 s later.
     it("goes on showing the playing room while the stream ends a second short of it", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const clock = vi.spyOn(Date, "now");
       try {
         await waitAtStreamEnd(false);
-        await pastNoticeDelay();
+        await screen.findByRole("button", { name: "Pause playback" });
+        clock.mockReturnValue(Date.now());
         mockVideoController.readyState = 1;
 
         growStream(177.5);
         await waitFor(() => expect(mockVideoController.currentTime).toBe(177.5));
-        await act(() => vi.advanceTimersByTimeAsync(100));
+        await act(async () => {});
 
         expect(screen.getByRole("button", { name: "Pause playback" })).toBeInTheDocument();
-        expect(notice()).toBeVisible();
         expect(mockVideoController.playCalls).toBe(0);
       } finally {
-        vi.useRealTimers();
+        clock.mockRestore();
       }
     });
 

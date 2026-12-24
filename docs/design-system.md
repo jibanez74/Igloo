@@ -1960,14 +1960,19 @@ require the full playback test pass.
   destructive status line. The room's transport row stays in flow (no idle
   hiding) and is a `group` named "Playback controls", as the movie player's
   is. A member whose copied stream has not reached the room yet
-  (`docs/ffmpeg.md`, timeline) is told so where "Waiting for server
-  capacity…" goes, in a muted line between the video and the transport row:
-  "Catching up with the room…". It shows once the wait has lasted
-  `WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS` (1 s), so a wait that is over at once
-  says nothing, and leaves when the member is there. The line has no live
-  role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it once,
-  politely. Until then the transport shows the room, not the stalled video:
-  Pause while the room plays (a press pauses the room), and the room's
+  (`docs/ffmpeg.md`, timeline) is told so over the video: "Catching up with
+  the room…" in the player's overlay pill (`bg-background/80
+  backdrop-blur-sm`, `text-foreground`, entering with
+  `MOTION_MEDIA_OVERLAY_ENTER_CLASS`, as the movie player says "Waiting for
+  server capacity…"), at the top of the video because the buffering spinner
+  has the centre and captions the bottom. It is not a line in the card's
+  flow: one that came a second into the wait moved the transport row, and a
+  press aimed at Play landed on the seek bar. It shows once the wait has
+  lasted `WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS` (1 s), so a wait that is over
+  at once says nothing, and leaves when the member is there. The pill has no
+  live role: a `LiveAnnouncer` of the page, in the DOM before it, speaks it
+  once, politely. Until then the transport shows the room, not the stalled
+  video: Pause while the room plays (a press pauses the room), and the room's
   position as the time, counted on each second while it plays. That position
   is also where the timeline ends, on the bar and in both readouts: the
   stream's own end is not the film's and jumps as the stream grows.

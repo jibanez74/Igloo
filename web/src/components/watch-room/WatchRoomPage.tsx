@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import {
+  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
   MOVIE_SEEK_STEP_SEC,
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
@@ -229,9 +230,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // A member who waits for the room counts from it, past their stream's end:
   // that is not the film's, whose length only the server knows until then.
   const clampTime = (video: HTMLVideoElement, timeSec: number) => {
-    if (roomAheadSec(video) !== null) return Math.max(0, timeSec);
     const streamEndSec = Number.isFinite(video.duration) ? video.duration : 0;
-    return clampPlaybackTime(timeSec, streamEndSec, duration);
+    const endSec = roomAheadSec(video) === null ? streamEndSec : Infinity;
+    return clampPlaybackTime(timeSec, endSec, duration);
   };
 
   // While its source loads, the room's clock can run past the end.
@@ -699,7 +700,10 @@ function WatchRoomPlayerPanel({
       )}
     >
       <div
-        className={cn("flex flex-col", playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]")}
+        className={cn(
+          "relative flex flex-col",
+          playerFullscreenMode ? "min-h-0 flex-1" : "min-h-[50vh]",
+        )}
       >
         <VideoPlayer
           videoRef={videoRef}
@@ -720,18 +724,26 @@ function WatchRoomPlayerPanel({
           onManifestLoaded={onManifestLoaded}
           onStreamLength={onStreamLength}
         />
+        {/* Over the video, so no control moves under a press. Spoken by the
+           page's announcer, which is in the DOM before it. */}
+        {catchingUp && (
+          <div
+            className={cn(
+              MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+              "pointer-events-none absolute inset-x-0 top-5 z-10 flex justify-center px-4",
+            )}
+          >
+            <p className="rounded-full bg-background/80 px-4 py-1.5 text-sm font-medium text-foreground backdrop-blur-sm">
+              {CATCHING_UP_MESSAGE}
+            </p>
+          </div>
+        )}
         {waitingForCapacity && (
           <p
             className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5"
             role="status"
           >
             Waiting for server capacity…
-          </p>
-        )}
-        {/* Spoken by the page's announcer, which is in the DOM before it. */}
-        {catchingUp && (
-          <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">
-            {CATCHING_UP_MESSAGE}
           </p>
         )}
         {/* The header's chip is behind the player in fullscreen. */}
