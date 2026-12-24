@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 )
 
@@ -318,101 +319,96 @@ func TestRelayMatroskaElementsReturnsReadAndWriteErrors(t *testing.T) {
 	}
 }
 
-// waitForRelayed polls until the recorder holds want or the deadline passes.
-func waitForRelayed(t *testing.T, recorder *relayRecorder, want []byte) {
+// expectRelayed compares once the relay has passed on all it was given. In a
+// synctest bubble only: no time passes meanwhile, so no keepalive slips in.
+func expectRelayed(t *testing.T, recorder *relayRecorder, want ...[]byte) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		matched := bytes.Equal(recorder.bytes(), want)
-		if matched {
-			return
-		}
-		time.Sleep(time.Millisecond)
+	synctest.Wait()
+	relayed, expected := recorder.bytes(), slices.Concat(want...)
+	if !bytes.Equal(relayed, expected) {
+		t.Fatalf("relayed = %x\nwant      %x", relayed, expected)
 	}
-	t.Fatalf("relayed = %x\nwant      %x", recorder.bytes(), want)
 }
 
 // A silent source gets Void elements only between elements: one inside a
 // half-written Cluster would corrupt it.
 func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const keepalive = 20 * time.Millisecond
+		pipeReader, pipeWriter := io.Pipe()
+		recorder := &relayRecorder{}
+		relayDone := make(chan error, 1)
+		go func() {
+			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
+		}()
+		// A relay left waiting for a failed test would panic the bubble.
+		defer pipeWriter.Close()
 
-	const keepalive = 20 * time.Millisecond
-	pipeReader, pipeWriter := io.Pipe()
-	recorder := &relayRecorder{}
-	relayDone := make(chan error, 1)
-	go func() {
-		relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
-	}()
+		first := testCluster(1, []byte{0xAA})
+		_, err := pipeWriter.Write(first)
+		must.NoErr(t, err, "write first cluster")
+		expectRelayed(t, recorder, first)
+		time.Sleep(keepalive)
+		expectRelayed(t, recorder, first, matroskaVoid)
 
-	first := testCluster(1, []byte{0xAA})
-	_, err := pipeWriter.Write(first)
-	must.NoErr(t, err, "write first cluster")
-	waitForRelayed(t, recorder, slices.Concat(first, matroskaVoid))
+		// The relay passes an element's header on at once and holds a partial
+		// payload chunk until it is complete.
+		second := testCluster(9, []byte{0xBB, 0xCC})
+		split := len(second) - 2
+		secondHeader := second[:len(testClusterID)+1]
+		_, err = pipeWriter.Write(second[:split])
+		must.NoErr(t, err, "write half a cluster")
+		expectRelayed(t, recorder, first, matroskaVoid, secondHeader)
+		time.Sleep(10 * keepalive)
+		expectRelayed(t, recorder, first, matroskaVoid, secondHeader)
 
-	// The relay passes an element's header on at once and holds a partial
-	// payload chunk until it is complete.
-	second := testCluster(9, []byte{0xBB, 0xCC})
-	split := len(second) - 2
-	secondHeader := second[:len(testClusterID)+1]
-	before := recorder.bytes()
-	_, err = pipeWriter.Write(second[:split])
-	must.NoErr(t, err, "write half a cluster")
-	waitForRelayed(t, recorder, slices.Concat(before, secondHeader))
-	time.Sleep(10 * keepalive)
-	midElement := recorder.bytes()
-	if !bytes.Equal(midElement, slices.Concat(before, secondHeader)) {
-		t.Fatalf("relay wrote inside an element: %x", midElement[len(before)+len(secondHeader):])
-	}
-
-	_, err = pipeWriter.Write(second[split:])
-	must.NoErr(t, err, "finish the cluster")
-	err = pipeWriter.Close()
-	must.NoErr(t, err, "close pipe")
-	err = <-relayDone
-	must.NoErr(t, err, "RelayMatroskaElements")
-
-	relayed := recorder.bytes()
-	withoutVoids := bytes.ReplaceAll(relayed, matroskaVoid, nil)
-	if !bytes.Equal(withoutVoids, slices.Concat(first, second)) {
-		t.Fatalf("relayed without voids = %x, want both clusters", withoutVoids)
-	}
-	voidAt := bytes.Index(relayed, matroskaVoid)
-	if voidAt != len(first) {
-		t.Fatalf("first Void at %d, want right after the first cluster at %d", voidAt, len(first))
-	}
+		_, err = pipeWriter.Write(second[split:])
+		must.NoErr(t, err, "finish the cluster")
+		err = pipeWriter.Close()
+		must.NoErr(t, err, "close pipe")
+		err = <-relayDone
+		must.NoErr(t, err, "RelayMatroskaElements")
+		expectRelayed(t, recorder, first, matroskaVoid, second)
+	})
 }
 
 // After an element of unknown size nothing is at a known boundary, so the
 // rest is copied as it comes and no Void is ever written.
 func TestRelayMatroskaElementsCopiesRawAfterAnUnknownSize(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const keepalive = 10 * time.Millisecond
+		pipeReader, pipeWriter := io.Pipe()
+		recorder := &relayRecorder{}
+		relayDone := make(chan error, 1)
+		go func() {
+			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
+		}()
+		// A relay left waiting for a failed test would panic the bubble.
+		defer pipeWriter.Close()
 
-	const keepalive = 10 * time.Millisecond
-	pipeReader, pipeWriter := io.Pipe()
-	recorder := &relayRecorder{}
-	relayDone := make(chan error, 1)
-	go func() {
-		relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
-	}()
+		unknownCluster := slices.Concat(testClusterID, testUnknownSize)
+		_, err := pipeWriter.Write(unknownCluster)
+		must.NoErr(t, err, "write cluster header")
+		time.Sleep(10 * keepalive)
+		expectRelayed(t, recorder, unknownCluster)
+		content := []byte{0xE7, 0x81, 0x00}
+		_, err = pipeWriter.Write(content)
+		must.NoErr(t, err, "write cluster content")
+		time.Sleep(10 * keepalive)
+		expectRelayed(t, recorder, unknownCluster, content)
+		trailing := []byte{0xA3, 0x81, 0x01}
+		_, err = pipeWriter.Write(trailing)
+		must.NoErr(t, err, "write trailing bytes")
+		expectRelayed(t, recorder, unknownCluster, content, trailing)
+		err = pipeWriter.Close()
+		must.NoErr(t, err, "close pipe")
 
-	unknownCluster := slices.Concat(testClusterID, testUnknownSize, []byte{0xE7, 0x81, 0x00})
-	_, err := pipeWriter.Write(unknownCluster)
-	must.NoErr(t, err, "write cluster")
-	waitForRelayed(t, recorder, unknownCluster)
-	time.Sleep(10 * keepalive)
-	trailing := []byte{0xA3, 0x81, 0x01}
-	_, err = pipeWriter.Write(trailing)
-	must.NoErr(t, err, "write trailing bytes")
-	waitForRelayed(t, recorder, slices.Concat(unknownCluster, trailing))
-	err = pipeWriter.Close()
-	must.NoErr(t, err, "close pipe")
-
-	err = <-relayDone
-	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("RelayMatroskaElements error = %v, want the cut inside an element of unknown size", err)
-	}
-	if bytes.Contains(recorder.bytes(), matroskaVoid) {
-		t.Fatalf("relay wrote a Void after an element of unknown size: %x", recorder.bytes())
-	}
+		err = <-relayDone
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("RelayMatroskaElements error = %v, want the cut inside an element of unknown size", err)
+		}
+		expectRelayed(t, recorder, unknownCluster, content, trailing)
+	})
 }
