@@ -109,7 +109,12 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 	controller := http.NewResponseController(w)
 	relayErr := writeSubtitleStreamHeader(w, controller.Flush, opened.header)
 	if relayErr == nil {
-		relayErr = helpers.RelayMatroskaElements(opened.src, w, controller.Flush, subtitleStreamKeepalive)
+		var editCluster func([]byte)
+		isSubRip := helpers.IsSubRipMatroskaHeader(opened.header)
+		if isSubRip {
+			editCluster = helpers.ReplaceSubRipHardSpaces
+		}
+		relayErr = helpers.RelayMatroskaElements(opened.src, w, controller.Flush, subtitleStreamKeepalive, editCluster)
 	}
 	// FFmpeg closes its output just before exiting; stopping it then would turn a
 	// good run into a failed one.

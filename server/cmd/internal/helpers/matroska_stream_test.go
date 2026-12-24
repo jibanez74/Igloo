@@ -3,7 +3,9 @@ package helpers
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"igloo/cmd/internal/must"
 	"io"
 	"slices"
@@ -236,7 +238,7 @@ func TestRelayMatroskaElementsCopiesElementsAndFlushesEachWrite(t *testing.T) {
 	stream := newTestMatroskaStream()
 	recorder := &relayRecorder{}
 
-	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), recorder, recorder.flush, time.Hour)
+	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), recorder, recorder.flush, time.Hour, nil)
 	must.NoErr(t, err, "RelayMatroskaElements")
 	if !bytes.Equal(recorder.bytes(), stream.afterTracks) {
 		t.Fatalf("relayed = %x, want %x", recorder.bytes(), stream.afterTracks)
@@ -255,7 +257,7 @@ func TestRelayMatroskaElementsSplitsLargePayloads(t *testing.T) {
 	element := slices.Concat(testClusterID, sizeBytes, payload)
 	recorder := &relayRecorder{}
 
-	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(element)), recorder, recorder.flush, time.Hour)
+	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(element)), recorder, recorder.flush, time.Hour, nil)
 	must.NoErr(t, err, "RelayMatroskaElements")
 	if !bytes.Equal(recorder.bytes(), element) {
 		t.Fatal("large element was not relayed byte for byte")
@@ -264,6 +266,95 @@ func TestRelayMatroskaElementsSplitsLargePayloads(t *testing.T) {
 	if writes != 4 {
 		t.Fatalf("writes = %d, want the header and three payload chunks", writes)
 	}
+}
+
+// Only a block's text is edited: the same two bytes in a timestamp, a block's
+// header or another element are no text.
+func TestReplaceSubRipHardSpacesChangesOnlyTheTextOfBlocks(t *testing.T) {
+	t.Parallel()
+
+	blockHeader := []byte{0x81, '\\', 'h', 0x80}
+	block := func(text string) []byte { return append(slices.Clone(blockHeader), text...) }
+	cluster := func(text string) []byte {
+		return slices.Concat(
+			testElement([]byte{0xE7}, []byte(`\h`)),
+			testElement([]byte{0xA3}, block(text)),
+			testElement([]byte{0xA0}, slices.Concat(
+				testElement([]byte{0xA1}, block(text)),
+				testElement([]byte{0x9B}, []byte(`\h`)),
+			)),
+			testElement([]byte{0xA3}, block(text)),
+		)
+	}
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "one", text: `a\hb`, want: "a\u00a0b"},
+		{name: "several, at both ends", text: `\h\ha\h`, want: "\u00a0\u00a0a\u00a0"},
+		{name: "none", text: `a\Nb \ h H`, want: `a\Nb \ h H`},
+		{name: "empty", text: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := cluster(tt.text)
+			ReplaceSubRipHardSpaces(got)
+
+			want := cluster(tt.want)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("cluster = %q\nwant      %q", got, want)
+			}
+		})
+	}
+
+	checksummed := func(text string) []byte {
+		rest := cluster(text)
+		sum := binary.LittleEndian.AppendUint32(nil, crc32.ChecksumIEEE(rest))
+		return append(testElement([]byte{0xBF}, sum), rest...)
+	}
+	edited := checksummed(`a\hb`)
+	ReplaceSubRipHardSpaces(edited)
+	must.Eq(t, "Cluster with a checksum", string(edited), string(checksummed("a\u00a0b")))
+
+	// A Cluster cut or damaged inside an element is left for the player.
+	for cut := range checksummed(`a\hb`) {
+		ReplaceSubRipHardSpaces(checksummed(`a\hb`)[:cut])
+	}
+}
+
+func TestRelayMatroskaElementsEditsWholeClustersOnly(t *testing.T) {
+	t.Parallel()
+
+	sizeOf := func(payload []byte) []byte {
+		return []byte{0x01, 0x00, 0x00, 0x00, 0x00, byte(len(payload) >> 16), byte(len(payload) >> 8), byte(len(payload))}
+	}
+	largeText := bytes.Repeat([]byte("x"), matroskaRelayChunkBytes+10)
+	overLimit := bytes.Repeat([]byte("y"), maxMatroskaEditedClusterBytes+1)
+	stream := slices.Concat(
+		testElement(testTagsID, []byte("tags")),
+		testCluster(1, []byte{0x81, 0x00, 0x00, 0x80, 'a'}),
+		testClusterID, sizeOf(overLimit), overLimit,
+		testClusterID, sizeOf(largeText), largeText,
+	)
+	recorder := &relayRecorder{}
+	var editedSizes []int
+
+	err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream)), recorder, recorder.flush, time.Hour, func(cluster []byte) {
+		editedSizes = append(editedSizes, len(cluster))
+		cluster[len(cluster)-1] = '!'
+	})
+
+	must.NoErr(t, err, "RelayMatroskaElements")
+	want := bytes.Replace(stream, []byte{0x80, 'a'}, []byte{0x80, '!'}, 1)
+	want[len(want)-1] = '!'
+	if !bytes.Equal(recorder.bytes(), want) {
+		t.Fatal("the relayed stream is not the source with each Cluster under the limit edited once")
+	}
+	must.Eq(t, "Clusters edited", len(editedSizes), 2)
+	must.Eq(t, "size of the large Cluster edited", editedSizes[1], len(largeText))
 }
 
 func TestRelayMatroskaElementsReportsAStreamCutInsideAnElement(t *testing.T) {
@@ -279,7 +370,7 @@ func TestRelayMatroskaElementsReportsAStreamCutInsideAnElement(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(input)), &relayRecorder{}, func() error { return nil }, time.Hour)
+			err := RelayMatroskaElements(bufio.NewReader(bytes.NewReader(input)), &relayRecorder{}, func() error { return nil }, time.Hour, nil)
 			if !errors.Is(err, io.ErrUnexpectedEOF) {
 				t.Fatalf("RelayMatroskaElements error = %v, want io.ErrUnexpectedEOF", err)
 			}
@@ -293,27 +384,27 @@ func TestRelayMatroskaElementsReturnsReadAndWriteErrors(t *testing.T) {
 	// Only a failure on the destination side carries ErrMatroskaRelayWrite:
 	// the caller tells a broken source from a player that stopped reading.
 	readFailure := errors.New("pipe broke")
-	err := RelayMatroskaElements(bufio.NewReader(iotest.ErrReader(readFailure)), &relayRecorder{}, func() error { return nil }, time.Hour)
+	err := RelayMatroskaElements(bufio.NewReader(iotest.ErrReader(readFailure)), &relayRecorder{}, func() error { return nil }, time.Hour, nil)
 	if !errors.Is(err, readFailure) || errors.Is(err, ErrMatroskaRelayWrite) {
 		t.Fatalf("read error = %v, want %v alone", err, readFailure)
 	}
 
 	stream := newTestMatroskaStream()
 	cut := stream.afterTracks[:len(stream.afterTracks)-1]
-	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(cut)), &relayRecorder{}, func() error { return nil }, time.Hour)
+	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(cut)), &relayRecorder{}, func() error { return nil }, time.Hour, nil)
 	if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrMatroskaRelayWrite) {
 		t.Fatalf("cut source error = %v, want io.ErrUnexpectedEOF alone", err)
 	}
 
 	writeFailure := errors.New("client gone")
 	recorder := &relayRecorder{err: writeFailure}
-	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), recorder, recorder.flush, time.Hour)
+	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), recorder, recorder.flush, time.Hour, nil)
 	if !errors.Is(err, writeFailure) || !errors.Is(err, ErrMatroskaRelayWrite) {
 		t.Fatalf("write error = %v, want %v marked as a write", err, writeFailure)
 	}
 
 	flushFailure := errors.New("flush failed")
-	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), &relayRecorder{}, func() error { return flushFailure }, time.Hour)
+	err = RelayMatroskaElements(bufio.NewReader(bytes.NewReader(stream.afterTracks)), &relayRecorder{}, func() error { return flushFailure }, time.Hour, nil)
 	if !errors.Is(err, flushFailure) || !errors.Is(err, ErrMatroskaRelayWrite) {
 		t.Fatalf("flush error = %v, want %v marked as a write", err, flushFailure)
 	}
@@ -340,7 +431,7 @@ func TestRelayMatroskaElementsKeepsSilenceAliveOnlyAtBoundaries(t *testing.T) {
 		recorder := &relayRecorder{}
 		relayDone := make(chan error, 1)
 		go func() {
-			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
+			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive, nil)
 		}()
 		// A relay left waiting for a failed test would panic the bubble.
 		defer pipeWriter.Close()
@@ -383,7 +474,7 @@ func TestRelayMatroskaElementsCopiesRawAfterAnUnknownSize(t *testing.T) {
 		recorder := &relayRecorder{}
 		relayDone := make(chan error, 1)
 		go func() {
-			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive)
+			relayDone <- RelayMatroskaElements(bufio.NewReader(pipeReader), recorder, recorder.flush, keepalive, nil)
 		}()
 		// A relay left waiting for a failed test would panic the bubble.
 		defer pipeWriter.Close()
