@@ -3236,7 +3236,7 @@ export interface components {
             hardware_acceleration_device: components["schemas"]["HardwareAccelerationDevice"];
             /** @description The device new transcodes actually run on: the stored one, or cpu when the startup capability probe refused it. */
             effective_hardware_acceleration_device: components["schemas"]["HardwareAccelerationDevice"];
-            /** @description Why the effective device differs from the stored one; empty when they match. */
+            /** @description Why the effective device differs from the stored one; empty when they match. An administrator also gets FFmpeg's own error here; every other user gets the reason without it. */
             hardware_fallback_reason: string;
             /** @description Tallest transcode profile height the effective device serves. Software encoding is capped at 1080; requests above it are lowered to the richest profile at the cap. */
             max_transcode_height: number;

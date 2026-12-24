@@ -299,13 +299,15 @@ func TestUpdatePlaybackSettings_RejectsUnknownFieldsAndNullBody(t *testing.T) {
 
 // The response reports the device transcodes actually run on, not just the
 // stored one: a stored NVIDIA that the startup probe refused is shown as CPU
-// with the probe's reason, and a usable NVIDIA lifts the 1080p CPU cap.
+// with the reason, and a usable NVIDIA lifts the 1080p CPU cap. Only an
+// administrator gets FFmpeg's own error, which can name local paths.
 func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 	tests := []struct {
 		name          string
 		capabilities  ffmpeg.Capabilities
 		wantEffective string
 		wantReason    string
+		wantAdmin     string
 		wantMaxHeight int
 	}{
 		{
@@ -316,7 +318,8 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 				H264NVENCProbeError: "nvenc probe failed",
 			},
 			wantEffective: helpers.HARDWARE_ACCELERATION_DEVICE_CPU,
-			wantReason:    "h264_nvenc runtime probe failed: nvenc probe failed",
+			wantReason:    "h264_nvenc runtime probe failed",
+			wantAdmin:     "h264_nvenc runtime probe failed: nvenc probe failed",
 			wantMaxHeight: helpers.HLS_CPU_MAX_TRANSCODE_HEIGHT,
 		},
 		{
@@ -355,6 +358,16 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 				t.Fatalf("fallback reason = %q, want %q", settings.HardwareFallbackReason, tc.wantReason)
 			}
 			must.Eq(t, "max transcode height", settings.MaxTranscodeHeight, tc.wantMaxHeight)
+
+			admin := createTestUser(t, app, "Owner", "owner@example.com", true)
+			adminHandler := authenticatedRouter(t, app, admin.ID)
+			req = httptest.NewRequest(http.MethodGet, "/api/settings/playback", nil)
+			w = serveOpenAPIExchange(t, adminHandler, "getPlaybackSettings", req, http.StatusOK)
+			must.Eq(t, "administrator's reason", decodePlaybackResponse(t, w.Body.Bytes()).HardwareFallbackReason, tc.wantAdmin)
+
+			req = newOpenAPIJSONRequest(http.MethodPut, "/api/settings/playback", `{"server_upload_mbps":25}`)
+			w = serveOpenAPIExchange(t, adminHandler, "updatePlaybackSettings", req, http.StatusOK)
+			must.Eq(t, "reason after an update", decodePlaybackResponse(t, w.Body.Bytes()).HardwareFallbackReason, tc.wantAdmin)
 		})
 	}
 }

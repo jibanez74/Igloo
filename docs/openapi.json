@@ -11015,7 +11015,7 @@
           },
           "hardware_fallback_reason": {
             "type": "string",
-            "description": "Why the effective device differs from the stored one; empty when they match."
+            "description": "Why the effective device differs from the stored one; empty when they match. An administrator also gets FFmpeg's own error here; every other user gets the reason without it."
           },
           "max_transcode_height": {
             "type": "integer",
