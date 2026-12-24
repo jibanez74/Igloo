@@ -394,8 +394,8 @@ type GetTracksAlphabeticalRow struct {
 // The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
 // index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
 // planner walks every track in index order.
-// after_title and after_id name the track before the page; ” and 0 start the
-// list. The test on letter alone is the one the index can seek by.
+// after_title and after_id name the track before the page; an empty title and 0
+// start the list. The test on letter alone is the one the index can seek by.
 func (q *Queries) GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error) {
 	rows, err := q.query(ctx, q.getTracksAlphabeticalStmt, getTracksAlphabetical,
 		arg.RowOffset,

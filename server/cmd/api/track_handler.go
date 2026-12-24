@@ -150,18 +150,10 @@ type trackCursor struct {
 	id    int64
 }
 
-// Longer titles are cut, because a reverse proxy refuses a long URL.
-const maxTrackCursorTitle = 1000
-
 // Base64, because a title taken from a file name need not be valid UTF-8 and
 // JSON would change it.
 func (c trackCursor) String() string {
-	title := c.title
-	if len(title) > maxTrackCursorTitle {
-		// 0xff sorts after any text, so the place is still behind this track.
-		title = title[:maxTrackCursorTitle] + "\xff"
-	}
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.id, 10) + ":" + title))
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.id, 10) + ":" + c.title))
 }
 
 func parseTrackCursor(value string) (trackCursor, bool) {

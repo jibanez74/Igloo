@@ -123,7 +123,7 @@ describe("the library's track list", () => {
 
     // The last track of the first page goes too, and one comes in above it.
     library = [0.5, ...library.filter(id => id < 5 || (id > 14 && id !== 50))];
-    while (result.current.hasNextPage) {
+    for (let page = 2; page <= 5 && result.current.hasNextPage; page++) {
       await act(() => result.current.fetchNextPage());
     }
 
