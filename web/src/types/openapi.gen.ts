@@ -4392,7 +4392,7 @@ export interface components {
              */
             changed_at?: string;
         };
-        /** @description Server JSON message. room_snapshot carries playback and connected_user_ids; playback_changed carries playback and, for the sender of a command with a command_id, that id; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id. */
+        /** @description Server JSON message. room_snapshot carries playback and connected_user_ids; playback_changed carries playback, the command that caused it and, for the sender of a command with a command_id, that id; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id. */
         WatchRoomServerEvent: {
             /** @enum {string} */
             type: "room_snapshot" | "playback_changed" | "member_joined" | "member_left" | "members_changed" | "room_deleted" | "room_access_revoked" | "pong";
@@ -4404,6 +4404,11 @@ export interface components {
             members?: components["schemas"]["UserSummary"][];
             /** @description Users with at least one open connection after the event, ascending. */
             connected_user_ids?: number[];
+            /**
+             * @description On playback_changed, the command that changed the room. The state alone does not tell a pause of a paused room from a seek in it.
+             * @enum {string}
+             */
+            command?: "play" | "pause" | "seek";
             /**
              * Format: int64
              * @description On playback_changed, the command_id of the receiver's own command that it answers. Absent for another member's command and for one sent without an id.

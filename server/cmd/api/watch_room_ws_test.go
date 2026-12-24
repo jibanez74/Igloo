@@ -29,6 +29,7 @@ type watchRoomWSTestEvent struct {
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`
+	Command          string                  `json:"command"`
 	CommandID        *int64                  `json:"command_id"`
 }
 
@@ -1283,6 +1284,36 @@ func TestWatchRoomWebSocket_SaysWhenTheRoomLastChanged(t *testing.T) {
 	changedAt = readUntilEventType(t, againConn, "room_snapshot").Playback.ChangedAt
 	if changedAt != nil {
 		t.Fatalf("a room that was empty says it changed at %v", changedAt)
+	}
+}
+
+// A Pause in a paused room looks like a seek there but for the command.
+func TestWatchRoomWebSocket_NamesTheCommandThatChangedTheRoom(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	snapshot := readUntilEventType(t, guestConn, "room_snapshot")
+	if snapshot.Command != "" {
+		t.Fatalf("a snapshot names the command %q", snapshot.Command)
+	}
+
+	for _, command := range []string{"pause", "seek", "play"} {
+		err := ownerConn.WriteJSON(watchRoomClientEvent{Type: command})
+		must.NoErr(t, err)
+		for _, conn := range []*websocket.Conn{ownerConn, guestConn} {
+			event := readUntilEventType(t, conn, "playback_changed")
+			if event.Command != command {
+				t.Fatalf("command = %q after %q", event.Command, command)
+			}
+		}
 	}
 }
 

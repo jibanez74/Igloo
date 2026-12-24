@@ -409,9 +409,12 @@ function playback(
   extra: Record<string, unknown> = {},
   updatedAt = "2026-04-18T12:00:00Z",
 ) {
+  const pressed = paused ? "pause" : "play";
+  const command = paused === serverRoom.paused ? "seek" : pressed;
   return {
     type,
     room_id: 7,
+    ...(type === "playback_changed" && { command }),
     playback: {
       paused,
       position_sec: positionSec,

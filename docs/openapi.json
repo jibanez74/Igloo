@@ -15314,7 +15314,7 @@
       },
       "WatchRoomServerEvent": {
         "type": "object",
-        "description": "Server JSON message. room_snapshot carries playback and connected_user_ids; playback_changed carries playback and, for the sender of a command with a command_id, that id; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id.",
+        "description": "Server JSON message. room_snapshot carries playback and connected_user_ids; playback_changed carries playback, the command that caused it and, for the sender of a command with a command_id, that id; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id.",
         "required": [
           "type",
           "room_id"
@@ -15357,6 +15357,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "play",
+              "pause",
+              "seek"
+            ],
+            "description": "On playback_changed, the command that changed the room. The state alone does not tell a pause of a paused room from a seek in it."
           },
           "command_id": {
             "type": "integer",

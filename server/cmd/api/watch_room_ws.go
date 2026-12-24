@@ -57,6 +57,7 @@ type watchRoomServerEvent struct {
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
+	Command          string                  `json:"command,omitempty"`
 	CommandID        *int64                  `json:"command_id,omitempty"`
 }
 
@@ -261,6 +262,7 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 		Type:     "playback_changed",
 		RoomID:   roomID,
 		Playback: &snapshot,
+		Command:  eventType,
 	}
 	broadcastLocked(session, sender, *event)
 	answer := *event

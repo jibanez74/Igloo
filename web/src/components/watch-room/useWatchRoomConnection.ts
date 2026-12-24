@@ -431,12 +431,11 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED && event.playback) {
       const { playback } = event;
-      const last = serverPlaybackRef.current;
       serverPlaybackRef.current = playback;
       if (event.command_id === undefined) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
-        if (playback.paused && last?.paused === false) waitingPlayRef.current = null;
+        if (event.command === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) waitingPlayRef.current = null;
         // The page follows this one, so a press lost before it is not sent again.
         if (unansweredPressRef.current) unansweredPressRef.current.pressedAt = 0;
         await followRoom(playback);
