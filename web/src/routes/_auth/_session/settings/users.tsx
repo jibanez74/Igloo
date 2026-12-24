@@ -105,7 +105,7 @@ function validateNameEmail(
 
 function UsersSettings() {
   const queryClient = useQueryClient();
-  const { data: usersData, isLoading } = useQuery(adminUsersQueryOpts());
+  const { data: usersData, isPending } = useQuery(adminUsersQueryOpts());
   const { data: authData } = useQuery(authUserQueryOpts());
 
   const [dialog, setDialog] = useState<DialogState>({ type: "none" });
@@ -235,19 +235,19 @@ function UsersSettings() {
           }
         />
         <CardContent>
-          {isLoading && (
+          {isPending && (
             <p role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
               <Spinner tone="primary" aria-hidden="true" />
               Loading users...
             </p>
           )}
-          {!isLoading && usersData?.error && (
+          {!isPending && usersData?.error && (
             <Alert>{apiErrorMessage(usersData, "Couldn’t load users.")}</Alert>
           )}
-          {!isLoading && !usersData?.error && users.length === 0 && (
+          {!isPending && !usersData?.error && users.length === 0 && (
             <p className="text-sm text-muted-foreground">No users found.</p>
           )}
-          {!isLoading && users.length > 0 && (
+          {!isPending && users.length > 0 && (
             <ul className="divide-y divide-border/50" role="list" aria-label="User list">
               {users.map(user => (
                 <li key={user.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-4">

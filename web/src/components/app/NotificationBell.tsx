@@ -70,7 +70,7 @@ export default function NotificationBell() {
     enabled: isAdmin,
   });
 
-  const { data: listEnvelope, isError: listIsError, isLoading: listIsLoading } = useQuery({
+  const { data: listEnvelope, isError: listIsError, isPending: listIsPending } = useQuery({
     ...notificationsQueryOpts(),
     enabled: open,
   });
@@ -89,7 +89,6 @@ export default function NotificationBell() {
   const showRefreshError = Boolean(
     countIsError || countEnvelope?.error || (open && (listIsError || listEnvelope?.error)),
   );
-  const showInitialLoading = listIsLoading && !listEnvelope;
   const showEmptyState = !!listData && notifications.length === 0;
 
   useEffect(() => {
@@ -172,7 +171,7 @@ export default function NotificationBell() {
               Unable to refresh notifications.
             </p>
           )}
-          {showInitialLoading ? (
+          {listIsPending ? (
             <div className="flex items-center justify-center py-10">
               <Spinner aria-label="Loading notifications" />
             </div>

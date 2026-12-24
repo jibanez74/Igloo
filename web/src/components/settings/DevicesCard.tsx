@@ -34,7 +34,7 @@ function devicePlatformLabel(device: DeviceType) {
 
 export default function DevicesCard() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery(devicesQueryOpts());
+  const { data, isPending } = useQuery(devicesQueryOpts());
   const renameInputId = useId();
   const [deviceToRevoke, setDeviceToRevoke] = useState<DeviceType | null>(null);
   const [deviceToRename, setDeviceToRename] = useState<DeviceType | null>(null);
@@ -134,7 +134,7 @@ export default function DevicesCard() {
         titleRef={titleRef}
       />
       <CardContent className="max-w-2xl">
-        {isLoading ? (
+        {isPending ? (
           <p role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
             <Spinner tone="primary" aria-hidden="true" />
             Loading devices...
