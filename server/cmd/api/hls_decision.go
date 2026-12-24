@@ -119,7 +119,10 @@ func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 		// ResolveHLSDevice.
 		encoderSupported := !in.Capabilities.Probed || in.Capabilities.SupportsEncoder(resolved.Encoder)
 		if !encoderSupported {
-			return hlsDecision{}, &hlsAudioEncoderUnavailableError{Encoder: resolved.Encoder}
+			return hlsDecision{}, &hlsAudioEncoderUnavailableError{
+				Encoder:         resolved.Encoder,
+				EncodersUnknown: in.Capabilities.EncodersUnknown,
+			}
 		}
 
 		decision.ResolvedAudioProfile = &resolved
@@ -243,10 +246,14 @@ func (e *hlsAudioMetadataError) Error() string {
 
 // Maps to HTTP 500: a non-retryable install problem.
 type hlsAudioEncoderUnavailableError struct {
-	Encoder string
+	Encoder         string
+	EncodersUnknown bool
 }
 
 func (e *hlsAudioEncoderUnavailableError) Error() string {
+	if e.EncodersUnknown {
+		return fmt.Sprintf("the %q audio encoder was not checked: ffmpeg could not list its encoders", e.Encoder)
+	}
 	return fmt.Sprintf("this server's ffmpeg build does not provide the %q audio encoder", e.Encoder)
 }
 

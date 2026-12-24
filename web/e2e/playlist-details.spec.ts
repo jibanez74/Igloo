@@ -54,12 +54,16 @@ const playlistDetails = playlistDetail({
 type MockOptions = {
   // Serve an error envelope for this offset, as a mid-drain network blip does.
   failAtOffset?: number;
+  // Move the last track to the front just before this offset is first read, as
+  // a collaborator's edit does.
+  editAtOffset?: number;
 };
 
 async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
   const trackPageRequests: number[] = [];
   // Per test: a rename edits it, and the next details fetch must see the edit.
   const details = structuredClone(playlistDetails);
+  let tracks = allPlaylistTracks;
 
   await mockApi(page, {
     routes: {
@@ -72,7 +76,10 @@ async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
       [TRACKS_PATH]: ({ url }) => {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         const limit = Number(url.searchParams.get("limit") ?? PLAYLIST_TRACKS_PAGE_SIZE);
-        const slice = allPlaylistTracks.slice(offset, offset + limit);
+        if (offset === options.editAtOffset) {
+          tracks = [...allPlaylistTracks.slice(-1), ...allPlaylistTracks.slice(0, -1)];
+        }
+        const slice = tracks.slice(offset, offset + limit);
 
         trackPageRequests.push(offset);
 
@@ -83,6 +90,7 @@ async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
         return {
           tracks: slice,
           total: TOTAL_TRACKS,
+          updated_at: `2026-12-23 10:00:00.${tracks === allPlaylistTracks ? "000" : "001"}`,
           has_more: offset + slice.length < TOTAL_TRACKS,
           next_offset: offset + slice.length,
         };
@@ -212,6 +220,36 @@ test("a row deep in an editable playlist keeps the reader's place", async ({ pag
   await expect(page.getByRole("button", { name: "Drag to reorder" })).toHaveCount(TOTAL_TRACKS);
 
   // Within a row of where it was: the collapse sent it to 0.
+  const scrolledNow = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(scrolledNow - scrolledTo)).toBeLessThan(80);
+});
+
+// The track moved to the front falls between two pages: only a list read again
+// from the start has it.
+test("a reorder made elsewhere while the pages load keeps every track and the reader's place", async ({
+  page,
+}) => {
+  const { trackPageRequests } = await mockPlaylistApi(page, { editAtOffset: 100 });
+  await page.setViewportSize(VIEWPORTS.desktop);
+
+  await openPlaylist(page);
+  await expect(page.getByRole("button", { name: "Play Track 1", exact: true })).toBeVisible();
+
+  await page.evaluate(() => window.scrollBy(0, 1500));
+  await expect.poll(() => rowInTheMiddle(page)).not.toBe("");
+  const label = await rowInTheMiddle(page);
+  const position = Number(label.replace("Play Track ", ""));
+  const scrolledTo = await page.evaluate(() => window.scrollY);
+
+  const row = page.getByRole("button", { name: label, exact: true });
+  await row.press("Enter");
+  await expect(trackCounter(page)).toHaveText(`Track ${position} of ${TOTAL_TRACKS}`);
+  expect(trackPageRequests).toEqual([0, 50, 100, 0, 50, 100]);
+
+  await page.keyboard.press("Escape");
+  const handles = page.getByRole("button", { name: "Drag to reorder" });
+  await expect(handles).toHaveCount(TOTAL_TRACKS);
+  await expect(page.getByRole("button", { name: `Play Track ${TOTAL_TRACKS}`, exact: true })).toHaveCount(1);
   const scrolledNow = await page.evaluate(() => window.scrollY);
   expect(Math.abs(scrolledNow - scrolledTo)).toBeLessThan(80);
 });

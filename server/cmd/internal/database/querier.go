@@ -47,7 +47,6 @@ type Querier interface {
 	CountMusicAlbumTracks(ctx context.Context, albumID sql.NullInt64) (int64, error)
 	CountMusicAppleAlbumCandidates(ctx context.Context) (int64, error)
 	CountPlaylistMovies(ctx context.Context, playlistID int64) (int64, error)
-	CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error)
 	CountShowEpisodeRetry(ctx context.Context, episodeID int64) (int64, error)
 	CountShowEpisodeTmdbHolders(ctx context.Context, arg CountShowEpisodeTmdbHoldersParams) (int64, error)
 	CountShowRetries(ctx context.Context) (int64, error)
@@ -61,6 +60,8 @@ type Querier interface {
 	CreateMoviePlaylist(ctx context.Context, arg CreateMoviePlaylistParams) (Playlist, error)
 	CreateMovieProductionCompany(ctx context.Context, arg CreateMovieProductionCompanyParams) error
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
+	// Every write here stamps updated_at with milliseconds: the lists sort by it,
+	// and a client paging through a playlist compares it to notice an edit.
 	CreatePlaylist(ctx context.Context, arg CreatePlaylistParams) (Playlist, error)
 	CreateSettings(ctx context.Context, arg CreateSettingsParams) (Setting, error)
 	CreateShowCast(ctx context.Context, arg CreateShowCastParams) error
@@ -290,6 +291,7 @@ type Querier interface {
 	GetPlaylistCollaborators(ctx context.Context, playlistID int64) ([]GetPlaylistCollaboratorsRow, error)
 	GetPlaylistMoviesPaginatedAsc(ctx context.Context, arg GetPlaylistMoviesPaginatedAscParams) ([]GetPlaylistMoviesPaginatedAscRow, error)
 	GetPlaylistMoviesPaginatedDesc(ctx context.Context, arg GetPlaylistMoviesPaginatedDescParams) ([]GetPlaylistMoviesPaginatedDescRow, error)
+	GetPlaylistRevision(ctx context.Context, id int64) (GetPlaylistRevisionRow, error)
 	// artwork: album covers of the first 24 tracks in playlist order, taken before
 	// covers are looked at; the handler keeps the first four distinct.
 	GetPlaylistTrackSummary(ctx context.Context, playlistID int64) (GetPlaylistTrackSummaryRow, error)

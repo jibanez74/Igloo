@@ -709,6 +709,7 @@ func TestRunMusicScanReadsNewFormatsAndSkipsSystemFoldersAndITunesLPBundles(t *t
 		filepath.Join(album, "03 Wave.wav"):                                                 "audio/wav",
 		filepath.Join(album, "04 Aiff.aiff"):                                                "audio/aiff",
 		filepath.Join(album, "05 Aif.AIF"):                                                  "audio/aiff",
+		filepath.Join(album, "06 Aifc.aifc"):                                                "audio/aiff",
 	}
 	skipped := []string{
 		filepath.Join(album, "._01 Opus.opus"),

@@ -99,9 +99,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countPlaylistMoviesStmt, err = db.PrepareContext(ctx, countPlaylistMovies); err != nil {
 		return nil, fmt.Errorf("error preparing query CountPlaylistMovies: %w", err)
 	}
-	if q.countPlaylistTracksStmt, err = db.PrepareContext(ctx, countPlaylistTracks); err != nil {
-		return nil, fmt.Errorf("error preparing query CountPlaylistTracks: %w", err)
-	}
 	if q.countShowEpisodeRetryStmt, err = db.PrepareContext(ctx, countShowEpisodeRetry); err != nil {
 		return nil, fmt.Errorf("error preparing query CountShowEpisodeRetry: %w", err)
 	}
@@ -608,6 +605,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getPlaylistMoviesPaginatedDescStmt, err = db.PrepareContext(ctx, getPlaylistMoviesPaginatedDesc); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPlaylistMoviesPaginatedDesc: %w", err)
+	}
+	if q.getPlaylistRevisionStmt, err = db.PrepareContext(ctx, getPlaylistRevision); err != nil {
+		return nil, fmt.Errorf("error preparing query GetPlaylistRevision: %w", err)
 	}
 	if q.getPlaylistTrackSummaryStmt, err = db.PrepareContext(ctx, getPlaylistTrackSummary); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPlaylistTrackSummary: %w", err)
@@ -1594,11 +1594,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing countPlaylistMoviesStmt: %w", cerr)
 		}
 	}
-	if q.countPlaylistTracksStmt != nil {
-		if cerr := q.countPlaylistTracksStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing countPlaylistTracksStmt: %w", cerr)
-		}
-	}
 	if q.countShowEpisodeRetryStmt != nil {
 		if cerr := q.countShowEpisodeRetryStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countShowEpisodeRetryStmt: %w", cerr)
@@ -2442,6 +2437,11 @@ func (q *Queries) Close() error {
 	if q.getPlaylistMoviesPaginatedDescStmt != nil {
 		if cerr := q.getPlaylistMoviesPaginatedDescStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getPlaylistMoviesPaginatedDescStmt: %w", cerr)
+		}
+	}
+	if q.getPlaylistRevisionStmt != nil {
+		if cerr := q.getPlaylistRevisionStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getPlaylistRevisionStmt: %w", cerr)
 		}
 	}
 	if q.getPlaylistTrackSummaryStmt != nil {
@@ -3933,7 +3933,6 @@ type Queries struct {
 	countMusicAlbumTracksStmt                      *sql.Stmt
 	countMusicAppleAlbumCandidatesStmt             *sql.Stmt
 	countPlaylistMoviesStmt                        *sql.Stmt
-	countPlaylistTracksStmt                        *sql.Stmt
 	countShowEpisodeRetryStmt                      *sql.Stmt
 	countShowEpisodeTmdbHoldersStmt                *sql.Stmt
 	countShowRetriesStmt                           *sql.Stmt
@@ -4103,6 +4102,7 @@ type Queries struct {
 	getPlaylistCollaboratorsStmt                   *sql.Stmt
 	getPlaylistMoviesPaginatedAscStmt              *sql.Stmt
 	getPlaylistMoviesPaginatedDescStmt             *sql.Stmt
+	getPlaylistRevisionStmt                        *sql.Stmt
 	getPlaylistTrackSummaryStmt                    *sql.Stmt
 	getPlaylistTracksInfiniteStmt                  *sql.Stmt
 	getPlaylistWithAccessStmt                      *sql.Stmt
@@ -4419,7 +4419,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		countMusicAlbumTracksStmt:                      q.countMusicAlbumTracksStmt,
 		countMusicAppleAlbumCandidatesStmt:             q.countMusicAppleAlbumCandidatesStmt,
 		countPlaylistMoviesStmt:                        q.countPlaylistMoviesStmt,
-		countPlaylistTracksStmt:                        q.countPlaylistTracksStmt,
 		countShowEpisodeRetryStmt:                      q.countShowEpisodeRetryStmt,
 		countShowEpisodeTmdbHoldersStmt:                q.countShowEpisodeTmdbHoldersStmt,
 		countShowRetriesStmt:                           q.countShowRetriesStmt,
@@ -4589,6 +4588,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getPlaylistCollaboratorsStmt:                   q.getPlaylistCollaboratorsStmt,
 		getPlaylistMoviesPaginatedAscStmt:              q.getPlaylistMoviesPaginatedAscStmt,
 		getPlaylistMoviesPaginatedDescStmt:             q.getPlaylistMoviesPaginatedDescStmt,
+		getPlaylistRevisionStmt:                        q.getPlaylistRevisionStmt,
 		getPlaylistTrackSummaryStmt:                    q.getPlaylistTrackSummaryStmt,
 		getPlaylistTracksInfiniteStmt:                  q.getPlaylistTracksInfiniteStmt,
 		getPlaylistWithAccessStmt:                      q.getPlaylistWithAccessStmt,
