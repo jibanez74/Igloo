@@ -384,17 +384,22 @@ async function waitForJoin() {
 
 // The room as the messages of a test describe it, for the `changed_at` the server
 // would send: each command changes it, a snapshot shows a change only if its
-// state does not follow from the last one, and a room paused at 0 is one that
-// started over.
-let serverRoom = { paused: true, positionSec: 0, commands: 0 };
+// state does not follow from the last one.
+const newServerRoom = { paused: true, positionSec: 0, changedAt: undefined as string | undefined };
+let serverRoom = newServerRoom;
+let serverCommands = 0;
 
 function changedAt(type: string, paused: boolean, positionSec: number) {
-  const { paused: wasPaused, positionSec: was, commands } = serverRoom;
+  const { paused: wasPaused, positionSec: was } = serverRoom;
   const follows = paused === wasPaused && (paused ? positionSec === was : positionSec >= was);
   const changed = type === "playback_changed" || !follows;
-  serverRoom = { paused, positionSec, commands: changed ? commands + 1 : commands };
-  if (type === "room_snapshot" && paused && positionSec === 0) return undefined;
-  return `2026-04-18T12:00:00.${serverRoom.commands}1Z`;
+  if (changed) serverCommands += 1;
+  serverRoom = {
+    paused,
+    positionSec,
+    changedAt: changed ? `2026-04-18T12:00:00.${serverCommands}1Z` : serverRoom.changedAt,
+  };
+  return serverRoom.changedAt;
 }
 
 function playback(
@@ -415,6 +420,12 @@ function playback(
     },
     ...extra,
   };
+}
+
+/** What a room says after its last viewer's connection closed: it started over. */
+function forgottenRoom(extra: Record<string, unknown> = {}) {
+  serverRoom = newServerRoom;
+  return playback("room_snapshot", true, 0, extra);
 }
 
 function sentCommands(socket: FakeWebSocket) {
@@ -527,7 +538,7 @@ describe("WatchRoomPageContent", () => {
     FakeWebSocket.instances = [];
     FakeWebSocket.autoOpen = true;
     FakeWebSocket.hang = false;
-    serverRoom = { paused: true, positionSec: 0, commands: 0 };
+    serverRoom = newServerRoom;
     mockVideoController.reset();
     lastVideoPlayerProps.current = null;
     navigateMock.mockReset();
@@ -1936,7 +1947,7 @@ describe("WatchRoomPageContent", () => {
     it("puts a forgotten room back playing when it was waiting to play", async () => {
       const socket = await waitAtStreamEnd(false);
 
-      socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] }));
+      socket.emitMessage(forgottenRoom({ connected_user_ids: [2] }));
 
       await waitFor(() => expect(sent(socket)).toHaveLength(1));
       const command = sent(socket)[0];
@@ -1948,7 +1959,7 @@ describe("WatchRoomPageContent", () => {
     it("puts a forgotten room back where it was, not where the stream ends", async () => {
       const socket = await waitAtStreamEnd(true);
 
-      socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] }));
+      socket.emitMessage(forgottenRoom({ connected_user_ids: [2] }));
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "pause", position_sec: 178 }]));
     });
@@ -2906,7 +2917,7 @@ describe("WatchRoomPageContent", () => {
       const socket = await waitForSocket(2);
 
       await act(async () => {
-        socket.emitMessage(playback("room_snapshot", true, 0, extra, "2026-04-14T12:01:00Z"));
+        socket.emitMessage(forgottenRoom(extra));
       });
 
       expect(mockVideoController.currentTime).toBe(time);
@@ -3119,9 +3130,7 @@ describe("WatchRoomPageContent", () => {
       const socket = await openPlayingRoom();
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
-      await act(async () =>
-        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-      );
+      await act(async () => next.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
       expect(sent(next)).toEqual([{ type: "play", position_sec: 50 }]);
 
       await dropAndReconnect(next);
@@ -3168,9 +3177,7 @@ describe("WatchRoomPageContent", () => {
       for (const count of [2, 3]) {
         await dropAndReconnect(socket);
         socket = await waitForSocket(count);
-        await act(async () =>
-          socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-        );
+        await act(async () => socket.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 50 }]);
         vi.setSystemTime(Date.now() + WATCH_ROOM_PRESS_RESEND_MS);
       }
@@ -3250,9 +3257,7 @@ describe("WatchRoomPageContent", () => {
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
       await act(async () => forward().click());
-      await act(async () =>
-        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-      );
+      await act(async () => next.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
       });
@@ -3300,9 +3305,9 @@ describe("WatchRoomPageContent", () => {
       }
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
-      const rewound = playback("room_snapshot", true, 0, { connected_user_ids: [2] });
-      rewound.playback.changed_at = "2026-04-18T12:30:00Z";
-      await act(async () => next.emitMessage(rewound));
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+      );
       loadMedia();
 
       expect(sent(next)).toEqual([]);
@@ -3479,9 +3484,7 @@ describe("WatchRoomPageContent", () => {
 
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
-      await act(async () =>
-        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-      );
+      await act(async () => next.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
 
       expect(sent(next)).toEqual([{ type: "play", position_sec: expect.any(Number) }]);
       const { position_sec: kept } = sent(next)[0];
@@ -3513,9 +3516,7 @@ describe("WatchRoomPageContent", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
       });
-      await act(async () =>
-        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-      );
+      await act(async () => next.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
       expect(sent(next).map(({ type }) => type)).toEqual(commands);
     });
 
@@ -3531,9 +3532,7 @@ describe("WatchRoomPageContent", () => {
 
       await dropAndReconnect(socket);
       const next = await waitForSocket(2);
-      await act(async () =>
-        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
-      );
+      await act(async () => next.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
       expect(sent(next)).toEqual([{ type: "pause", position_sec: 50 }]);
       expect(pause).not.toHaveBeenCalled();
 
