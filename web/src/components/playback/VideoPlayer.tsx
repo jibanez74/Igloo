@@ -33,6 +33,7 @@ import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
 import {
   hlsManifestUrl,
+  hlsStartTimeSec,
   releaseResponseBody,
   shouldRebaseHlsSession,
 } from "@/lib/video-playback";
@@ -55,8 +56,6 @@ export type VideoPlayerHandle = {
   seekTargetSec: () => number | null;
   /** A target from `seek` waits for its window. */
   holdsSeek: () => boolean;
-  /** The playlist is still being written, and what the player has of it ends before `sec`. */
-  pastPublishedEnd: (sec: number) => boolean;
   /**
    * The page answers the seeks so far by opening another window. One made from
    * then on replaces the change.
@@ -360,10 +359,12 @@ export default function VideoPlayer({
   const reportsSeeks = onSeekOutsideSession !== undefined;
 
   // The browser stops a seek at the end of a playlist still being written, and a
-  // new session reaches the place sooner.
+  // new session reaches the place sooner, unless it would open where this one did.
   const pastPublishedEnd = (targetSec: number) => {
     const details = hlsRef.current?.latestLevelDetails;
-    return !!details?.live && targetSec > titleTime(details.edge);
+    const sameStart =
+      hlsStartTimeSec(true, Math.floor(targetSec)) === Math.floor(sessionStartSec);
+    return !!details?.live && !sameStart && targetSec > titleTime(details.edge);
   };
 
   const outsideSession = (targetSec: number, fromSec: number) =>
@@ -492,7 +493,6 @@ export default function VideoPlayer({
     },
     seekTargetSec,
     holdsSeek: () => seekRunRef.current?.held === true,
-    pastPublishedEnd,
     leaveWindow: () => {
       dropSeekRun();
       disownPendingSeek();
@@ -584,10 +584,14 @@ export default function VideoPlayer({
 
   const hlsMovedPlayhead = useEffectEvent(disownPendingSeek);
 
-  // To the start it was given, also when the viewer has sought since.
-  const hlsWentToStart = useEffectEvent(() => {
+  const moveToEarlySeek = useEffectEvent(() => {
     const run = seekRunRef.current;
     if (run && !run.held) moveElement(run.targetSec);
+  });
+
+  // To the start it was given, also when the viewer has sought since.
+  const hlsWentToStart = useEffectEvent(() => {
+    moveToEarlySeek();
     disownPendingSeek();
   });
 
@@ -746,6 +750,8 @@ export default function VideoPlayer({
           levelsParsed = false;
           const loadStart = elementStartSec();
           loadStarted = true;
+          // Written before the manifest named the session's measured start.
+          moveToEarlySeek();
           hls.startLoad(loadStart);
           if (loadStart > 0) handleStartApplied(loadStart);
         };

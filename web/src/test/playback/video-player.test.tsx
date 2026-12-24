@@ -2391,6 +2391,27 @@ describe("VideoPlayer HLS seek reporting", () => {
       expect(onSeekOutsideSession).not.toHaveBeenCalled();
     });
 
+    it("does not hold a seek whose window would open where this one did", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderSessionPlayer({
+        sessionStartSec: 0,
+        startSec: 0,
+      });
+      fakeHlsInstances[0].latestLevelDetails = { live: true, edge: 5 };
+
+      seek(10.9);
+      expect(video.currentTime).toBe(10.9);
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 5 } });
+      });
+      await settleSeeks();
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+
+      seek(11);
+      await settleSeeks();
+      expect(video.currentTime).toBe(10.9);
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(11);
+    });
+
     it.each([
       ["past the end of a growing playlist", { live: true, edge: 15 }, [1010]],
       ["inside a growing playlist", { live: true, edge: 30 }, []],
@@ -2441,6 +2462,17 @@ describe("VideoPlayer seek before the source has opened", () => {
     loadManifest(fakeHlsInstances[0]);
 
     expect(fakeHlsInstances[0].startLoadPositions).toEqual([0]);
+  });
+
+  it("writes the place again once the manifest names the measured start", async () => {
+    const { video, seek } = await renderSessionPlayer();
+
+    seek(1010);
+    expect(video.currentTime).toBe(20);
+    loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Actual-Start": "988" });
+    loadManifest(fakeHlsInstances[0]);
+
+    expect(video.currentTime).toBe(22);
   });
 
   it("goes back there when hls.js had already begun to load its start", async () => {

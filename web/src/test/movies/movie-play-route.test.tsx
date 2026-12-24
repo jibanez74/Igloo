@@ -1129,24 +1129,22 @@ describe("movie play route Try again after a playback failure", () => {
     return { fetchMock, router, video, starts };
   }
 
-  it.each([
-    ["loads the stream again for a skip past what is written of it", 8, ["0", "0"], 0],
-    ["skips inside what is written of the stream", 12, ["0"], 10],
-  ])("%s, in the first seconds of a title", async (_name, edge, windows, playheadSec) => {
-    const { router, video, starts } = await openHlsJsRemux({ startAt: 0 });
-    fakeHls.instances[0].latestLevelDetails = { live: true, edge };
+  it("skips at once in the first seconds of a title, and back, in the same stream", async () => {
+    const { router, video } = await openHlsJsRemux({ startAt: 0 });
+    fakeHls.instances[0].latestLevelDetails = { live: true, edge: 8 };
     stubVideo(video, "readyState", () => HTMLMediaElement.HAVE_ENOUGH_DATA);
+    const manifests = fakeHls.instances.length;
 
+    // The browser stops the element at what is written.
     fireEvent.click(screen.getByRole("button", { name: /forward/i }));
+    expect(video.currentTime).toBe(10);
+    fireEvent.click(screen.getByRole("button", { name: /backward/i }));
+    expect(video.currentTime).toBe(0);
     await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
 
-    await waitFor(() => expect(starts()).toEqual(windows));
-    expect(video.currentTime).toBe(playheadSec);
-    await waitFor(() => expect(router.state.status).toBe("idle"));
-    const playOffset = new URL(fakeHls.instances.at(-1)!.src, "http://igloo.test").searchParams.get(
-      "play_offset",
-    );
-    expect(playOffset).toBe(windows.length > 1 ? "10" : null);
+    expect(video.currentTime).toBe(0);
+    expect(fakeHls.instances).toHaveLength(manifests);
+    expect(searchOf(router).start).toBe(0);
   });
 
   // The URL start is only rewritten by a rebase, so a direct play watched for
