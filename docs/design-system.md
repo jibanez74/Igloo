@@ -1751,7 +1751,9 @@ is unknown or empty.
   TanStack Query holds a request made offline until the browser is back
   online, so a read that would wait with nothing cached throws at once and
   the load error card shows instead (below). A page whose data is cached
-  opens offline as before. An **in-page navigation never waits in the loader**:
+  opens offline as before. A read the loader starts ahead of knowing that
+  the page needs it (a show's season, beside the details that say whether
+  the show has it) goes through `warmStatic`, which never fails the load. An **in-page navigation never waits in the loader**:
   a tab, page, sort, genre, search or season change re-runs the same route's
   loader with `cause: "stay"`. `loadOnEntry` (`src/lib/route-loads.ts`) then
   only starts the queries, so the URL change commits at once and the page's

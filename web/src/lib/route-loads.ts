@@ -1,4 +1,4 @@
-import { noop } from "@tanstack/react-query";
+import { noop, onlineManager } from "@tanstack/react-query";
 import type { QueryClient, QueryExecuteOptions, QueryKey } from "@tanstack/react-query";
 import { NETWORK_ERROR } from "@/lib/api";
 import { markFailedOffline } from "@/lib/failed-offline";
@@ -40,13 +40,28 @@ export function loadStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey ex
   queryClient: QueryClient,
   options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
 ) {
-  const load = queryClient.query({ ...options, staleTime: "static" });
+  const load = warmStatic(queryClient, options);
   const state = queryClient.getQueryState(options.queryKey);
-  if (state?.fetchStatus === "paused" && state.data === undefined) {
-    void load.catch(noop);
+  // Back online a read can still be held, behind what the reader changed
+  // offline: that one is about to go out.
+  if (state?.fetchStatus === "paused" && state.data === undefined && !onlineManager.isOnline()) {
     const failure = new ApiFailureError(NETWORK_ERROR);
     markFailedOffline(failure);
     throw failure;
   }
+  return load;
+}
+
+/**
+ * Starts that read without judging it, for a loader that asks ahead of
+ * knowing whether its page needs the answer. A loader that fails leaves its
+ * other reads behind, so each has a handler for its rejection from the start.
+ */
+export function warmStatic<TQueryFnData, TError, TData, TQueryData, TQueryKey extends QueryKey>(
+  queryClient: QueryClient,
+  options: QueryExecuteOptions<TQueryFnData, TError, TData, TQueryData, TQueryKey>,
+) {
+  const load = queryClient.query({ ...options, staleTime: "static" });
+  void load.catch(noop);
   return load;
 }
