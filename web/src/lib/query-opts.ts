@@ -161,7 +161,7 @@ import {
   STALE_TECH,
   STALE_THEATERS,
 } from "@/lib/query-client";
-import { isSessionEnding, isShellMounted, startOver } from "@/lib/session";
+import { isSessionEnding, startsOverFor } from "@/lib/session";
 
 /** A GET that caches its envelope, fresh for `staleMs` (a failure for 10 s). */
 function apiQuery<T extends Record<string, unknown>>(
@@ -180,22 +180,6 @@ function apiQuery<T extends Record<string, unknown>>(
 
 type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
 
-/** The user the open page belongs to. */
-function knownUser(queryClient: QueryClient) {
-  return authUserFrom(queryClient.getQueryData<AuthUserResponse>([AUTH_USER_KEY]));
-}
-
-/**
- * Another tab can sign in as someone else. The new user is kept out of the
- * cache, where the first user's page would show them, even on its way out.
- */
-function startsOverFor(queryClient: QueryClient, user: AuthUser | null) {
-  const known = knownUser(queryClient);
-  if (!user || !known || user.id === known.id || !isShellMounted()) return false;
-  startOver();
-  return true;
-}
-
 /**
  * Only a 401 says nobody is signed in. Any other failure is thrown once a user
  * is known, which keeps that user in the cache, unless the session is on its
@@ -205,12 +189,14 @@ function startsOverFor(queryClient: QueryClient, user: AuthUser | null) {
 export function authUserQueryOpts() {
   return queryOptions({
     queryKey: [AUTH_USER_KEY],
-    queryFn: async ({ client, signal }): Promise<AuthUserResponse> => {
+    queryFn: async ({ client, queryKey, signal }): Promise<AuthUserResponse> => {
       const res = await apiRequest<{ user: AuthUser }>("/api/auth/user", { signal });
-      const keepsUser = !isSessionEnding() && knownUser(client);
-      if (res.error && res.status !== 401 && keepsUser) throw new ApiFailureError(res);
-      // No answer for whoever waits: it all belongs to the first user.
-      if (startsOverFor(client, authUserFrom(res))) return new Promise(() => {});
+      const known =
+        !isSessionEnding() && authUserFrom(client.getQueryData<AuthUserResponse>(queryKey));
+      if (res.error && res.status !== 401 && known) throw new ApiFailureError(res);
+      // Kept out of the cache, where the first user's page would show the new
+      // one. No answer for whoever waits: it all belongs to the first user.
+      if (startsOverFor(authUserFrom(res)?.id)) return new Promise(() => {});
       return res;
     },
     staleTime: freshFor(STALE_1M),
@@ -255,7 +241,7 @@ export function authUserFrom(res: AuthUserResponse | undefined): AuthUser | null
 
 /** The admin user list shows the same row, so it goes stale too. */
 export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
-  if (startsOverFor(queryClient, user)) return;
+  if (startsOverFor(user.id)) return;
   queryClient.setQueryData(authUserQueryOpts().queryKey, { error: false, data: { user } });
   void queryClient.invalidateQueries({ queryKey: adminUsersQueryOpts().queryKey });
 }

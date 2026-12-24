@@ -18,6 +18,7 @@ import {
   streamModeLabel,
 } from "@/lib/playback";
 import { unwrapStringOrUndefined } from "@/lib/nullable";
+import { isStartingOver } from "@/lib/session";
 import type {
   PlaybackMediaRef,
   PlaybackStatus,
@@ -317,6 +318,8 @@ export async function persistWatchProgress(
   if (!shouldPersistWatchProgress(clampedProgress, durationSec)) return true;
 
   if (options?.keepalive) {
+    // As in apiRequest, which this does not use.
+    if (isStartingOver()) return true;
     try {
       const response = await fetch(`${mediaApiBasePath(media)}/watch-progress`, {
         method: "PUT",

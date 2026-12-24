@@ -1,4 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { apiRequest } from "@/lib/api";
 import { askSession, authUserFrom, authUserQueryOpts, setSignedInUser } from "@/lib/query-opts";
@@ -7,8 +8,11 @@ import {
   beginEndingSession,
   forgetEndedSession,
   isSessionEnding,
+  isStartingOver,
 } from "@/lib/session";
-import { deferredResponse, jsonResponse, requestURL } from "../helpers/api";
+import { movieMediaRef } from "@/lib/media-ref";
+import { persistWatchProgress } from "@/lib/video-playback";
+import { apiFailure, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { homeShellResponse } from "../helpers/home";
 import { renderRoute } from "../helpers/render-route";
@@ -22,6 +26,7 @@ async function openHome() {
   const server = {
     user: ADA,
     held: undefined as Promise<Response> | undefined,
+    logout: deferredResponse(),
     requests: [] as string[],
   };
   vi.stubGlobal(
@@ -29,6 +34,7 @@ async function openHome() {
     vi.fn((input: RequestInfo | URL) => {
       const url = requestURL(input);
       server.requests.push(url);
+      if (url === "/api/auth/logout") return server.logout.promise;
       if (url !== "/api/auth/user") return homeShellResponse(input);
       const { held } = server;
       server.held = undefined;
@@ -55,7 +61,17 @@ async function expectStartedOver() {
   await waitFor(() => expect(location.replace).toHaveBeenCalledExactlyOnceWith("/"));
   expect(await screen.findByText("Starting Igloo...")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Account/ })).toBeNull();
-  expect(isSessionEnding()).toBe(true);
+  expect(isStartingOver()).toBe(true);
+}
+
+/** Nothing of the first user's goes out any more: a save that waited its turn. */
+async function expectNothingSent(server: { requests: string[] }) {
+  server.requests.length = 0;
+  const late = await apiRequest("/api/music/playlists/1/tracks/reorder", { method: "PUT" });
+  expect(late.error).toBe(true);
+  const session = crypto.randomUUID();
+  await persistWatchProgress(movieMediaRef(7), 600, 1000, session, 1, { keepalive: true });
+  expect(server.requests).toEqual([]);
 }
 
 describe("another tab signs in", () => {
@@ -67,24 +83,46 @@ describe("another tab signs in", () => {
 
     await expectStartedOver();
     expect(cachedUser()).toMatchObject({ name: "Ada" });
-
-    // A save of the first user's that was waiting for its turn.
-    server.requests.length = 0;
-    const late = await apiRequest("/api/music/playlists/1/tracks/reorder", { method: "PUT" });
-    expect(late.error).toBe(true);
-    expect(server.requests).toEqual([]);
+    await expectNothingSent(server);
   });
 
-  // The login page's script can take a moment, and the shell stays until then.
+  // A 401 began the sign-out and took the user out of the cache. The shell
+  // stays until the login page's script is there.
   it("as someone else while this one is signing out", async () => {
-    const { server, cachedUser } = await openHome();
+    const { router, server, queryClient, cachedUser } = await openHome();
     beginEndingSession();
+    queryClient.setQueryData(authUserQueryOpts().queryKey, apiFailure("not authorized"));
     server.user = GRACE;
 
     announceSignIn();
 
     await expectStartedOver();
-    expect(cachedUser()).toMatchObject({ name: "Ada" });
+    expect(cachedUser()).toBeNull();
+
+    // The way to the login page ends after all.
+    await act(() =>
+      router.navigate({ to: "/login", state: previous => ({ ...previous, loggedOut: true }) }),
+    );
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(isStartingOver()).toBe(true);
+    await expectNothingSent(server);
+  });
+
+  it("as someone else before the answer to this one's logout", async () => {
+    const user = userEvent.setup();
+    const { router, server } = await openHome();
+    await user.click(screen.getByRole("button", { name: "Account: Ada" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Logout" }));
+    server.user = GRACE;
+    announceSignIn();
+    await expectStartedOver();
+
+    server.logout.resolve(jsonResponse({ error: false, message: "Logged out" }));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+    expect(router.state.location.pathname).toBe("/");
+    expect(isStartingOver()).toBe(true);
+    await expectNothingSent(server);
   });
 
   it("twice: starts over once", async () => {

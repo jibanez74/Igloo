@@ -38,32 +38,41 @@ export function forgetEndedSession() {
   endingSession = null;
 }
 
-let dropShell: (() => void) | null = null;
+type Shell = { userId: number | undefined; drop: () => void };
 
-/** An effect of the shell, which holds the music player; `drop` unmounts it. */
-export function trackShellMounted(drop: () => void) {
-  dropShell = drop;
+let shell: Shell | null = null;
+
+/**
+ * An effect of the shell, which holds the music player: whose it is, and how
+ * to unmount it.
+ */
+export function trackShellMounted(mounted: Shell) {
+  shell = mounted;
   return () => {
-    dropShell = null;
+    shell = null;
   };
 }
 
 export function isShellMounted() {
-  return dropShell !== null;
+  return shell !== null;
 }
 
 /**
- * The browser now belongs to another user. The cache, the player and its
- * queue, and the address with its position are the first user's, so all of it
- * goes with the document, and the shell without waiting for that.
+ * True when the browser now belongs to another user than the shell does:
+ * another tab signed in. The cache, the player and its queue, and the address
+ * with its position are the first user's, so all of it goes with the document,
+ * and the shell without waiting for that.
  */
-export function startOver() {
-  if (isStartingOver()) return;
+export function startsOverFor(userId: number | undefined) {
+  if (userId === undefined || shell?.userId === undefined || shell.userId === userId) return false;
+  if (isStartingOver()) return true;
+
   endingSession = "start-over";
-  dropShell?.();
+  shell.drop();
   // Back can bring this document out of the browser's page cache.
   window.addEventListener("pageshow", () => window.location.reload());
   window.location.replace("/");
+  return true;
 }
 
 const SIGN_IN_CHANNEL = "igloo-sign-in";

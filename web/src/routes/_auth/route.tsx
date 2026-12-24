@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { requireSession } from "@/lib/require-session";
 import { isShellMounted, onSignInElsewhere, trackShellMounted } from "@/lib/session";
@@ -29,8 +29,12 @@ export const Route = createFileRoute("/_auth")({
 // Under the shell: login never loads the player, and ending a session from
 // the shell can stop it first.
 function AuthLayout() {
+  const queryClient = useQueryClient();
   const [dropped, setDropped] = useState(false);
-  useEffect(() => trackShellMounted(() => setDropped(true)), []);
+  useEffect(() => {
+    const user = authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey));
+    return trackShellMounted({ userId: user?.id, drop: () => setDropped(true) });
+  }, [queryClient]);
 
   if (dropped) return <AppLoadingScreen />;
   return <AudioPlayerProvider><AuthShell /></AudioPlayerProvider>;
