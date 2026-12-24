@@ -4,7 +4,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { authUserQueryOpts } from "@/lib/query-opts";
+import { Route as MoviePlayRoute } from "@/routes/_auth/_session/movies/$id/play";
+import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
+import { Route as EpisodePlayRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
+import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import { apiFailure, jsonResponse, requestURL, stubApi, type StubApiRequest } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
@@ -384,11 +388,13 @@ describe("music while a page's script is missing", () => {
     sessionStorage.clear();
   });
 
-  /** The TV shows page with a script the server no longer has. */
-  function loseTvShowsScript() {
-    const { component } = TvShowsRoute.options;
-    onTestFinished(() => void TvShowsRoute.update({ component }));
-    TvShowsRoute.update({
+  type PageRoute = { options: { component?: unknown }; update: (options: never) => unknown };
+
+  /** A page with a script the server no longer has. */
+  function loseScript(route: PageRoute) {
+    const { component } = route.options;
+    onTestFinished(() => void route.update({ component } as never));
+    route.update({
       component: lazyRouteComponent(() => {
         const error = new TypeError(MISSING);
         // What the build's import helper does with a failed `import()`.
@@ -397,8 +403,10 @@ describe("music while a page's script is missing", () => {
         window.dispatchEvent(event);
         return Promise.reject(error);
       }),
-    });
+    } as never);
   }
+
+  const loseTvShowsScript = () => loseScript(TvShowsRoute);
 
   // The router's own answer is to reload the document.
   it("keeps the player and offers to reload Igloo", async () => {
@@ -415,6 +423,25 @@ describe("music while a page's script is missing", () => {
     expect(document.querySelector("audio")).toBe(audio);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
+  // An immersive page has no sidebar or header, and neither has its card:
+  // the mini player under it is the way to the music.
+  it.each([
+    ["a movie's player", MoviePlayRoute, "/movies/5/play?mode=direct"],
+    ["an episode's player", EpisodePlayRoute, "/tv-shows/3/episodes/9/play?mode=direct"],
+    ["a watch room", WatchRoomRoute, "/watch-rooms/7"],
+    ["a trailer", TrailerRoute, "/trailer?videoKey=abc"],
+  ])("keeps the mini player in reach under the card of %s", async (_name, route, href) => {
+    const { router, audio } = await playMusic();
+    loseScript(route);
+
+    act(() => router.history.push(href));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    expect(screen.getByRole("button", { name: "Reload Igloo" })).toBeInTheDocument();
+    expect(document.querySelector("audio")).toBe(audio);
+    expect(screen.getByRole("button", { name: /^Expand player/ })).toBeInTheDocument();
   });
 
   // A server update: no answer while it restarts, and another build after.

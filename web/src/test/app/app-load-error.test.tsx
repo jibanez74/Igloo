@@ -22,8 +22,9 @@ function renderError(error: Error) {
 afterEach(() => {
   router.invalidate.mockClear();
   onlineManager.setOnline(true);
-  // What the reader's next press does: a hold on the button's focus outlives a test.
+  // A hold on the button's focus outlives a test, and so do its listeners.
   fireEvent.keyDown(document.body);
+  fireEvent.popState(window);
 });
 
 describe("AppLoadError", () => {
@@ -92,7 +93,9 @@ describe("AppLoadError", () => {
     await user.keyboard("{Enter}");
     unmount();
 
-    fireEvent.popState(window);
+    // Not through fireEvent: inside its act, the page's card would mount
+    // only after every listener has run.
+    window.dispatchEvent(new PopStateEvent("popstate"));
 
     expect(screen.getByRole("button", { name: "Try again" })).not.toHaveFocus();
   });

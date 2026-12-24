@@ -1,21 +1,31 @@
 import { expect, test } from "./e2e-test";
 import type { Page, Route } from "@playwright/test";
 import type { TrackBrowserIssuesOptions } from "./e2e-browser-issues";
-import { gateRoute, pagedList } from "./e2e-api";
+import {
+  apiResponse,
+  fulfillJSON,
+  gateRoute,
+  nullableInt64,
+  nullableString,
+  pagedList,
+} from "./e2e-api";
 import { VIEWPORTS } from "./e2e-layout";
 import { mockApi, silentWav } from "./e2e-mock-api";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
 import { GLACIER_SESSIONS_ID, glacierSessions } from "./fixtures/music";
+
+type MockRoutes = NonNullable<Parameters<typeof mockApi>[1]>["routes"];
 
 // The load error card (`AppLoadError` at start, `ShellLoadError` once the
 // shell is up) and what leads to it: a session check without an answer and a
 // page script that does not load.
 
 /** An admin's album page, with an empty TV Shows page to go to. */
-async function openAlbum(page: Page) {
+async function openAlbum(page: Page, routes: MockRoutes = {}) {
   await mockApi(page, {
     user: { is_admin: true },
     routes: {
+      ...routes,
       [`/api/music/albums/details/${GLACIER_SESSIONS_ID}`]: glacierSessions,
       "/api/music/tracks/liked-ids": { liked_track_ids: [] },
       "/api/shows/stats": { total_shows: 0, total_seasons: 0, total_episodes: 0 },
@@ -275,5 +285,87 @@ test.describe("a page script the server no longer has", () => {
     await page.getByRole("button", { name: "Reload Igloo" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "TV Show Library" })).toBeVisible();
     expect(documentLoads).toBe(1);
+  });
+
+  // A video page pauses the music as soon as its loading view shows, and
+  // leaves it paused. Its card comes without sidebar and header, so the mini
+  // player under it is the way back to the music.
+  test("leaves the paused music in reach under a video page's card", async ({
+    page,
+    browserIssues,
+  }) => {
+    let scriptMissing = false;
+    browserIssues.ignore({
+      ignoreConsole: (_type, text) =>
+        scriptMissing &&
+        (text === "Failed to load resource: the server responded with a status of 404 (Not Found)" ||
+          text.includes("Missing script: ")),
+    });
+    await openAlbum(page, {
+      "/api/watch-rooms": { rooms: [] },
+      "/api/continue-watching": {
+        items: [
+          {
+            kind: "movie",
+            id: 104,
+            title: "Ember Line",
+            poster_path: nullableString("/ember-line.jpg"),
+            backdrop_path: nullableString("/ember-line-backdrop.jpg"),
+            overview: nullableString("A signal crew races a wildfire."),
+            year: nullableInt64(2026),
+            progress_sec: 1830,
+            duration_sec: 5400,
+          },
+        ],
+      },
+      "/api/movies/latest": { movies: [] },
+      "/api/shows/latest": { shows: [] },
+      "/api/music/albums/latest": { albums: [] },
+      "/api/tmdb/movies/in-theaters": { movies: [] },
+      // Enough for the play page's loader to finish without a movie.
+      "/api/movies/details/104": { movie: null },
+      "/api/movies/104/technical-details": null,
+      "/api/settings/playback": null,
+    });
+    await page.getByRole("button", { name: "Play Northern Drift" }).click();
+    const audio = page.locator("audio");
+    const playhead = () => audio.evaluate((element: HTMLAudioElement) => element.currentTime);
+    const paused = () => audio.evaluate((element: HTMLAudioElement) => element.paused);
+    await expect.poll(playhead).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Minimize player (Escape)" }).click();
+    await page.getByRole("link", { name: "Home" }).first().click();
+    const watching = page.getByRole("region", { name: "Continue Watching" });
+    await expect(watching).toBeVisible();
+
+    // The loading view's own script is still there: only the player changed.
+    scriptMissing = true;
+    await page.route(/\/assets\/VideoPlaybackPage-[^/]+\.js$/, route =>
+      route.fulfill({ status: 404, contentType: "text/plain", body: "404 page not found" }),
+    );
+    const settings = await gateRoute(page, "**/api/settings/playback", route =>
+      fulfillJSON(route, apiResponse(null)),
+    );
+    // From the keyboard: the pointer over the card would warm its details page.
+    await watching.getByRole("link", { name: "Resume Ember Line 2026" }).focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(settings.requested).toBe(true);
+    await page.clock.runFor(2_000);
+    await expect(page.getByText("Loading...")).toBeVisible();
+    await expect.poll(paused).toBe(true);
+    settings.release();
+
+    await expect(page.getByRole("alert")).toHaveText("Couldn’t load this page.");
+    await expect(page.getByRole("button", { name: "Reload Igloo" })).toBeVisible();
+    const player = page.getByRole("region", { name: "Audio player" });
+    await expect(player).toBeVisible();
+    const position = await playhead();
+    expect(position).toBeGreaterThan(0);
+    await player.getByRole("button", { name: /^Play/ }).click();
+    await expect.poll(paused).toBe(false);
+    await expect.poll(playhead).toBeGreaterThan(position);
+
+    // The loading view took the music's keys while it showed.
+    await page.keyboard.press("k");
+    await expect.poll(paused).toBe(true);
   });
 });

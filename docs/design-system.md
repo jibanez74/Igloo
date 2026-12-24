@@ -630,8 +630,8 @@ of its own, as tall as its text: the size for the two link variants).
     the loading view takes the card's place while the retry runs. When the
     retry fails, the card that comes back gives its button focus again, if
     the button held it at the press and focus is still on the body. The
-    reader's next key or pointer press, or step through the browser's
-    history, ends that.
+    reader's next key or pointer press, click, or step through the browser's
+    history ends that.
   - A control that saves on every change stays focusable while its save is
     in flight: `aria-disabled`, and a change is ignored until the save is
     back (`SwitchField busy`, the trailer selects, the avatar file input
@@ -1844,9 +1844,13 @@ is unknown or empty.
     sidebar and the admin controls stay (a session on its way out is not
     kept). The check runs without a connection
     too (it would otherwise wait for one with no word), and the card tries
-    again by itself when the browser comes back online. No page has a
+    again by itself when the browser comes back online, also when it was
+    back before the card showed. No page has a
     boundary of its own, so that card also catches one that fails to render
-    ("Couldn’t load this page.").
+    ("Couldn’t load this page."). An immersive page that fails to render
+    keeps its layout: the card shows without sidebar and header, and the
+    mini player stays under it for the music, which a video page's loading
+    view pauses.
   - A page's script or stylesheet does not load while the shell is up (a new
     server version no longer has the file, or there is no connection) → the
     same card, "Couldn’t load this page.", with the shared `RetryButton`
