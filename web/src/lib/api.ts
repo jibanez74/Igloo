@@ -1,6 +1,6 @@
 import { mediaApiBasePath, movieMediaRef } from "@/lib/media-ref";
 import { sessionEndedSince, sessionStamp, type SessionStamp } from "@/lib/session";
-import { API_REQUEST_TIMEOUT_MS, AVATAR_UPLOAD_TIMEOUT_MS } from "@/lib/constants";
+import { API_REQUEST_TIMEOUT_MS, AVATAR_UPLOAD_TIMEOUT_MS, WEB_CLIENT_HEADERS } from "@/lib/constants";
 import type {
   AddMoviesToPlaylistRequest,
   CreateMoviePlaylistRequest,
@@ -190,7 +190,10 @@ export async function apiRequest<T extends Record<string, unknown>>(
       res = await fetch(endpoint, {
         method,
         credentials: "include",
-        headers: body && !formData ? { "Content-Type": "application/json" } : undefined,
+        headers: {
+          ...WEB_CLIENT_HEADERS,
+          ...(body && !formData ? { "Content-Type": "application/json" } : {}),
+        },
         body: formData ? body : body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });

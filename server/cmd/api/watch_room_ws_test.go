@@ -29,6 +29,7 @@ type watchRoomWSTestEvent struct {
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`
+	CommandID        *int64                  `json:"command_id"`
 }
 
 type countingSessionStore struct {
@@ -367,11 +368,20 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			want:          false,
 		},
 		{
-			name:       "allows local dev origin without vite env",
+			name:       "rejects the local dev origin without vite env",
 			requestURL: "http://localhost:8080/api/watch-rooms/2/ws",
 			host:       "localhost:8080",
 			origin:     "http://localhost:3000",
-			want:       true,
+			want:       false,
+		},
+		{
+			// Vite's proxy sends Host 127.0.0.1 for a page opened there.
+			name:          "allows the local dev origin on another name than the vite env's",
+			requestURL:    "http://127.0.0.1:8080/api/watch-rooms/2/ws",
+			host:          "127.0.0.1:8080",
+			origin:        "http://127.0.0.1:3000",
+			viteDevServer: "http://localhost:3000",
+			want:          true,
 		},
 		{
 			name:       "allows same origin https request",
@@ -483,32 +493,36 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			want:          true,
 		},
 		{
-			name:       "allows an IPv6 local dev origin when the server is on port 80",
-			requestURL: "http://[::1]/api/watch-rooms/2/ws",
-			host:       "[::1]",
-			origin:     "http://[::1]:3000",
-			want:       true,
+			name:          "allows an IPv6 local dev origin when the server is on port 80",
+			requestURL:    "http://[::1]/api/watch-rooms/2/ws",
+			host:          "[::1]",
+			origin:        "http://[::1]:3000",
+			viteDevServer: "http://dev.test:3000",
+			want:          true,
 		},
 		{
-			name:       "allows an IPv6 local dev origin when the host has a port",
-			requestURL: "http://[::1]:8080/api/watch-rooms/2/ws",
-			host:       "[::1]:8080",
-			origin:     "http://[::1]:3000",
-			want:       true,
+			name:          "allows an IPv6 local dev origin when the host has a port",
+			requestURL:    "http://[::1]:8080/api/watch-rooms/2/ws",
+			host:          "[::1]:8080",
+			origin:        "http://[::1]:3000",
+			viteDevServer: "http://dev.test:3000",
+			want:          true,
 		},
 		{
-			name:       "rejects another local name as the local dev origin",
-			requestURL: "http://[::1]/api/watch-rooms/2/ws",
-			host:       "[::1]",
-			origin:     "http://localhost:3000",
-			want:       false,
+			name:          "rejects another local name as the local dev origin",
+			requestURL:    "http://[::1]/api/watch-rooms/2/ws",
+			host:          "[::1]",
+			origin:        "http://localhost:3000",
+			viteDevServer: "http://dev.test:3000",
+			want:          false,
 		},
 		{
-			name:       "rejects port 3000 of an IPv6 host that is not local",
-			requestURL: "http://[2001:db8::1]/api/watch-rooms/2/ws",
-			host:       "[2001:db8::1]",
-			origin:     "http://[2001:db8::1]:3000",
-			want:       false,
+			name:          "rejects port 3000 of an IPv6 host that is not local",
+			requestURL:    "http://[2001:db8::1]/api/watch-rooms/2/ws",
+			host:          "[2001:db8::1]",
+			origin:        "http://[2001:db8::1]:3000",
+			viteDevServer: "http://dev.test:3000",
+			want:          false,
 		},
 	}
 
@@ -1193,6 +1207,98 @@ func TestWatchRoomClientEventsConformToOpenAPI(t *testing.T) {
 	}
 }
 
+func TestWatchRoomWebSocket_AnswersOnlyTheSenderWithItsCommandID(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	// The dial returns before the hub has the socket.
+	readUntilEventType(t, guestConn, "room_snapshot")
+
+	// IglooTV sends no id and gets none.
+	for _, body := range []string{
+		`{"type":"seek","position_sec":12,"command_id":7}`,
+		`{"type":"seek","position_sec":13}`,
+	} {
+		err := ownerConn.WriteMessage(websocket.TextMessage, []byte(body))
+		must.NoErr(t, err)
+	}
+
+	answers := []*int64{
+		readUntilEventType(t, ownerConn, "playback_changed").CommandID,
+		readUntilEventType(t, ownerConn, "playback_changed").CommandID,
+	}
+	if answers[0] == nil || *answers[0] != 7 {
+		t.Fatalf("answer's command_id = %v, want 7", answers[0])
+	}
+	if answers[1] != nil {
+		t.Fatalf("answer to a command without an id has command_id %d", *answers[1])
+	}
+	for range answers {
+		event := readUntilEventType(t, guestConn, "playback_changed")
+		if event.CommandID != nil {
+			t.Fatalf("another member got command_id %d", *event.CommandID)
+		}
+	}
+}
+
+func TestWatchRoomWebSocket_SaysWhenTheRoomLastChanged(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	changedAt := readUntilEventType(t, ownerConn, "room_snapshot").Playback.ChangedAt
+	if changedAt != nil {
+		t.Fatalf("a new room says it changed at %v", changedAt)
+	}
+
+	for _, command := range []string{"play", "seek", "pause"} {
+		err := ownerConn.WriteJSON(watchRoomClientEvent{Type: command})
+		must.NoErr(t, err)
+		next := readUntilEventType(t, ownerConn, "playback_changed").Playback.ChangedAt
+		if next == nil {
+			t.Fatalf("no changed_at after %s", command)
+		}
+		if changedAt != nil && !next.After(*changedAt) {
+			t.Fatalf("changed_at after %s = %v, want later than %v", command, next, changedAt)
+		}
+		changedAt = next
+	}
+
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	snapshot := readUntilEventType(t, guestConn, "room_snapshot").Playback
+	if snapshot.ChangedAt == nil || !snapshot.ChangedAt.Equal(*changedAt) {
+		t.Fatalf("changed_at in a later snapshot = %v, want %v", snapshot.ChangedAt, changedAt)
+	}
+	if !snapshot.UpdatedAt.After(*changedAt) {
+		t.Fatalf("updated_at = %v, want the snapshot's own time", snapshot.UpdatedAt)
+	}
+
+	_ = ownerConn.Close()
+	_ = guestConn.Close()
+	// Each socket is counted there until it has left the hub.
+	app.Wait.Wait()
+	againConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer againConn.Close()
+	changedAt = readUntilEventType(t, againConn, "room_snapshot").Playback.ChangedAt
+	if changedAt != nil {
+		t.Fatalf("a room that was empty says it changed at %v", changedAt)
+	}
+}
+
 func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 	now := time.Now().UTC()
 
@@ -1282,7 +1388,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("play sets position and unpauses", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		event, ok := hub.applyPlaybackEvent(client, "play", 30, 0)
+		event, ok := hub.applyPlaybackEvent(client, "play", 30, 0, nil)
 		if !ok || event == nil || event.Playback == nil {
 			t.Fatalf("applyPlaybackEvent(play) = %+v, %v", event, ok)
 		}
@@ -1293,8 +1399,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("pause keeps position and pauses", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 30, 0)
-		event, ok := hub.applyPlaybackEvent(client, "pause", 31, 0)
+		_, _ = hub.applyPlaybackEvent(client, "play", 30, 0, nil)
+		event, ok := hub.applyPlaybackEvent(client, "pause", 31, 0, nil)
 		if !ok || event == nil || !event.Playback.Paused || event.Playback.PositionSec != 31 {
 			t.Fatalf("unexpected pause event: %+v ok=%v", event, ok)
 		}
@@ -1302,8 +1408,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("seek repositions without changing paused state", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 5, 0)
-		event, ok := hub.applyPlaybackEvent(client, "seek", 90, 0)
+		_, _ = hub.applyPlaybackEvent(client, "play", 5, 0, nil)
+		event, ok := hub.applyPlaybackEvent(client, "seek", 90, 0, nil)
 		if !ok || event == nil || event.Playback.Paused {
 			t.Fatalf("seek while playing should stay unpaused: %+v ok=%v", event, ok)
 		}
@@ -1311,8 +1417,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 			t.Fatalf("seek position = %.3f, want ~90", event.Playback.PositionSec)
 		}
 
-		_, _ = hub.applyPlaybackEvent(client, "pause", 90, 0)
-		event, ok = hub.applyPlaybackEvent(client, "seek", 10, 0)
+		_, _ = hub.applyPlaybackEvent(client, "pause", 90, 0, nil)
+		event, ok = hub.applyPlaybackEvent(client, "seek", 10, 0, nil)
 		if !ok || event == nil || !event.Playback.Paused || event.Playback.PositionSec != 10 {
 			t.Fatalf("seek while paused should stay paused: %+v ok=%v", event, ok)
 		}
@@ -1320,9 +1426,9 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("missing position falls back to extrapolated current position", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 20, 0)
+		_, _ = hub.applyPlaybackEvent(client, "play", 20, 0, nil)
 		time.Sleep(50 * time.Millisecond)
-		event, ok := hub.applyPlaybackEvent(client, "pause", -1, 0)
+		event, ok := hub.applyPlaybackEvent(client, "pause", -1, 0, nil)
 		if !ok || event == nil || !event.Playback.Paused {
 			t.Fatalf("unexpected fallback pause event: %+v ok=%v", event, ok)
 		}
@@ -1333,7 +1439,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("unknown event type is rejected", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		event, ok := hub.applyPlaybackEvent(client, "warp", 10, 0)
+		event, ok := hub.applyPlaybackEvent(client, "warp", 10, 0, nil)
 		if ok || event != nil {
 			t.Fatalf("expected unknown event to be rejected, got %+v ok=%v", event, ok)
 		}
@@ -1342,7 +1448,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 	t.Run("unknown room is rejected", func(t *testing.T) {
 		hub := NewWatchRoomHub()
 		stranger := newWatchRoomClient(nil, 404, userSummary{ID: 1})
-		event, ok := hub.applyPlaybackEvent(stranger, "play", 10, 0)
+		event, ok := hub.applyPlaybackEvent(stranger, "play", 10, 0, nil)
 		if ok || event != nil {
 			t.Fatalf("expected unknown room to be rejected, got %+v ok=%v", event, ok)
 		}
@@ -1353,13 +1459,13 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 	t.Run("a closed or unregistered sender changes nothing", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
 		other := newWatchRoomClient(nil, 1, userSummary{ID: 2})
-		event, ok := hub.applyPlaybackEvent(other, "play", 10, 0)
+		event, ok := hub.applyPlaybackEvent(other, "play", 10, 0, nil)
 		if ok || event != nil {
 			t.Fatalf("an unregistered sender changed playback: %+v ok=%v", event, ok)
 		}
 
 		hub.revokeMembers(1, []int64{1})
-		event, ok = hub.applyPlaybackEvent(client, "play", 10, 0)
+		event, ok = hub.applyPlaybackEvent(client, "play", 10, 0, nil)
 		if ok || event != nil {
 			t.Fatalf("a revoked sender changed playback: %+v ok=%v", event, ok)
 		}

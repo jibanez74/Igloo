@@ -30,8 +30,9 @@ type playbackSettingsResponse struct {
 	// refused it (with its reason). MaxTranscodeHeight is the tallest profile
 	// it may serve; the CPU is capped because it cannot sustain 2160p.
 	EffectiveHardwareAccelerationDevice string `json:"effective_hardware_acceleration_device"`
-	HardwareFallbackReason              string `json:"hardware_fallback_reason"`
-	MaxTranscodeHeight                  int    `json:"max_transcode_height"`
+	// Holds FFmpeg's own error for an administrator only.
+	HardwareFallbackReason string `json:"hardware_fallback_reason"`
+	MaxTranscodeHeight     int    `json:"max_transcode_height"`
 }
 
 func hardwareAccelerationDeviceOrDefault(settings database.Setting) string {
@@ -78,21 +79,32 @@ func playbackProfileCatalog() []playbackProfileResponse {
 	return out
 }
 
-func (app *Application) mapPlaybackSettingsResponse(settings database.Setting) playbackSettingsResponse {
+func (app *Application) mapPlaybackSettingsResponse(settings database.Setting, isAdmin bool) playbackSettingsResponse {
 	device := ffmpeg.ResolveHLSDevice(settings.HardwareAccelerationDevice.String, app.FFmpeg.Capabilities())
+	fallbackReason := device.PublicReason
+	if isAdmin {
+		fallbackReason = device.Reason
+	}
 	return playbackSettingsResponse{
 		Profiles:                            playbackProfileCatalog(),
 		ServerUploadMbps:                    helpers.Float64PtrFromNull(settings.ServerUploadMbps),
 		HardwareAccelerationDevice:          device.Configured,
 		EffectiveHardwareAccelerationDevice: device.Effective,
-		HardwareFallbackReason:              device.Reason,
+		HardwareFallbackReason:              fallbackReason,
 		MaxTranscodeHeight:                  helpers.HLSMaxTranscodeHeight(device.Effective),
 	}
 }
 
 func (app *Application) GetPlaybackSettings(w http.ResponseWriter, r *http.Request) {
+	userID := app.userIDFromRequest(r)
+	isAdmin, err := app.Queries.GetUserIsAdmin(r.Context(), userID)
+	if err != nil {
+		app.userLookupFailed(w, err, "failed to check admin status", userID)
+		return
+	}
+
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{"settings": app.mapPlaybackSettingsResponse(*app.CurrentSettings())},
+		Data: map[string]any{"settings": app.mapPlaybackSettingsResponse(*app.CurrentSettings(), isAdmin)},
 	})
 }
 
@@ -173,6 +185,6 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
 		Message: "Playback settings updated",
-		Data:    map[string]any{"settings": app.mapPlaybackSettingsResponse(updated)},
+		Data:    map[string]any{"settings": app.mapPlaybackSettingsResponse(updated, true)},
 	})
 }

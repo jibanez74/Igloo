@@ -9,6 +9,7 @@ import {
   WATCH_PROGRESS_COMPLETION_THRESHOLD,
   WATCH_PROGRESS_MIN_SECONDS,
   WATCH_PROGRESS_SAVE_TIMEOUT_MS,
+  WEB_CLIENT_HEADERS,
 } from "@/lib/constants";
 import { mediaApiBasePath } from "@/lib/media-ref";
 import {
@@ -86,7 +87,12 @@ export async function stopHlsPlaybackSession(
   try {
     await fetch(
       `${mediaApiBasePath(media)}/hls/session/stop?${params.toString()}`,
-      { method: "POST", credentials: "include", keepalive: options?.keepalive === true },
+      {
+        method: "POST",
+        credentials: "include",
+        keepalive: options?.keepalive === true,
+        headers: WEB_CLIENT_HEADERS,
+      },
     );
   } catch {
     // Best-effort HLS cleanup; server TTL remains the fallback.
@@ -175,6 +181,18 @@ export function buildStreamUrl(
     params.set("reload", String(reloadKey));
   }
   return `${base}/hls/${mode}/playlist.m3u8?${params}`;
+}
+
+/**
+ * Every start within the rewind buffer opens the same window at 0, and a
+ * recovery relies on their sharing one stream URL. So that window's play offset
+ * is no part of the URL, but joins its manifest request.
+ */
+export function hlsManifestUrl(streamUrl: string, sessionStartSec: number, startSec: number) {
+  const opensAtZero = Math.floor(sessionStartSec) === 0;
+  return opensAtZero && startSec > 0
+    ? `${streamUrl}&play_offset=${Math.ceil(startSec)}`
+    : streamUrl;
 }
 
 export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
@@ -310,7 +328,7 @@ export async function persistWatchProgress(
         method: "PUT",
         credentials: "include",
         keepalive: true,
-        headers: { "Content-Type": "application/json" },
+        headers: { ...WEB_CLIENT_HEADERS, "Content-Type": "application/json" },
         body: JSON.stringify({
           progress_sec: clampedProgress,
           duration_sec: durationSec,

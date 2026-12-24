@@ -136,7 +136,11 @@ function keepaliveOf(
 
 const keepaliveRequest = (path = "/api/movies/7/watch-progress") => [
   path,
-  expect.objectContaining({ method: "PUT", keepalive: true }),
+  expect.objectContaining({
+    method: "PUT",
+    keepalive: true,
+    headers: { "X-Igloo-Web-Client": "1", "Content-Type": "application/json" },
+  }),
 ];
 
 describe("watch progress saver", () => {
