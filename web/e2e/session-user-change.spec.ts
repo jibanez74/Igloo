@@ -9,6 +9,7 @@ import {
   nullableInt64,
   nullableString,
 } from "./e2e-api";
+import { isApiResourceEcho, isSessionEndedResponse } from "./e2e-browser-issues";
 import { ageSessionCheck, loginViaApi, submitLogin } from "./e2e-auth";
 import { readE2EEnv, requireMockApi, type Credentials } from "./e2e-env";
 import { silentWav } from "./e2e-mock-api";
@@ -243,6 +244,40 @@ test("a playing video stops without saving its position for the new user", async
   await expect(video).toHaveCount(0);
   expect(await savers()).not.toContain(second.id);
 });
+
+// Clearing the cookie stands in for the server ending the session. The reload
+// drops all but the browser's own history entry.
+for (const [who, opened] of [
+  ["the same user", "/settings/account"],
+  ["another user", "/"],
+] as const) {
+  test(`one tab: after its session ended and a reload, ${who} who signs in gets ${opened}`, async ({
+    page,
+    context,
+    browserIssues,
+  }) => {
+    browserIssues.ignore({
+      ignoreConsole: (_type, text, message) => isApiResourceEcho(text, message),
+      ignoreResponse: isSessionEndedResponse,
+    });
+    await loginViaApi(context.request);
+    await createUser(context.request, secondUser);
+    await page.goto("/settings/account");
+    await expect(page.getByText("Profile information")).toBeVisible();
+    await context.clearCookies();
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(page).toHaveURL(url => url.pathname === "/login");
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await page.reload();
+    expect(new URL(page.url()).searchParams.get("redirect")).toBe("/settings/account");
+
+    const { email, password } = who === "the same user" ? readE2EEnv() : secondUser;
+    await submitLogin(page, email, password);
+
+    await expect(page).toHaveURL(url => url.pathname === opened);
+    await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
+  });
+}
 
 test("the first tab leaves the first user's watch room", async ({ page, context }) => {
   await fakeWatchRoomMedia(page);
