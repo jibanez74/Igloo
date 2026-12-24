@@ -106,8 +106,8 @@ type VideoPlayerProps = {
   onSessionLost?: (sec: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
   onManifestLoaded?: () => void;
-  /** hls.js only: whether the playlist is still being written, at each load of it. */
-  onStreamGrowing?: (growing: boolean) => void;
+  /** hls.js only: where the playlist ends, `Infinity` while it is still being written. */
+  onStreamLength?: (sec: number) => void;
   /** Differs from the request when the remux safety gate forced a transcode. */
   onEffectiveProfile?: (profileId: string) => void;
   onActualStart?: (startSec: number) => void;
@@ -271,7 +271,7 @@ export default function VideoPlayer({
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
-  onStreamGrowing,
+  onStreamLength,
   onEffectiveProfile,
   onActualStart,
   onSeekOutsideSession,
@@ -557,7 +557,7 @@ export default function VideoPlayer({
     },
   );
 
-  const reportStreamGrowing = useEffectEvent((growing: boolean) => onStreamGrowing?.(growing));
+  const reportStreamLength = useEffectEvent((sec: number) => onStreamLength?.(sec));
   const currentSessionStartSec = useEffectEvent(() => sessionStartSec);
   const manifestUrl = useEffectEvent(() => hlsManifestUrl(src, sessionStartSec, startSec));
 
@@ -692,8 +692,8 @@ export default function VideoPlayer({
           manifestRead = true;
           startLoadWhenReady();
         });
-        hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
-          reportStreamGrowing(data.details.live);
+        hls.on(Hls.Events.LEVEL_UPDATED, (_event, { details }) => {
+          reportStreamLength(details.live ? Infinity : details.edge);
         });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           levelsParsed = true;

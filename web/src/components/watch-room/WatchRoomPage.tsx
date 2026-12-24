@@ -84,7 +84,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
-  const [streamGrowing, setStreamGrowing] = useState(false);
+  const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -131,7 +131,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     selfUserId,
     movieTitle,
     streamUrl,
-    streamGrowing,
+    streamLengthSec,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -292,6 +292,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPlay: playVideo,
     onPause: pauseVideo,
     onSeek: seek,
+    onSkip: seekBy,
     enabled: !!room && !playbackError,
   });
 
@@ -387,7 +388,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onSessionLost={streamWindow.sessionLost}
             onCapacityBusy={streamWindow.capacityBusy}
             onManifestLoaded={streamWindow.manifestLoaded}
-            onStreamGrowing={setStreamGrowing}
+            onStreamLength={setStreamLengthSec}
             videoRef={videoRef}
             playing={playing}
             currentTime={currentTime}
@@ -606,7 +607,7 @@ type WatchRoomPlayerPanelProps = {
   onSessionLost: (currentTime: number) => void;
   onCapacityBusy: (retryAfterSec: number) => void;
   onManifestLoaded: () => void;
-  onStreamGrowing: (growing: boolean) => void;
+  onStreamLength: (sec: number) => void;
   onError: (error: string) => void;
   onPlayingChange: (playing: boolean) => void;
   onTimeUpdate: (time: number) => void;
@@ -639,7 +640,7 @@ function WatchRoomPlayerPanel({
   onSessionLost,
   onCapacityBusy,
   onManifestLoaded,
-  onStreamGrowing,
+  onStreamLength,
   onError,
   onPlayingChange,
   onTimeUpdate,
@@ -682,7 +683,7 @@ function WatchRoomPlayerPanel({
           onSessionLost={onSessionLost}
           onCapacityBusy={onCapacityBusy}
           onManifestLoaded={onManifestLoaded}
-          onStreamGrowing={onStreamGrowing}
+          onStreamLength={onStreamLength}
         />
         {waitingForCapacity && (
           <p

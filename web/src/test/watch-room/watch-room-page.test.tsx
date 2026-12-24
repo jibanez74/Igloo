@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
@@ -21,7 +21,7 @@ import {
 import type { WatchRoomDetailType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
-import { removeFullscreenStubs } from "@/test/helpers/dom";
+import { mockMediaSession, removeFullscreenStubs, restoreMediaSession } from "@/test/helpers/dom";
 import { authUser, nullableString } from "@/test/helpers/fixtures";
 import {
   audioStream,
@@ -54,7 +54,7 @@ type MockVideoPlayerProps = {
   onDurationChange?: (duration: number) => void;
   onSessionLost?: (currentTime: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
-  onStreamGrowing?: (growing: boolean) => void;
+  onStreamLength?: (sec: number) => void;
   subtitleTrack?: { url: string; label: string; srclang: string } | null;
 };
 
@@ -1614,15 +1614,15 @@ describe("WatchRoomPageContent", () => {
   });
 
   describe("in a copied stream that has not reached the room yet", () => {
-    const reportGrowing = (growing: boolean) =>
-      act(() => lastVideoPlayerProps.current?.onStreamGrowing?.(growing));
+    const reportLength = (sec: number) =>
+      act(() => lastVideoPlayerProps.current?.onStreamLength?.(sec));
 
     const waitAtStreamEnd = async (paused: boolean) => {
       mockVideoController.duration = 80;
       mockVideoController.clampsSeeks = true;
       renderRoomPage(guestRoom({ playback_mode: "remux" }));
       await screen.findByTestId("video-player");
-      reportGrowing(true);
+      reportLength(Infinity);
       const socket = await waitForSocket();
       socket.emitMessage(playback("room_snapshot", paused, 178));
       await waitFor(() => expect(mockVideoController.currentTime).toBe(80));
@@ -1725,7 +1725,7 @@ describe("WatchRoomPageContent", () => {
       mockVideoController.clampsSeeks = true;
       mockVideoController.duration = 80;
       emptyMedia();
-      reportGrowing(true);
+      reportLength(Infinity);
       loadMedia();
       await waitFor(() => expect(mockVideoController.currentTime).toBe(80));
 
@@ -1751,6 +1751,28 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
     });
 
+    it.each([
+      ["seekbackward", 178 - MOVIE_SEEK_STEP_SEC],
+      ["seekforward", 178],
+    ])("counts the media key %s from where the room is", async (action, target) => {
+      const mediaSession = mockMediaSession();
+      try {
+        const socket = await waitAtStreamEnd(true);
+        // The seek's own event, once the page has shown the room's time.
+        act(() => mockVideoController.onTimeUpdate?.(80));
+        const handler = mediaSession.setActionHandler.mock.calls
+          .filter(([name]) => name === action)
+          .at(-1)?.[1] as (details: object) => void;
+
+        act(() => handler({}));
+
+        await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+      } finally {
+        cleanup();
+        restoreMediaSession();
+      }
+    });
+
     // The browser starts a play at the end of a finished stream over.
     const stubRestart = () =>
       stubPlay(async () => {
@@ -1764,7 +1786,7 @@ describe("WatchRoomPageContent", () => {
       mockVideoController.clampsSeeks = true;
       renderRoomPage(guestRoom({ playback_mode: "remux" }));
       await screen.findByTestId("video-player");
-      reportGrowing(false);
+      reportLength(100);
       return waitForSocket();
     };
 
@@ -1810,7 +1832,7 @@ describe("WatchRoomPageContent", () => {
 
     it("stops waiting once the stream is finished", async () => {
       const socket = await waitAtStreamEnd(true);
-      reportGrowing(false);
+      reportLength(80);
       await act(async () => {});
       stubRestart();
 
@@ -1818,6 +1840,28 @@ describe("WatchRoomPageContent", () => {
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
       expect(mockVideoController.currentTime).toBe(0);
+    });
+
+    it("goes on to the room when the playlist is finished before the element grows", async () => {
+      await waitAtStreamEnd(true);
+
+      reportLength(182);
+      await act(async () => {});
+      growStream(182);
+
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
+    });
+
+    it("puts a forgotten room back playing when it was waiting to play", async () => {
+      const socket = await waitAtStreamEnd(false);
+
+      socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] }));
+
+      await waitFor(() => expect(sent(socket)).toHaveLength(1));
+      const command = sent(socket)[0];
+      expect(command.type).toBe("play");
+      expect(command.position_sec).toBeGreaterThanOrEqual(178);
+      expect(command.position_sec).toBeLessThan(180);
     });
 
     it("puts a forgotten room back where it was, not where the stream ends", async () => {

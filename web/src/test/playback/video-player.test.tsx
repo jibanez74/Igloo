@@ -67,7 +67,7 @@ vi.mock("hls.js/light", () => {
       ERROR: "hlsError",
       MANIFEST_PARSED: "hlsManifestParsed",
       MANIFEST_LOADED: "hlsManifestLoaded",
-      LEVEL_LOADED: "hlsLevelLoaded",
+      LEVEL_UPDATED: "hlsLevelUpdated",
       FRAG_BUFFERED: "hlsFragBuffered",
       BUFFER_EOS: "hlsBufferEos",
       MEDIA_ATTACHED: "hlsMediaAttached",
@@ -1334,17 +1334,17 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     },
   );
 
-  it("reports whether the stream still grows at each load of its playlist", async () => {
-    const onStreamGrowing = vi.fn();
-    renderPlayer({ isHlsSource: true, onStreamGrowing });
+  it("reports where the stream ends once its playlist is finished", async () => {
+    const onStreamLength = vi.fn();
+    renderPlayer({ isHlsSource: true, onStreamLength });
     await waitFor(() => {
       expect(fakeHlsInstances).toHaveLength(1);
     });
 
-    act(() => fakeHlsInstances[0].trigger("hlsLevelLoaded", { details: { live: true } }));
-    act(() => fakeHlsInstances[0].trigger("hlsLevelLoaded", { details: { live: false } }));
+    act(() => fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 80 } }));
+    act(() => fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: false, edge: 182 } }));
 
-    expect(onStreamGrowing.mock.calls).toEqual([[true], [false]]);
+    expect(onStreamLength.mock.calls).toEqual([[Infinity], [182]]);
   });
 
   it("never rebuilds for a measured start the parent re-renders on", async () => {

@@ -59,8 +59,8 @@ type UseWatchRoomConnectionOptions = {
   selfUserId: number | null;
   movieTitle: string;
   streamUrl: string;
-  /** Its playlist is still being written, so its end is not the title's. */
-  streamGrowing: boolean;
+  /** Infinite while the stream is still being written, 0 when unknown. */
+  streamLengthSec: number;
   videoRef: RefObject<HTMLVideoElement | null>;
   onCurrentTimeChange: (time: number) => void;
   onPlayingChange: (playing: boolean) => void;
@@ -102,7 +102,7 @@ export function useWatchRoomConnection({
   selfUserId,
   movieTitle,
   streamUrl,
-  streamGrowing,
+  streamLengthSec,
   videoRef,
   onCurrentTimeChange,
   onPlayingChange,
@@ -196,13 +196,16 @@ export function useWatchRoomConnection({
     onRoomEnded(reason);
   });
 
+  const streamCanGrow = (video: HTMLVideoElement) =>
+    video.duration < streamLengthSec - WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
+
   /**
    * Where the room is, when this member still waits to get there: a copied
    * stream ends where FFmpeg has got to.
    */
   const roomAheadSec = (video: HTMLVideoElement) => {
     const pending = pendingPlaybackRef.current;
-    if (!streamGrowing || !pending) return null;
+    if (!pending || !streamCanGrow(video)) return null;
     const roomSec = projectedPosition(pending.room);
     return roomSec > video.duration ? roomSec : null;
   };
@@ -220,7 +223,7 @@ export function useWatchRoomConnection({
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
       // Followed to the stream's end, and on from there as that grows.
       const reachableTime = video.duration < targetTime ? video.duration : targetTime;
-      const waiting = streamGrowing && targetTime - reachableTime > tolerance;
+      const waiting = streamCanGrow(video) && targetTime - reachableTime > tolerance;
       waitsForStreamRef.current = waiting;
       const drift = Math.abs(video.currentTime - reachableTime);
       // hls.js goes back to where a recovery began, unless it sees a seek.
@@ -346,15 +349,19 @@ export function useWatchRoomConnection({
     // memory and puts it back. IglooTV does the same.
     const known = roomPlaybackRef.current;
     const video = videoRef.current;
+    const aheadSec = video ? roomAheadSec(video) : null;
     const ownPosition =
-      video && video.readyState >= 1 ? (roomAheadSec(video) ?? video.currentTime) : null;
+      video && video.readyState >= 1 ? (aheadSec ?? video.currentTime) : null;
+    // Waiting for a playing room, the element itself is paused.
+    const waitsToPlay =
+      aheadSec !== null && pendingPlaybackRef.current?.room.state.paused === false;
     const forgotten = playback.paused && playback.position_sec === 0 && (ownPosition ?? 0) > 0;
     // Without the member list, overwriting the room could undo others'
     // playback.
     const alone =
       connected !== undefined && selfUserId !== null && connected.every(id => id === selfUserId);
     if (known && forgotten && alone && ownPosition !== null) {
-      const type = video?.paused
+      const type = video?.paused && !waitsToPlay
         ? WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE
         : WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY;
       sendCommand(type, ownPosition);
@@ -607,8 +614,8 @@ export function useWatchRoomConnection({
   }, [streamUrl, videoRef]);
 
   useEffect(() => {
-    if (!streamGrowing && waitsForStreamRef.current) void flushPendingPlayback();
-  }, [streamGrowing]);
+    if (waitsForStreamRef.current) void flushPendingPlayback();
+  }, [streamLengthSec]);
 
   const sourceReady = (video: HTMLVideoElement) =>
     video.readyState < HTMLMediaElement.HAVE_METADATA
@@ -631,7 +638,7 @@ export function useWatchRoomConnection({
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     const held =
       !!video &&
-      (owesPlay || sourceReady(video) < needed || (streamGrowing && positionSec > video.duration));
+      (owesPlay || sourceReady(video) < needed || (streamCanGrow(video) && positionSec > video.duration));
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
