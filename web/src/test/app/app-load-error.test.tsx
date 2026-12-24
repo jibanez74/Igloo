@@ -1,8 +1,9 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AppLoadError } from "@/components/app/AppLoadingScreen";
+import { markFailedOffline } from "@/lib/failed-offline";
 import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { ApiFailureError } from "@/lib/is-api-failure";
 
@@ -21,6 +22,8 @@ function renderError(error: Error) {
 afterEach(() => {
   router.invalidate.mockClear();
   onlineManager.setOnline(true);
+  // What the reader's next press does: a hold on the button's focus outlives a test.
+  fireEvent.keyDown(document.body);
 });
 
 describe("AppLoadError", () => {
@@ -47,6 +50,51 @@ describe("AppLoadError", () => {
     expect(router.invalidate).not.toHaveBeenCalled();
     act(() => onlineManager.setOnline(true));
     expect(router.invalidate).toHaveBeenCalledOnce();
+  });
+
+  describe("for a check that failed without a connection", () => {
+    function failedOffline() {
+      const error = new ApiFailureError({ error: true, message: "Failed to fetch", status: 500 });
+      markFailedOffline(error);
+      return error;
+    }
+
+    // The card cannot hear a connection that came back before it was shown.
+    it("checks again at once when the connection is already back, and once only", () => {
+      const error = failedOffline();
+
+      renderError(error);
+      renderError(error);
+
+      expect(router.invalidate).toHaveBeenCalledOnce();
+    });
+
+    it("waits while the connection is still away", () => {
+      onlineManager.setOnline(false);
+
+      renderError(failedOffline());
+      expect(router.invalidate).not.toHaveBeenCalled();
+
+      act(() => onlineManager.setOnline(true));
+      expect(router.invalidate).toHaveBeenCalledOnce();
+    });
+  });
+
+  // The router hears the same step and opens its page, which can fail at once.
+  it("lets go of the button's focus before anything else hears a step through the history", async () => {
+    const user = userEvent.setup();
+    const error = new ApiFailureError({ error: true, message: "Bad gateway", status: 502 });
+    const openPage = () => renderError(error);
+    window.addEventListener("popstate", openPage);
+    onTestFinished(() => window.removeEventListener("popstate", openPage));
+    const { unmount } = render(<AppLoadError error={error} reset={vi.fn()} />);
+    screen.getByRole("button", { name: "Try again" }).focus();
+    await user.keyboard("{Enter}");
+    unmount();
+
+    fireEvent.popState(window);
+
+    expect(screen.getByRole("button", { name: "Try again" })).not.toHaveFocus();
   });
 
   // A page that failed to render fails the same way with a connection.
@@ -85,6 +133,16 @@ describe("AppLoadError", () => {
 
       expect(reload).toHaveBeenCalledOnce();
       expect(router.invalidate).not.toHaveBeenCalled();
+    });
+
+    it("tries again at once when it failed offline and the connection is already back", () => {
+      onlineManager.setOnline(false);
+      const error = missingScript();
+      onlineManager.setOnline(true);
+
+      renderError(error);
+
+      expect(router.invalidate).toHaveBeenCalledOnce();
     });
 
     it("tries again by itself once the connection is back", () => {

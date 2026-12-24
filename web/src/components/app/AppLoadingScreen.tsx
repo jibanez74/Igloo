@@ -4,6 +4,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import RetryButton from "@/components/shared/RetryButton";
 import { MOTION_LOADING_STATE_CLASS } from "@/lib/constants";
+import { takeFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { isMissingScript } from "@/lib/missing-script";
 import { cn } from "@/lib/utils";
@@ -74,8 +75,9 @@ export function ShellLoadError({ error }: ErrorComponentProps) {
 
 // A retry puts the loading view in the card's place, which drops the focus
 // its button held. The card that comes back takes it (a page that crashes
-// mounts more than one for a single retry) until the reader's next press or
-// step through the browser's history, which the page hears no press for.
+// mounts more than one for a single retry) until the reader's next press,
+// click (a screen reader's comes without a press) or step through the
+// browser's history.
 let retryHeldFocus = false;
 
 const releaseRetryFocus = () => {
@@ -84,10 +86,11 @@ const releaseRetryFocus = () => {
 
 function holdRetryFocus() {
   retryHeldFocus = true;
-  for (const press of ["keydown", "pointerdown"]) {
+  for (const press of ["keydown", "pointerdown", "click"]) {
     document.addEventListener(press, releaseRetryFocus, { once: true, capture: true });
   }
-  window.addEventListener("popstate", releaseRetryFocus, { once: true });
+  // Ahead of the router, which opens the page of the step.
+  window.addEventListener("popstate", releaseRetryFocus, { once: true, capture: true });
 }
 
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
@@ -112,10 +115,12 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const retriesOnReconnect = serverFailed || scriptMissing;
   useEffect(() => {
     if (!retriesOnReconnect) return;
+    // It can be back before this card listens.
+    if (takeFailedOffline(error) && onlineManager.isOnline()) retryOnReconnect();
     return onlineManager.subscribe(online => {
       if (online) retryOnReconnect();
     });
-  }, [retriesOnReconnect]);
+  }, [retriesOnReconnect, error]);
 
   return (
     <>

@@ -1,3 +1,5 @@
+import { onlineManager } from "@tanstack/react-query";
+import { markFailedOffline } from "@/lib/failed-offline";
 import { isSessionEnding } from "@/lib/session";
 
 const missing = new WeakSet<Error>();
@@ -19,6 +21,7 @@ export function keepShellOnMissingScript() {
   const onPreloadError = ({ payload }: VitePreloadErrorEvent) => {
     if (isSessionEnding() || missing.has(payload)) return;
     missing.add(payload);
+    if (!onlineManager.isOnline()) markFailedOffline(payload);
     payload.message = `Missing script: ${payload.message}`;
   };
   window.addEventListener("vite:preloadError", onPreloadError);

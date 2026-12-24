@@ -143,6 +143,31 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("audio")).toBe(audio);
   });
 
+  // The card cannot hear a connection that came back before it was shown.
+  it("checks again once when the connection came back while the offline check failed", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server } = await playMusic();
+    const invalidate = vi.spyOn(router, "invalidate");
+    ageSessionCheck(queryClient);
+    onlineManager.setOnline(false);
+    let asked = 0;
+    // The browser is back online and the server is still away.
+    server.answer = () => {
+      asked += 1;
+      onlineManager.setOnline(true);
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+
+    await act(() => router.navigate({ to: "/tv-shows" }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    // The retry's own check fails with the browser online: no third one.
+    await waitFor(() => expect(asked).toBeGreaterThan(1));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(invalidate).toHaveBeenCalledOnce();
+  });
+
   it("shows the failure without waiting for the page's own requests", async () => {
     const { router, queryClient, server } = await playMusic();
     ageSessionCheck(queryClient);
@@ -271,6 +296,8 @@ describe("music while the shell's session check fails", () => {
 
     it.each([
       ["pressed something else", () => fireEvent.keyDown(document.body, { key: "Shift" })],
+      // A screen reader can click a link without a key or pointer press.
+      ["clicked something else", () => fireEvent.click(document.body)],
       // Back and Forward in the browser's toolbar send the page no press.
       ["stepped through the browser's history", () => fireEvent.popState(window)],
     ])("is not taken again once the reader has %s", async (_name, move) => {
