@@ -193,6 +193,9 @@ export function useWatchProgressSaver({
   const handleEndedSave = async () => {
     if (!enabled) return;
     const durationSec = effectiveDurationSec();
+    // The stream can end well before the stored duration. A save on the way out
+    // must not put that earlier position over the completion.
+    currentTimeRef.current = durationSec;
     try {
       await queueProgressSave(durationSec, durationSec);
     } catch {

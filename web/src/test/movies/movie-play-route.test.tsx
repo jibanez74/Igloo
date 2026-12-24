@@ -1447,6 +1447,21 @@ describe("movie play route Try again after a playback failure", () => {
     await waitFor(() => expect(savedPositions(fetchMock)).toEqual([6000, 45]));
   });
 
+  it("stays watched when the stream ended early and the tab is closed", async () => {
+    const { fetchMock, video } = await openRemux();
+    stubVideo(video, "paused", () => false);
+    fireEvent.play(video);
+    // 94 percent of the stored duration.
+    watchTo(video, 5640 - 890);
+    endOldWindow(video);
+    await waitFor(() => expect(savedPositions(fetchMock).at(-1)).toBe(6000));
+
+    fireEvent(window, new Event("pagehide"));
+    await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+    expect(savedPositions(fetchMock).at(-1)).toBe(6000);
+  });
+
   it.each([
     ["overtakes the press", true],
     ["comes while the beginning opens", false],

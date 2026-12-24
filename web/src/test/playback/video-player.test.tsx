@@ -38,6 +38,8 @@ const capabilities = vi.hoisted((): BrowserCapabilities => ({
 type FakeLevelDetails = { live: boolean; endSN: number };
 
 type FakeHlsInstance = {
+  /** The playlist as last loaded; a transcode's by default, complete from the start. */
+  latestLevelDetails: { live: boolean; edge: number } | null;
   listeners: Map<string, FakeHlsListener[]>;
   trigger: (event: string, data: unknown) => void;
   /** Every event the component itself raised through `trigger`. */
@@ -80,6 +82,7 @@ vi.mock("hls.js/light", () => {
     };
 
     listeners = new Map<string, FakeHlsListener[]>();
+    latestLevelDetails: FakeHlsInstance["latestLevelDetails"] = { live: false, edge: 0 };
     triggered: Array<{ event: string; data: unknown }> = [];
     levels: Array<{ details?: FakeLevelDetails }> = [];
     destroyed = false;
@@ -2313,6 +2316,107 @@ describe("VideoPlayer HLS seek reporting", () => {
     seek(4000);
 
     expect(video.currentTime).toBe(3010);
+  });
+
+  describe("in a playlist still being written", () => {
+    async function renderGrowing(details: FakeHlsInstance["latestLevelDetails"]) {
+      const player = await renderSessionPlayer();
+      fakeHlsInstances[0].latestLevelDetails = details;
+      return player;
+    }
+
+    it("holds a seek from the page past what is written, and reports it", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing({ live: true, edge: 30 });
+      playTo(video, 12);
+
+      seek(1020.5);
+      await settleSeeks();
+
+      expect(video.currentTime).toBe(12);
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1020.5);
+    });
+
+    it.each([
+      ["up to what is written", { live: true, edge: 30 }],
+      ["anywhere once it is complete", { live: false, edge: 30 }],
+    ])("moves the element %s", async (_name, details) => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing(details);
+      const targetSec = details.live ? 1020 : 1050;
+      playTo(video, 12);
+
+      seek(targetSec);
+      await settleSeeks();
+
+      expect(video.currentTime).toBe(targetSec - 990);
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+    });
+
+    it("is sure only of the start it was asked for until it has loaded", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing(null);
+
+      seek(1000);
+      expect(video.currentTime).toBe(10);
+      seek(1010);
+      await settleSeeks();
+
+      expect(video.currentTime).toBe(10);
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1010);
+    });
+  });
+});
+
+describe("VideoPlayer seek before the source has opened", () => {
+  it.each([
+    ["direct play", "/api/movies/1/stream", false, 0, 940],
+    ["native HLS", sessionSrc, true, 990, 995],
+  ])("opens there: %s", async (_name, src, isHlsSource, sessionStartSec, targetSec) => {
+    capabilities.nativeHls = true;
+    const onStartApplied = vi.fn();
+    const { video, seek } = await renderSessionPlayer({
+      src,
+      isHlsSource,
+      sessionStartSec,
+      onStartApplied,
+    });
+
+    seek(targetSec);
+    fireEvent.loadedMetadata(video);
+
+    expect(onStartApplied).toHaveBeenCalledExactlyOnceWith(targetSec);
+    expect(video.currentTime).toBe(targetSec - sessionStartSec);
+  });
+
+  it("loads from there with hls.js", async () => {
+    const { seek } = await renderSessionPlayer();
+
+    seek(990);
+    loadManifest(fakeHlsInstances[0]);
+
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([0]);
+  });
+
+  it("goes back there when hls.js had already begun to load its start", async () => {
+    const { video, seek } = await renderSessionPlayer();
+    loadManifest(fakeHlsInstances[0]);
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([10]);
+
+    seek(990);
+    // hls.js goes to its start as the first fragment buffers.
+    setPlayhead(video, 10, true);
+    act(() => {
+      fakeHlsInstances[0].trigger("hlsFragBuffered", {});
+    });
+
+    expect(video.currentTime).toBe(0);
+  });
+
+  it("still opens at the start for a seek the session cannot serve", async () => {
+    const { seek } = await renderSessionPlayer();
+
+    seek(4000);
+    loadManifest(fakeHlsInstances[0]);
+
+    expect(fakeHlsInstances[0].startLoadPositions).toEqual([10]);
   });
 });
 

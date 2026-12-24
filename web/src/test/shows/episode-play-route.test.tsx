@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import { browserCapabilities } from "@/lib/browser-capabilities";
-import { EPISODE_KEY, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
+import { EPISODE_KEY, HLS_SEEK_SETTLE_MS, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
 import { fireMediaError, stubMediaElement, stubMediaError } from "../helpers/dom";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
 import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
@@ -360,8 +360,8 @@ describe("episode play route", () => {
   });
 
   describe("an episode that ends while a lost stream opens again", () => {
-    /** The stream is lost at 2400 of 2700 seconds and plays its buffer to the end. */
-    async function endDuringRecovery(windowStart = 2290) {
+    /** The stream is lost at `lostAt` of 2700 seconds and plays its buffer to the end. */
+    async function endDuringRecovery({ windowStart = 2290, lostAt = 2400 } = {}) {
       vi.spyOn(browserCapabilities, "nativeHls", "get").mockReturnValue(true);
       stubMediaError();
       const fetchMock = mockEpisodeApi();
@@ -376,7 +376,7 @@ describe("episode play route", () => {
         Object.defineProperty(video, name, { configurable: true, get: () => state[name] });
       }
       fireEvent.play(video);
-      video.currentTime = 2400 - windowStart;
+      video.currentTime = lostAt - windowStart;
       fireEvent.timeUpdate(video);
 
       const navigate = router.navigate.bind(router);
@@ -407,10 +407,14 @@ describe("episode play route", () => {
         fireEvent.seeked(video);
       };
       /** The new stream loads and goes to its start, as a browser does. */
-      const openStream = async () => {
+      const assignStream = async () => {
         Object.assign(state, { ended: false, readyState: 0 });
         await act(async () => release());
-        await waitFor(() => expect(video.getAttribute("src")).toContain("start=2390"));
+        await waitFor(() =>
+          expect(video.getAttribute("src")).toContain(`start=${Math.max(0, lostAt - 10)}&`),
+        );
+      };
+      const loadStream = async () => {
         Object.assign(state, { seeking: true, readyState: 4 });
         fireEvent.loadedMetadata(video);
         fireEvent.seeking(video);
@@ -419,6 +423,10 @@ describe("episode play route", () => {
         fireEvent.seeked(video);
         fireEvent.canPlay(video);
         await act(async () => {});
+      };
+      const openStream = async () => {
+        await assignStream();
+        await loadStream();
         expect(video.currentTime).toBe(10);
       };
       const saves = () =>
@@ -435,9 +443,12 @@ describe("episode play route", () => {
       return {
         router,
         video,
+        state,
         play,
         release: () => release(),
         seekElement,
+        assignStream,
+        loadStream,
         openStream,
         manifestStarts,
         saves,
@@ -480,7 +491,7 @@ describe("episode play route", () => {
       "starts over on a Play that comes %s",
       async (_name, windowStart, opened) => {
         const { router, video, release, openStream, manifestStarts } =
-          await endDuringRecovery(windowStart);
+          await endDuringRecovery({ windowStart });
         if (opened) await openStream();
         // Play returns an ended element to the start of its window.
         else video.currentTime = 0;
@@ -498,6 +509,61 @@ describe("episode play route", () => {
         await waitFor(() => expect(router.state.status).toBe("idle"));
       },
     );
+
+    it("starts over on a Play while a stream loads that serves the beginning", async () => {
+      const { video, assignStream, loadStream, manifestStarts } = await endDuringRecovery({
+        windowStart: 2,
+        lostAt: 9,
+      });
+      await assignStream();
+      video.currentTime = 0;
+
+      await act(async () => video.play());
+      await loadStream();
+
+      expect(video.currentTime).toBe(0);
+      expect(manifestStarts()).toEqual(["2", "0"]);
+    });
+
+    // The three ways a browser can order a seek with its own controls and Play.
+    it.each([
+      ["its first second, then Play", 0.5, ["seeking", "play"]],
+      ["its first second as Play comes", 0.5, ["play", "seeking"]],
+      ["further on as Play comes", 60, ["play", "seeking"]],
+    ])("goes where the viewer sought in the ended window: %s", async (_name, sec, events) => {
+      const { router, video, state, release } = await endDuringRecovery();
+
+      Object.assign(state, { ended: false, seeking: true, paused: false });
+      video.currentTime = sec;
+      act(() => {
+        for (const event of events) video.dispatchEvent(new Event(event));
+      });
+      expect(upNext()).not.toBeInTheDocument();
+      state.seeking = false;
+      fireEvent.timeUpdate(video);
+      fireEvent.seeked(video);
+      release();
+
+      await waitFor(() => expect(searchOf(router).start).toBe(Math.floor(2290 + sec)));
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+    });
+
+    it("goes where the viewer sought in the next window as Play comes", async () => {
+      const { router, video, state, openStream } = await endDuringRecovery();
+      await openStream();
+
+      Object.assign(state, { seeking: true, paused: false });
+      video.currentTime = 60;
+      fireEvent.play(video);
+      fireEvent.seeking(video);
+      state.seeking = false;
+      fireEvent.timeUpdate(video);
+      fireEvent.seeked(video);
+      await act(() => new Promise((done) => setTimeout(done, HLS_SEEK_SETTLE_MS + 50)));
+
+      expect(video.currentTime).toBe(60);
+      expect(searchOf(router).start).toBe(2400);
+    });
 
     it.each([
       ["near", 60, 2390 + 60],

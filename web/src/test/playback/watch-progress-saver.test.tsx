@@ -564,6 +564,47 @@ describe("watch progress saver", () => {
     expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(1000, 2));
   });
 
+  // The stream of a cut file ends well before the stored duration.
+  it.each([
+    ["movie", () => movieMediaRef(7)],
+    ["episode", () => episodeMediaRef(7)],
+  ])("leaves the %s watched when its stream ended early", async (_name, media) => {
+    updateMediaWatchProgress.mockResolvedValue(successfulUpdate);
+    const fetchMock = stubKeepalive();
+    const { result, currentTimeRef } = renderSaver({ time: 940, media });
+
+    await act(async () => {
+      await result.current.handlePauseSave();
+      await result.current.handleEndedSave();
+      await result.current.flushProgress();
+    });
+    pagehide();
+
+    expect(updateMediaWatchProgress.mock.calls.map(([, sec]) => sec as number)).toEqual([940, 1000]);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Watched again.
+    currentTimeRef.current = 50;
+    await act(async () => {
+      await result.current.flushProgress();
+    });
+    expect(updateMediaWatchProgress.mock.calls.at(-1)?.[1]).toBe(50);
+  });
+
+  it("saves the end again on the way out when its save failed", async () => {
+    updateMediaWatchProgress
+      .mockResolvedValueOnce(apiFailure("offline"))
+      .mockResolvedValueOnce(successfulUpdate);
+    const { result } = renderSaver({ time: 940 });
+
+    await act(async () => {
+      await result.current.handleEndedSave();
+      await result.current.flushProgress();
+    });
+
+    expect(updateMediaWatchProgress).toHaveBeenLastCalledWith(...saveOf(1000, 2));
+  });
+
   async function advance(ms: number) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(ms);

@@ -244,7 +244,6 @@ function VideoPlaybackSession({
     isHlsPlayback,
     playbackStartSec,
     requestedHlsStartSec,
-    actualHlsStartSec,
     streamUrl,
     streamUrlAt,
     subtitleInfo,
@@ -325,17 +324,16 @@ function VideoPlaybackSession({
     setUpNextDismissed(false);
   };
 
-  // The title ended while a recovery opened this window, near its end.
-  const endedInReplacedWindow = () =>
-    endedStreamUrlRef.current !== null && endedStreamUrlRef.current !== streamUrl;
-
   const reportPlayhead = (timeSec: number, moved: boolean) => {
-    // The end stays the position to save.
-    if (endedInReplacedWindow()) return;
+    // The end stays the position to save until the viewer seeks away from it. A
+    // window that a recovery opened meanwhile goes to its start by itself.
+    if (endedStreamUrlRef.current !== null) {
+      const endLeft =
+        moved && endedStreamUrlRef.current === streamUrl && !videoRef.current?.ended;
+      if (!endLeft) return;
+      retractUpNext();
+    }
     const changing = changingWindow();
-    // The element has left the end it reached: the viewer sought back.
-    const endLeft = endedStreamUrlRef.current === streamUrl && !videoRef.current?.ended;
-    if (endLeft && moved) retractUpNext();
     if (!changing) replayedStreamUrlRef.current = null;
     // Played again after its end, the old window starts over: no progress to save.
     if (replayedStreamUrlRef.current === streamUrl) return;
@@ -793,16 +791,13 @@ function VideoPlaybackSession({
       onError={streamWindow.playerError}
       onPlay={() => {
         const video = videoRef.current;
-        // Played again after its end, the element starts over where its session
-        // does, not where the title does; a recovery's window opens near the end.
-        // Before the paused return: a Pause that overtook the press leaves the
-        // title open at its beginning.
-        const restarted =
-          endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (
-          endedInReplacedWindow() ||
-          (restarted && (actualHlsStartSec > 0 || changingWindow()))
-        ) {
+        // Play starts an ended title over. The browser itself goes back only to
+        // where the stream begins, or not at all in one a recovery opened. A seek
+        // of the viewer's on its way wins, but one to 0 is Play's own when a Pause
+        // overtook the press.
+        const soughtAway = pendingSeekSec() !== null && video?.currentTime !== 0;
+        // Before the paused return: the title then stays open at its beginning.
+        if (endedStreamUrlRef.current !== null && !soughtAway) {
           seek(0);
           replayedStreamUrlRef.current = streamUrl;
         }
@@ -858,7 +853,8 @@ function VideoPlaybackSession({
       onActualStart={handleActualHlsStart}
       onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
       onElementSeek={() => {
-        if (endedInReplacedWindow()) retractUpNext();
+        // In the window that ended, its next report tells a seek from Play's own.
+        if (endedStreamUrlRef.current !== streamUrl) retractUpNext();
       }}
     />
   );

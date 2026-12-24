@@ -288,7 +288,6 @@ export default function VideoPlayer({
   // so the old source's reports during a swap use its own start.
   const sourceOriginRef = useRef(0);
   const titleTime = (elementSec: number) => sourceOriginRef.current + elementSec;
-  const elementStartSec = useEffectEvent(() => Math.max(0, startSec - sourceOriginRef.current));
   // Element time. Never set while a seek is pending: during a drag
   // currentTime is the last pending target, and measuring from it let chained
   // seeks walk far past the encoder without tripping the rebase rule.
@@ -298,6 +297,12 @@ export default function VideoPlayer({
   // viewer's latest seek wins whichever source it came from.
   const seekRunRef = useRef<SeekRun | null>(null);
   const seekRunTimerRef = useRef<number | null>(null);
+  // A seek made before the source has opened is where it opens.
+  const elementStartSec = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    const openAtSec = run && !run.held ? run.targetSec : startSec;
+    return Math.max(0, openAtSec - sourceOriginRef.current);
+  });
   // The element time of a pending seek that is not a newer choice of the
   // viewer's: one older than the run or already reported, or one the player or
   // hls.js made.
@@ -343,7 +348,18 @@ export default function VideoPlayer({
     return settled === null ? seekReportRef.current.startSec : titleTime(settled);
   };
 
-  const reportsSeeks = isHlsSource && onSeekOutsideSession !== undefined;
+  const reportsSeeks = onSeekOutsideSession !== undefined;
+
+  // The browser stops a seek at the end of a playlist still being written, and a
+  // new session reaches the place sooner. Until the playlist has loaded, only the
+  // start it was asked for is sure to be in it.
+  const pastPublishedEnd = (targetSec: number) => {
+    const hls = hlsRef.current;
+    if (!hls) return false;
+    const details = hls.latestLevelDetails;
+    if (!details) return targetSec > startSec;
+    return details.live && targetSec > titleTime(details.edge);
+  };
 
   const outsideSession = (targetSec: number, fromSec: number) =>
     shouldRebaseHlsSession({
@@ -452,7 +468,9 @@ export default function VideoPlayer({
       if (!video) return false;
       const held =
         reportsSeeks &&
-        (leavingRef.current || outsideSession(sec, titleTime(video.currentTime)));
+        (leavingRef.current ||
+          pastPublishedEnd(sec) ||
+          outsideSession(sec, titleTime(video.currentTime)));
       // From here on: before metadata an element seek's event waits for the stream.
       if (reportsSeeks) startSeekRun({ targetSec: sec, held });
       if (held) {
@@ -548,6 +566,13 @@ export default function VideoPlayer({
   });
 
   const hlsMovedPlayhead = useEffectEvent(disownPendingSeek);
+
+  // To the start it was given, also when the viewer has sought since.
+  const hlsWentToStart = useEffectEvent(() => {
+    const run = seekRunRef.current;
+    if (run && !run.held) moveElement(run.targetSec);
+    disownPendingSeek();
+  });
 
   const handleCapacityBusy = useEffectEvent(
     (headers: ManifestHeaders | null): boolean => {
@@ -761,7 +786,7 @@ export default function VideoPlayer({
           // load or a media recovery buffers. Browsers round what they store.
           if (startSeekDue && Math.abs(video.currentTime - hls.startPosition) < 0.001) {
             startSeekDue = false;
-            hlsMovedPlayhead();
+            hlsWentToStart();
           }
           fragmentBuffered = true;
           mediaRecoveryAttempted = false;
