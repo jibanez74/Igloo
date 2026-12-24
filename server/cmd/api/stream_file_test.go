@@ -4,14 +4,20 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/must"
@@ -205,5 +211,90 @@ func TestStreamFailureLogLevel(t *testing.T) {
 			must.Eq(t, "warnings", strings.Count(logs.String(), "level=WARN"), tt.warnings)
 			must.Eq(t, "errors", strings.Count(logs.String(), "level=ERROR"), tt.errors)
 		})
+	}
+}
+
+// failingSendfile stands in for a connection whose sendfile(2) fails partway.
+type failingSendfile struct {
+	*httptest.ResponseRecorder
+	err error
+}
+
+func (w *failingSendfile) ReadFrom(r io.Reader) (int64, error) {
+	n, _ := io.CopyN(w.Body, r, 2)
+	return n, fmt.Errorf("readfrom tcp: %w", os.NewSyscallError("sendfile", w.err))
+}
+
+type readerAndSeeker struct {
+	io.Reader
+	io.Seeker
+}
+
+func TestServeFileContentReportsOnlyABrokenFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "film.mp4")
+	must.NoErr(t, os.WriteFile(path, []byte("payload"), 0o644))
+	open := func(t *testing.T, path string) *os.File {
+		file, err := os.Open(path)
+		must.NoErr(t, err)
+		t.Cleanup(func() { file.Close() })
+		return file
+	}
+	content := func(damage error) io.ReadSeeker {
+		reader := io.Reader(strings.NewReader("payload"))
+		if damage != nil {
+			reader = io.MultiReader(strings.NewReader("pay"), iotest.ErrReader(damage))
+		}
+		return readerAndSeeker{reader, strings.NewReader("payload")}
+	}
+	diskError := &fs.PathError{Op: "read", Path: path, Err: syscall.EIO}
+
+	for _, tt := range []struct {
+		name    string
+		writer  http.ResponseWriter
+		content io.ReadSeeker
+		file    *os.File
+		want    error
+	}{
+		{"served to the end", httptest.NewRecorder(), content(nil), open(t, path), nil},
+		{"a read that failed", httptest.NewRecorder(), content(diskError), open(t, path), syscall.EIO},
+		// Reading a directory fails every time, as a bad sector does.
+		{"sendfile of a broken file", &failingSendfile{httptest.NewRecorder(), syscall.EIO}, content(nil), open(t, filepath.Dir(path)), syscall.EISDIR},
+		{"sendfile to a client that left", &failingSendfile{httptest.NewRecorder(), syscall.EPIPE}, content(nil), open(t, path), nil},
+		{"a client that left at the end of the file", &failingSendfile{httptest.NewRecorder(), syscall.ECONNRESET}, content(nil), open(t, os.DevNull), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			err := serveFileContent(tt.writer, r, "film.mp4", time.Time{}, tt.content, tt.file)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// Every viewer who closes the page or seeks ends an answer early.
+func TestStreamDoesNotLogAClientThatLeft(t *testing.T) {
+	app := setupTestApp(t)
+	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
+	movie := seedStreamTestMovie(t, app, "mp4", "video/mp4", make([]byte, 32<<20))
+	var logs bytes.Buffer
+	app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	done := make(chan struct{})
+	router := authenticatedRouter(t, app, listener.ID)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		router.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+
+	res, err := http.Get(fmt.Sprintf("%s/api/movies/%d/stream", server.URL, movie.ID))
+	must.NoErr(t, err)
+	must.Eq(t, "status", res.StatusCode, http.StatusOK)
+	must.NoErr(t, res.Body.Close())
+	<-done
+
+	if strings.Contains(logs.String(), "failed to stream") {
+		t.Fatalf("a client that left was logged: %s", logs.String())
 	}
 }

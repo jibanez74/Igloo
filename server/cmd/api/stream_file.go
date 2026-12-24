@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -136,7 +137,7 @@ func strongFileETag(stat os.FileInfo) string {
 }
 
 // Returns the failure so the caller logs it with its own context; nil means the
-// body was served.
+// body was served, or that the client left.
 func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name string, contentType string) error {
 	file, stat, err := openMediaFile(w, path)
 	if err != nil {
@@ -147,8 +148,43 @@ func serveMediaFile(w http.ResponseWriter, r *http.Request, path string, name st
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("ETag", strongFileETag(stat))
 
-	http.ServeContent(w, r, name, stat.ModTime(), file)
-	return nil
+	return serveFileContent(w, r, name, stat.ModTime(), file, file)
+}
+
+// Keeps the error that ended the body, which http.ServeContent drops.
+type bodyErrorWriter struct {
+	http.ResponseWriter
+	err error
+}
+
+func (w *bodyErrorWriter) ReadFrom(r io.Reader) (int64, error) {
+	n, err := io.Copy(w.ResponseWriter, r)
+	w.err = err
+	return n, err
+}
+
+// Returns the error that kept file, which content reads, from being served to
+// the end. A client that went away is none.
+func serveFileContent(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, content io.ReadSeeker, file *os.File) error {
+	body := &bodyErrorWriter{ResponseWriter: w}
+	http.ServeContent(body, r, name, modTime, content)
+	if body.err == nil {
+		return nil
+	}
+
+	var readErr *fs.PathError
+	isReadErr := errors.As(body.err, &readErr)
+	if isReadErr {
+		return body.err
+	}
+
+	// sendfile reports the file's failure and the connection's alike, and stops
+	// where it failed: only a broken file fails there again.
+	_, err := file.Read(make([]byte, 1))
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 // Like serveMediaFile, for the player of an AIFF track in a browser that plays
@@ -176,8 +212,7 @@ func serveAIFFAsWAV(w http.ResponseWriter, r *http.Request, path string, name st
 	// file's date would stay the same then, so it is not sent.
 	w.Header().Set("ETag", strings.TrimSuffix(strongFileETag(stat), "\"")+"-wav1\"")
 
-	http.ServeContent(w, r, name, time.Time{}, wav)
-	return nil
+	return serveFileContent(w, r, name, time.Time{}, wav, file)
 }
 
 // Answers the request itself when it fails.
