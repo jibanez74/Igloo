@@ -306,8 +306,9 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   }
 
   /**
-   * Test controls, outside the contract: `drop` closes every socket in a room
-   * the way a network blip does, so a spec can watch the page reconnect;
+   * Test controls, outside the contract: `drop` closes every socket in a room,
+   * or only those of `?user=`, the way a network blip does, so a spec can watch
+   * the page reconnect;
    * `stall` leaves the room's next socket upgrade unanswered, the way a proxy
    * that accepted the connection and then hung would.
    */
@@ -320,15 +321,17 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       deps.sendSuccess(response, { stalled: true });
       return true;
     }
+    const dropped = url.searchParams.get("user");
     for (const socket of [...sockets]) {
-      if (socket.roomId === roomId) socket.ws.terminate();
+      const chosen = dropped === null || socket.userId === Number(dropped);
+      if (socket.roomId === roomId && chosen) socket.ws.terminate();
     }
     deps.sendSuccess(response, { dropped: true });
     return true;
   }
 
   function onSocketMessage(socket: RoomSocket, raw: string) {
-    let event: { type?: unknown; position_sec?: unknown };
+    let event: { type?: unknown; position_sec?: unknown; command_id?: unknown };
     try {
       event = JSON.parse(raw) as typeof event;
     } catch {
@@ -364,12 +367,16 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
               ? true
               : room.playback.paused;
         room.playback = { paused, positionSec: position, updatedAt: now };
-        // Everyone, the sender included, as the Go hub does.
-        broadcast(room.id, {
+        // Everyone, the sender included, as the Go hub does; the sender's
+        // carries the command's id.
+        const changed = {
           type: WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED,
           room_id: room.id,
           playback: playbackSnapshot(room),
-        });
+        };
+        const id = typeof event.command_id === "number" ? { command_id: event.command_id } : {};
+        broadcast(room.id, changed, socket);
+        send(socket, { ...changed, ...id });
         return;
       }
       default:

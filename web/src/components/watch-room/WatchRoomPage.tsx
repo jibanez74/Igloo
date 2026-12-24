@@ -122,7 +122,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     connectionState,
     closeRoomConnection,
     sendPlaybackEvent,
-    syncToPendingPlayback,
+    play,
     playheadSec,
     roomAheadSec,
     markRoomEndHandled,
@@ -210,15 +210,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    syncToPendingPlayback();
-
     try {
-      await video.play();
+      await play(video);
       setPlaybackError(null);
-      sendPlaybackEvent(
-        WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY,
-        roomAheadSec(video) ?? video.currentTime,
-      );
     } catch (error) {
       // Nothing played, so nothing is broadcast; the error event reports
       // failures.
@@ -229,6 +223,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
+  // A member who waits for the room counts from it, past their stream's end.
   const clampTime = (video: HTMLVideoElement, timeSec: number) => {
     const streamEndSec = Number.isFinite(video.duration) ? video.duration : 0;
     return clampPlaybackTime(timeSec, Math.max(streamEndSec, roomAheadSec(video) ?? 0), duration);
@@ -237,9 +232,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // While its source loads, the room's clock can run past the end.
   const viewerSec = (video: HTMLVideoElement) => clampTime(video, playheadSec(video));
 
-  // A press by a member who waits for the room must not move it back to them.
-  const pressSec = (video: HTMLVideoElement) => roomAheadSec(video) ?? viewerSec(video);
-
   const pauseVideo = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -247,7 +239,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, pressSec(video));
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, viewerSec(video));
   };
 
   // The viewer's intent: after a reload the controls show Pause on a paused
@@ -276,7 +268,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const seekBy = (offsetSec: number) => {
     const video = videoRef.current;
-    if (video) seek(pressSec(video) + offsetSec);
+    if (video) seek(viewerSec(video) + offsetSec);
   };
   const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
   const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
@@ -292,7 +284,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPlay: playVideo,
     onPause: pauseVideo,
     onSeek: seek,
-    onSkip: seekBy,
+    onSeekBy: seekBy,
     enabled: !!room && !playbackError,
   });
 
@@ -411,6 +403,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
               sendPlaybackEvent(
                 WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE,
                 video ? video.currentTime : duration,
+                0,
               );
             }}
             onSeek={seek}

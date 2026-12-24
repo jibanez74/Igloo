@@ -238,6 +238,8 @@ Room sessions use `room:<id>`, always start at zero, and warm up at room creatio
 
 **Web client:** each player mount generates a fresh UUID without persistent storage. While HLS is ready and the player is rendered, a timer uses the keepalive interval in the settings table. Personal pings are refresh-only; room pings are ordinary manifests. The timer pauses during capacity recovery, skips overlapping pings, discards response bodies, and aborts on unmount. Room recovery reloads the stream and reapplies the latest room position/play state after loading.
 
+**Web client, room presses:** the page tells the room of a Play once the video starts, so a Play that still waits for data outlasts a paused room's state, but not another member's newer Pause. If the viewer had pressed Pause just before it and the socket broke before the answer, a room that is paused after the reconnect may be paused by either, so it wins and the Play is dropped. The page's commands carry a `command_id`, and the room's answer to the viewer's last one is recognised by it. A press the room had not answered when the socket broke, a seek still waiting to be sent included, is sent again after the reconnect from where the viewer then is, unless it is older than the resend limit in the settings table. The Pause the page sends at the end of the video is not sent again. Presses made while reconnecting move only this player, and the room's state wins after. A viewer who comes back alone to a room that lost its state in a server restart puts back what their player has, also while their video still loads. After a room command, a playing viewer whose video took longer to load than the drift threshold is moved on to the room's position for as long as each load leaves a smaller gap than the last, then plays from there, so a slow link lags instead of seeking for ever. Play and pause made on the video element itself (a browser menu, a picture-in-picture window without the page's media-session actions) stay with that viewer.
+
 ### Shutdown and process ownership
 
 Shutdown first prevents HLS starts/publication, cancels subtitle work, empties the HLS cache, and stops sessions concurrently. Waiting requests see the lost-session or unavailable responses described [below](#http-responses). HTTP connections then receive the grace period in the settings table, after which remaining streams are closed. Main waits for teardown rather than exiting when the listener closes.
@@ -504,6 +506,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | Copy-video resume delay threshold after the keyframe's decode time / maximum initial Dolby silence from the padding origin | 3 s / 18 s | `hlsLateAudioSec` / `hlsMaxAudioPadSec` |
 | Padded Dolby sessions, maximum single FFmpeg allocation | 80 MiB | `ffmpeg_hls.go` |
 | Metadata probe / capability probe | 60 s / 5 s per probe | ffprobe metadata / FFmpeg capabilities |
+| Web room drift threshold: playing / paused; press resend limit | 1.5 s / 0.05 s; 30 s | `WATCH_ROOM_*` in `web/src/lib/constants.ts` |
 | Successful room-membership cache | 30 s | `watch_room_auth.go` |
 | HTTP shutdown grace | 10 s | Server shutdown |
 | HLS stderr tail | Last 20 lines | `ffmpeg_hls.go` |

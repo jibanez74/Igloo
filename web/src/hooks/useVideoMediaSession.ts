@@ -23,8 +23,8 @@ type VideoMediaSessionOptions = {
   onPlay: () => void | Promise<void>;
   onPause: () => void;
   onSeek: (time: number) => void;
-  /** Skips by an offset itself, when `currentTime` is not where they count from. */
-  onSkip?: (offsetSec: number) => void;
+  /** For a surface whose `currentTime` can be older than its real position. */
+  onSeekBy?: (offsetSec: number) => void;
 };
 
 const DEFAULT_SEEK_STEP_SEC = 10;
@@ -68,7 +68,7 @@ export function useVideoMediaSession({
   onPlay,
   onPause,
   onSeek,
-  onSkip,
+  onSeekBy,
 }: VideoMediaSessionOptions) {
   const handlePlay = useEffectEvent(() => {
     void onPlay();
@@ -81,8 +81,8 @@ export function useVideoMediaSession({
   const handleSeekBackward = useEffectEvent(
     ({ seekOffset }: MediaSessionActionDetails) => {
       const offsetSec = seekOffset ?? seekStepSec;
-      if (onSkip) {
-        onSkip(-offsetSec);
+      if (onSeekBy) {
+        onSeekBy(-offsetSec);
         return;
       }
       onSeek(Math.max(0, currentTime - offsetSec));
@@ -92,8 +92,8 @@ export function useVideoMediaSession({
   const handleSeekForward = useEffectEvent(
     ({ seekOffset }: MediaSessionActionDetails) => {
       const offsetSec = seekOffset ?? seekStepSec;
-      if (onSkip) {
-        onSkip(offsetSec);
+      if (onSeekBy) {
+        onSeekBy(offsetSec);
         return;
       }
       const targetTime = currentTime + offsetSec;
