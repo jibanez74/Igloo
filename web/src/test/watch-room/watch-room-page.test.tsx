@@ -3267,6 +3267,35 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toEqual([{ type: "play", position_sec: 60 }]);
     });
 
+    // A viewer who played on alone with the browser's own controls.
+    it("gives a waiting Play up to another member's Pause of a paused room", async () => {
+      const { socket } = await openRoom();
+      const { pause } = await pressPlayWithoutData();
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", true, 12, { command: "pause" })),
+      );
+
+      expect(pause).toHaveBeenCalled();
+      expect(mockVideoController.currentTime).toBe(12);
+      expect(sent(socket)).toEqual([]);
+    });
+
+    it("steps from the room once the link broke under a seek another member overtook", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      emptyMedia();
+      await act(async () => forward().click());
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 90)));
+      await act(async () => socket.serverClose());
+      await act(async () => forward().click());
+      loadMedia();
+
+      await waitFor(() =>
+        expect(mockVideoController.currentTime).toBe(90 + MOVIE_SEEK_STEP_SEC),
+      );
+    });
+
     it("gives a waiting Play up to a Pause that crossed this viewer's own", async () => {
       const socket = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());

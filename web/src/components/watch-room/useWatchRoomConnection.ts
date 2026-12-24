@@ -501,6 +501,8 @@ export function useWatchRoomConnection({
     clearTimeoutRef(connectTimeoutRef);
     clearHeartbeat();
     clearTimeoutRef(stableConnectionTimeoutRef);
+    // Another member's command came after it: the next press counts from the room.
+    if (unansweredPressRef.current?.pressedAt === 0) unansweredPressRef.current = null;
     // A room this viewer is leaving is not reconnected unless
     // markRoomEndHandled(false) says the request failed.
     if (!intentionalCloseRef.current && !roomEndHandledRef.current) {
