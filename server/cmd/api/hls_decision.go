@@ -116,13 +116,12 @@ func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 		// AAC is required for legacy playback, but a swapped external FFmpeg
 		// build may lack the Dolby encoders without preventing startup.
 		// Unprobed capabilities (only possible in tests) are trusted, matching
-		// ResolveHLSDevice.
-		encoderSupported := !in.Capabilities.Probed || in.Capabilities.SupportsEncoder(resolved.Encoder)
+		// ResolveHLSDevice. So is a build whose encoder list could not be read:
+		// the run itself shows whether the encoder is there.
+		encodersKnown := in.Capabilities.Probed && !in.Capabilities.EncodersUnknown
+		encoderSupported := !encodersKnown || in.Capabilities.SupportsEncoder(resolved.Encoder)
 		if !encoderSupported {
-			return hlsDecision{}, &hlsAudioEncoderUnavailableError{
-				Encoder:         resolved.Encoder,
-				EncodersUnknown: in.Capabilities.EncodersUnknown,
-			}
+			return hlsDecision{}, &hlsAudioEncoderUnavailableError{Encoder: resolved.Encoder}
 		}
 
 		decision.ResolvedAudioProfile = &resolved
@@ -246,14 +245,10 @@ func (e *hlsAudioMetadataError) Error() string {
 
 // Maps to HTTP 500: a non-retryable install problem.
 type hlsAudioEncoderUnavailableError struct {
-	Encoder         string
-	EncodersUnknown bool
+	Encoder string
 }
 
 func (e *hlsAudioEncoderUnavailableError) Error() string {
-	if e.EncodersUnknown {
-		return fmt.Sprintf("the %q audio encoder was not checked: ffmpeg could not list its encoders", e.Encoder)
-	}
 	return fmt.Sprintf("this server's ffmpeg build does not provide the %q audio encoder", e.Encoder)
 }
 

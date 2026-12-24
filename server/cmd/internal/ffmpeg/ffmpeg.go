@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"os/exec"
+	"sync"
 
 	"igloo/cmd/internal/mediabin"
 )
@@ -17,17 +18,40 @@ type FFmpegInterface interface {
 	SeekLandingWithAudio(ctx context.Context, params SeekLandingParams, audioStreamIndex int) (SeekLandingStreams, error)
 	ExtractAttachedPicture(ctx context.Context, sourcePath string, streamIndex int, destPath string) error
 	Capabilities() Capabilities
+	RecheckCapabilities(ctx context.Context) bool
 }
 
 type ffmpeg struct {
-	bin          string
-	capabilities Capabilities
+	bin    string
+	checks *capabilityChecks
+
+	capabilitiesMu sync.RWMutex
+	capabilities   Capabilities
 }
 
 var _ FFmpegInterface = (*ffmpeg)(nil)
 
 func (f *ffmpeg) Capabilities() Capabilities {
+	f.capabilitiesMu.RLock()
+	defer f.capabilitiesMu.RUnlock()
 	return cloneCapabilities(f.capabilities)
+}
+
+// RecheckCapabilities repeats, with more time, the checks that timed out. It
+// reports whether there were any. One caller at a time.
+func (f *ffmpeg) RecheckCapabilities(ctx context.Context) bool {
+	if !f.checks.unanswered {
+		return false
+	}
+	capabilities := f.checks.run(ctx, ffmpegRecheckTimeout)
+	if ctx.Err() != nil {
+		return false
+	}
+
+	f.capabilitiesMu.Lock()
+	defer f.capabilitiesMu.Unlock()
+	f.capabilities = capabilities
+	return true
 }
 
 // Its own process group keeps a terminal Ctrl-C from reaching FFmpeg, so
@@ -44,7 +68,8 @@ var instance = mediabin.Binary[FFmpegInterface]{
 	EnvVar:   "IGLOO_FFMPEG_PATH",
 	Embedded: embeddedCompressed,
 	Build: func(path, versionOutput string) FFmpegInterface {
-		return &ffmpeg{bin: path, capabilities: probeCapabilities(path, versionOutput)}
+		checks := newCapabilityChecks(path, versionOutput)
+		return &ffmpeg{bin: path, checks: checks, capabilities: checks.run(context.Background(), ffmpegProbeTimeout)}
 	},
 }
 
