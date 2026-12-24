@@ -3,7 +3,7 @@ import { redirect } from "@tanstack/react-router";
 import { markFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { signedInUser } from "@/lib/query-opts";
-import { isSessionEnding, isStartingOver } from "@/lib/session";
+import { isSessionEnding, isStartingOver, loggedOutState } from "@/lib/session";
 
 /** A route guard: redirects a signed-out reader to the login page. */
 export async function requireSession(queryClient: QueryClient, href: string) {
@@ -20,7 +20,7 @@ export async function requireSession(queryClient: QueryClient, href: string) {
     throw redirect({
       to: "/login",
       search: { redirect: href },
-      state: (previous) => ({ ...previous, loggedOut: true }),
+      state: loggedOutState,
     });
   }
   if (!res.error) return;

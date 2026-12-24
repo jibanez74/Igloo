@@ -1907,9 +1907,12 @@ is unknown or empty.
     (`handlesUnauthorized`: login, logout, the current password or PIN)
     signs the reader out through `useEndSession`: playback stops, an info
     toast says "You've been signed out.", and the login page returns to the
-    page they were on. A click that takes the place of the way there still
-    ends on the login page at once, without another check: only the login page
-    forgets the ended session.
+    page they were on. The page is theirs: another user who signs in there
+    starts at Home (`mayReturn`, `lib/session.ts`), also after a reload of the
+    login page. Where nobody was signed in, a link opened while signed out,
+    the page opens for whoever signs in. A click that takes the place of the
+    way there still ends on the login page at once, without another check:
+    only the login page forgets the ended session.
   - Another tab signs in as someone else (the tabs share the cookie) → the
     page starts over at Home as the new user, with nothing of the first one's:
     lists, music and queue, video, admin controls, the page's address. The

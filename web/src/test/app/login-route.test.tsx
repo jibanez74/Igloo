@@ -1,8 +1,10 @@
 import type React from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { apiRequest } from "@/lib/api";
 import { MOVIES_IN_THEATERS_KEY, MOVIES_PER_PAGE } from "@/lib/constants";
+import { authUserQueryOpts } from "@/lib/query-opts";
 import { onSignInElsewhere } from "@/lib/session";
 import { Route as LoginRoute } from "@/routes/login";
 import { authUser, authUserData } from "../helpers/fixtures";
@@ -12,6 +14,7 @@ import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
 const toastMocks = vi.hoisted(() => ({
   showError: vi.fn(),
+  showInfo: vi.fn(),
   showSuccess: vi.fn(),
 }));
 
@@ -386,6 +389,52 @@ describe("login route redirects", () => {
       expect(router.state.location.pathname).toBe("/settings/account");
     });
   });
+
+  // The guard's 401 and that of a request both end a session.
+  it.each([
+    ["a navigation", "the same user", 1, "/settings/account"],
+    ["a navigation", "another user", 2, "/"],
+    ["a request", "the same user", 1, "/settings/account"],
+    ["a request", "another user", 2, "/"],
+  ])(
+    "after %s found the session ended, signing in as %s (%i) opens %s",
+    async (foundBy, _who, userId, opened) => {
+      const { fetchMock, queryClient, router } = await renderLoginRouteTree(
+        "/settings/account",
+        authUserData({ id: 1, name: "Ada" }),
+      );
+      await screen.findByText("Profile information");
+      const answer = fetchMock.getMockImplementation()!;
+      let signedIn = false;
+      fetchMock.mockImplementation((input, init) => {
+        const url = requestURL(input);
+        const next = authUserData({ id: userId });
+        if (url === "/api/auth/login") {
+          signedIn = true;
+          return jsonResponse({ error: false, data: { user: next } });
+        }
+        if (!signedIn) return jsonResponse(apiFailure("not authorized"), 401);
+        return url === "/api/auth/user" ? jsonResponse(authUser(next)) : answer(input, init);
+      });
+      if (foundBy === "a request") {
+        await act(async () => void (await apiRequest("/api/notifications")));
+      } else {
+        await act(async () => {
+          await queryClient.invalidateQueries({
+            queryKey: authUserQueryOpts().queryKey,
+            refetchType: "none",
+          });
+          await router.invalidate();
+        });
+      }
+      await screen.findByRole("button", { name: "Sign in" });
+      expect(router.state.location.search).toEqual({ redirect: "/settings/account" });
+
+      await signIn();
+
+      await waitFor(() => expect(router.state.location.pathname).toBe(opened));
+    },
+  );
 
   it("falls back to Home after login when redirect is unsafe", async () => {
     const { router } = await renderLoginRoute(

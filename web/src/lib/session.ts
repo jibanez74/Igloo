@@ -58,6 +58,20 @@ export function isShellMounted() {
 }
 
 /**
+ * The login page's history state, which a reload keeps. It names the user whose
+ * session ended, if the shell knew one: the page to return to is theirs.
+ */
+export function loggedOutState<T extends object>(previous: T) {
+  return { ...previous, loggedOut: true, endedUserId: shell?.userId };
+}
+
+/** Also true when nobody's session ended: a link opened while signed out. */
+export function mayReturn(state: object, userId: number) {
+  const { endedUserId } = state as { endedUserId?: number };
+  return endedUserId === undefined || endedUserId === userId;
+}
+
+/**
  * True when the browser now belongs to another user than the shell does:
  * another tab signed in. The cache, the player and its queue, and the address
  * with its position are the first user's, so all of it goes with the document,
