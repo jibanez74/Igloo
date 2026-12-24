@@ -805,6 +805,8 @@ describe("music playlist route", () => {
         failTracks: false,
         headerCount: undefined as number | undefined,
         beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
+        /** Holds an answer the server has already read. */
+        delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
       };
       const reads: (number | typeof DETAILS)[] = [];
       mockPlaylistFetch(roadTrip({}, all), {
@@ -822,13 +824,15 @@ describe("music playlist route", () => {
           reads.push(offset);
           if (server.failTracks) return jsonResponse(apiFailure("tracks query failed"), 503);
           const rows = server.ids.slice(offset, offset + PAGE_ROWS);
-          return {
+          const page = {
             tracks: rows.map(id => all[id - 1]),
             total: server.ids.length,
             updated_at: server.updatedAt,
             has_more: offset + rows.length < server.ids.length,
             next_offset: offset + rows.length,
           };
+          await server.delayPage?.(offset);
+          return page;
         },
       });
       return { server, reads };
@@ -955,6 +959,58 @@ describe("music playlist route", () => {
       await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(reads).toEqual([DETAILS, 2, 0, 2]);
+    });
+
+    it.each([
+      { change: "a removal", next: removal },
+      { change: "a track deleted from the library", next: libraryDeletion },
+    ])("reads the rows again when a page read before $change arrives after the header", async ({ next }) => {
+      const { server, reads } = mockChangingPlaylist();
+      const { promise: held, resolve: release } = deferred<void>();
+      server.delayPage = offset => (offset === 2 ? held : undefined);
+      const { queryClient } = await renderRoute("/music/playlist/21");
+      await waitFor(() => expect(reads.toSorted()).toEqual([0, 2, DETAILS]));
+      reads.length = 0;
+
+      Object.assign(server, next, { name: "Night Drive", delayPage: undefined });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      expect(reads).toEqual([DETAILS]);
+      release();
+
+      await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+      await expectStats("3 tracks", "3m 0s");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS, 0, 2]);
+    });
+
+    it("does not repeat a refresh that failed after the header came", async () => {
+      const { server, reads } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      const { promise: held, resolve: release } = deferred<void>();
+      Object.assign(server, removal, { failTracks: true, beforePage: () => held });
+      reads.length = 0;
+
+      const refreshed = queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
+      release();
+      await refreshed;
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(reads).toEqual([DETAILS, 0]);
+    });
+
+    it("takes focus from Play All when a refresh finds the playlist empty", async () => {
+      const { server } = mockChangingPlaylist();
+      const { queryClient } = await openWhole();
+      screen.getByRole("button", { name: /^Play all/ }).focus();
+
+      Object.assign(server, { ids: [], updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Play all/ })).toBeNull());
+      expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
     });
 
     it("does not read the rows again for a new name", async () => {

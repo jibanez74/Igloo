@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -184,8 +184,8 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
 
   const {
     data: tracksData,
-    dataUpdatedAt: tracksReadAt,
     error: tracksError,
+    errorUpdatedAt: tracksFailedAt,
     fetchNextPage,
     fetchStatus: tracksFetchStatus,
     hasNextPage,
@@ -213,17 +213,17 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
       ? data.duration
       : allTracks.reduce((sum, track) => sum + track.duration, 0);
 
-  // Coming back to the tab reads only the header again. Each answer with
-  // another count than the rows asks for them once.
-  const outdatedRowsKey =
-    latestPage !== undefined &&
-    headerReadAt > tracksReadAt &&
-    data.track_count !== latestPage.total
-      ? headerReadAt
-      : null;
+  // Coming back to the tab reads only the header again. Each answer is compared
+  // with the rows once, after any read of theirs under way, which can be older.
+  // One that failed has its own Try again.
+  const comparedHeader = useRef(0);
+  const rowsAtRest = latestPage !== undefined && tracksFetchStatus === "idle";
+  const rowsOutdated = data.track_count !== trackCount && headerReadAt > tracksFailedAt;
   useEffect(() => {
-    if (outdatedRowsKey !== null) void refetchTracks({ cancelRefetch: false });
-  }, [outdatedRowsKey, refetchTracks]);
+    if (!rowsAtRest || comparedHeader.current === headerReadAt) return;
+    comparedHeader.current = headerReadAt;
+    if (rowsOutdated) void refetchTracks({ cancelRefetch: false });
+  }, [rowsAtRest, rowsOutdated, headerReadAt, refetchTracks]);
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -437,7 +437,7 @@ function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProp
             )}
           </ul>
           {trackCount > 0 && (
-            <div className={MUSIC_DETAIL_ACTIONS_CLASS}>
+            <div ref={keepFocusOffBody} className={MUSIC_DETAIL_ACTIONS_CLASS}>
               <PlayShuffleButtons
                 playLabel="Play All"
                 playAriaLabel={`Play all ${pluralize(trackCount, "track")}`}
