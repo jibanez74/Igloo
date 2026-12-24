@@ -657,7 +657,7 @@ describe("music while a page's script is missing", () => {
       act(() => router.history.push("/watch-rooms/7"));
 
       expect(await frame()).toHaveClass(...PAGE_PADDING);
-      expect(await frame()).not.toHaveClass(...MINI_PLAYER_ROOM);
+      expect((await frame()).className).toBe(PAGE_PADDING.join(" "));
     });
 
     it("leaves the padding to the shell when the shell draws it", async () => {
@@ -666,7 +666,7 @@ describe("music while a page's script is missing", () => {
 
       await act(() => router.navigate({ to: "/tv-shows" }));
 
-      expect(await frame()).not.toHaveClass(...PAGE_PADDING, ...MINI_PLAYER_ROOM);
+      expect((await frame()).className).toBe("");
       expect((await frame()).parentElement).toHaveClass(...PAGE_PADDING, ...MINI_PLAYER_ROOM);
     });
   });

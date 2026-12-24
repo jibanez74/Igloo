@@ -183,6 +183,25 @@ export type TrackBrowserIssuesOptions = {
   ignoreRequestFailure?: (request: Request) => boolean;
 };
 
+/**
+ * The requests a test fails on purpose and the app's reports of them. The
+ * dev server's build words the last two differently from the built app.
+ */
+export function failedRequests(
+  errorText: string,
+  failing: () => boolean,
+): TrackBrowserIssuesOptions {
+  return {
+    ignoreRequestFailure: request => failing() && request.failure()?.errorText === errorText,
+    ignoreConsole: (_type, text) =>
+      failing() &&
+      (text === `Failed to load resource: ${errorText}` ||
+        text.startsWith("apiRequest failed: ") ||
+        text.includes("ApiFailureError: ") ||
+        text.startsWith("Warning: Error in route match")),
+  };
+}
+
 export type BrowserIssueTracker = ReturnType<typeof trackBrowserIssues>;
 
 /**

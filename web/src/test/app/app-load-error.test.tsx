@@ -126,6 +126,29 @@ describe("AppLoadError", () => {
   });
 
   // A page that failed to render fails the same way with a connection.
+  // The card that comes back takes the focus itself, in an effect that can
+  // run after the retry has settled.
+  it("leaves the focus to a card that is still there when the retry settles", async () => {
+    const user = userEvent.setup();
+    render(
+      <main id="main" tabIndex={-1}>
+        <AppLoadError error={new TypeError("Cannot read properties of undefined")} reset={vi.fn()} />
+      </main>,
+    );
+    const retry = screen.getByRole("button", { name: "Try again" });
+    // As the loading view does when it takes the card's place.
+    router.invalidate.mockImplementationOnce(() => {
+      retry.blur();
+      return Promise.resolve();
+    });
+
+    retry.focus();
+    await user.keyboard("{Enter}");
+
+    expect(router.invalidate).toHaveBeenCalledOnce();
+    expect(document.body).toHaveFocus();
+  });
+
   it("leaves a page's own error alone when the connection is back", () => {
     renderError(new TypeError("Cannot read properties of undefined"));
 

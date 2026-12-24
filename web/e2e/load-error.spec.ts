@@ -1,6 +1,6 @@
 import { expect, test } from "./e2e-test";
 import type { Page, Route } from "@playwright/test";
-import type { TrackBrowserIssuesOptions } from "./e2e-browser-issues";
+import { failedRequests } from "./e2e-browser-issues";
 import {
   apiResponse,
   fulfillJSON,
@@ -55,22 +55,6 @@ async function openAlbum(
 async function ageSessionCheck(page: Page) {
   const now = await page.evaluate(() => Date.now());
   await page.clock.setSystemTime(now + 61_000);
-}
-
-/**
- * The requests a test fails on purpose and the app's reports of them. The
- * dev server's build words the last two differently from the built app.
- */
-function failedRequests(errorText: string, failing: () => boolean): TrackBrowserIssuesOptions {
-  return {
-    ignoreRequestFailure: request => failing() && request.failure()?.errorText === errorText,
-    ignoreConsole: (_type, text) =>
-      failing() &&
-      (text === `Failed to load resource: ${errorText}` ||
-        text.startsWith("apiRequest failed: ") ||
-        text.includes("ApiFailureError: ") ||
-        text.startsWith("Warning: Error in route match")),
-  };
 }
 
 const refuse = (route: Route) => route.abort("connectionrefused");
