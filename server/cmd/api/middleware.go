@@ -86,6 +86,31 @@ func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 	})
 }
 
+// WEB_CLIENT_HEADERS in web/src/lib/constants.ts sends it.
+const webClientHeader = "X-Igloo-Web-Client"
+
+const crossOriginMessage = "This request did not come from Igloo's own page. Reload Igloo and try again."
+
+// SameSite cookies do not cover another port of the same host. Over plain http
+// browsers send no Sec-Fetch-Site, and a reverse proxy may have changed the Host
+// that Origin is compared with, so the web client's own header also proves its
+// requests: a page of another origin can add a header only after a preflight,
+// which Igloo never grants.
+func (app *Application) RejectCrossOrigin(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := protection.Check(r)
+		isWebClient := r.Header.Get(webClientHeader) != ""
+		if err != nil && !isWebClient {
+			app.Logger.Warn("refused a cross-origin request", "error", err,
+				"path", r.URL.Path, "origin", r.Header.Get("Origin"), "host", r.Host)
+			helpers.ErrorJSON(w, errors.New(crossOriginMessage), http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (app *Application) LoadAndSaveSession(next http.Handler) http.Handler {
 	handler := app.SessionManager.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

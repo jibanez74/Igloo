@@ -6818,7 +6818,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Authenticated user is not allowed to perform this action. */
+        /** @description Authenticated user is not allowed to perform this action, or, on a POST, PUT, PATCH or DELETE, the request came from a page of another origin. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -7414,6 +7414,7 @@ export interface operations {
             200: components["responses"]["SessionCookieMessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7443,6 +7444,7 @@ export interface operations {
         responses: {
             200: components["responses"]["SessionCookieMessageSuccess"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7458,6 +7460,7 @@ export interface operations {
             200: components["responses"]["DeviceTokenResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7473,6 +7476,7 @@ export interface operations {
         responses: {
             201: components["responses"]["QuickConnectInitiateResponse"];
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -7489,6 +7493,7 @@ export interface operations {
         responses: {
             200: components["responses"]["QuickConnectRedeemResponse"];
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -7506,6 +7511,7 @@ export interface operations {
             200: components["responses"]["QuickConnectLookupResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -7523,6 +7529,7 @@ export interface operations {
             200: components["responses"]["MessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -7556,6 +7563,7 @@ export interface operations {
             200: components["responses"]["MessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7574,6 +7582,7 @@ export interface operations {
             200: components["responses"]["MessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7590,6 +7599,7 @@ export interface operations {
             200: components["responses"]["AuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7605,6 +7615,7 @@ export interface operations {
             200: components["responses"]["AuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7621,6 +7632,7 @@ export interface operations {
             200: components["responses"]["SessionCookieMessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7651,6 +7663,7 @@ export interface operations {
             200: components["responses"]["AuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7667,6 +7680,7 @@ export interface operations {
             200: components["responses"]["UserPinVerifyResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7683,6 +7697,7 @@ export interface operations {
             200: components["responses"]["AuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7698,6 +7713,7 @@ export interface operations {
             200: components["responses"]["AuthUserResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7728,6 +7744,7 @@ export interface operations {
             200: components["responses"]["TrailerPreferencesResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7879,6 +7896,7 @@ export interface operations {
             201: components["responses"]["CreateNotificationResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7907,6 +7925,7 @@ export interface operations {
         responses: {
             200: components["responses"]["MessageSuccess"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7924,6 +7943,7 @@ export interface operations {
             200: components["responses"]["MessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -7941,6 +7961,7 @@ export interface operations {
             200: components["responses"]["MessageSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -7985,6 +8006,7 @@ export interface operations {
             200: components["responses"]["SpotifyTrackSearchResultsResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["SpotifyNotConfigured"];
@@ -8032,6 +8054,7 @@ export interface operations {
             200: components["responses"]["TmdbSearchResultsResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["TmdbNotConfigured"];
         };
@@ -8462,6 +8485,7 @@ export interface operations {
             200: components["responses"]["WatchProgressUpdateResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -8480,6 +8504,7 @@ export interface operations {
             200: components["responses"]["ClearedResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -8498,6 +8523,7 @@ export interface operations {
             200: components["responses"]["EpisodeWatchedResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -8519,6 +8545,7 @@ export interface operations {
             200: components["responses"]["JsonSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -9033,6 +9060,7 @@ export interface operations {
             201: components["responses"]["MoviePlaylistMutationResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -9220,6 +9248,7 @@ export interface operations {
             200: components["responses"]["WatchProgressUpdateResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -9238,6 +9267,7 @@ export interface operations {
             200: components["responses"]["ClearedResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -9256,6 +9286,7 @@ export interface operations {
             200: components["responses"]["MovieLikeToggleResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -9274,6 +9305,7 @@ export interface operations {
             200: components["responses"]["MovieWatchedResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -9782,6 +9814,7 @@ export interface operations {
             201: components["responses"]["CreateWatchRoomResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             /** @description The room's HLS session could not start for lack of transcode capacity or storage, or because the server is shutting down; the room was deleted. Retry after Retry-After seconds. */
             503: {
@@ -10381,6 +10414,7 @@ export interface operations {
             200: components["responses"]["AlbumSearchResultsResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             /** @description Every provider asked failed and none returned an album: a network error, a timeout, a refusal, or an unsuccessful answer. */
             502: {
@@ -11005,6 +11039,7 @@ export interface operations {
             200: components["responses"]["TrackLikeToggleResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -11068,6 +11103,7 @@ export interface operations {
             201: components["responses"]["MusicPlaylistMutationResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -11281,6 +11317,7 @@ export interface operations {
             200: components["responses"]["RecordedPlayResponse"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
@@ -11409,6 +11446,7 @@ export interface operations {
             200: components["responses"]["JsonSuccess"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
         };
     };
