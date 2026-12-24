@@ -281,3 +281,110 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	assertOpenAPIExchange(t, "adminGetUsers", req, w)
 	must.Status(t, w, http.StatusInternalServerError, "database failure")
 }
+
+// Igloo's cookie is sent by every page on the same host, whatever its port, so
+// a change needs more: the browser's own word, or the web client's header.
+func TestRejectCrossOriginChanges(t *testing.T) {
+	const refused, accepted = http.StatusForbidden, http.StatusCreated
+
+	tests := []struct {
+		name      string
+		host      string
+		fetchSite string
+		origin    string
+		webClient bool
+		want      int
+	}{
+		{"an app on another port, plain http", "nas:8080", "", "http://nas:9000", false, refused},
+		{"an app on another port, https or localhost", "nas:8080", "same-site", "https://nas:9000", false, refused},
+		{"another site", "nas:8080", "cross-site", "https://evil.example", false, refused},
+		{"another app without an Origin", "nas:8080", "same-site", "", false, refused},
+		{"a page that hides its origin", "nas:8080", "", "null", false, refused},
+		{"an app on a sibling name", "igloo.home.lan", "", "http://app.home.lan", false, refused},
+		{"an app whose origin equals a Host that lost its port", "nas", "", "http://nas", false, refused},
+		{"a header let through by a proxy that answers preflights", "nas:8080", "same-site", "https://nas:9000", true, refused},
+
+		{"a script or a native app", "nas:8080", "", "", false, accepted},
+		{"the page itself, https or localhost", "nas:8080", "same-origin", "https://nas:8080", false, accepted},
+		{"an address typed by the user", "nas:8080", "none", "", false, accepted},
+
+		{"the web client, plain http", "nas:8080", "", "http://nas:8080", true, accepted},
+		{"the web client, https or localhost", "nas:8080", "same-origin", "https://nas:8080", true, accepted},
+		{"the web client on an IP address", "192.168.1.10:8080", "", "http://192.168.1.10:8080", true, accepted},
+		{"the web client behind a proxy that rewrites Host", "127.0.0.1:8080", "", "http://nas", true, accepted},
+		{"the web client behind a proxy to the same name", "nas:8080", "", "http://nas", true, accepted},
+		{"the web client behind a proxy that drops the port", "nas", "", "http://nas:8081", true, accepted},
+		{"the web client behind a proxy that adds the port", "nas:80", "", "http://nas", true, accepted},
+		{"the web client behind an https proxy that rewrites Host", "127.0.0.1:8080", "same-origin", "https://nas", true, accepted},
+		{"the web client through Vite", "127.0.0.1:8080", "", "http://192.168.1.10:3000", true, accepted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			handler := authenticatedRouter(t, app, 42)
+
+			req := newOpenAPIJSONRequest(http.MethodPost, "/api/music/playlists", `{"name":"Sent"}`)
+			req.Host = tt.host
+			for name, value := range map[string]string{"Sec-Fetch-Site": tt.fetchSite, "Origin": tt.origin} {
+				if value != "" {
+					req.Header.Set(name, value)
+				}
+			}
+			if tt.webClient {
+				req.Header.Set("X-Igloo-Web-Client", "1")
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			must.Status(t, w, tt.want)
+
+			var playlists int
+			err := app.DB.QueryRow("SELECT COUNT(*) FROM playlists").Scan(&playlists)
+			must.NoErr(t, err)
+			must.Eq(t, "playlist created", playlists == 1, tt.want == accepted)
+			must.Eq(t, "says why", strings.Contains(w.Body.String(), crossOriginMessage), tt.want == refused)
+		})
+	}
+}
+
+// RejectCrossOriginChanges trusts a header that a page of another origin could send if
+// Igloo ever answered its preflight.
+func TestRouter_GrantsNoPreflight(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+
+	for _, target := range []string{"/api/auth/login", "/api/music/playlists", "/api/user/avatar/upload", "/api/unknown"} {
+		t.Run(target, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodOptions, target, nil)
+			req.Header.Set("Origin", "http://nas:9000")
+			req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+			req.Header.Set("Access-Control-Request-Headers", "x-igloo-web-client")
+			w := httptest.NewRecorder()
+			app.Router.ServeHTTP(w, req)
+
+			must.Eq(t, "refused", w.Code >= http.StatusBadRequest, true)
+			for name := range w.Header() {
+				if strings.HasPrefix(name, "Access-Control-") {
+					t.Errorf("answered %s: %q", name, w.Header().Get(name))
+				}
+			}
+		})
+	}
+}
+
+func TestRejectCrossOriginChanges_LeavesReadsAlone(t *testing.T) {
+	app := setupSessionTestApp(t)
+	handler := authenticatedRouter(t, app, 42)
+	createTestMovie(t, app, "Linked", "/movies/linked.mkv")
+
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "/api/movies/1/stream", nil)
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			req.Header.Set("Origin", "http://nas:9000")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			must.Eq(t, "refused", w.Code == http.StatusForbidden, false)
+		})
+	}
+}
