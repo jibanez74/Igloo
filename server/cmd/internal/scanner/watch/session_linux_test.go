@@ -1031,11 +1031,24 @@ func TestWatcherSkipsDirectoriesItCannotRead(t *testing.T) {
 }
 
 func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
-	fixture := newWatcherFixture(t, nil)
+	const noAnswer = "the library directory did not answer"
+	var hanging atomic.Bool
+	var fixture *watcherFixture
+	earlier := 0
+	fixture = newWatcherFixture(t, func(lib *Library) {
+		start := lib.StartChanges
+		// The session starts the catch-up between two layout checks: the next
+		// one hangs, and a pause after a slow start is not taken for its own.
+		lib.StartChanges = func(changes scanner.Changes) scanner.StartResult {
+			if hanging.CompareAndSwap(false, true) {
+				earlier = fixture.pauses(noAnswer)
+			}
+			return start(changes)
+		}
+	})
 	fixture.watcher.timing.probe = time.Second
 	hang := make(chan struct{})
 	t.Cleanup(func() { close(hang) })
-	var hanging atomic.Bool
 	entered := make(chan struct{}, 10)
 	fixture.watcher.resolve = func(root string) (string, error) {
 		if hanging.Load() {
@@ -1048,10 +1061,6 @@ func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up first")
 	}
-	// A slow start may have paused the library already.
-	const noAnswer = "the library directory did not answer"
-	earlier := fixture.pauses(noAnswer)
-	hanging.Store(true)
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the layout check's root resolution")
 	// The check gives up after the probe timeout and pauses the library;
 	// nothing is dispatched for it meanwhile.
