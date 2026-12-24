@@ -3,7 +3,9 @@ package helpers
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"igloo/cmd/internal/must"
 	"io"
 	"slices"
@@ -308,9 +310,18 @@ func TestReplaceSubRipHardSpacesChangesOnlyTheTextOfBlocks(t *testing.T) {
 		})
 	}
 
+	checksummed := func(text string) []byte {
+		rest := cluster(text)
+		sum := binary.LittleEndian.AppendUint32(nil, crc32.ChecksumIEEE(rest))
+		return append(testElement([]byte{0xBF}, sum), rest...)
+	}
+	edited := checksummed(`a\hb`)
+	ReplaceSubRipHardSpaces(edited)
+	must.Eq(t, "Cluster with a checksum", string(edited), string(checksummed("a\u00a0b")))
+
 	// A Cluster cut or damaged inside an element is left for the player.
-	for cut := range cluster(`a\hb`) {
-		ReplaceSubRipHardSpaces(cluster(`a\hb`)[:cut])
+	for cut := range checksummed(`a\hb`) {
+		ReplaceSubRipHardSpaces(checksummed(`a\hb`)[:cut])
 	}
 }
 

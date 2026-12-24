@@ -5,7 +5,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"math"
 	"net/http"
@@ -253,6 +255,8 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 				t.Errorf("%s: first cue %t, second cue %t, \"\\h\" left %t:\n%q", label, hasFirst, hasSecond, hasEscape, stream)
 			}
 			requireTimesNear(t, label, packetTimes(t, stream), []float64{1, 3})
+			// FFmpeg's demuxer reads past a wrong checksum without a word.
+			must.Eq(t, label+": Clusters matching their checksum", countChecksummedClusters(t, stream), 2)
 		}
 
 		requireHardSpaces("from the media file", get(t, movieSubtitleStreamPath(movieID, "0", "")))
@@ -349,6 +353,29 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 			t.Fatal("the second read, which gave as much, left no copy")
 		}
 	})
+}
+
+// Fails on a Cluster that does not match the CRC-32 FFmpeg opens it with. The
+// server's own primer Cluster has none. The Clusters must be short enough for a
+// size of one byte.
+func countChecksummedClusters(t *testing.T, stream []byte) int {
+	t.Helper()
+	clusters := bytes.Split(stream, []byte{0x1F, 0x43, 0xB6, 0x75})
+	matching := 0
+	for _, cluster := range clusters[1:] {
+		payload := cluster[1:]
+		size := int(cluster[0] & 0x7F)
+		hasShortSize := cluster[0]&0x80 != 0 && size <= len(payload)
+		must.Eq(t, "Cluster with a size of one byte", hasShortSize, true)
+		payload = payload[:size]
+		hasChecksum := bytes.HasPrefix(payload, []byte{0xBF, 0x84})
+		if !hasChecksum {
+			continue
+		}
+		must.Eq(t, "Cluster's checksum", binary.LittleEndian.Uint32(payload[2:6]), crc32.ChecksumIEEE(payload[6:]))
+		matching++
+	}
+	return matching
 }
 
 func requireTimesNear(t *testing.T, label string, got []float64, want []float64) {

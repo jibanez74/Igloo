@@ -3,8 +3,10 @@ package helpers
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"time"
 )
@@ -18,6 +20,7 @@ const (
 	matroskaSimpleBlockID = 0xA3
 	matroskaBlockGroupID  = 0xA0
 	matroskaBlockID       = 0xA1
+	matroskaCRC32ID       = 0xBF
 )
 
 const maxMatroskaHeaderBytes = 1 << 20
@@ -197,14 +200,29 @@ func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-c
 
 // Some SubRip files spell a hard space as ASS does, "\h", which a player shows
 // as those two characters. U+00A0 takes two bytes as well, so no element's size
-// changes.
+// changes. FFmpeg opens each Cluster with a CRC-32 of the rest, which is made
+// again: a player may skip a Cluster that does not match its own.
 func ReplaceSubRipHardSpaces(cluster []byte) {
+	replaced := replaceBlockHardSpaces(cluster)
+	if !replaced {
+		return
+	}
+	src := bufio.NewReader(bytes.NewReader(cluster))
+	id, size, _, raw, err := readMatroskaElementHeader(src)
+	hasChecksum := err == nil && id == matroskaCRC32ID && size == crc32.Size
+	if hasChecksum {
+		rest := len(raw) + crc32.Size
+		binary.LittleEndian.PutUint32(cluster[len(raw):rest], crc32.ChecksumIEEE(cluster[rest:]))
+	}
+}
+
+func replaceBlockHardSpaces(cluster []byte) (replaced bool) {
 	src := bufio.NewReader(bytes.NewReader(cluster))
 	offset := uint64(0)
 	for {
 		id, size, unknownSize, raw, err := readMatroskaElementHeader(src)
 		if err != nil || unknownSize {
-			return
+			return replaced
 		}
 		offset += uint64(len(raw))
 		// Its Block is read as the next element.
@@ -213,28 +231,30 @@ func ReplaceSubRipHardSpaces(cluster []byte) {
 		}
 		end := offset + size
 		if end > uint64(len(cluster)) {
-			return
+			return replaced
 		}
 		isBlock := id == matroskaSimpleBlockID || id == matroskaBlockID
 		if isBlock && size > matroskaBlockHeaderBytes {
-			replaceHardSpaces(cluster[offset+matroskaBlockHeaderBytes : end])
+			text := cluster[offset+matroskaBlockHeaderBytes : end]
+			replaced = replaceHardSpaces(text) || replaced
 		}
 		_, err = src.Discard(int(size))
 		if err != nil {
-			return
+			return replaced
 		}
 		offset = end
 	}
 }
 
-func replaceHardSpaces(text []byte) {
+func replaceHardSpaces(text []byte) (replaced bool) {
 	for {
 		at := bytes.Index(text, []byte(`\h`))
 		if at < 0 {
-			return
+			return replaced
 		}
 		copy(text[at:], "\u00a0")
 		text = text[at+2:]
+		replaced = true
 	}
 }
 
