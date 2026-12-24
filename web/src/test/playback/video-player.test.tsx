@@ -2434,6 +2434,26 @@ describe("VideoPlayer HLS seek reporting", () => {
     });
 
     it.each([
+      ["just before an older seek near the end", 29.98, 29.95, 30],
+      ["at the end, after an older seek further back", 5, 15, 15.011],
+    ])("takes a seek for the viewer's: %s", async (_name, olderSec, viewerSec, seekableEnd) => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing({ live: false, edge: 30 });
+      Object.defineProperty(video, "seekable", {
+        configurable: true,
+        value: { length: 1, start: () => 0, end: () => seekableEnd },
+      });
+      seek(990 + olderSec);
+      setPlayhead(video, olderSec, true);
+      seek(4000);
+
+      setPlayhead(video, viewerSec, true);
+      fireEvent.seeking(video);
+      await settleSeeks();
+
+      expect(onSeekOutsideSession).not.toHaveBeenCalled();
+    });
+
+    it.each([
       ["past the end of a growing playlist", { live: true, edge: 15 }, [1010]],
       ["inside a growing playlist", { live: true, edge: 30 }, []],
       ["inside a complete playlist", { live: false, edge: 5000 }, []],

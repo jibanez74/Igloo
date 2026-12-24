@@ -442,10 +442,10 @@ export default function VideoPlayer({
     const disownedSec = disownedSeekSecRef.current;
     if (disownedSec === undefined) return false;
     if (currentTime === disownedSec) return true;
-    // A browser stops the seek at the end of a stream still growing, WebKit only
-    // just before the event. The first fragment then moves that end a little.
+    // A browser stops a seek past the end of a stream still growing at that end,
+    // WebKit only just before the event. The first fragment moves the end a little.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    return currentTime < disownedSec && Math.abs(seekableEnd - currentTime) < 0.1;
+    return disownedSec > seekableEnd && Math.abs(seekableEnd - currentTime) < 0.1;
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {
@@ -453,7 +453,7 @@ export default function VideoPlayer({
     // The target a source change kept, whose event has only now come.
     if (run?.held && run.targetSec === titleTime(video.currentTime)) return;
     if (isDisownedSeek(video)) {
-      // Where WebKit left it: the stream's end grows past it while it seeks.
+      // Where the browser left it: the stream's end grows past it while it seeks.
       disownedSeekSecRef.current = video.currentTime;
       return;
     }
