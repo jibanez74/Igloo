@@ -177,6 +177,18 @@ export function buildStreamUrl(
   return `${base}/hls/${mode}/playlist.m3u8?${params}`;
 }
 
+/**
+ * Every start within the rewind buffer opens the same window at 0, and a
+ * recovery relies on their sharing one stream URL. So that window's play offset
+ * is no part of the URL, but joins its manifest request.
+ */
+export function hlsManifestUrl(streamUrl: string, sessionStartSec: number, startSec: number) {
+  const opensAtZero = Math.floor(sessionStartSec) === 0;
+  return opensAtZero && startSec > 0
+    ? `${streamUrl}&play_offset=${Math.ceil(startSec)}`
+    : streamUrl;
+}
+
 export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
   return isHlsPlayback ? Math.max(0, startSec - HLS_RESUME_REWIND_BUFFER_SEC) : 0;
 }

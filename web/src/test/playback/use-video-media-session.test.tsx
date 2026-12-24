@@ -27,6 +27,7 @@ type HarnessProps = {
   onPlay?: () => void;
   onPause?: () => void;
   onSeek?: (time: number) => void;
+  onSeekBy?: (offsetSec: number) => void;
 };
 
 function Harness({
@@ -38,6 +39,7 @@ function Harness({
   onPlay = () => {},
   onPause = () => {},
   onSeek = () => {},
+  onSeekBy,
 }: HarnessProps) {
   useVideoMediaSession({
     videoRef,
@@ -51,6 +53,7 @@ function Harness({
     onPlay,
     onPause,
     onSeek,
+    onSeekBy,
   });
   return null;
 }
@@ -118,6 +121,27 @@ describe("useVideoMediaSession", () => {
       <Harness currentTime={0} duration={600} playing videoRef={videoRef} />,
     );
     expect(mediaSession.playbackState).toBe("playing");
+  });
+
+  it("leaves a relative seek to a surface that knows its own position", () => {
+    const onSeek = vi.fn();
+    const onSeekBy = vi.fn();
+    render(
+      <Harness
+        currentTime={30}
+        duration={600}
+        playing
+        videoRef={makeVideoRef()}
+        onSeek={onSeek}
+        onSeekBy={onSeekBy}
+      />,
+    );
+
+    capturedActionHandler(mediaSession, "seekbackward")!({ action: "seekbackward" });
+    capturedActionHandler(mediaSession, "seekforward")!({ action: "seekforward", seekOffset: 25 });
+
+    expect(onSeekBy.mock.calls).toEqual([[-10], [25]]);
+    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it("registers action handlers, clamps seeks, and unregisters on unmount", () => {

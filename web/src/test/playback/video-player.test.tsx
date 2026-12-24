@@ -51,6 +51,7 @@ type FakeHlsInstance = {
   /** The position each startLoad() call passed, undefined for a bare call. */
   startLoadPositions: Array<number | undefined>;
   loadSourceCalls: number;
+  sources: string[];
   stopLoadCalls: number;
   recoverMediaErrorCalls: number;
 };
@@ -68,6 +69,7 @@ vi.mock("hls.js/light", () => {
       ERROR: "hlsError",
       MANIFEST_PARSED: "hlsManifestParsed",
       MANIFEST_LOADED: "hlsManifestLoaded",
+      LEVEL_UPDATED: "hlsLevelUpdated",
       FRAG_BUFFERED: "hlsFragBuffered",
       BUFFER_EOS: "hlsBufferEos",
       MEDIA_ATTACHED: "hlsMediaAttached",
@@ -90,6 +92,7 @@ vi.mock("hls.js/light", () => {
     startLoadCalls = 0;
     startLoadPositions: Array<number | undefined> = [];
     loadSourceCalls = 0;
+    sources: string[] = [];
     stopLoadCalls = 0;
     recoverMediaErrorCalls = 0;
 
@@ -124,8 +127,9 @@ vi.mock("hls.js/light", () => {
     get startPosition() {
       return this.startLoadPositions.at(-1) ?? this.config.startPosition ?? -1;
     }
-    loadSource() {
+    loadSource(url: string) {
       this.loadSourceCalls += 1;
+      this.sources.push(url);
     }
     attachMedia() {}
     recoverMediaError() {
@@ -1101,6 +1105,17 @@ describe("VideoPlayer hls.js error routing", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("tells every manifest request how far into a window at 0 it plays from", async () => {
+    vi.useFakeTimers();
+    const src = "/api/movies/1/hls/remux/playlist.m3u8?start=0";
+    const hls = await renderHlsPlayer({ src, startSec: 8 });
+
+    fail(hls, networkError("manifestLoadError", true, 0));
+    await advance(HLS_NETWORK_RECOVERY_DELAYS_MS[0]);
+
+    expect(hls.sources).toEqual([`${src}&play_offset=8`, `${src}&play_offset=8`]);
+  });
+
   it("cancels a scheduled network retry when the instance is replaced", async () => {
     vi.useFakeTimers();
     const hls = await renderHlsPlayer();
@@ -1322,6 +1337,19 @@ describe("VideoPlayer HLS capability and effective profile", () => {
     },
   );
 
+  it("reports where the stream ends once its playlist is finished", async () => {
+    const onStreamLength = vi.fn();
+    renderPlayer({ isHlsSource: true, onStreamLength });
+    await waitFor(() => {
+      expect(fakeHlsInstances).toHaveLength(1);
+    });
+
+    act(() => fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 80 } }));
+    act(() => fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: false, edge: 182 } }));
+
+    expect(onStreamLength.mock.calls).toEqual([[Infinity], [182]]);
+  });
+
   it("never rebuilds for a measured start the parent re-renders on", async () => {
     render(<ActualStartHarness freshOnActualStart />);
     await waitFor(() => {
@@ -1455,6 +1483,17 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(onEffectiveProfile).toHaveBeenCalledWith("remux");
     expect(onActualStart).toHaveBeenCalledWith(581);
+  });
+
+  it("tells the preflight how far into a window at 0 it plays from", async () => {
+    const src = "/api/movies/1/hls/remux/playlist.m3u8?start=0";
+    const { response } = nativeManifestResponse(200, {});
+    const fetchMock = stubNativeFetch(vi.fn().mockResolvedValue(response));
+
+    const { video } = renderPlayer({ ...nativeHls, src, startSec: 8, onManifestLoaded: vi.fn() });
+
+    await waitFor(() => expect(video).toHaveAttribute("src", src));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${src}&play_offset=8`, expect.anything());
   });
 
   it("issues only one preflight through the Strict Mode effect probe", async () => {
