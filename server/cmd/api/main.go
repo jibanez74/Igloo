@@ -51,6 +51,9 @@ func main() {
 	app.Wait.Go(func() {
 		app.runSubtitleTrackCacheSweeper(app.ScanContext)
 	})
+	app.Wait.Go(func() {
+		app.recheckFFmpeg(app.ScanContext)
+	})
 
 	startupSweepCtx, cancelStartupSweep := context.WithTimeout(deviceExpiryCtx, deviceExpirySweepTimeout)
 	app.sweepStaleDevices(startupSweepCtx)

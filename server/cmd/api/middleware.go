@@ -86,6 +86,42 @@ func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 	})
 }
 
+// WEB_CLIENT_HEADERS in web/src/lib/constants.ts sends it.
+const webClientHeader = "X-Igloo-Web-Client"
+
+const crossOriginMessage = "This request did not come from Igloo's own page. Reload Igloo and try again."
+
+// Browsers leave Sec-Fetch-Site out over plain http, and Origin cannot be
+// compared with Host there: a reverse proxy may have changed Host or dropped its
+// port. The web client's header decides instead, because a page of another origin
+// can add one only after a preflight, which Igloo never grants. Clients that are
+// not browsers send neither Sec-Fetch-Site nor Origin.
+func fromAnotherOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return false
+	case "":
+		return r.Header.Get("Origin") != "" && r.Header.Get(webClientHeader) == ""
+	default:
+		return true
+	}
+}
+
+// SameSite cookies do not cover this: another port of the same host is the same
+// site.
+func (app *Application) RejectCrossOriginChanges(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		isRead := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+		if !isRead && fromAnotherOrigin(r) {
+			app.Logger.Warn("refused a change from another origin",
+				"path", r.URL.Path, "origin", r.Header.Get("Origin"), "host", r.Host)
+			helpers.ErrorJSON(w, errors.New(crossOriginMessage), http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (app *Application) LoadAndSaveSession(next http.Handler) http.Handler {
 	handler := app.SessionManager.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

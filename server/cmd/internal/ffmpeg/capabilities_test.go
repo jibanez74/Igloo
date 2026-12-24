@@ -3,11 +3,15 @@ package ffmpeg
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -366,6 +370,8 @@ func TestResolveHLSDeviceScenarios(t *testing.T) {
 			if !strings.Contains(decision.Reason, tt.wantReason) {
 				t.Fatalf("Reason = %q, want substring %q", decision.Reason, tt.wantReason)
 			}
+			ffmpegError := tt.caps.H264NVENCProbeError + tt.caps.H264QSVProbeError
+			must.Eq(t, "PublicReason", decision.PublicReason, strings.TrimSuffix(decision.Reason, ": "+ffmpegError))
 		})
 	}
 }
@@ -415,6 +421,14 @@ Encoders:
 // fakeFFmpegVersionBanner stands in for the `-version` output that New hands
 // to probeCapabilities.
 const fakeFFmpegVersionBanner = "ffmpeg version 7.0.2-Jellyfin Copyright (c) 2000-2024 the FFmpeg developers\n"
+
+func probeCapabilities(bin, versionOutput string) Capabilities {
+	return newCapabilityChecks(bin, versionOutput).run(context.Background(), ffmpegProbeTimeout)
+}
+
+func startupProbe(bin string) probeFunc {
+	return newCapabilityChecks(bin, "").probe(context.Background(), ffmpegProbeTimeout)
+}
 
 func fullCapabilityProbeFake(t *testing.T, runtimeExit int, logPath string) string {
 	t.Helper()
@@ -507,7 +521,7 @@ func TestNvidiaToneMapProbeTagsItsFrameAsHDR(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "tonemap.log")
 	script := fakebin.Write(t, "probe ffmpeg", fakebin.ArgsLogLine(logPath)+"exit 0\n")
 
-	err := probeNvidiaCUDATonemap(script)
+	err := probeNvidiaCUDATonemap(startupProbe(script))
 	must.NoErr(t, err, "tone-map probe against a fake that accepts it")
 	args := fakebin.ReadLog(t, logPath)
 	filterIndex := slices.Index(args, "-vf")
@@ -669,6 +683,142 @@ exec `+fakebin.Quote(tt.ffmpeg)+` "$@"
 	}
 }
 
+// A disk or GPU driver that was slow at startup used to cost hardware encoding
+// until the next start.
+func TestRecheckCapabilitiesRepeatsOnlyWhatTimedOut(t *testing.T) {
+	const nvencCheck = "-v error -f lavfi -i " + nvidiaProbeSource + " -frames:v 1 -c:v h264_nvenc -f null -"
+	for _, tt := range []struct{ name, stuckCheck string }{
+		{name: "encoder list", stuckCheck: "-encoders -hide_banner"},
+		{name: "NVENC", stuckCheck: nvencCheck},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "probes.log")
+			slow := filepath.Join(t.TempDir(), "slow")
+			must.NoErr(t, os.WriteFile(slow, nil, 0o600), "mark the machine slow")
+			ready := fullCapabilityProbeFake(t, 0, logPath)
+			script := fakebin.Write(t, "slow ffmpeg", `
+if [ "$*" = '`+tt.stuckCheck+`' ] && [ -e `+fakebin.Quote(slow)+` ]; then
+  exec sleep 60
+fi
+case "$*" in
+  *scale_qsv*) echo 'no qsv device' >&2; echo "$*" >> `+fakebin.Quote(logPath)+`; exit 3 ;;
+esac
+exec `+fakebin.Quote(ready)+` "$@"
+`)
+			checks := newCapabilityChecks(script, fakeFFmpegVersionBanner)
+			started := time.Now()
+			f := &ffmpeg{bin: script, checks: checks, capabilities: checks.run(t.Context(), 2*time.Second)}
+			if time.Since(started) > 30*time.Second {
+				t.Fatalf("the first run ignored its limit: %s", time.Since(started))
+			}
+			nvidia := helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA
+			before := ResolveHLSDevice(nvidia, f.Capabilities())
+			must.Eq(t, "effective device of a slow start", before.Effective, helpers.HARDWARE_ACCELERATION_DEVICE_CPU)
+
+			shutdown, cancel := context.WithCancel(t.Context())
+			cancel()
+			must.Eq(t, "a recheck cut off by shutdown", f.RecheckCapabilities(shutdown), false)
+			must.Eq(t, "device after a cut recheck", ResolveHLSDevice(nvidia, f.Capabilities()), before)
+
+			must.NoErr(t, os.Remove(slow), "let the machine answer")
+			var playback sync.WaitGroup
+			playback.Go(func() {
+				for range 100 {
+					_ = f.Capabilities()
+				}
+			})
+			must.Eq(t, "recheck", f.RecheckCapabilities(t.Context()), true)
+			playback.Wait()
+
+			caps := f.Capabilities()
+			must.Eq(t, "device after the recheck", ResolveHLSDevice(nvidia, caps).Effective, nvidia)
+			must.Eq(t, "CUDA tone mapping", caps.SupportsNvidiaCUDAFilters(true), true)
+			must.Eq(t, "version", caps.Version, "7.0.2-Jellyfin")
+			want := []ProbeFailure{{Check: "QSV scaling", Error: "exit status 3: no qsv device"}}
+			if !slices.Equal(caps.ProbeFailures, want) {
+				t.Fatalf("ProbeFailures = %+v, want %+v", caps.ProbeFailures, want)
+			}
+
+			must.Eq(t, "a recheck with nothing left to ask", f.RecheckCapabilities(t.Context()), false)
+			runs := fakebin.ReadLog(t, logPath)
+			slices.Sort(runs)
+			unique := slices.Compact(slices.Clone(runs))
+			if len(runs) != 8 || len(unique) != 8 {
+				t.Fatalf("answered checks ran again: %q", runs)
+			}
+		})
+	}
+}
+
+// IGLOO_FFMPEG_PATH may name a wrapper script whose child outlives it with the
+// output pipe open. That held up shutdown during a second try, and startup after
+// a check that had passed.
+func TestProbesDoNotWaitForAChildThatHoldsThePipe(t *testing.T) {
+	const list = " V..... h264_nvenc NVIDIA"
+	for _, tt := range []struct {
+		name, wrapperEnd string
+		run              func(ctx context.Context, script string) error
+	}{
+		{name: "canceled second try", wrapperEnd: "wait", run: func(ctx context.Context, script string) error {
+			checks := newCapabilityChecks(script, fakeFFmpegVersionBanner)
+			checks.unanswered = true
+			f := &ffmpeg{bin: script, checks: checks}
+			rechecked := f.RecheckCapabilities(ctx)
+			if rechecked || f.Capabilities().Probed {
+				return errors.New("a canceled second try was adopted")
+			}
+			return nil
+		}},
+		{name: "check that passed", wrapperEnd: "exit 0", run: func(ctx context.Context, script string) error {
+			output, err := runFFmpegProbeContext(ctx, script, "-encoders")
+			if err != nil || strings.TrimRight(output, "\n") != list {
+				return fmt.Errorf("output = %q, error = %v; want the list", output, err)
+			}
+			return nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pids := filepath.Join(t.TempDir(), "pids")
+			script := fakebin.Write(t, "wrapped ffmpeg", `
+echo '`+list+`'
+sleep 60 &
+echo "$$ $!" > `+fakebin.Quote(pids+".tmp")+`
+mv `+fakebin.Quote(pids+".tmp")+" "+fakebin.Quote(pids)+`
+`+tt.wrapperEnd+`
+`)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- tt.run(ctx, script) }()
+
+			deadline := time.Now().Add(testProcessTimeout)
+			raw, err := os.ReadFile(pids)
+			for err != nil && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+				raw, err = os.ReadFile(pids)
+			}
+			must.NoErr(t, err, "read pids")
+			var wrapper, child int
+			_, err = fmt.Sscan(string(raw), &wrapper, &child)
+			must.NoErr(t, err, "parse pids")
+			defer func() { _ = syscall.Kill(child, syscall.SIGKILL) }()
+
+			// The passed check is canceled too, while it waits for the pipe.
+			for tt.wrapperEnd != "wait" && syscall.Kill(wrapper, 0) == nil && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			cancel()
+			select {
+			case err = <-done:
+				must.NoErr(t, err, tt.name)
+			case <-time.After(ffmpegProbeWaitDelay + testProcessTimeout):
+				t.Fatal("still waiting for the child's pipe")
+			}
+			must.NoErr(t, syscall.Kill(child, 0), "the child still holds the pipe")
+		})
+	}
+}
+
 func TestCompactProbeError(t *testing.T) {
 	tests := []struct {
 		name string
@@ -678,6 +828,7 @@ func TestCompactProbeError(t *testing.T) {
 		{name: "success is empty"},
 		{name: "surrounding whitespace is trimmed", err: errors.New("  no device \n"), want: "no device"},
 		{name: "long diagnostics are cut at 240 bytes", err: errors.New(strings.Repeat("x", 300)), want: strings.Repeat("x", 240)},
+		{name: "a cut keeps the beginning and whole characters", err: errors.New("cause: " + strings.Repeat("é", 300)), want: "cause: " + strings.Repeat("é", 116)},
 	}
 
 	for _, tt := range tests {
@@ -691,13 +842,13 @@ func TestCompactProbeError(t *testing.T) {
 
 func TestRuntimeFilterProbesFailOnNonzeroExit(t *testing.T) {
 	script := fakebin.Write(t, "probe ffmpeg", "printf '%s\\n' unavailable >&2\nexit 8\n")
-	if probeNvidiaCUDAScale(script) == nil {
+	if probeNvidiaCUDAScale(startupProbe(script)) == nil {
 		t.Fatal("failed CUDA scale probe reported usable")
 	}
-	if probeNvidiaCUDATonemap(script) == nil {
+	if probeNvidiaCUDATonemap(startupProbe(script)) == nil {
 		t.Fatal("failed CUDA tone-map probe reported usable")
 	}
-	if probeQSVScale(script) == nil {
+	if probeQSVScale(startupProbe(script)) == nil {
 		t.Fatal("failed QSV scale probe reported usable")
 	}
 }

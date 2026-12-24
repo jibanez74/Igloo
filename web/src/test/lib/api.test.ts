@@ -137,7 +137,7 @@ describe("session expiry", () => {
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.method).toBe("POST");
-    expect(init.headers).toBeUndefined();
+    expect(init.headers).toEqual({ "X-Igloo-Web-Client": "1" });
     expect(init.body).toBeInstanceOf(FormData);
     expect((init.body as FormData).get("avatar")).toBe(file);
   });

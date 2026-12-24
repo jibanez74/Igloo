@@ -50,6 +50,8 @@ Both wrappers verify executability with `-version` before accepting their single
 
 A capability check that fails does not stop startup. Each one is logged once as `ffmpeg check failed at startup` with FFmpeg's own reason, and only the paths that need it are off. The NVENC and QSV encode checks keep their error in the device fallback reason instead, since a build lists those encoders on machines without the hardware. When the encoder list itself cannot be read, no other check runs and the fallback reason is `ffmpeg could not list its encoders`.
 
+A check that did not answer in time, on a cold disk or while the GPU driver was loading, is repeated once in the background with more time. The server already serves requests meanwhile and uses the hardware from the next session on when the second try passes; the log then shows `repeated the ffmpeg checks that timed out at startup` with the configured and effective devices. A check that answered, whether it passed or failed, is not repeated until the next start.
+
 Every FFmpeg and ffprobe run starts through [`mediabin.Command`](../server/cmd/internal/mediabin/binary.go). On Linux the kernel ends it when the server crashes or is killed; macOS has no such signal, so there it runs to its own end. Playback, subtitle, cover and seek-measurement runs also get their own process group, so a terminal Ctrl-C reaches only the server, which then stops them in order. The version, capability and metadata probes stay in the server's group.
 
 ## Probed metadata and cache invalidation
@@ -188,7 +190,7 @@ audio_codec=ac3&audio_channels=6
 
 Allowed codecs are `ac3` and `eac3`; allowed channel ceilings are 2 and 6. Supplying only one parameter, an invalid value, or a pair on video-only media returns `400`. `aac` is not an explicit option. Explicit mode always encodes, even when the input is AAC-LC or already the requested Dolby codec.
 
-The server resolves output channels to `min(source channels, requested ceiling)` and encodes at 48 kHz. A missing/nonpositive stored channel count returns `422`. A missing requested encoder in the startup capability inventory returns `500` before allocating the output directory or a video-transcode permit. Encoder presence is not a per-source runtime test.
+The server resolves output channels to `min(source channels, requested ceiling)` and encodes at 48 kHz. A missing/nonpositive stored channel count returns `422`. A requested encoder missing from the capability inventory returns `500` before allocating the output directory or a video-transcode permit. When FFmpeg could not list its encoders, the session is tried anyway, as the default AAC path is; if the encoder is missing after all, FFmpeg fails and the answer is still `500`. Encoder presence is not a per-source runtime test.
 
 | Codec | Mono | Stereo | 3–4 channels | 5–6 channels |
 | --- | ---: | ---: | ---: | ---: |
@@ -270,7 +272,7 @@ For SDR tagged `smpte170m`/`bt470bg`, or untagged sources narrower than 1280 and
 
 ## Hardware acceleration and HDR
 
-The stored device setting and effective device can differ. [`capabilities.go`](../server/cmd/internal/ffmpeg/capabilities.go) resolves unsupported or unusable selections to CPU before encoding. `/api/settings/playback` reports the configured/effective devices, fallback reason, and height cap. Drivers, device access, and source decoding still affect runtime success.
+The stored device setting and effective device can differ. [`capabilities.go`](../server/cmd/internal/ffmpeg/capabilities.go) resolves unsupported or unusable selections to CPU before encoding. `/api/settings/playback` reports the configured/effective devices, fallback reason, and height cap. FFmpeg's own error, which can name local paths, is part of the reason only for an administrator. Drivers, device access, and source decoding still affect runtime success.
 
 | Device | Decode request | Video encoder and checks | Scaling/filter path |
 | --- | --- | --- | --- |
@@ -505,7 +507,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | Actual-start seek measurement / first-manifest wait, which also bounds a measurement run before FFmpeg | 15 s / 5 s | `hls_actual_start.go` |
 | Copy-video resume delay threshold after the keyframe's decode time / maximum initial Dolby silence from the padding origin | 3 s / 18 s | `hlsLateAudioSec` / `hlsMaxAudioPadSec` |
 | Padded Dolby sessions, maximum single FFmpeg allocation | 80 MiB | `ffmpeg_hls.go` |
-| Metadata probe / capability probe | 60 s / 5 s per probe | ffprobe metadata / FFmpeg capabilities |
+| Metadata probe / capability probe | 60 s / 5 s per probe, 60 s when repeated | ffprobe metadata / FFmpeg capabilities |
 | Web room drift threshold: playing / paused; press resend limit | 1.5 s / 0.05 s; 30 s | `WATCH_ROOM_*` in `web/src/lib/constants.ts` |
 | Successful room-membership cache | 30 s | `watch_room_auth.go` |
 | HTTP shutdown grace | 10 s | Server shutdown |
