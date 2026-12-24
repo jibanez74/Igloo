@@ -660,8 +660,8 @@ of its own, as tall as its text: the size for the two link variants).
     inside a dialog still returns to its trigger.
   - A button that removes itself focuses what it acted on first ("Clear
     movies library path" focuses the path field; "Try again" above a
-    playlist's rows, the Tracks heading, also when a refresh nobody asked for
-    takes the button away).
+    playlist's rows, the Tracks heading). A refresh nobody asked for that takes
+    either of the playlist's "Try again" buttons away does the same.
   - A playlist's virtual list becomes the sortable one with its last page,
     which replaces every row: the same control of the same track takes focus
     again. A menu open at that moment closes, and its button takes focus. The

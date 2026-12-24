@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -142,7 +142,8 @@ function PlaylistPage() {
   const playlistId = parseRouteId(id);
 
   // A malformed id disables the query (zero sentinel); the guard rejects it.
-  const { data, isPending, isError, refetch } = useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
+  const { data, dataUpdatedAt, isPending, isError, refetch } =
+    useQuery(playlistDetailsQueryOpts(playlistId ?? 0));
   return (
     <MediaDetailGuard
       onRetry={() => void refetch()}
@@ -155,14 +156,20 @@ function PlaylistPage() {
       payload={data?.error === false ? data.data : null}
       skeleton={<PlaylistDetailsSkeleton />}
     >
-      {(loaded, id) => <PlaylistContent key={id} playlistId={id} data={loaded} />}
+      {(loaded, id) => (
+        <PlaylistContent key={id} playlistId={id} data={loaded} headerReadAt={dataUpdatedAt} />
+      )}
     </MediaDetailGuard>
   );
 }
 
-type PlaylistContentProps = { playlistId: number; data: PlaylistDetailResponseType };
+type PlaylistContentProps = {
+  playlistId: number;
+  data: PlaylistDetailResponseType;
+  headerReadAt: number;
+};
 
-function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
+function PlaylistContent({ playlistId, data, headerReadAt }: PlaylistContentProps) {
   const queryClient = useQueryClient();
   const audioPlayer = useAudioPlayerActions();
   const [isLoadingRest, setIsLoadingRest] = useState(false);
@@ -177,15 +184,16 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
 
   const {
     data: tracksData,
+    dataUpdatedAt: tracksReadAt,
     error: tracksError,
     fetchNextPage,
+    fetchStatus: tracksFetchStatus,
     hasNextPage,
     isError: tracksFailed,
     isFetchingNextPage,
     isFetchNextPageError,
     isLoading: isLoadingTracks,
     isRefetchError: tracksRefreshFailed,
-    isRefetching: isRefreshingTracks,
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
@@ -205,15 +213,17 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       ? data.duration
       : allTracks.reduce((sum, track) => sum + track.duration, 0);
 
-  // Coming back to the tab reads only the header again.
-  const headerHasNewerCount =
+  // Coming back to the tab reads only the header again. Each answer with
+  // another count than the rows asks for them once.
+  const outdatedRowsKey =
     latestPage !== undefined &&
-    data.track_count !== latestPage.total &&
-    playlist.updated_at > latestPage.updated_at;
-  const newerEdit = headerHasNewerCount ? playlist.updated_at : null;
+    headerReadAt > tracksReadAt &&
+    data.track_count !== latestPage.total
+      ? headerReadAt
+      : null;
   useEffect(() => {
-    if (newerEdit !== null) void refetchTracks({ cancelRefetch: false });
-  }, [newerEdit, refetchTracks]);
+    if (outdatedRowsKey !== null) void refetchTracks({ cancelRefetch: false });
+  }, [outdatedRowsKey, refetchTracks]);
 
   const removeTrackMutation = useSessionMutation({
     mutationFn: (trackId: number) => removeTrackFromPlaylist(playlistId, trackId),
@@ -467,8 +477,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
             onRetry={() => void refetchTracks()}
           />
         )}
-        {/* During a refresh the error can still be a failed page's. */}
-        {tracksRefreshFailed && !isRefreshingTracks && (
+        {/* Until a refresh ends the error can still be a failed page's. */}
+        {tracksRefreshFailed && tracksFetchStatus === "idle" && (
           <div ref={keepFocusOffBody} className="mb-4">
             <LoadErrorAlert
               message={apiErrorMessage(tracksError, "Couldn’t refresh this playlist’s tracks.")}
@@ -612,6 +622,17 @@ function PlaylistTracksList({
   const showDraggableList = useDeferredValue(useDraggableList) && useDraggableList;
 
   const [keepRowFocus] = useState(() => rowFocusKeeper());
+
+  // Keyed: a refresh takes a failed page's message away, not the footer.
+  const footer = (
+    <div key={loadMoreError === null ? "loading" : "failed"} ref={keepFocusOffBody}>
+      <InfiniteListFooter
+        isFetchingNextPage={isFetchingNextPage}
+        loadMoreError={loadMoreError}
+        onRetry={() => void fetchNextPage()}
+      />
+    </div>
+  );
   return (
     <Suspense
       fallback={
@@ -630,11 +651,7 @@ function PlaylistTracksList({
               onPlayTrack={handlePlayTrack}
               onRemoveTrack={onRemoveTrack}
             />
-            <InfiniteListFooter
-              isFetchingNextPage={isFetchingNextPage}
-              loadMoreError={loadMoreError}
-              onRetry={() => void fetchNextPage()}
-            />
+            {footer}
           </>
         ) : (
           <VirtualizedPlaylistTracksList
@@ -645,7 +662,7 @@ function PlaylistTracksList({
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             fetchNextPage={fetchNextPage}
-            loadMoreError={loadMoreError}
+            footer={footer}
             onPlayTrack={handlePlayTrack}
             onRemoveTrack={onRemoveTrack}
           />
@@ -663,7 +680,7 @@ type VirtualizedPlaylistTracksListProps = {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: FetchNextPage;
-  loadMoreError: string | null;
+  footer: ReactNode;
   onPlayTrack: (track: PlaylistTrackType) => void;
   onRemoveTrack: (trackId: number) => void;
 };
@@ -676,7 +693,7 @@ function VirtualizedPlaylistTracksList({
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
-  loadMoreError,
+  footer,
   onPlayTrack,
   onRemoveTrack,
 }: VirtualizedPlaylistTracksListProps) {
@@ -717,13 +734,7 @@ function VirtualizedPlaylistTracksList({
           />
         );
       }}
-      footer={
-        <InfiniteListFooter
-          isFetchingNextPage={isFetchingNextPage}
-          loadMoreError={loadMoreError}
-          onRetry={() => void fetchNextPage()}
-        />
-      }
+      footer={footer}
     />
   );
 }
