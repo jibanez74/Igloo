@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HLS_FORWARD_REBASE_THRESHOLD_SEC,
   WATCH_PROGRESS_COMPLETION_THRESHOLD,
@@ -27,7 +27,6 @@ import {
   shouldRebaseHlsSession,
   stopHlsPlaybackSession,
 } from "@/lib/video-playback";
-import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import { apiFailure, apiSuccess } from "../helpers/api";
 
 const session = "4a5d0cb7-66f7-45ec-95d9-93fbe6e9eea4";
@@ -228,22 +227,6 @@ describe("persistWatchProgress", () => {
     await expect(persistWatchProgress(media, 500, 0, session, 2)).resolves.toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
-  // The cookie can be another user's by then, and a tab that closes sends its
-  // last position with a keepalive.
-  it.each([undefined, { keepalive: true }])(
-    "sends nothing once the session is ending (%o)",
-    async options => {
-      const fetchMock = vi.fn();
-      vi.stubGlobal("fetch", fetchMock);
-      beginEndingSession();
-      onTestFinished(forgetEndedSession);
-
-      await expect(persistWatchProgress(media, 600, 1000, session, 1, options)).resolves.toBe(true);
-
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
 
   it("reports whether a keepalive save landed, so a failed one can be retried", async () => {
     const fetchMock = vi

@@ -1,7 +1,13 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { apiRequest } from "@/lib/api";
 import { askSession, authUserFrom, authUserQueryOpts, setSignedInUser } from "@/lib/query-opts";
-import { announceSignIn, forgetEndedSession, isSessionEnding } from "@/lib/session";
+import {
+  announceSignIn,
+  beginEndingSession,
+  forgetEndedSession,
+  isSessionEnding,
+} from "@/lib/session";
 import { deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { authUser, authUserData } from "../helpers/fixtures";
 import { homeShellResponse } from "../helpers/home";
@@ -61,6 +67,35 @@ describe("another tab signs in", () => {
 
     await expectStartedOver();
     expect(cachedUser()).toMatchObject({ name: "Ada" });
+
+    // A save of the first user's that was waiting for its turn.
+    server.requests.length = 0;
+    const late = await apiRequest("/api/music/playlists/1/tracks/reorder", { method: "PUT" });
+    expect(late.error).toBe(true);
+    expect(server.requests).toEqual([]);
+  });
+
+  // The login page's script can take a moment, and the shell stays until then.
+  it("as someone else while this one is signing out", async () => {
+    const { server, cachedUser } = await openHome();
+    beginEndingSession();
+    server.user = GRACE;
+
+    announceSignIn();
+
+    await expectStartedOver();
+    expect(cachedUser()).toMatchObject({ name: "Ada" });
+  });
+
+  it("twice: starts over once", async () => {
+    const { server, queryClient } = await openHome();
+    server.user = GRACE;
+    announceSignIn();
+    await expectStartedOver();
+
+    act(() => setSignedInUser(queryClient, GRACE));
+
+    expect(location.replace).toHaveBeenCalledOnce();
   });
 
   it("as the same user: one check, and nothing changes", async () => {

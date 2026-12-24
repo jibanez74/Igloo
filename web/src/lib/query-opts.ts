@@ -180,15 +180,14 @@ function apiQuery<T extends Record<string, unknown>>(
 
 type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
 
-/** The user the open page belongs to, unless its session is on its way out. */
+/** The user the open page belongs to. */
 function knownUser(queryClient: QueryClient) {
-  if (isSessionEnding()) return null;
   return authUserFrom(queryClient.getQueryData<AuthUserResponse>([AUTH_USER_KEY]));
 }
 
 /**
  * Another tab can sign in as someone else. The new user is kept out of the
- * cache, where the first user's page would show them.
+ * cache, where the first user's page would show them, even on its way out.
  */
 function startsOverFor(queryClient: QueryClient, user: AuthUser | null) {
   const known = knownUser(queryClient);
@@ -208,7 +207,8 @@ export function authUserQueryOpts() {
     queryKey: [AUTH_USER_KEY],
     queryFn: async ({ client, signal }): Promise<AuthUserResponse> => {
       const res = await apiRequest<{ user: AuthUser }>("/api/auth/user", { signal });
-      if (res.error && res.status !== 401 && knownUser(client)) throw new ApiFailureError(res);
+      const keepsUser = !isSessionEnding() && knownUser(client);
+      if (res.error && res.status !== 401 && keepsUser) throw new ApiFailureError(res);
       // No answer for whoever waits: it all belongs to the first user.
       if (startsOverFor(client, authUserFrom(res))) return new Promise(() => {});
       return res;

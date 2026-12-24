@@ -58,6 +58,7 @@ export function isShellMounted() {
  * goes with the document, and the shell without waiting for that.
  */
 export function startOver() {
+  if (isStartingOver()) return;
   endingSession = "start-over";
   dropShell?.();
   // Back can bring this document out of the browser's page cache.
