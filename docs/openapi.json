@@ -16365,7 +16365,7 @@
           },
           "has_more": {
             "type": "boolean",
-            "description": "True when rows remain after this page. False whenever offset is at or beyond total, including for the largest accepted offset."
+            "description": "True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset."
           },
           "next_cursor": {
             "type": "string",

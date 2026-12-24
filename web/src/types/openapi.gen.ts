@@ -4690,7 +4690,7 @@ export interface components {
             offset: number;
             /** Format: int64 */
             limit: number;
-            /** @description True when rows remain after this page. False whenever offset is at or beyond total, including for the largest accepted offset. */
+            /** @description True when rows remain after this page. By `offset` it is counted from total, so it is false whenever offset is at or beyond total, including for the largest accepted offset. */
             has_more: boolean;
             /** @description What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain. */
             next_cursor?: string;
