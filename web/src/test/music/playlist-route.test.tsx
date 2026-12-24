@@ -1149,6 +1149,22 @@ describe("music playlist route", () => {
         expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
       });
 
+      // Here the row goes after the menu has closed and before its button has
+      // focus again.
+      it("gives the Tracks heading focus when the removal lands as the menu closes", async () => {
+        const user = userEvent.setup();
+        mockChangingPlaylist();
+        await openWhole();
+        screen.getByRole("button", { name: "More actions for Borrowed Light" }).focus();
+
+        await user.keyboard("{Enter}");
+        await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
+        await user.keyboard("{End}{Enter}");
+
+        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
+        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+      });
+
       it("leaves focus on another row", async () => {
         const { server } = mockChangingPlaylist();
         const { queryClient } = await openWhole();
@@ -1158,6 +1174,28 @@ describe("music playlist route", () => {
         await removeElsewhere(server, queryClient);
 
         expect(play).toHaveFocus();
+      });
+
+      // The virtual list lets go of rows as the page scrolls; their tracks are
+      // still in the playlist, and the reader is reading on.
+      it("leaves focus alone when the virtual list lets go of the focused row", async () => {
+        const tracks = Array.from({ length: 40 }, (_, index) =>
+          playlistTrack({ id: index + 1, title: `Track ${index + 1}`, position: index + 1 }),
+        );
+        mockPlaylistFetch(roadTrip({ track_count: 40, is_owner: false, can_edit: false }, tracks), {
+          [TRACKS_PAGE_URL(0)]: { tracks, total: 40, has_more: false, next_offset: 40 },
+        });
+        await renderRoute("/music/playlist/21");
+        const play = await screen.findByRole("button", { name: "Play Track 1" });
+        play.focus();
+
+        onTestFinished(() => void Reflect.deleteProperty(window, "scrollY"));
+        Object.defineProperty(window, "scrollY", { value: 2000, configurable: true });
+        act(() => void window.dispatchEvent(new Event("scroll")));
+
+        await waitFor(() => expect(play).not.toBeInTheDocument());
+        expect(screen.getByRole("button", { name: "Play Track 40" })).toBeInTheDocument();
+        expect(document.body).toHaveFocus();
       });
 
       it("leaves focus alone when it was nowhere", async () => {

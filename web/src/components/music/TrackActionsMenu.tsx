@@ -30,16 +30,20 @@ export default function TrackActionsMenu({
 }: TrackActionsMenuProps) {
   const [showAddToPlaylist, setShowAddToPlaylist] = useState(false);
   const actionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  // The closed menu gives focus back only once it has faded out. A row that
+  // leaves the page in between reads this off its button.
+  const [focusReturning, setFocusReturning] = useState(false);
 
   const hasAlbum = albumId != null && albumId > 0;
   const hasMusician = musicianId != null && musicianId > 0;
   const hasPlaylistActions = canRemoveFromPlaylist && onRemoveFromPlaylist;
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => setFocusReturning(!open)}>
         <DropdownMenuTrigger asChild>
           <Button
             ref={actionsButtonRef}
+            data-focus-returning={focusReturning || undefined}
             variant="ghost-muted"
             size="icon-sm"
             shape="pill"
@@ -48,7 +52,7 @@ export default function TrackActionsMenu({
             <MoreVertical className="size-4" aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" onCloseAutoFocus={() => setFocusReturning(false)}>
           <DropdownMenuItem onClick={() => setShowAddToPlaylist(true)}>
             <Plus className="mr-2 size-4 text-primary" aria-hidden="true" />
             Add to Playlist

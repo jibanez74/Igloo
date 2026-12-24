@@ -576,15 +576,26 @@ const focusedRowControl = () => {
   return triggerId ? document.getElementById(triggerId) : focused;
 };
 
-// A row's ref: a removal, here or elsewhere, or a deleted file takes the row
-// away. The cleanup runs while it is still in the page, and its open menu
-// holds focus until both are gone.
-const keepRowFocusOffBody = (row: HTMLElement | null) => () => {
-  if (!row?.contains(focusedRowControl())) return;
-  queueMicrotask(() => {
-    if (document.activeElement === document.body) focusTracksHeading();
-  });
-};
+/**
+ * A row's ref: a removal, here or elsewhere, or a deleted file takes the row
+ * away. The cleanup runs while it is still in the page. Its open menu holds
+ * focus until both are gone, and a menu that has just closed has yet to give
+ * it back. The virtual list also lets go of rows whose track `stays`.
+ */
+const rowFocusHandOver =
+  (stays: (trackId: number) => boolean) => (row: HTMLElement | null) => () => {
+    const inRow =
+      document.activeElement === document.body
+        ? row?.querySelector("[data-focus-returning]") != null
+        : row?.contains(focusedRowControl());
+    if (!row || !inRow) return;
+    queueMicrotask(() => {
+      if (document.activeElement !== document.body) return;
+      if (!stays(Number(row.dataset.trackId))) focusTracksHeading();
+    });
+  };
+
+const keepRowFocusOffBody = rowFocusHandOver(() => false);
 
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
@@ -733,10 +744,19 @@ function VirtualizedPlaylistTracksList({
   onRemoveTrack,
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
+  const queryClient = useQueryClient();
 
   // Keyed by track: an edit made elsewhere can move the rows under an open menu.
   // A list that is not whole yet can repeat a track.
   const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
+
+  // Asked once the row is gone, so of the list as it is then.
+  const keepRemovedRowFocusOffBody = rowFocusHandOver(
+    (trackId) =>
+      queryClient
+        .getQueryData(playlistTracksInfiniteQueryOpts(playlistId).queryKey)
+        ?.pages.some((page) => page.tracks.some((track) => track.id === trackId)) ?? false,
+  );
 
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,
@@ -759,7 +779,7 @@ function VirtualizedPlaylistTracksList({
         const track = tracks[index];
         return (
           <TrackItem
-            ref={keepRowFocusOffBody}
+            ref={keepRemovedRowFocusOffBody}
             {...trackRowProps(track)}
             variant="playlist"
             {...matchTrackPlayback(track.id)}
