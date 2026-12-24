@@ -199,6 +199,15 @@ export function hlsStartTimeSec(isHlsPlayback: boolean, startSec: number) {
   return isHlsPlayback ? Math.max(0, startSec - HLS_RESUME_REWIND_BUFFER_SEC) : 0;
 }
 
+/** Whether a stream opened for `targetSec` would start where this one does. */
+export function opensAtSameStart(
+  isHlsPlayback: boolean,
+  targetSec: number,
+  sessionStartSec: number,
+) {
+  return hlsStartTimeSec(isHlsPlayback, Math.floor(targetSec)) === Math.floor(sessionStartSec);
+}
+
 export function displayedMediaDuration(
   durationSec: number,
   { isHlsPlayback, mediaDurationSec }: PlaybackTimingOptions,

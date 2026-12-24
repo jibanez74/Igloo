@@ -33,7 +33,7 @@ import { loadHlsLight } from "@/lib/hls-loader";
 import { browserCapabilities } from "@/lib/browser-capabilities";
 import {
   hlsManifestUrl,
-  hlsStartTimeSec,
+  opensAtSameStart,
   releaseResponseBody,
   shouldRebaseHlsSession,
 } from "@/lib/video-playback";
@@ -362,9 +362,11 @@ export default function VideoPlayer({
   // new session reaches the place sooner, unless it would open where this one did.
   const pastPublishedEnd = (targetSec: number) => {
     const details = hlsRef.current?.latestLevelDetails;
-    const sameStart =
-      hlsStartTimeSec(true, Math.floor(targetSec)) === Math.floor(sessionStartSec);
-    return !!details?.live && !sameStart && targetSec > titleTime(details.edge);
+    return (
+      !!details?.live &&
+      targetSec > titleTime(details.edge) &&
+      !opensAtSameStart(true, targetSec, sessionStartSec)
+    );
   };
 
   const outsideSession = (targetSec: number, fromSec: number) =>
@@ -439,10 +441,11 @@ export default function VideoPlayer({
     if (endReachedRef.current && currentTime === 0 && !paused) return true;
     const disownedSec = disownedSeekSecRef.current;
     if (disownedSec === undefined) return false;
-    // WebKit reads the time as written until it clamps it, just before the
-    // event, to the end of a stream still growing.
+    if (currentTime === disownedSec) return true;
+    // A browser stops the seek at the end of a stream still growing, WebKit only
+    // just before the event. The first fragment then moves that end a little.
     const seekableEnd = seekable.length > 0 ? seekable.end(seekable.length - 1) : Infinity;
-    return [disownedSec, Math.min(disownedSec, seekableEnd)].includes(currentTime);
+    return currentTime < disownedSec && Math.abs(seekableEnd - currentTime) < 0.1;
   };
 
   const elementSeeking = (video: HTMLVideoElement) => {

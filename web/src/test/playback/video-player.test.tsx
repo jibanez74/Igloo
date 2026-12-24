@@ -2412,6 +2412,27 @@ describe("VideoPlayer HLS seek reporting", () => {
       expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(11);
     });
 
+    // Chromium stops the element at 15 and has moved the end a little by the event.
+    it("keeps an early seek the browser stopped at the end of the playlist", async () => {
+      const { video, seek, onSeekOutsideSession } = await renderGrowing(null);
+      seek(1010);
+      loadManifest(fakeHlsInstances[0]);
+      fakeHlsInstances[0].latestLevelDetails = { live: true, edge: 15 };
+      act(() => {
+        fakeHlsInstances[0].trigger("hlsLevelUpdated", { details: { live: true, edge: 15 } });
+      });
+
+      Object.defineProperty(video, "seekable", {
+        configurable: true,
+        value: { length: 1, start: () => 0, end: () => 15.011 },
+      });
+      setPlayhead(video, 15, true);
+      fireEvent.seeking(video);
+      await settleSeeks();
+
+      expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1010);
+    });
+
     it.each([
       ["past the end of a growing playlist", { live: true, edge: 15 }, [1010]],
       ["inside a growing playlist", { live: true, edge: 30 }, []],

@@ -26,9 +26,9 @@ import {
   createPlaybackSessionId,
   derivePlaybackStatus,
   displayedMediaDuration,
-  hlsStartTimeSec,
   isInterruptedPlayError,
   isSourceFailurePlayError,
+  opensAtSameStart,
 } from "@/lib/video-playback";
 import {
   markNextEpisodesStale,
@@ -379,8 +379,7 @@ function VideoPlaybackSession({
   };
 
   const keepsWindow = (timeSec: number) =>
-    hlsStartTimeSec(isHlsPlayback, Math.floor(clampTime(timeSec))) ===
-    Math.floor(requestedHlsStartSec);
+    opensAtSameStart(isHlsPlayback, clampTime(timeSec), requestedHlsStartSec);
 
   const navigateToPlaybackPosition = (
     targetTimeSec: number,
