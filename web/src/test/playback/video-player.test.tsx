@@ -2465,14 +2465,21 @@ describe("VideoPlayer seek before the source has opened", () => {
   });
 
   it("writes the place again once the manifest names the measured start", async () => {
-    const { video, seek } = await renderSessionPlayer();
+    const { video, seek, playerRef } = await renderSessionPlayer();
+    const hls = fakeHlsInstances[0];
+    let atLoad: number | undefined;
+    Object.assign(hls, { startLoad: () => (atLoad = video.currentTime) });
 
     seek(1010);
     expect(video.currentTime).toBe(20);
-    loadWithHeaders(fakeHlsInstances[0], { "X-Igloo-Actual-Start": "988" });
-    loadManifest(fakeHlsInstances[0]);
+    loadWithHeaders(hls, { "X-Igloo-Actual-Start": "988" });
+    loadManifest(hls);
+    expect(atLoad).toBe(22);
+    // The element's seek there says so only once it has metadata.
+    setPlayhead(video, video.currentTime, true);
+    fireEvent.seeking(video);
 
-    expect(video.currentTime).toBe(22);
+    expect(playerRef.current?.seekTargetSec()).toBe(1010);
   });
 
   it("goes back there when hls.js had already begun to load its start", async () => {
