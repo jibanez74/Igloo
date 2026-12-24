@@ -232,6 +232,37 @@ func TestSubtitleStream_CopiesOrConvertsByCodec(t *testing.T) {
 	}
 }
 
+// "\h" is a hard space in ASS, whose tracks a player reads as ASS.
+func TestSubtitleStream_ReplacesTheHardSpacesOfSubRipOnly(t *testing.T) {
+	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
+	cluster := func(text string) []byte {
+		block := append([]byte{0x81, 0x00, 0x00, 0x80}, text...)
+		payload := append([]byte{0xE7, 0x81, 0x05, 0xA3, 0x80 | byte(len(block))}, block...)
+		return append([]byte{0x1F, 0x43, 0xB6, 0x75, 0x80 | byte(len(payload))}, payload...)
+	}
+	tests := []struct {
+		codec string
+		want  string
+	}{
+		{codec: "subrip", want: "a\u00a0b"},
+		{codec: "ass", want: `a\hb`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.codec, func(t *testing.T) {
+			app := setupTestApp(t)
+			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+			output := append(slices.Clone(testStreamHeader), cluster(`a\hb`)...)
+			app.FFmpeg = &fakeFFmpeg{streamFunc: writingSubtitleStreams(output, nil)}
+			movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", tt.codec)
+
+			recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
+
+			must.Status(t, recorder, http.StatusOK)
+			must.Eq(t, "stream", recorder.Body.String(), string(testPrimedStream(cluster(tt.want))))
+		})
+	}
+}
+
 func TestSubtitleStream_RejectsWhatItCannotStream(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)

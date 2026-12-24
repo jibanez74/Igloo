@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -13,11 +14,23 @@ const (
 	matroskaSegmentID = 0x18538067
 	matroskaTracksID  = 0x1654AE6B
 	matroskaClusterID = 0x1F43B675
+
+	matroskaSimpleBlockID = 0xA3
+	matroskaBlockGroupID  = 0xA0
+	matroskaBlockID       = 0xA1
 )
 
 const maxMatroskaHeaderBytes = 1 << 20
 
 const matroskaRelayChunkBytes = 64 << 10
+
+// Far above what FFmpeg puts in one Cluster of text; a larger one is relayed
+// unchanged.
+const maxMatroskaEditedClusterBytes = 1 << 20
+
+// The track number, timestamp and flags before a block's text. FFmpeg numbers
+// its one track 1, which takes a single byte.
+const matroskaBlockHeaderBytes = 4
 
 // A player's demuxer counts a non-seekable Matroska stream as ready only once it
 // reaches a Cluster, and FFmpeg writes its first only at the track's first
@@ -79,13 +92,13 @@ func ReadMatroskaHeader(r *bufio.Reader) ([]byte, error) {
 }
 
 // An element of unknown size ends the keepalives; the rest is copied as it
-// comes. The caller must end src once it returns, since a read may still be
-// pending on it.
-func RelayMatroskaElements(src *bufio.Reader, dst io.Writer, flush func() error, keepalive time.Duration) error {
+// comes. editCluster, when not nil, may change a Cluster's payload in place. The
+// caller must end src once it returns, since a read may still be pending on it.
+func RelayMatroskaElements(src *bufio.Reader, dst io.Writer, flush func() error, keepalive time.Duration, editCluster func([]byte)) error {
 	pieces := make(chan matroskaPiece)
 	done := make(chan struct{})
 	defer close(done)
-	go readMatroskaPieces(src, pieces, done)
+	go readMatroskaPieces(src, pieces, done, editCluster)
 
 	timer := time.NewTimer(keepalive)
 	defer timer.Stop()
@@ -128,7 +141,7 @@ type matroskaPiece struct {
 	err      error
 }
 
-func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-chan struct{}) {
+func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-chan struct{}, editCluster func([]byte)) {
 	send := func(piece matroskaPiece) bool {
 		select {
 		case pieces <- piece:
@@ -139,7 +152,7 @@ func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-c
 	}
 
 	for {
-		_, size, unknownSize, raw, err := readMatroskaElementHeader(src)
+		id, size, unknownSize, raw, err := readMatroskaElementHeader(src)
 		if err != nil {
 			send(matroskaPiece{err: err})
 			return
@@ -156,14 +169,22 @@ func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-c
 			return
 		}
 
+		edited := editCluster != nil && id == matroskaClusterID && size <= maxMatroskaEditedClusterBytes
+		maxChunkSize := uint64(matroskaRelayChunkBytes)
+		if edited {
+			maxChunkSize = maxMatroskaEditedClusterBytes
+		}
 		remaining := size
 		for remaining > 0 {
-			chunkSize := min(remaining, matroskaRelayChunkBytes)
+			chunkSize := min(remaining, maxChunkSize)
 			chunk := make([]byte, chunkSize)
 			_, err = io.ReadFull(src, chunk)
 			if err != nil {
 				send(matroskaPiece{err: unexpectedEOF(err)})
 				return
+			}
+			if edited {
+				editCluster(chunk)
 			}
 			remaining -= chunkSize
 			sent = send(matroskaPiece{data: chunk, boundary: remaining == 0})
@@ -171,6 +192,49 @@ func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-c
 				return
 			}
 		}
+	}
+}
+
+// Some SubRip files spell a hard space as ASS does, "\h", which a player shows
+// as those two characters. U+00A0 takes two bytes as well, so no element's size
+// changes.
+func ReplaceSubRipHardSpaces(cluster []byte) {
+	src := bufio.NewReader(bytes.NewReader(cluster))
+	offset := uint64(0)
+	for {
+		id, size, unknownSize, raw, err := readMatroskaElementHeader(src)
+		if err != nil || unknownSize {
+			return
+		}
+		offset += uint64(len(raw))
+		// Its Block is read as the next element.
+		if id == matroskaBlockGroupID {
+			continue
+		}
+		end := offset + size
+		if end > uint64(len(cluster)) {
+			return
+		}
+		isBlock := id == matroskaSimpleBlockID || id == matroskaBlockID
+		if isBlock && size > matroskaBlockHeaderBytes {
+			replaceHardSpaces(cluster[offset+matroskaBlockHeaderBytes : end])
+		}
+		_, err = src.Discard(int(size))
+		if err != nil {
+			return
+		}
+		offset = end
+	}
+}
+
+func replaceHardSpaces(text []byte) {
+	for {
+		at := bytes.Index(text, []byte(`\h`))
+		if at < 0 {
+			return
+		}
+		copy(text[at:], "\u00a0")
+		text = text[at+2:]
 	}
 }
 

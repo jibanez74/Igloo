@@ -15,6 +15,10 @@ func IsBitmapSubtitleCodec(codec string) bool {
 	return bitmapSubtitleCodecs[normalizeCodec(codec)]
 }
 
+func IsSubRipSubtitleCodec(codec string) bool {
+	return normalizeCodec(codec) == "subrip"
+}
+
 type SubtitleMatroskaPlan int
 
 const (
@@ -66,7 +70,7 @@ func SubtitleMatroskaPlanFor(codec string, container string) SubtitleMatroskaPla
 // in practice are webvtt and text: reading it means reading the whole file, and
 // the SubRip in between changes cues the media file's own conversion keeps, so
 // no Matroska copy can stand in. Elsewhere such a track (mov_text in MP4) is
-// read through the container's index, which is quick.
+// read through the container's index, which is quick, on every cache miss.
 func SubtitleWebVTTKeepsOutput(codec string, container string) bool {
 	storedContainer := normalizeCodec(container)
 	inMatroska := storedContainer == "mkv" || storedContainer == "webm"

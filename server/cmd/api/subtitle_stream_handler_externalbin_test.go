@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -220,6 +221,71 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		must.NoErr(t, readErr, "read the cached copy")
 		requireText("the cached copy", copied, "Three\u00a0four\nfive")
 		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four\nfive")
+	})
+
+	makeSource := func(t *testing.T, name string, subtitles string, args ...string) string {
+		t.Helper()
+		dir := t.TempDir()
+		subtitlePath := filepath.Join(dir, name)
+		must.NoErr(t, os.WriteFile(subtitlePath, []byte(subtitles), 0o600), "write the subtitles")
+		sourcePath := filepath.Join(dir, args[len(args)-1])
+		command := append([]string{"-v", "error", "-i", subtitlePath}, args[:len(args)-1]...)
+		output, runErr := exec.Command(ffmpegPath, append(command, sourcePath)...).CombinedOutput()
+		must.NoErr(t, runErr, "make the media file: "+string(output))
+		return sourcePath
+	}
+
+	// The copy keeps the file's own text; the "\h" is replaced as it is sent.
+	t.Run("a SubRip track's hard space spelled as in ASS", func(t *testing.T) {
+		sourcePath := makeSource(t, "hard-space.srt",
+			"1\n00:00:01,000 --> 00:00:02,000\n\\hOne\\htwo {\\an8}<i>three</i>\n\n"+
+				"2\n00:00:03,000 --> 00:00:04,000\nFour\\h\n\n",
+			"-c:s", "copy", "hard-space.mkv")
+		movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, sourcePath, "mkv")
+		insertTestSubtitle(t, app, movieID, 0, "subrip", "eng")
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: movieID, SourcePath: sourcePath}
+		requireHardSpaces := func(label string, stream []byte) {
+			t.Helper()
+			hasFirst := bytes.Contains(stream, []byte("\u00a0One\u00a0two {\\an8}<i>three</i>"))
+			hasSecond := bytes.Contains(stream, []byte("Four\u00a0"))
+			hasEscape := bytes.Contains(stream, []byte(`\h`))
+			if !hasFirst || !hasSecond || hasEscape {
+				t.Errorf("%s: first cue %t, second cue %t, \"\\h\" left %t:\n%q", label, hasFirst, hasSecond, hasEscape, stream)
+			}
+			requireTimesNear(t, label, packetTimes(t, stream), []float64{1, 3})
+		}
+
+		requireHardSpaces("from the media file", get(t, movieSubtitleStreamPath(movieID, "0", "")))
+		app.cacheSubtitleTrack(ref)
+		copied, readErr := os.ReadFile(app.cachedSubtitleTrack(ref))
+		must.NoErr(t, readErr, "read the cached copy")
+		must.Eq(t, "file's text in the cached copy", bytes.Contains(copied, []byte(`\hOne\htwo`)), true)
+		requireHardSpaces("from the cached copy", get(t, movieSubtitleStreamPath(movieID, "0", "")))
+	})
+
+	// The copy a stream leaves is SubRip, which drops what looks like a
+	// declaration or a comment.
+	t.Run("an MP4 track that quotes XML, after a stream left its copy", func(t *testing.T) {
+		sourcePath := makeSource(t, "quotes.vtt",
+			"WEBVTT\n\n00:01.000 --> 00:02.000\nuse &lt;?xml version=\"1.0\"?&gt; and &lt;!-- b --&gt; here\n",
+			"-c:s", "mov_text", "quotes.mp4")
+		movieID := insertTestHLSMovieFixtureAt(t, app, "h264", 180, sourcePath, "mp4")
+		insertTestSubtitle(t, app, movieID, 0, "mov_text", "eng")
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: movieID, SourcePath: sourcePath, ConvertToSubRip: true}
+		app.cacheSubtitleTrack(ref)
+		if app.cachedSubtitleTrack(ref) == "" {
+			t.Fatal("the track was not cached")
+		}
+
+		vtt := get(t, fmt.Sprintf("/api/movies/%d/subtitles/0/web.vtt", movieID))
+
+		hasQuotes := bytes.Contains(vtt, []byte("use &lt;?xml version=\"1.0\"?&gt; and &lt;!-- b --&gt; here"))
+		if !hasQuotes {
+			t.Fatalf("the quoted text is gone:\n%s", vtt)
+		}
+		if app.cachedSubtitleTrack(ref) == "" {
+			t.Fatal("the request removed the stream's copy")
+		}
 	})
 
 	// The viewer sees none of the WebVTT tags a SubRip file carries, and all of

@@ -2476,10 +2476,9 @@ func TestSubtitleWebVTT_AFailedConversionToKeepIsNotRunAgain(t *testing.T) {
 	requireNoTemporaryFiles(t, filepath.Dir(keptPath))
 }
 
-// A request makes no copy of a mov_text track, but a stream may have left
-// one. The lookup must name it by the same plan as the stream: under
-// another name it would miss the copy and remove it as stale.
-func TestSubtitleWebVTT_ConvertsTheSubRipCopyAStreamLeft(t *testing.T) {
+// The SubRip copy a stream left of a mov_text track has lost text the media file
+// still holds, so the request reads the file. The copy stays for the streams.
+func TestSubtitleWebVTT_ReadsTheMediaFileBesideTheSubRipCopyAStreamLeft(t *testing.T) {
 	app := setupTestApp(t)
 	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
 	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
@@ -2494,13 +2493,10 @@ func TestSubtitleWebVTT_ConvertsTheSubRipCopyAStreamLeft(t *testing.T) {
 	recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
 	app.Wait.Wait()
 
-	converted := fake.CachedSubtitleCalls()
-	if recorder.Code != http.StatusOK || len(converted) != 1 || converted[0] != cachePath {
-		t.Fatalf("status %d, copy conversions %v, want the stream's copy converted", recorder.Code, converted)
-	}
-	if len(fake.ExtractTrackCalls()) != 0 || fake.SubtitleCallCount() != 0 {
-		t.Fatalf("copies %d, media file conversions %d, want neither", len(fake.ExtractTrackCalls()), fake.SubtitleCallCount())
-	}
+	must.Status(t, recorder, http.StatusOK)
+	must.Eq(t, "media file conversions", fake.SubtitleCallCount(), 1)
+	must.Eq(t, "copies made", len(fake.ExtractTrackCalls()), 0)
+	must.Eq(t, "copy conversions", len(fake.CachedSubtitleCalls()), 0)
 	_, err := os.Stat(cachePath)
 	must.NoErr(t, err, "the stream's copy is gone")
 }

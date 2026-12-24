@@ -139,19 +139,18 @@ func (app *Application) serveSubtitleWebVTT(w http.ResponseWriter, r *http.Reque
 	}
 
 	// The same plan as the subtitle stream's, so a copy made for one serves the
-	// other. A track converted to SubRip is not copied for this request, since
-	// the conversion changes cues the direct read keeps: where that read is of
-	// the whole file, the request keeps its WebVTT instead.
+	// other. A stream's copy converted to SubRip does not serve this request,
+	// since the conversion changes cues the direct read keeps: where that read is
+	// of the whole file, the request keeps its WebVTT instead.
 	plan := helpers.SubtitleMatroskaPlanFor(sub.Codec, track.Source.Container)
 	keepsWebVTT := helpers.SubtitleWebVTTKeepsOutput(sub.Codec, track.Source.Container)
 	ref := subtitleTrackRef{
-		Kind:            kind,
-		FileID:          track.Source.FileID,
-		StreamIndex:     sub.StreamIndex,
-		SourcePath:      track.Source.FilePath,
-		ConvertToSubRip: plan == helpers.SubtitleMatroskaSubRip && !keepsWebVTT,
-		AsWebVTT:        keepsWebVTT,
-		ResolvedAt:      track.ResolvedAt,
+		Kind:        kind,
+		FileID:      track.Source.FileID,
+		StreamIndex: sub.StreamIndex,
+		SourcePath:  track.Source.FilePath,
+		AsWebVTT:    keepsWebVTT,
+		ResolvedAt:  track.ResolvedAt,
 	}
 	copyTrack := plan == helpers.SubtitleMatroskaCopy || keepsWebVTT
 	out, err := app.extractSubtitleWebVTT(r.Context(), cacheKey, ref, copyTrack, generation)
@@ -232,16 +231,19 @@ func (app *Application) extractSubtitleWebVTT(ctx context.Context, cacheKey stri
 	return out, result.Err
 }
 
-// Converts the track's copy (a few KB), making it first when copyTrack allows:
+// Converts the track's copy (a few KB), making it first when there is none:
 // reading the media file (all of it for Matroska) then also serves every later
 // request and stream. A copy kept as WebVTT is the answer itself. Reads the
-// media file directly when there is no copy to convert. The copy has its own
-// budget; subtitleExtractTimeout starts after it. The bool marks WebVTT that
-// may be missing cues: from a read FFmpeg logged an error in, or a copy set
-// aside from one.
+// media file directly without copyTrack, or when there is no copy to convert.
+// The copy has its own budget; subtitleExtractTimeout starts after it. The bool
+// marks WebVTT that may be missing cues: from a read FFmpeg logged an error in,
+// or a copy set aside from one.
 func (app *Application) convertSubtitleToWebVTT(ref subtitleTrackRef, copyTrack bool) ([]byte, bool, error) {
-	cachePath := app.cachedSubtitleTrack(ref)
-	makeCopy := cachePath == "" && copyTrack
+	cachePath := ""
+	if copyTrack {
+		cachePath = app.cachedSubtitleTrack(ref)
+	}
+	makeCopy := copyTrack && cachePath == ""
 	if makeCopy {
 		converted, err := app.copySubtitleTrack(ref)
 		// WebVTT converted to be kept is the answer even if it could not be kept,
