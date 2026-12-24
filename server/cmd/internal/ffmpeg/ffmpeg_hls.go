@@ -589,7 +589,7 @@ func (f *ffmpeg) RunHLS(
 	}
 
 	if !params.Capabilities.Probed {
-		params.Capabilities = f.capabilities
+		params.Capabilities = f.Capabilities()
 	}
 
 	args, err := buildHLSArgs(params)
