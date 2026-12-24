@@ -2237,6 +2237,31 @@ describe("WatchRoomPageContent", () => {
     clock.mockRestore();
   });
 
+  it("stays at the end of the video in a room that ran past it", async () => {
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 122)));
+    Object.defineProperty(mockVideoController.element!, "ended", {
+      configurable: true,
+      value: true,
+    });
+
+    // An element holds a seek past the end at its end.
+    for (const seconds of [1, 2]) {
+      mockVideoController.currentTime = 120;
+      clock.mockReturnValue(now + seconds * 1000);
+      await act(async () => mockVideoController.setReadyState(4));
+      expect(mockVideoController.currentTime).toBe(122 + seconds);
+    }
+    reload.mockRestore();
+    clock.mockRestore();
+  });
+
   it("re-applies this viewer's own last event to a reloaded stream", async () => {
     const user = userEvent.setup();
     await openHlsRoom();

@@ -251,10 +251,11 @@ export function useWatchRoomConnection({
       position_sec: projectedPosition(pending.room),
     };
     // The room goes on while each place loads. A link that loads slower than it
-    // plays would be moved on for ever, so a place that is no closer is played.
+    // plays would be moved on for ever, so a place that is no closer is played,
+    // but for the end: playing from there starts the video again.
     const lagSec = Math.abs(video.currentTime - adjustedPlayback.position_sec);
-    const keepPosition =
-      canPlay && !adjustedPlayback.paused && lagSec >= (pending.lagSec ?? Infinity);
+    const noCloser = lagSec >= (pending.lagSec ?? Infinity);
+    const keepPosition = canPlay && !adjustedPlayback.paused && noCloser && !video.ended;
     if (canPlay) pending.lagSec = lagSec;
 
     const applied = await applyPlaybackState(adjustedPlayback, keepPosition);
