@@ -83,6 +83,7 @@ func TestMusicRealProbeReadsEachNewFormat(t *testing.T) {
 		{"opus", "audio/ogg", true},
 		{"ogg", "audio/ogg", true},
 		{"aiff", "audio/aiff", true},
+		{"aifc", "audio/aiff", true},
 		{"wav", "audio/wav", false},
 	}
 	for _, tc := range cases {

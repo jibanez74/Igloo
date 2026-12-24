@@ -9,6 +9,7 @@ var AudioMimeTypes = map[string]string{
 	"ogg":  "audio/ogg",
 	"aiff": "audio/aiff",
 	"aif":  "audio/aiff",
+	"aifc": "audio/aiff",
 	"wav":  "audio/wav",
 }
 

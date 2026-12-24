@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -377,24 +379,54 @@ func (app *Application) InitSession() {
 	app.Logger.Info("session manager initialized successfully", "cookie_secure", sessionManager.Cookie.Secure)
 }
 
+// Startup only, before this server streams. The directories of another server's
+// live streams are locked and stay.
 func cleanupStaleHLSTempDirs(logger applogger.LoggerInterface, transcodeDir string) {
 	if strings.TrimSpace(transcodeDir) == "" {
 		return
 	}
 
-	pattern := filepath.Join(transcodeDir, "igloo-hls-*")
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		logger.Warn("failed to glob stale HLS temp dirs", "error", err)
-		return
+	entries, err := os.ReadDir(transcodeDir)
+	listFailed := err != nil && !errors.Is(err, os.ErrNotExist)
+	if listFailed {
+		logger.Warn("failed to list stale HLS temp dirs", "path", transcodeDir, "error", err)
 	}
-	for _, dir := range matches {
+
+	removed, inUse := 0, 0
+	for _, entry := range entries {
+		suffix, prefixed := strings.CutPrefix(entry.Name(), hlsSessionDirPrefix)
+		number, _ := strconv.ParseUint(suffix, 10, 32)
+		// The names os.MkdirTemp generates.
+		madeByIgloo := prefixed && suffix == strconv.FormatUint(number, 10) && entry.IsDir()
+		if !madeByIgloo {
+			continue
+		}
+
+		// Not filepath.Join: it drops a "link/.." the listing followed.
+		dir := transcodeDir + string(filepath.Separator) + entry.Name()
+		lock, err := lockHLSSessionDir(dir)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			inUse++
+			continue
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			logger.Warn("kept HLS temp dir that could not be locked", "path", dir, "error", err)
+			continue
+		}
+		// Without locks every directory goes: kept ones would fill the disk, a
+		// crash at a time.
 		err = os.RemoveAll(dir)
+		_ = lock.Close()
 		if err != nil {
 			logger.Warn("failed to remove stale HLS temp dir", "path", dir, "error", err)
+			continue
 		}
+		removed++
 	}
-	if len(matches) > 0 {
-		logger.Info("cleaned up stale HLS temp dirs from previous run", "count", len(matches))
+	if removed > 0 || inUse > 0 {
+		logger.Info("cleaned up stale HLS temp dirs", "path", transcodeDir, "count", removed, "in_use", inUse)
 	}
 }

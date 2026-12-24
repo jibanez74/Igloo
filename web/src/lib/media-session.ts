@@ -46,7 +46,7 @@ function setHandler(action: MediaSessionActionName, handler: MediaSessionActionH
   }
 }
 
-function clearPositionState() {
+export function clearMediaSessionPosition() {
   try {
     navigator.mediaSession.setPositionState?.();
   } catch {
@@ -77,7 +77,7 @@ export function claimMediaSession(
   if (!mediaSessionSupported()) return;
 
   // Taking over from another player: its timeline is not ours.
-  if (owner !== token) clearPositionState();
+  if (owner !== token) clearMediaSessionPosition();
   navigator.mediaSession.metadata = metadata;
   for (const action of MEDIA_SESSION_ACTIONS) {
     setHandler(action, handlers[action] ?? null);
@@ -99,6 +99,6 @@ export function releaseMediaSession(token: symbol) {
   for (const action of MEDIA_SESSION_ACTIONS) {
     setHandler(action, null);
   }
-  clearPositionState();
+  clearMediaSessionPosition();
   setOwner(null);
 }

@@ -5,6 +5,7 @@ import { resumeMediaElement } from "@/lib/audio-utils";
 import {
   absoluteArtworkUrl,
   claimMediaSession,
+  clearMediaSessionPosition,
   getMediaSessionOwner,
   mediaSessionSupported,
   ownsMediaSession,
@@ -169,8 +170,10 @@ export function syncMediaSessionPosition(audio: HTMLAudioElement) {
     return;
   }
 
+  // None while a track loads, or once it failed to: the last one's must not stay.
   const audioDuration = audio.duration;
   if (!Number.isFinite(audioDuration) || audioDuration <= 0) {
+    clearMediaSessionPosition();
     return;
   }
 
