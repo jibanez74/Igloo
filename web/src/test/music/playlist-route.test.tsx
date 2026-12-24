@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants";
@@ -798,6 +798,7 @@ describe("music playlist route", () => {
         playlistTrack({ id: index + 1, title, position: index, duration: 60_000 }),
       );
       const server = {
+        name: "Road Trip",
         ids: all.map(track => track.id),
         updatedAt: "2026-12-23 10:00:00.000",
         failTracks: false,
@@ -808,7 +809,7 @@ describe("music playlist route", () => {
         "GET /api/music/playlists/21": () => {
           reads.push(DETAILS);
           return playlistDetail({
-            playlist: playlist({ id: 21, name: "Road Trip", updated_at: server.updatedAt }),
+            playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
             track_count: server.ids.length,
             duration: server.ids.length * 60_000,
           });
@@ -897,9 +898,11 @@ describe("music playlist route", () => {
       const { queryClient } = await openWhole();
       reads.length = 0;
 
-      server.updatedAt = removal.updatedAt;
-      await act(() => queryClient.invalidateQueries(playlistDetailsQueryOpts(21)));
+      Object.assign(server, { name: "Night Drive", updatedAt: removal.updatedAt });
+      await queryClient.invalidateQueries(playlistDetailsQueryOpts(21));
 
+      await screen.findByRole("heading", { level: 1, name: "Night Drive" });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(reads).toEqual([DETAILS]);
     });
 
