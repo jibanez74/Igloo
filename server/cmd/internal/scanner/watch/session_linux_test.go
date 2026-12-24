@@ -20,13 +20,16 @@ import (
 	"igloo/cmd/internal/scanner/scannertest"
 )
 
+// probe never runs out, so a filesystem check that stalls on a busy machine
+// delays a test instead of pausing its library, which drops the changes the
+// test is about. A test of the pause sets its own.
 var sessionTestTiming = timing{
 	settle:    50 * time.Millisecond,
 	maxBatch:  2 * time.Second,
 	writeIdle: time.Second,
 	quiet:     100 * time.Millisecond,
 	retry:     100 * time.Millisecond,
-	probe:     time.Second,
+	probe:     time.Hour,
 }
 
 var sessionTestPolling = pollTiming{
@@ -129,6 +132,24 @@ func newWatcherFixture(t *testing.T, configure func(*Library)) *watcherFixture {
 
 func (f *watcherFixture) path(parts ...string) string {
 	return filepath.Join(append([]string{f.root}, parts...)...)
+}
+
+// pauses counts how often the watcher has paused a library for reason.
+func (f *watcherFixture) pauses(reason string) int {
+	logs := f.watcher.deps.Logger.(*scannertest.Logger)
+	return logs.WarnCount("library watcher paused the library; nothing is removed until it is back", reason)
+}
+
+// waitForPause waits for one pause for reason more than the earlier ones.
+func (f *watcherFixture) waitForPause(t *testing.T, reason string, earlier int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for f.pauses(reason) <= earlier {
+		if time.Now().After(deadline) {
+			t.Fatalf("the library was never paused: %s", reason)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func sortedPaths(changes scanner.Changes) []string {
@@ -641,6 +662,7 @@ func TestWatcherIdlesALibraryWhoseDirectoryIsCleared(t *testing.T) {
 
 func TestWatcherPausesALibraryWhoseRootDoesNotAnswer(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
+	fixture.watcher.timing.probe = time.Second
 	hang := make(chan struct{})
 	t.Cleanup(func() { close(hang) })
 	probes := make(chan struct{}, 10)
@@ -653,6 +675,7 @@ func TestWatcherPausesALibraryWhoseRootDoesNotAnswer(t *testing.T) {
 	scannertest.WaitForSignal(t, probes, 5*time.Second, "the root probe")
 	// Nothing is dispatched for a library that does not answer, and the
 	// hanging stat is not retried while it still hangs.
+	fixture.waitForPause(t, "the library directory did not answer", 0)
 	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	if len(probes) != 0 {
 		t.Fatalf("%d more probes started while the first still hung", len(probes))
@@ -696,11 +719,15 @@ func TestWatcherAppliesNothingDuringALibraryScan(t *testing.T) {
 			})
 		}
 	})
-	t.Cleanup(scans.Wait)
-	release := make(chan struct{})
+	t.Cleanup(func() {
+		// The watcher starts scans, so it stops before the wait for them.
+		fixture.watcher.Sync(false)
+		scans.Wait()
+	})
+	gate, release := newGate(t)
 	scanning.Store(true)
 	launcher.Start(func() sql.NullString { return sql.NullString{String: fixture.root, Valid: true} }, nil, func(scanner.ScanScope) {}, func(string, *scanner.Changes) {
-		<-release
+		<-gate
 		scanning.Store(false)
 	})
 
@@ -714,7 +741,7 @@ func TestWatcherAppliesNothingDuringALibraryScan(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 
-	close(release)
+	release()
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
@@ -891,13 +918,7 @@ func TestWatcherSetupThatPanicsTakesTheLibraryOffline(t *testing.T) {
 	logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
 	fixture.watcher.mountPoints = func() ([]string, error) { panic("mount table exploded") }
 	fixture.watcher.Sync(true)
-	deadline := time.Now().Add(5 * time.Second)
-	for !logs.WarnMentions("library watcher paused the library; nothing is removed until it is back", errSetUpPanicked.Error()) {
-		if time.Now().After(deadline) {
-			t.Fatal("the library never went offline")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	fixture.waitForPause(t, errSetUpPanicked.Error(), 0)
 	// Offline libraries are rechecked, so the setup may have panicked again.
 	if logs.ErrorCount("library watcher setup of movies panicked") == 0 || !running(fixture.watcher) {
 		t.Fatal("a setup panic stopped the session")
@@ -935,13 +956,7 @@ func TestWatcherPollerThatPanicsPausesTheLibraryUntilTheNextSync(t *testing.T) {
 		return nil, nil
 	}
 	fixture.watcher.Sync(true)
-	deadline := time.Now().Add(5 * time.Second)
-	for !logs.WarnMentions("library watcher paused the library; nothing is removed until it is back", "movies") {
-		if time.Now().After(deadline) {
-			t.Fatal("the library was never paused")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	fixture.waitForPause(t, "movies", 0)
 	must.Eq(t, "logged poller panics", logs.ErrorCount("library watcher poll of movies panicked"), 1)
 
 	fixture.watcher.Sync(true)
@@ -1016,10 +1031,24 @@ func TestWatcherSkipsDirectoriesItCannotRead(t *testing.T) {
 }
 
 func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
-	fixture := newWatcherFixture(t, nil)
+	const noAnswer = "the library directory did not answer"
+	var hanging atomic.Bool
+	var fixture *watcherFixture
+	earlier := 0
+	fixture = newWatcherFixture(t, func(lib *Library) {
+		start := lib.StartChanges
+		// The session starts the catch-up between two layout checks: the next
+		// one hangs, and a pause after a slow start is not taken for its own.
+		lib.StartChanges = func(changes scanner.Changes) scanner.StartResult {
+			if hanging.CompareAndSwap(false, true) {
+				earlier = fixture.pauses(noAnswer)
+			}
+			return start(changes)
+		}
+	})
+	fixture.watcher.timing.probe = time.Second
 	hang := make(chan struct{})
 	t.Cleanup(func() { close(hang) })
-	var hanging atomic.Bool
 	entered := make(chan struct{}, 10)
 	fixture.watcher.resolve = func(root string) (string, error) {
 		if hanging.Load() {
@@ -1032,12 +1061,12 @@ func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up first")
 	}
-	hanging.Store(true)
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the layout check's root resolution")
 	// The check gives up after the probe timeout and pauses the library;
 	// nothing is dispatched for it meanwhile.
 	scannertest.WriteFile(t, fixture.path("New (2020)", "new.mkv"), "new")
-	fixture.scanner.quiet(t, sessionTestTiming.probe+500*time.Millisecond)
+	fixture.waitForPause(t, noAnswer, earlier)
+	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	started := time.Now()
 	fixture.watcher.Sync(false)
 	if elapsed := time.Since(started); elapsed > time.Second {
@@ -1203,7 +1232,7 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 		mu.Unlock()
 		fixture.watcher.Sync(true)
 	}
-	gate := make(chan struct{})
+	gate, release := newGate(t)
 	entered := make(chan struct{}, 1)
 	var gated atomic.Bool
 	gated.Store(true)
@@ -1227,7 +1256,7 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the first root's catch-up")
 	}
-	close(gate)
+	release()
 
 	secondWatches := []int32{hooked.wd(t, second), hooked.wd(t, filepath.Join(second, "B (2020)"))}
 	deadline := time.Now().Add(5 * time.Second)
@@ -1249,8 +1278,8 @@ func TestWatcherReleasesTheWatchesOfAStaleSetup(t *testing.T) {
 	}
 }
 
-// newGate is a gate for a notifier hook to wait on. The end of the test opens
-// it too, so a failure strands no setup walk.
+// newGate is a gate for a setup walk or a scan to wait on. The end of the test
+// opens it too, so a failure strands neither.
 func newGate(t *testing.T) (<-chan struct{}, func()) {
 	t.Helper()
 	gate := make(chan struct{})
@@ -1325,17 +1354,16 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 	scannertest.WriteFile(t, fixture.path("Lost (2021)", "lost.mkv"), "lost")
 	lossy.lose(t, opCreate)
 	lossy.losing.Store(false)
-	// A setup that lands before the overflow is read gets its own catch-up, and
-	// the one after the overflow then covers later.mkv.
 	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	release()
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up")
 	}
+	// A second catch-up owed would run before this change.
 	scannertest.WriteFile(t, fixture.path("Lost (2021)", "later.mkv"), "later")
-	got := sortedPaths(fixture.scanner.nextChanges(t))
-	if !slices.Equal(got, []string{"Lost (2021)/later.mkv"}) {
-		t.Fatalf("create in a directory whose events were lost during the setup: %q", got)
+	got := fixture.scanner.next(t)
+	if got.CatchUp || !slices.Equal(got.Paths, []string{"Lost (2021)/later.mkv"}) {
+		t.Fatalf("create in a directory whose events were lost during the setup: %+v", got)
 	}
 }
 
@@ -1348,6 +1376,9 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	// Changes settle for longer than the test runs, so the removal is still
 	// pending when the overflow arrives; only the clock makes it due.
 	fixture.watcher.timing.settle, fixture.watcher.timing.maxBatch = time.Hour, time.Hour
+	// The moved clock never reaches a layout check: one that stalls would hold
+	// up the sends below.
+	fixture.watcher.polling.recheck = 1000 * time.Hour
 	var ahead atomic.Int64
 	fixture.watcher.deps.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	root, err := filepath.EvalSymlinks(fixture.root)
