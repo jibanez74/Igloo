@@ -1202,6 +1202,25 @@ describe("music playlist route", () => {
         },
       );
 
+      it("leaves focus to the artist's page when the reader leaves with focus on Try again", async () => {
+        const mock = roadTrip();
+        let failTracks = false;
+        mockPlaylistFetch(mock, {
+          [TRACKS_PAGE_URL(0)]: () =>
+            failTracks ? jsonResponse(apiFailure("tracks query failed"), 503) : tracksPage(mock),
+          "/api/music/musicians/20": musicianDetailsResponse(),
+        });
+        const { queryClient, router } = await renderRoute("/music/playlist/21");
+        await screen.findByRole("button", { name: "Play Alabaster" });
+        failTracks = true;
+        await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+        (await screen.findByRole("button", { name: "Try again" })).focus();
+
+        await act(() => router.navigate({ to: "/music/musician/$id", params: { id: "20" } }));
+
+        expect(await screen.findByRole("heading", { name: "All Tracks" })).not.toHaveFocus();
+      });
+
       // Here the row goes after the menu has closed and before its button has
       // focus again.
       it("gives the Tracks heading focus when the removal lands as the menu closes", async () => {
