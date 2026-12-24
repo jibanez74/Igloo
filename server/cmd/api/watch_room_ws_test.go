@@ -1206,6 +1206,8 @@ func TestWatchRoomWebSocket_AnswersOnlyTheSenderWithItsCommandID(t *testing.T) {
 	defer ownerConn.Close()
 	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
 	defer guestConn.Close()
+	// The dial returns before the hub has the socket.
+	readUntilEventType(t, guestConn, "room_snapshot")
 
 	// IglooTV sends no id and gets none.
 	for _, body := range []string{
