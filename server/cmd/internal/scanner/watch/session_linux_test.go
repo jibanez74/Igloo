@@ -134,12 +134,17 @@ func (f *watcherFixture) path(parts ...string) string {
 	return filepath.Join(append([]string{f.root}, parts...)...)
 }
 
-// waitForPause waits until the watcher has paused a library for reason.
-func (f *watcherFixture) waitForPause(t *testing.T, reason string) {
-	t.Helper()
+// pauses counts how often the watcher has paused a library for reason.
+func (f *watcherFixture) pauses(reason string) int {
 	logs := f.watcher.deps.Logger.(*scannertest.Logger)
+	return logs.WarnCount("library watcher paused the library; nothing is removed until it is back", reason)
+}
+
+// waitForPause waits for one pause for reason more than the earlier ones.
+func (f *watcherFixture) waitForPause(t *testing.T, reason string, earlier int) {
+	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !logs.WarnMentions("library watcher paused the library; nothing is removed until it is back", reason) {
+	for f.pauses(reason) <= earlier {
 		if time.Now().After(deadline) {
 			t.Fatalf("the library was never paused: %s", reason)
 		}
@@ -670,7 +675,7 @@ func TestWatcherPausesALibraryWhoseRootDoesNotAnswer(t *testing.T) {
 	scannertest.WaitForSignal(t, probes, 5*time.Second, "the root probe")
 	// Nothing is dispatched for a library that does not answer, and the
 	// hanging stat is not retried while it still hangs.
-	fixture.waitForPause(t, "the library directory did not answer")
+	fixture.waitForPause(t, "the library directory did not answer", 0)
 	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	if len(probes) != 0 {
 		t.Fatalf("%d more probes started while the first still hung", len(probes))
@@ -913,7 +918,7 @@ func TestWatcherSetupThatPanicsTakesTheLibraryOffline(t *testing.T) {
 	logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
 	fixture.watcher.mountPoints = func() ([]string, error) { panic("mount table exploded") }
 	fixture.watcher.Sync(true)
-	fixture.waitForPause(t, errSetUpPanicked.Error())
+	fixture.waitForPause(t, errSetUpPanicked.Error(), 0)
 	// Offline libraries are rechecked, so the setup may have panicked again.
 	if logs.ErrorCount("library watcher setup of movies panicked") == 0 || !running(fixture.watcher) {
 		t.Fatal("a setup panic stopped the session")
@@ -951,7 +956,7 @@ func TestWatcherPollerThatPanicsPausesTheLibraryUntilTheNextSync(t *testing.T) {
 		return nil, nil
 	}
 	fixture.watcher.Sync(true)
-	fixture.waitForPause(t, "movies")
+	fixture.waitForPause(t, "movies", 0)
 	must.Eq(t, "logged poller panics", logs.ErrorCount("library watcher poll of movies panicked"), 1)
 
 	fixture.watcher.Sync(true)
@@ -1043,12 +1048,15 @@ func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("expected the catch-up first")
 	}
+	// A slow start may have paused the library already.
+	const noAnswer = "the library directory did not answer"
+	earlier := fixture.pauses(noAnswer)
 	hanging.Store(true)
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the layout check's root resolution")
 	// The check gives up after the probe timeout and pauses the library;
 	// nothing is dispatched for it meanwhile.
 	scannertest.WriteFile(t, fixture.path("New (2020)", "new.mkv"), "new")
-	fixture.waitForPause(t, "the library directory did not answer")
+	fixture.waitForPause(t, noAnswer, earlier)
 	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	started := time.Now()
 	fixture.watcher.Sync(false)
