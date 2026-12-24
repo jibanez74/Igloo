@@ -44,6 +44,7 @@ function mockLibrariesFetch({
           shows_dir: "/media/shows",
           music_dir: "/media/music",
         },
+      "/api/movies/stats": { total_movies: 31 },
       "/api/music/stats": {
         total_albums: 12,
         total_tracks: 140,
@@ -86,20 +87,24 @@ describe("library count tiles without a connection", () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(
       settingsQueryOpts().queryKey,
-      apiSuccess({ movies_dir: "", shows_dir: "", music_dir: "/media/music" }),
+      apiSuccess({
+        movies_dir: "/media/movies",
+        shows_dir: "/media/shows",
+        music_dir: "/media/music",
+      }),
     );
 
     await renderRoute("/settings/libraries", { queryClient });
 
-    const music = await screen.findByLabelText("Music library statistics");
-    expect(within(music).getByText("Loading albums count")).toBeInTheDocument();
-    expect(within(music).queryByText(/count unavailable/)).toBeNull();
-    // A library without a path never asks for its counts.
-    expect(screen.queryByLabelText("Movies library statistics")).toBeNull();
-    expect(screen.queryByLabelText("TV shows library statistics")).toBeNull();
+    for (const count of ["movies", "albums", "episodes"]) {
+      expect(await screen.findByText(`Loading ${count} count`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/count unavailable/)).toBeNull();
 
     act(() => onlineManager.setOnline(true));
-    expect(await within(music).findByText("12")).toBeInTheDocument();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(await screen.findByText("Episodes count unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/^Loading .* count$/)).toBeNull();
   });
 });
 
