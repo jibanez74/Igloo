@@ -269,9 +269,13 @@ func TestGetPlaylistTracks_AbortedReadKeepsTheConnection(t *testing.T) {
 
 		// Only the endless query holds the connection this long.
 		deadline := time.Now().Add(10 * time.Second)
-		for held := 0; held < 20 && time.Now().Before(deadline); held++ {
+		for held := 0; held < 20; held++ {
 			if app.DB.Stats().InUse == 0 {
 				held = -1
+			}
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatalf("the read never held the connection (status %d)", <-answered)
 			}
 			time.Sleep(time.Millisecond)
 		}
