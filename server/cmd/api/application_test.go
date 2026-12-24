@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"igloo/cmd/internal/ffmpeg"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +116,56 @@ func TestPlannerStatsRefreshPanicLeavesTheNextOneFree(t *testing.T) {
 
 	if runs != 2 {
 		t.Errorf("refresh runs = %d, want 2", runs)
+	}
+}
+
+func TestRecheckFFmpegLogsTheDeviceItFound(t *testing.T) {
+	usable := &ffmpeg.Capabilities{
+		Probed:                 true,
+		Encoders:               map[string]bool{"h264_nvenc": true},
+		H264NVENCRuntimeUsable: true,
+		ProbeFailures:          []ffmpeg.ProbeFailure{{Check: "CUDA scaling", Error: "no answer within 1m0s"}},
+	}
+	refused := &ffmpeg.Capabilities{
+		Probed:              true,
+		Encoders:            map[string]bool{"h264_nvenc": true},
+		H264NVENCProbeError: "Cannot load libcuda.so.1",
+	}
+	for _, tt := range []struct {
+		name      string
+		rechecked *ffmpeg.Capabilities
+		want      []string
+	}{
+		{name: "nothing timed out"},
+		{name: "hardware answered", rechecked: usable, want: []string{
+			`level=WARN msg="ffmpeg check failed on the second try" check="CUDA scaling" error="no answer within 1m0s"`,
+			`level=INFO msg="repeated the ffmpeg checks that timed out at startup" configured_hw_device=nvidia effective_hw_device=nvidia hw_fallback_reason=""`,
+		}},
+		{name: "hardware refused", rechecked: refused, want: []string{
+			`level=INFO msg="repeated the ffmpeg checks that timed out at startup" configured_hw_device=nvidia effective_hw_device=cpu hw_fallback_reason="h264_nvenc runtime probe failed: Cannot load libcuda.so.1"`,
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestApp(t)
+			seedServerPlaybackSettings(t, app, helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA, 0)
+			app.FFmpeg = &fakeFFmpeg{
+				capabilities:          &ffmpeg.Capabilities{Probed: true, EncodersUnknown: true},
+				recheckedCapabilities: tt.rechecked,
+			}
+			var logs bytes.Buffer
+			app.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+			app.recheckFFmpeg(t.Context())
+
+			var got []string
+			for line := range strings.Lines(logs.String()) {
+				_, message, _ := strings.Cut(strings.TrimSpace(line), " ")
+				got = append(got, message)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("logged %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -12,7 +12,12 @@ import (
 	"igloo/cmd/internal/mediabin"
 )
 
-const ffmpegProbeTimeout = 5 * time.Second
+const (
+	ffmpegProbeTimeout = 5 * time.Second
+	// Nothing waits for the second try, so it can outlast a cold disk or a GPU
+	// driver that is still loading.
+	ffmpegRecheckTimeout = time.Minute
+)
 
 // Stable on purpose: an unreadable banner must not churn the remux-safety
 // fingerprints that embed it.
@@ -49,7 +54,10 @@ type ProbeFailure struct {
 type HLSDeviceDecision struct {
 	Configured string
 	Effective  string
-	Reason     string
+	// For the log and administrators: FFmpeg's own error can name local paths.
+	Reason string
+	// Reason without FFmpeg's error.
+	PublicReason string
 }
 
 // Every capability map read and write goes through this: a key spelled
@@ -135,6 +143,11 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 	}
 
 	decision := HLSDeviceDecision{Configured: cfg, Effective: cfg}
+	refuse := func(reason string) {
+		decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
+		decision.Reason = reason
+		decision.PublicReason = reason
+	}
 
 	switch cfg {
 	case helpers.HARDWARE_ACCELERATION_DEVICE_CPU:
@@ -149,23 +162,19 @@ func ResolveHLSDevice(configured string, caps Capabilities) HLSDeviceDecision {
 		}
 		switch {
 		case !caps.SupportsEncoder(encoder):
-			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = caps.missingEncoderReason(encoder)
+			refuse(caps.missingEncoderReason(encoder))
 		case !usable:
-			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = encoder + " runtime probe failed"
+			refuse(encoder + " runtime probe failed")
 			if probeError != "" {
 				decision.Reason += ": " + probeError
 			}
 		}
 	case helpers.HARDWARE_ACCELERATION_DEVICE_APPLE:
 		if caps.Probed && !caps.SupportsEncoder("h264_videotoolbox") {
-			decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-			decision.Reason = caps.missingEncoderReason("h264_videotoolbox")
+			refuse(caps.missingEncoderReason("h264_videotoolbox"))
 		}
 	default:
-		decision.Effective = helpers.HARDWARE_ACCELERATION_DEVICE_CPU
-		decision.Reason = fmt.Sprintf("unknown hardware acceleration device %q", configured)
+		refuse(fmt.Sprintf("unknown hardware acceleration device %q", configured))
 	}
 	return decision
 }
@@ -178,19 +187,63 @@ func (c *Capabilities) passed(check string, err error) bool {
 	return false
 }
 
-// versionOutput is the banner the caller already ran, reused so startup does not
-// invoke it twice.
-func probeCapabilities(bin string, versionOutput string) Capabilities {
+type probeFunc func(args ...string) (output string, err error)
+
+type probeAnswer struct {
+	output string
+	err    error
+}
+
+// capabilityChecks keeps every answer FFmpeg gave, so a second run repeats only
+// the checks that timed out and cannot lose one that passed.
+type capabilityChecks struct {
+	bin string
+	// The banner the caller already ran, reused so startup does not invoke it
+	// twice.
+	versionOutput string
+	answers       map[string]probeAnswer
+	unanswered    bool
+}
+
+func newCapabilityChecks(bin, versionOutput string) *capabilityChecks {
+	return &capabilityChecks{bin: bin, versionOutput: versionOutput, answers: map[string]probeAnswer{}}
+}
+
+// limit applies to each check, not to all of them together.
+func (c *capabilityChecks) probe(ctx context.Context, limit time.Duration) probeFunc {
+	return func(args ...string) (string, error) {
+		check := strings.Join(args, " ")
+		answer, answered := c.answers[check]
+		if answered {
+			return answer.output, answer.err
+		}
+
+		probeCtx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		output, err := runFFmpegProbeContext(probeCtx, c.bin, args...)
+		unanswered := err != nil && probeCtx.Err() != nil
+		if unanswered {
+			c.unanswered = true
+			return output, fmt.Errorf("no answer within %s: %w", limit, err)
+		}
+		c.answers[check] = probeAnswer{output: output, err: err}
+		return output, err
+	}
+}
+
+func (c *capabilityChecks) run(ctx context.Context, limit time.Duration) Capabilities {
+	c.unanswered = false
+	probe := c.probe(ctx, limit)
 	caps := Capabilities{
 		Probed:   true,
-		Version:  parseFFmpegVersion(versionOutput),
+		Version:  parseFFmpegVersion(c.versionOutput),
 		Encoders: map[string]bool{},
 		Filters:  map[string]bool{},
 		HWAccels: map[string]bool{},
 	}
 
 	// The banner would fill the bounded error before FFmpeg's own reason.
-	encoders, err := runFFmpegProbe(bin, "-encoders", "-hide_banner")
+	encoders, err := probe("-encoders", "-hide_banner")
 	if !caps.passed("encoder list", err) {
 		// Every hardware path needs a listed encoder, so nothing is left to check.
 		caps.EncodersUnknown = true
@@ -198,43 +251,43 @@ func probeCapabilities(bin string, versionOutput string) Capabilities {
 	}
 	caps.Encoders = parseFFmpegNamedRows(encoders)
 
-	filters, err := runFFmpegProbe(bin, "-filters", "-hide_banner")
+	filters, err := probe("-filters", "-hide_banner")
 	if caps.passed("filter list", err) {
 		caps.Filters = parseFFmpegNamedRows(filters)
 	}
 
-	hwaccels, err := runFFmpegProbe(bin, "-hwaccels", "-hide_banner")
+	hwaccels, err := probe("-hwaccels", "-hide_banner")
 	if caps.passed("hardware acceleration list", err) {
 		caps.HWAccels = parseFFmpegHWAccels(hwaccels)
 	}
 
 	if caps.SupportsEncoder("h264_nvenc") {
-		err := runEncodeProbe(bin, "", nvidiaProbeSource, "", "h264_nvenc")
+		err := runEncodeProbe(probe, "", nvidiaProbeSource, "", "h264_nvenc")
 		caps.H264NVENCRuntimeUsable, caps.H264NVENCProbeError = err == nil, compactProbeError(err)
 		if caps.H264NVENCRuntimeUsable &&
 			caps.SupportsHWAccel("cuda") &&
 			caps.SupportsFilter("hwupload") &&
 			caps.SupportsFilter("scale_cuda") {
-			caps.NvidiaCUDAScaleRuntimeUsable = caps.passed("CUDA scaling", probeNvidiaCUDAScale(bin))
+			caps.NvidiaCUDAScaleRuntimeUsable = caps.passed("CUDA scaling", probeNvidiaCUDAScale(probe))
 		}
 		if caps.NvidiaCUDAScaleRuntimeUsable &&
 			caps.SupportsFilter("tonemap_cuda") {
-			caps.NvidiaCUDATonemapRuntimeUsable = caps.passed("CUDA tone mapping", probeNvidiaCUDATonemap(bin))
+			caps.NvidiaCUDATonemapRuntimeUsable = caps.passed("CUDA tone mapping", probeNvidiaCUDATonemap(probe))
 		}
 	}
 	if caps.SupportsEncoder("h264_qsv") {
-		err := runEncodeProbe(bin, "", qsvProbeSource, "format=nv12", "h264_qsv")
+		err := runEncodeProbe(probe, "", qsvProbeSource, "format=nv12", "h264_qsv")
 		caps.H264QSVRuntimeUsable, caps.H264QSVProbeError = err == nil, compactProbeError(err)
 		if caps.H264QSVRuntimeUsable &&
 			caps.SupportsHWAccel("qsv") &&
 			caps.SupportsFilter("scale_qsv") {
-			caps.QSVScaleRuntimeUsable = caps.passed("QSV scaling", probeQSVScale(bin))
+			caps.QSVScaleRuntimeUsable = caps.passed("QSV scaling", probeQSVScale(probe))
 		}
 	}
 	if caps.SupportsEncoder("h264_videotoolbox") &&
 		caps.SupportsFilter("hwupload") &&
 		caps.SupportsFilter("scale_vt") {
-		caps.AppleVTTonemapRuntimeUsable = caps.passed("VideoToolbox tone mapping", probeAppleVTTonemap(bin))
+		caps.AppleVTTonemapRuntimeUsable = caps.passed("VideoToolbox tone mapping", probeAppleVTTonemap(probe))
 	}
 	return caps
 }
@@ -247,38 +300,38 @@ const (
 	nvidiaProbeHeight = "144"
 )
 
-func probeNvidiaCUDAScale(bin string) error {
+func probeNvidiaCUDAScale(probe probeFunc) error {
 	filter := "format=nv12,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=yuv420p"
-	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
+	return runEncodeProbe(probe, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
 }
 
 // tonemap_cuda refuses a frame with no PQ/HLG transfer, and a lavfi test frame
 // has none, so the probe tags it like an HDR10 source.
-func probeNvidiaCUDATonemap(bin string) error {
+func probeNvidiaCUDATonemap(probe probeFunc) error {
 	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
 		"format=p010le,hwupload,scale_cuda=w=-2:h=" + nvidiaProbeHeight + ":format=p010," +
 		"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=hable:desat=0"
-	return runEncodeProbe(bin, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
+	return runEncodeProbe(probe, "cuda="+hlsNvidiaCUDADeviceName, nvidiaProbeSource, filter, "h264_nvenc")
 }
 
 const qsvProbeSource = "testsrc2=s=128x72:d=0.1"
 
-func probeQSVScale(bin string) error {
+func probeQSVScale(probe probeFunc) error {
 	filter := "format=nv12,hwupload=extra_hw_frames=64,scale_qsv=w=-2:h=72:format=nv12"
-	return runEncodeProbe(bin, "qsv="+hlsIntelQSVDeviceName, qsvProbeSource, filter, "h264_qsv")
+	return runEncodeProbe(probe, "qsv="+hlsIntelQSVDeviceName, qsvProbeSource, filter, "h264_qsv")
 }
 
 const appleProbeHeight = 144
 
-func probeAppleVTTonemap(bin string) error {
+func probeAppleVTTonemap(probe probeFunc) error {
 	filter := "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc," +
 		hlsAppleVTTonemapFilter(appleProbeHeight)
-	return runEncodeProbe(bin, "videotoolbox="+hlsAppleVTDeviceName, nvidiaProbeSource, filter, "h264_videotoolbox", "-profile:v", "high")
+	return runEncodeProbe(probe, "videotoolbox="+hlsAppleVTDeviceName, nvidiaProbeSource, filter, "h264_videotoolbox", "-profile:v", "high")
 }
 
 // runEncodeProbe encodes one lavfi frame of source with encoder, through filter
 // when set and on the hardware device ("type=name") when set.
-func runEncodeProbe(bin, hwDevice, source, filter, encoder string, encoderArgs ...string) error {
+func runEncodeProbe(probe probeFunc, hwDevice, source, filter, encoder string, encoderArgs ...string) error {
 	args := []string{"-v", "error"}
 	if hwDevice != "" {
 		_, deviceName, _ := strings.Cut(hwDevice, "=")
@@ -290,14 +343,8 @@ func runEncodeProbe(bin, hwDevice, source, filter, encoder string, encoderArgs .
 	}
 	args = append(args, "-c:v", encoder)
 	args = append(append(args, encoderArgs...), "-f", "null", "-")
-	_, err := runFFmpegProbe(bin, args...)
+	_, err := probe(args...)
 	return err
-}
-
-func runFFmpegProbe(bin string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), ffmpegProbeTimeout)
-	defer cancel()
-	return runFFmpegProbeContext(ctx, bin, args...)
 }
 
 func runFFmpegProbeContext(ctx context.Context, bin string, args ...string) (string, error) {
@@ -359,13 +406,15 @@ func parseFFmpegHWAccels(output string) map[string]bool {
 	return found
 }
 
+// The beginning is kept because FFmpeg names the cause first ("Cannot load
+// libcuda.so.1") and ends with what followed from it.
 func compactProbeError(err error) string {
 	if err == nil {
 		return ""
 	}
 	msg := strings.TrimSpace(err.Error())
 	if len(msg) > 240 {
-		msg = msg[:240]
+		msg = strings.ToValidUTF8(msg[:240], "")
 	}
 	return msg
 }

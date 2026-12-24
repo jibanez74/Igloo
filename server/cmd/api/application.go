@@ -242,9 +242,7 @@ func InitApp() (initializedApp *Application, err error) {
 		return nil, fmt.Errorf("failed to initialize ffmpeg: %v", err)
 	}
 	app.FFmpeg = ffmpegApp
-	for _, failure := range ffmpegApp.Capabilities().ProbeFailures {
-		app.Logger.Warn("ffmpeg check failed at startup", "check", failure.Check, "error", failure.Error)
-	}
+	app.logFFmpegCheckFailures("ffmpeg check failed at startup")
 
 	if settings.TmdbKey.Valid {
 		tmdb, err := tmdb.New(settings.TmdbKey.String)
@@ -266,6 +264,28 @@ func InitApp() (initializedApp *Application, err error) {
 
 	app.InitRouter()
 	return &app, nil
+}
+
+func (app *Application) logFFmpegCheckFailures(message string) {
+	for _, failure := range app.FFmpeg.Capabilities().ProbeFailures {
+		app.Logger.Warn(message, "check", failure.Check, "error", failure.Error)
+	}
+}
+
+// One slow start used to keep hardware encoding off until the next one.
+func (app *Application) recheckFFmpeg(ctx context.Context) {
+	rechecked := app.FFmpeg.RecheckCapabilities(ctx)
+	if !rechecked {
+		return
+	}
+
+	app.logFFmpegCheckFailures("ffmpeg check failed on the second try")
+	device := ffmpeg.ResolveHLSDevice(app.CurrentSettings().HardwareAccelerationDevice.String, app.FFmpeg.Capabilities())
+	app.Logger.Info("repeated the ffmpeg checks that timed out at startup",
+		"configured_hw_device", device.Configured,
+		"effective_hw_device", device.Effective,
+		"hw_fallback_reason", device.Reason,
+	)
 }
 
 // The scanners capture these dependencies at construction, so swapping one
