@@ -328,12 +328,16 @@ func TestReplaceSubRipHardSpacesChangesOnlyTheTextOfBlocks(t *testing.T) {
 func TestRelayMatroskaElementsEditsWholeClustersOnly(t *testing.T) {
 	t.Parallel()
 
+	sizeOf := func(payload []byte) []byte {
+		return []byte{0x01, 0x00, 0x00, 0x00, 0x00, byte(len(payload) >> 16), byte(len(payload) >> 8), byte(len(payload))}
+	}
 	largeText := bytes.Repeat([]byte("x"), matroskaRelayChunkBytes+10)
-	largeSize := []byte{0x01, 0x00, 0x00, 0x00, 0x00, byte(len(largeText) >> 16), byte(len(largeText) >> 8), byte(len(largeText))}
+	overLimit := bytes.Repeat([]byte("y"), maxMatroskaEditedClusterBytes+1)
 	stream := slices.Concat(
 		testElement(testTagsID, []byte("tags")),
 		testCluster(1, []byte{0x81, 0x00, 0x00, 0x80, 'a'}),
-		testClusterID, largeSize, largeText,
+		testClusterID, sizeOf(overLimit), overLimit,
+		testClusterID, sizeOf(largeText), largeText,
 	)
 	recorder := &relayRecorder{}
 	var editedSizes []int
@@ -347,7 +351,7 @@ func TestRelayMatroskaElementsEditsWholeClustersOnly(t *testing.T) {
 	want := bytes.Replace(stream, []byte{0x80, 'a'}, []byte{0x80, '!'}, 1)
 	want[len(want)-1] = '!'
 	if !bytes.Equal(recorder.bytes(), want) {
-		t.Fatal("the relayed stream is not the source with each Cluster edited once")
+		t.Fatal("the relayed stream is not the source with each Cluster under the limit edited once")
 	}
 	must.Eq(t, "Clusters edited", len(editedSizes), 2)
 	must.Eq(t, "size of the large Cluster edited", editedSizes[1], len(largeText))

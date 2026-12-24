@@ -110,7 +110,8 @@ func (app *Application) serveSubtitleStream(w http.ResponseWriter, r *http.Reque
 	relayErr := writeSubtitleStreamHeader(w, controller.Flush, opened.header)
 	if relayErr == nil {
 		var editCluster func([]byte)
-		if helpers.IsSubRipSubtitleCodec(sub.Codec) {
+		isSubRip := helpers.IsSubRipMatroskaHeader(opened.header)
+		if isSubRip {
 			editCluster = helpers.ReplaceSubRipHardSpaces
 		}
 		relayErr = helpers.RelayMatroskaElements(opened.src, w, controller.Flush, subtitleStreamKeepalive, editCluster)

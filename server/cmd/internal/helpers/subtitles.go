@@ -15,10 +15,6 @@ func IsBitmapSubtitleCodec(codec string) bool {
 	return bitmapSubtitleCodecs[normalizeCodec(codec)]
 }
 
-func IsSubRipSubtitleCodec(codec string) bool {
-	return normalizeCodec(codec) == "subrip"
-}
-
 type SubtitleMatroskaPlan int
 
 const (

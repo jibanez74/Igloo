@@ -198,6 +198,13 @@ func readMatroskaPieces(src *bufio.Reader, pieces chan<- matroskaPiece, done <-c
 	}
 }
 
+// Whether a stream's header, as ReadMatroskaHeader returns it, declares a SubRip
+// track. The stored codec may be that of a file replaced since its scan, and the
+// blocks of a bitmap track are no text. The bytes are a CodecID element.
+func IsSubRipMatroskaHeader(header []byte) bool {
+	return bytes.Contains(header, []byte("\x86\x8BS_TEXT/UTF8"))
+}
+
 // Some SubRip files spell a hard space as ASS does, "\h", which a player shows
 // as those two characters. U+00A0 takes two bytes as well, so no element's size
 // changes. FFmpeg opens each Cluster with a CRC-32 of the rest, which is made

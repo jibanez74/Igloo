@@ -232,7 +232,8 @@ func TestSubtitleStream_CopiesOrConvertsByCodec(t *testing.T) {
 	}
 }
 
-// "\h" is a hard space in ASS, whose tracks a player reads as ASS.
+// "\h" is a hard space in ASS, whose tracks a player reads as ASS. The stream's
+// own header decides: the file may have been replaced since its scan.
 func TestSubtitleStream_ReplacesTheHardSpacesOfSubRipOnly(t *testing.T) {
 	overrideSubtitleStreamTiming(t, time.Hour, time.Second, time.Hour)
 	cluster := func(text string) []byte {
@@ -240,25 +241,34 @@ func TestSubtitleStream_ReplacesTheHardSpacesOfSubRipOnly(t *testing.T) {
 		payload := append([]byte{0xE7, 0x81, 0x05, 0xA3, 0x80 | byte(len(block))}, block...)
 		return append([]byte{0x1F, 0x43, 0xB6, 0x75, 0x80 | byte(len(payload))}, payload...)
 	}
+	headerOf := func(codecID string) []byte {
+		tracks := append([]byte{0x86, 0x80 | byte(len(codecID))}, codecID...)
+		beforeTracks := testStreamHeader[:len(testStreamHeader)-2]
+		return append(append(slices.Clone(beforeTracks), 0x80|byte(len(tracks))), tracks...)
+	}
 	tests := []struct {
-		codec string
-		want  string
+		name    string
+		codec   string
+		codecID string
+		want    string
 	}{
-		{codec: "subrip", want: "a\u00a0b"},
-		{codec: "ass", want: `a\hb`},
+		{name: "SubRip", codec: "subrip", codecID: "S_TEXT/UTF8", want: "a\u00a0b"},
+		{name: "ASS", codec: "ass", codecID: "S_TEXT/ASS", want: `a\hb`},
+		{name: "PGS in a file scanned as SubRip", codec: "subrip", codecID: "S_HDMV/PGS", want: `a\hb`},
 	}
 	for _, tt := range tests {
-		t.Run(tt.codec, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
+			header := headerOf(tt.codecID)
 			app := setupTestApp(t)
 			viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-			output := append(slices.Clone(testStreamHeader), cluster(`a\hb`)...)
+			output := slices.Concat(header, cluster(`a\hb`))
 			app.FFmpeg = &fakeFFmpeg{streamFunc: writingSubtitleStreams(output, nil)}
 			movieID, _ := insertSubtitleStreamMovie(t, app, "mkv", tt.codec)
 
 			recorder := serveSubtitleStream(t, app, viewer.ID, movieSubtitleStreamPath(movieID, "0", ""))
 
 			must.Status(t, recorder, http.StatusOK)
-			must.Eq(t, "stream", recorder.Body.String(), string(testPrimedStream(cluster(tt.want))))
+			must.Eq(t, "stream", recorder.Body.String(), string(slices.Concat(header, helpers.MatroskaPrimerCluster, cluster(tt.want))))
 		})
 	}
 }
