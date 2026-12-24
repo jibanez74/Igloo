@@ -1,0 +1,50 @@
+import { onlineManager } from "@tanstack/react-query";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { takeFailedOffline } from "@/lib/failed-offline";
+import { ApiFailureError } from "@/lib/is-api-failure";
+import { createQueryClient } from "@/lib/query-client";
+import { requireSession } from "@/lib/require-session";
+
+/** The guard's failure when its check gets no answer. */
+async function failedCheck(duringCheck: () => void) {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => onlineManager.setOnline(true));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      duringCheck();
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }),
+  );
+
+  const failure: unknown = await requireSession(createQueryClient(), "/").catch(
+    (thrown: unknown) => thrown,
+  );
+  expect(failure).toBeInstanceOf(ApiFailureError);
+  return failure;
+}
+
+// The mark makes the load error card try again by itself, once.
+describe("the guard's mark on a check that failed without a connection", () => {
+  it("is set when the browser went offline during a check that began online", async () => {
+    const failure = await failedCheck(() => onlineManager.setOnline(false));
+    // Back before the card shows.
+    onlineManager.setOnline(true);
+
+    expect(takeFailedOffline(failure)).toBe(true);
+  });
+
+  it("is set when the browser came back during a check that began offline", async () => {
+    onlineManager.setOnline(false);
+    const failure = await failedCheck(() => onlineManager.setOnline(true));
+
+    expect(takeFailedOffline(failure)).toBe(true);
+  });
+
+  // Marked, the card's own retry would fail and try again without end.
+  it("is not set when the server is away and the browser stayed online", async () => {
+    const failure = await failedCheck(() => {});
+
+    expect(takeFailedOffline(failure)).toBe(false);
+  });
+});
