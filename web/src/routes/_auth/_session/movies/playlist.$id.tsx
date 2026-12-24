@@ -2,7 +2,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRef } from "react";
 import { createFileRoute, Link, stripSearchParams } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { ArrowLeft, ListVideo, User } from "lucide-react";
 import MovieCard from "@/components/movies/MovieCard";
@@ -94,12 +94,11 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   const { playlist, is_owner, can_edit, owner } = data;
   const desc = unwrapString(playlist.description);
 
-  // The same key LibraryAllTab runs, so both share one request. The list is
-  // read apart from the header, and the count above it is the list's own once
-  // it is here.
-  const { data: listed } = useQuery(
-    moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort),
-  );
+  // LibraryAllTab runs the same options, so both share one request. The list
+  // is read apart from the header, and the count above it is the list's own
+  // once it is here, the last list's while a page or a sort loads.
+  const listQueryOpts = moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort);
+  const { data: listed } = useQuery({ ...listQueryOpts, placeholderData: keepPreviousData });
   const movieCount = listed?.error === false ? listed.data.total : data.movie_count;
 
   // Reversible, so no confirmation. The list, the header count and the
@@ -154,7 +153,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
         </div>
       </header>
       <LibraryAllTab
-        queryOpts={moviePlaylistMoviesQueryOpts(playlistId, page, MOVIES_PER_PAGE, sort)}
+        queryOpts={listQueryOpts}
         getItems={data => data.movies}
         renderCard={movie => (
           <MovieCard

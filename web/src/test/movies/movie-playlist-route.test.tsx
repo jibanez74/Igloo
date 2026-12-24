@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MOVIES_PER_PAGE } from "@/lib/constants";
-import { deferredResponse, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import { deferred, deferredResponse, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import type { UserSummaryType } from "@/types/user";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { moviePlaylist, moviePlaylistDetail } from "../helpers/movies";
@@ -451,6 +451,35 @@ describe("movie playlist route", () => {
       });
       expect(await screen.findByText("Movie 07")).toBeInTheDocument();
       expect(screen.queryByText("Movie 06")).not.toBeInTheDocument();
+    });
+
+    it("keeps the list's count in the header while another page loads", async () => {
+      const playlists = { 11: { name: "Weekend Picks", movies: manyMovies } };
+      const fetchMock = mockPlaylistsFetch(playlists);
+      const secondPage = deferred<void>();
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (requestURL(input).includes("/movies?page=2")) await secondPage.promise;
+        return fetchMock(input, init);
+      }));
+      const user = userEvent.setup();
+      const { router } = await renderRoute("/movies/playlist/11");
+      expect(await screen.findByText(`${manyMovies.length} movies`)).toBeInTheDocument();
+
+      // Somebody else removes one: the new sort's list knows, the header's read does not.
+      playlists[11].movies = manyMovies.slice(1);
+      await user.click(screen.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }));
+      const listCount = `${manyMovies.length - 1} movies`;
+      expect(await screen.findByText(listCount)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Go to page 2" }));
+      await waitFor(() => {
+        expect(router.state.location.search).toEqual({ page: 2, sort: "desc" });
+      });
+      expect(screen.getByText(listCount)).toBeInTheDocument();
+
+      secondPage.resolve();
+      expect(await screen.findByText("Movie 02")).toBeInTheDocument();
+      expect(screen.getByText(listCount)).toBeInTheDocument();
     });
 
     it("walks an out-of-range page back to the last real page", async () => {
