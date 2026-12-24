@@ -10,7 +10,12 @@ import { apiFailure, deferred, jsonResponse, requestURL, stubApi, type StubApiRo
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
-import { playlist, playlistDetail, playlistTrack } from "../helpers/music";
+import {
+  musicianDetailsResponse,
+  playlist,
+  playlistDetail,
+  playlistTrack,
+} from "../helpers/music";
 import { goOffline } from "../helpers/offline";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -1084,6 +1089,27 @@ describe("music playlist route", () => {
       expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
     });
 
+    // The hand-over runs while the playlist's own heading is still in the page:
+    // the artist's page has a Tracks heading too.
+    it("leaves focus to the artist's page when the reader leaves with focus on Try again", async () => {
+      const mock = roadTrip();
+      let failTracks = false;
+      mockPlaylistFetch(mock, {
+        [TRACKS_PAGE_URL(0)]: () =>
+          failTracks ? jsonResponse(apiFailure("tracks query failed"), 503) : tracksPage(mock),
+        "/api/music/musicians/20": musicianDetailsResponse(),
+      });
+      const { queryClient, router } = await renderRoute("/music/playlist/21");
+      await screen.findByRole("button", { name: "Play Alabaster" });
+      failTracks = true;
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      (await screen.findByRole("button", { name: "Try again" })).focus();
+
+      await act(() => router.navigate({ to: "/music/musician/$id", params: { id: "20" } }));
+
+      expect(await screen.findByRole("heading", { name: "All Tracks" })).not.toHaveFocus();
+    });
+
     // The rows are back first, and the last header, which nothing has been
     // compared with yet, is from before the edit.
     it.each([
@@ -1384,6 +1410,49 @@ describe("music playlist route", () => {
     });
     await waitFor(() => {
       expect(detailsRequests()).toBeGreaterThan(before);
+    });
+  });
+
+  describe("focus after removing a track", () => {
+    const removeAlabaster = async () => {
+      const user = userEvent.setup();
+      const mock = roadTrip();
+      const answer = deferred<Response>();
+      mockPlaylistFetch(mock, {
+        "DELETE /api/music/playlists/21/tracks/1": () => answer.promise,
+      });
+      await renderRoute("/music/playlist/21");
+      const menuButton = await screen.findByRole("button", { name: "More actions for Alabaster" });
+      act(() => menuButton.focus());
+      await user.keyboard("{Enter}");
+      const remove = await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
+      act(() => remove.focus());
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(menuButton).toHaveFocus());
+      return async () => {
+        Object.assign(mock, roadTrip({}, mock.tracks.slice(1)));
+        answer.resolve(jsonResponse({ error: false, message: "Track removed" }));
+        await waitFor(() => expect(menuButton).not.toBeInTheDocument());
+      };
+    };
+
+    it("gives it to the Tracks heading, since the row it was in is gone", async () => {
+      const answerRemoval = await removeAlabaster();
+      await answerRemoval();
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus());
+    });
+
+    // A click on plain text puts focus on <main>, not on the body.
+    it.each([
+      ["a control", () => screen.getByRole("button", { name: "More actions for Borrowed Light" })],
+      ["plain text", () => screen.getByRole("main")],
+    ])("leaves it where the reader has gone since: %s", async (where, focused) => {
+      const answerRemoval = await removeAlabaster();
+      if (where === "plain text") await userEvent.click(screen.getByText("Borrowed Light"));
+      else act(() => focused().focus());
+      expect(focused()).toHaveFocus();
+      await answerRemoval();
+      expect(focused()).toHaveFocus();
     });
   });
 

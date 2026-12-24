@@ -30,6 +30,17 @@ export function describedBy(...ids: Array<string | false | null | undefined>) {
   return value || undefined
 }
 
+/**
+ * A ref for what can leave the page while focus is inside it: `focusNext`
+ * says where focus goes then. The cleanup runs while the element is still in
+ * the page.
+ */
+export function handFocusOn(focusNext: (leaving: HTMLElement) => void) {
+  return (element: HTMLElement | null) => () => {
+    if (element?.contains(document.activeElement)) focusNext(element)
+  }
+}
+
 // Compared with null, since 0 is a valid timer id.
 export function clearTimeoutRef(ref: { current: number | null }) {
   if (ref.current === null) return

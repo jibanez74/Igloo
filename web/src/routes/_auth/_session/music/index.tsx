@@ -13,6 +13,7 @@ import { showActionFailed } from "@/lib/toast-helpers";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import InfiniteListFooter from "@/components/shared/InfiniteListFooter";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
+import RefreshErrorAlert from "@/components/shared/RefreshErrorAlert";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { pluralize } from "@/lib/format";
 import { trackRowProps } from "@/lib/track-row-props";
@@ -63,6 +64,7 @@ import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import type { TrackListItemType, VirtualItem } from "@/types/music";
 import { musicSearchSchema, searchPatcher, type MusicSearchParams } from "@/lib/route-search";
 import { routeHead } from "@/lib/route-head";
+import { handFocusOn } from "@/lib/utils";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
@@ -309,16 +311,23 @@ function TracksListSkeleton() {
   );
 }
 
+// The tab panel is a tab stop named by its tab.
+const keepFocusInPanel = handFocusOn((leaving) =>
+  leaving.closest<HTMLElement>('[role="tabpanel"]')?.focus({ preventScroll: true }),
+);
+
 function TracksTabContent() {
   const {
     data,
     error,
     fetchNextPage,
+    fetchStatus,
     hasNextPage,
     isError,
     isFetchingNextPage,
     isFetchNextPageError,
     isPending,
+    isRefetchError,
     refetch,
   } = useInfiniteQuery(tracksInfiniteQueryOpts());
 
@@ -357,10 +366,22 @@ function TracksTabContent() {
     );
   }
 
+  const refreshError = (
+    <RefreshErrorAlert
+      ref={keepFocusInPanel}
+      isRefetchError={isRefetchError}
+      fetchStatus={fetchStatus}
+      error={error}
+      fallback="Couldn’t refresh tracks."
+      onRetry={() => void refetch()}
+    />
+  );
+
   if (allTracks.length === 0) {
     return (
       <div>
         <LiveAnnouncer message={getAnnouncement()} />
+        {refreshError}
         <LibraryEmptyState icon={Music} message="No tracks found in your library." />
       </div>
     );
@@ -368,6 +389,7 @@ function TracksTabContent() {
   return (
     <div>
       <LiveAnnouncer message={getAnnouncement()} />
+      {refreshError}
       <div className="mb-4 flex justify-end">
         <div className="flex flex-wrap justify-end gap-2">
           <LibraryStartButton kind="play" />

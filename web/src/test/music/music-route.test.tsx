@@ -1,4 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,10 +6,11 @@ import {
   ALBUMS_PER_PAGE,
   LIKED_TRACKS_PER_PAGE,
   MUSICIANS_PER_PAGE,
+  TRACKS_INFINITE_KEY,
   TRACKS_INFINITE_PAGE_SIZE,
 } from "@/lib/constants";
 import { albumsPaginatedQueryOpts, musicStatsQueryOpts } from "@/lib/query-opts";
-import { apiFailure, jsonResponse, stubApi } from "../helpers/api";
+import { apiFailure, deferred, jsonResponse, stubApi } from "../helpers/api";
 import { restoreMatchMedia, setReducedMotionPreference } from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { describeLibraryRouteMotion } from "../helpers/library-route";
@@ -33,6 +34,16 @@ function track(id: number, title: string) {
   });
 }
 
+function lastTracksPage(tracks: ReturnType<typeof track>[]) {
+  return {
+    tracks,
+    total: tracks.length,
+    offset: 0,
+    limit: TRACKS_INFINITE_PAGE_SIZE,
+    has_more: false,
+  };
+}
+
 type MockMusicFetchOptions = {
   spotifyAvailable?: boolean;
   albumSearchAvailable?: boolean;
@@ -42,6 +53,8 @@ type MockMusicFetchOptions = {
   emptyLikedTracks?: boolean;
   /** Fails the first tracks page while `current` is true. */
   tracksFailing?: { current: boolean };
+  /** Answers the first tracks page instead, while it returns something. */
+  firstTracksPage?: () => unknown;
   /** The first page says there is more; the next page fails once with a 503. */
   failFirstNextTracksPage?: boolean;
   /** The library's size when the first page answers; 3 by default. */
@@ -107,22 +120,22 @@ function mockMusicFetch(options: MockMusicFetchOptions = {}) {
             per_page: MUSICIANS_PER_PAGE,
             total_pages: 1,
           },
-      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&after=`]: () => {
+      [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&after=`]: async () => {
+        const answer = await options.firstTracksPage?.();
+        if (answer !== undefined) return answer;
+
         if (options.tracksFailing?.current) {
           return jsonResponse(apiFailure("The tracks library is temporarily unavailable."));
         }
 
-        const tracks = options.emptyTracks
-          ? []
-          : [track(1, "Alabaster"), track(2, "Borrowed Light")];
         const hasMore = options.failFirstNextTracksPage === true;
         return {
-          tracks,
-          total: hasMore ? options.firstTracksPageTotal ?? 3 : tracks.length,
-          offset: 0,
-          limit: TRACKS_INFINITE_PAGE_SIZE,
-          has_more: hasMore,
-          ...(hasMore ? { next_cursor: "after-2" } : {}),
+          ...lastTracksPage(
+            options.emptyTracks ? [] : [track(1, "Alabaster"), track(2, "Borrowed Light")],
+          ),
+          ...(hasMore
+            ? { total: options.firstTracksPageTotal ?? 3, has_more: true, next_cursor: "after-2" }
+            : {}),
         };
       },
       [`/api/music/tracks?limit=${TRACKS_INFINITE_PAGE_SIZE}&after=after-2`]:
@@ -424,6 +437,80 @@ describe("music route tracks tab", () => {
     await screen.findByRole("button", { name: "Try again" });
 
     expect(setSizes()).toEqual([size, size]);
+  });
+
+  describe("a refresh that fails while the rows are on screen", () => {
+    const refreshTracks = (queryClient: QueryClient) =>
+      queryClient.invalidateQueries({ queryKey: [TRACKS_INFINITE_KEY] });
+
+    async function openThenFailRefresh(options: MockMusicFetchOptions = {}) {
+      const firstPage = { answer: undefined as (() => unknown) | undefined };
+      const { queryClient } = await renderMusicRoute("/music/?tab=tracks", {
+        ...options,
+        firstTracksPage: () => firstPage.answer?.(),
+      });
+      await screen.findByRole("tabpanel", { name: "Tracks" });
+      firstPage.answer = () => jsonResponse(apiFailure("tracks query failed"), 503);
+      await refreshTracks(queryClient);
+      return { firstPage, queryClient };
+    }
+
+    it("keeps the rows and says so, and Try again brings them up to date", async () => {
+      const user = userEvent.setup();
+      const { firstPage } = await openThenFailRefresh();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh tracks.");
+      expect(screen.getByRole("button", { name: "Play Alabaster" })).toBeInTheDocument();
+
+      firstPage.answer = () => lastTracksPage([track(2, "Borrowed Light")]);
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Play Alabaster" })).not.toBeInTheDocument(),
+      );
+      expect(screen.getByRole("button", { name: "Play Borrowed Light" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      // The button went with the message.
+      expect(screen.getByRole("tabpanel", { name: "Tracks" })).toHaveFocus();
+    });
+
+    it("leaves focus alone when the message goes away without it", async () => {
+      const { firstPage, queryClient } = await openThenFailRefresh();
+      await screen.findByRole("alert");
+      expect(document.body).toHaveFocus();
+
+      firstPage.answer = undefined;
+      await refreshTracks(queryClient);
+
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(document.body).toHaveFocus();
+    });
+
+    it("says so above the empty state of a library that had no tracks", async () => {
+      await openThenFailRefresh({ emptyTracks: true });
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t refresh tracks.");
+      expect(screen.getByText("No tracks found in your library.")).toBeInTheDocument();
+    });
+
+    it("does not call a refresh failed that follows a failed page", async () => {
+      const firstPage = { answer: undefined as (() => unknown) | undefined };
+      const { queryClient } = await renderMusicRoute("/music/?tab=tracks", {
+        failFirstNextTracksPage: true,
+        firstTracksPage: () => firstPage.answer?.(),
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more tracks.");
+
+      const { promise: held, resolve: release } = deferred<void>();
+      firstPage.answer = () => held;
+      const refreshed = refreshTracks(queryClient);
+
+      await waitFor(() => expect(screen.queryByText("Couldn’t load more tracks.")).toBeNull());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      release();
+      await refreshed;
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 
   it("labels the virtualized track list and track action menus", async () => {
