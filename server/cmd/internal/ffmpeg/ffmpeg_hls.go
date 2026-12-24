@@ -301,8 +301,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 
 	args = append(args, "-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "1024")
 
-	segmentFilenamePattern := helpers.HLS_SEGMENT_FILENAME_PREFIX + "%d" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
-	segmentPattern := filepath.Join(p.OutDir, segmentFilenamePattern)
+	// Relative to p.OutDir, where FFmpeg runs: it would fill in a "%d" in the
+	// directory's own name as well.
+	segmentPattern := helpers.HLS_SEGMENT_FILENAME_PREFIX + "%d" + helpers.HLS_SEGMENT_FILENAME_SUFFIX
 	args = append(args,
 		"-f", "hls",
 		"-hls_segment_type", "fmp4",

@@ -1010,6 +1010,22 @@ func TestExternalFFmpegCopyVideoResumeLandingPastStartPadsToStart(t *testing.T) 
 	}
 }
 
+func TestExternalFFmpegHLSInADirectoryNamedLikeASegmentPattern(t *testing.T) {
+	ffmpegPath := externalFFmpegPath(t)
+	f := &ffmpeg{bin: ffmpegPath, capabilities: Capabilities{Probed: true}}
+
+	source := filepath.Join(t.TempDir(), "source.mp4")
+	runExternalFFmpegCommand(t, ffmpegPath, seekLandingSourceArgs(source)...)
+	outDir := filepath.Join(t.TempDir(), "100%disk")
+	must.NoErr(t, os.Mkdir(outDir, 0o755))
+
+	params := basicHLSParams(outDir)
+	params.SourcePath = source
+	params.Profile = helpers.HLS_PROFILE_REMUX
+	runExternalHLSAndWait(t, f, params)
+	assertCompleteSequentialHLSOutput(t, outDir)
+}
+
 // The muxer closes the first segment by decode time. At 1 fps two B-frames
 // put the closing keyframe's decode time 2 s before its display time, so audio
 // under 3 s after the landing's display time already misses the segment, and
