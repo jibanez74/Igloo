@@ -18,6 +18,7 @@ import {
   streamModeLabel,
 } from "@/lib/playback";
 import { unwrapStringOrUndefined } from "@/lib/nullable";
+import { isSessionEnding } from "@/lib/session";
 import type {
   PlaybackMediaRef,
   PlaybackStatus,
@@ -315,6 +316,8 @@ export async function persistWatchProgress(
 
   const clampedProgress = Math.max(0, Math.min(progressSec, durationSec));
   if (!shouldPersistWatchProgress(clampedProgress, durationSec)) return true;
+  // The cookie can be another user's by now (startOver).
+  if (isSessionEnding()) return true;
 
   if (options?.keepalive) {
     try {

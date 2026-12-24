@@ -34,16 +34,42 @@ export function forgetEndedSession() {
   endingSession = false;
 }
 
-let shellMounted = false;
+let dropShell: (() => void) | null = null;
 
-/** An effect of the shell, which holds the music player. */
-export function trackShellMounted() {
-  shellMounted = true;
+/** An effect of the shell, which holds the music player; `drop` unmounts it. */
+export function trackShellMounted(drop: () => void) {
+  dropShell = drop;
   return () => {
-    shellMounted = false;
+    dropShell = null;
   };
 }
 
 export function isShellMounted() {
-  return shellMounted;
+  return dropShell !== null;
+}
+
+/**
+ * The browser now belongs to another user. The cache, the player and its
+ * queue, and the address with its position are the first user's, so all of it
+ * goes with the document, and the shell without waiting for that.
+ */
+export function startOver() {
+  beginEndingSession();
+  dropShell?.();
+  window.location.replace("/");
+}
+
+const SIGN_IN_CHANNEL = "igloo-sign-in";
+
+/** The other tabs share the cookie, so they belong to the new user too. */
+export function announceSignIn() {
+  const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
+  channel.postMessage(null);
+  channel.close();
+}
+
+export function onSignInElsewhere(listener: () => void) {
+  const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
+  channel.onmessage = listener;
+  return () => channel.close();
 }

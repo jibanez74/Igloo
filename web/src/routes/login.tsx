@@ -7,6 +7,7 @@ import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
 import { askSession } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
+import { announceSignIn } from "@/lib/session";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
@@ -105,6 +106,7 @@ function LoginPage() {
 
       // Nothing the previous session cached may carry over to this user.
       queryClient.clear();
+      announceSignIn();
       const authRes = await askSession(queryClient);
       if (authRes.error) {
         showError(

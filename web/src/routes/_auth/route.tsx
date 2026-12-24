@@ -1,11 +1,11 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useScanStatus } from "@/hooks/useScanStatus";
 import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { authUserQueryOpts } from "@/lib/query-opts";
 import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { requireSession } from "@/lib/require-session";
-import { isShellMounted, trackShellMounted } from "@/lib/session";
+import { isShellMounted, onSignInElsewhere, trackShellMounted } from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
@@ -29,13 +29,25 @@ export const Route = createFileRoute("/_auth")({
 // Under the shell: login never loads the player, and ending a session from
 // the shell can stop it first.
 function AuthLayout() {
+  const [dropped, setDropped] = useState(false);
+  useEffect(() => trackShellMounted(() => setDropped(true)), []);
+
+  if (dropped) return <AppLoadingScreen />;
   return <AudioPlayerProvider><AuthShell /></AudioPlayerProvider>;
 }
 
 function AuthShell() {
+  const queryClient = useQueryClient();
   useSignOutOnSessionExpiry();
-  useEffect(trackShellMounted, []);
   useEffect(keepShellOnMissingScript, []);
+  // An invalidation: a guard's check would join one sent before the sign-in.
+  useEffect(
+    () =>
+      onSignInElsewhere(() => {
+        void queryClient.invalidateQueries({ queryKey: authUserQueryOpts().queryKey });
+      }),
+    [queryClient],
+  );
   const { data } = useQuery(authUserQueryOpts());
   const librariesVisible = useLocation({ select: location => location.pathname.replace(/\/+$/, "") === "/settings/libraries" });
   useScanStatus({

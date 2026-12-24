@@ -1,25 +1,20 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
 import { loginPageViaApi } from "./e2e-auth";
 import { requireMockApi } from "./e2e-env";
 import {
-  holdMediaRequests,
-  mediaApiPath,
   playButton,
+  serveClip,
   type E2EMedia,
 } from "./media-e2e-helpers";
 import { MOCK_MOVIE_ID } from "./fixtures/movies";
 import { MOCK_EPISODE_ID, MOCK_SHOW_ID } from "./fixtures/shows";
 
-// The player's keyboard map on a real <video>: the direct stream serves a
-// 60-second, 64x36 black H.264 MP4 (no audio, every frame a keyframe) with
-// byte ranges, so the element plays, seeks, mutes and goes fullscreen for
-// real. The hook's key-to-action table is unit-tested in vitest; this proves
-// the keys reach the element through the page. Positions stay under 30
-// seconds, so no progress is saved.
+// The player's keyboard map on a real <video>: serveClip's file plays, seeks,
+// mutes and goes fullscreen for real. The hook's key-to-action table is
+// unit-tested in vitest; this proves the keys reach the element through the
+// page. Positions stay under 30 seconds, so no progress is saved.
 
-const clip = readFileSync(new URL("./fixtures/black-60s.mp4", import.meta.url));
 const directSearch = "mode=direct&audio_track=0&subtitle_track=off&start=0";
 // HTMLMediaElement.HAVE_METADATA; the test runner has no media globals.
 const HAVE_METADATA = 1;
@@ -57,30 +52,7 @@ for (const { label, media, playPath } of players) {
   test.describe(`${label} player`, () => {
     /** Opens the player on the clip and waits until it takes seek keys. */
     async function openPlayer(page: Page) {
-      // HLS stays held; the stream route below, added later, wins over the
-      // held one. Without a 206 the browser cannot seek the file at all.
-      await holdMediaRequests(page, media);
-      await page.route(`**${mediaApiPath(media)}/stream*`, async route => {
-        const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
-        const start = range ? Number(range[1]) : 0;
-        const end = Math.min(range?.[2] ? Number(range[2]) : clip.length - 1, clip.length - 1);
-        if (start > end) {
-          await route.fulfill({
-            status: 416,
-            headers: { "Content-Range": `bytes */${clip.length}` },
-          });
-          return;
-        }
-        await route.fulfill({
-          status: range ? 206 : 200,
-          contentType: "video/mp4",
-          headers: {
-            "Accept-Ranges": "bytes",
-            ...(range && { "Content-Range": `bytes ${start}-${end}/${clip.length}` }),
-          },
-          body: clip.subarray(start, end + 1),
-        });
-      });
+      await serveClip(page, media);
       await page.goto(`${playPath}?${directSearch}`);
 
       await expect(playButton(page)).toBeVisible();

@@ -161,7 +161,7 @@ import {
   STALE_TECH,
   STALE_THEATERS,
 } from "@/lib/query-client";
-import { isSessionEnding } from "@/lib/session";
+import { isSessionEnding, isShellMounted, startOver } from "@/lib/session";
 
 /** A GET that caches its envelope, fresh for `staleMs` (a failure for 10 s). */
 function apiQuery<T extends Record<string, unknown>>(
@@ -180,6 +180,23 @@ function apiQuery<T extends Record<string, unknown>>(
 
 type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
 
+/** The user the open page belongs to, unless its session is on its way out. */
+function knownUser(queryClient: QueryClient) {
+  if (isSessionEnding()) return null;
+  return authUserFrom(queryClient.getQueryData<AuthUserResponse>([AUTH_USER_KEY]));
+}
+
+/**
+ * Another tab can sign in as someone else. The new user is kept out of the
+ * cache, where the first user's page would show them.
+ */
+function startsOverFor(queryClient: QueryClient, user: AuthUser | null) {
+  const known = knownUser(queryClient);
+  if (!user || !known || user.id === known.id || !isShellMounted()) return false;
+  startOver();
+  return true;
+}
+
 /**
  * Only a 401 says nobody is signed in. Any other failure is thrown once a user
  * is known, which keeps that user in the cache, unless the session is on its
@@ -189,11 +206,11 @@ type AuthUserResponse = ApiResponseType<{ user: AuthUser }>;
 export function authUserQueryOpts() {
   return queryOptions({
     queryKey: [AUTH_USER_KEY],
-    queryFn: async ({ client, queryKey, signal }): Promise<AuthUserResponse> => {
+    queryFn: async ({ client, signal }): Promise<AuthUserResponse> => {
       const res = await apiRequest<{ user: AuthUser }>("/api/auth/user", { signal });
-      const known =
-        !isSessionEnding() && authUserFrom(client.getQueryData<AuthUserResponse>(queryKey));
-      if (res.error && res.status !== 401 && known) throw new ApiFailureError(res);
+      if (res.error && res.status !== 401 && knownUser(client)) throw new ApiFailureError(res);
+      // No answer for whoever waits: it all belongs to the first user.
+      if (startsOverFor(client, authUserFrom(res))) return new Promise(() => {});
       return res;
     },
     staleTime: freshFor(STALE_1M),
@@ -218,9 +235,7 @@ export async function askSession(queryClient: QueryClient): Promise<AuthUserResp
  * The session check of `requireSession`. Cached for a minute (STALE_1M) so
  * navigations do not wait on the session; past that the server check fails
  * first and shows the load error before an unloadable chunk. A failure is always
- * asked again, and a session that is ending always asks: if the way to /login
- * is superseded, the cached user would keep the shell while the expiry handler
- * ignores 401s.
+ * asked again.
  */
 export async function signedInUser(queryClient: QueryClient) {
   const options = authUserQueryOpts();
@@ -230,7 +245,7 @@ export async function signedInUser(queryClient: QueryClient) {
     });
   const cached = query?.state.data;
   const fresh = cached?.error === false && !query?.isStaleByTime(STALE_1M);
-  if (fresh && !isSessionEnding()) return cached;
+  if (fresh) return cached;
   return askSession(queryClient);
 }
 
@@ -240,6 +255,7 @@ export function authUserFrom(res: AuthUserResponse | undefined): AuthUser | null
 
 /** The admin user list shows the same row, so it goes stale too. */
 export function setSignedInUser(queryClient: QueryClient, user: AuthUser) {
+  if (startsOverFor(queryClient, user)) return;
   queryClient.setQueryData(authUserQueryOpts().queryKey, { error: false, data: { user } });
   void queryClient.invalidateQueries({ queryKey: adminUsersQueryOpts().queryKey });
 }
