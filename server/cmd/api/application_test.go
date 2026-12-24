@@ -120,11 +120,12 @@ func TestPlannerStatsRefreshPanicLeavesTheNextOneFree(t *testing.T) {
 }
 
 func TestRecheckFFmpegLogsTheDeviceItFound(t *testing.T) {
+	filterList := ffmpeg.ProbeFailure{Check: "filter list", Error: "exit status 1"}
 	usable := &ffmpeg.Capabilities{
 		Probed:                 true,
 		Encoders:               map[string]bool{"h264_nvenc": true},
 		H264NVENCRuntimeUsable: true,
-		ProbeFailures:          []ffmpeg.ProbeFailure{{Check: "CUDA scaling", Error: "no answer within 1m0s"}},
+		ProbeFailures:          []ffmpeg.ProbeFailure{filterList, {Check: "CUDA scaling", Error: "no answer within 1m0s"}},
 	}
 	refused := &ffmpeg.Capabilities{
 		Probed:              true,
@@ -149,7 +150,7 @@ func TestRecheckFFmpegLogsTheDeviceItFound(t *testing.T) {
 			app := setupTestApp(t)
 			seedServerPlaybackSettings(t, app, helpers.HARDWARE_ACCELERATION_DEVICE_NVIDIA, 0)
 			app.FFmpeg = &fakeFFmpeg{
-				capabilities:          &ffmpeg.Capabilities{Probed: true, EncodersUnknown: true},
+				capabilities:          &ffmpeg.Capabilities{Probed: true, ProbeFailures: []ffmpeg.ProbeFailure{filterList}},
 				recheckedCapabilities: tt.rechecked,
 			}
 			var logs bytes.Buffer
