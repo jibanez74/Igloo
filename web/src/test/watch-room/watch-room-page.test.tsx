@@ -2745,6 +2745,43 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.paused).toBe(false);
     });
 
+    it("sends a press made between the reconnect and the snapshot once", async () => {
+      const socket = await openPlayingRoom();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", false, 60, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(next)).toEqual([{ type: "pause", position_sec: 50 }]);
+      expect(mockVideoController.paused).toBe(true);
+
+      // Another member's seek landed first; the answer still counts.
+      await act(async () => next.emitMessage(playback("playback_changed", false, 80)));
+      await act(async () => next.emitMessage(answer(next, true, 50)));
+      expect(mockVideoController.paused).toBe(true);
+      expect(mockVideoController.currentTime).toBe(50);
+    });
+
+    it("puts a forgotten room back once, not again over what others did since", async () => {
+      const socket = await openPlayingRoom();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+      );
+      expect(sent(next)).toEqual([{ type: "play", position_sec: 50 }]);
+
+      await dropAndReconnect(next);
+      const last = await waitForSocket(3);
+      await act(async () =>
+        last.emitMessage(playback("room_snapshot", true, 10, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(last)).toEqual([]);
+      expect(mockVideoController.currentTime).toBe(10);
+      expect(mockVideoController.paused).toBe(true);
+    });
+
     it("does not send a Pause again that a waiting Play took back", async () => {
       const socket = await openPlayingRoom();
       await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());

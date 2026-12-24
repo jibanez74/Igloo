@@ -49,6 +49,7 @@ type UnansweredPress = {
   pressedAt: number;
   /** Its command's id; a seek waiting for the next one has none yet. */
   id?: number;
+  socket?: WebSocket;
 };
 
 /**
@@ -280,7 +281,7 @@ export function useWatchRoomConnection({
     lastCommandIdRef.current += 1;
     const id = lastCommandIdRef.current;
     socket.send(JSON.stringify({ type, position_sec: positionSec, command_id: id }));
-    unansweredPressRef.current = { type, positionSec, pressedAt, id };
+    unansweredPressRef.current = { type, positionSec, pressedAt, id, socket };
     return true;
   };
 
@@ -334,12 +335,18 @@ export function useWatchRoomConnection({
         waitingPlayRef.current !== null ||
         (pendingPlaybackRef.current?.room.state.paused ?? video?.paused === true);
       const { PAUSE, PLAY } = WATCH_ROOM_CLIENT_EVENT_TYPES;
-      resent = { type: ownPaused ? PAUSE : PLAY, pressedAt: Date.now() };
+      // Not a press of the viewer's, so it is not sent again after a drop.
+      resent = { type: ownPaused ? PAUSE : PLAY, pressedAt: 0 };
     } else {
       const takenBack =
         press?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE && waitingPlayRef.current !== null;
       if (waitingPlayRef.current?.reconnecting || isNewPause(playback)) {
         waitingPlayRef.current = null;
+      }
+      // Sent since this socket opened: the room has it, and its answer is next.
+      if (press?.socket !== undefined && press.socket === socketRef.current) {
+        unansweredPressRef.current = press;
+        return;
       }
       const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
       if (recent && !takenBack) resent = press;
