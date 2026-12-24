@@ -572,8 +572,8 @@ export function tracksInfiniteQueryOpts(pageSize = TRACKS_INFINITE_PAGE_SIZE) {
     queryKey: [TRACKS_INFINITE_KEY, pageSize],
     queryFn: async ({ pageParam, signal }) =>
       unwrapApiData(await getTracksPaginated(pageSize, pageParam, signal)),
-    initialPageParam: 0,
-    getNextPageParam: lastPage => lastPage.has_more ? lastPage.offset + lastPage.limit : undefined,
+    initialPageParam: "",
+    getNextPageParam: lastPage => lastPage.next_cursor,
     ...INFINITE_LIST_CACHE,
   });
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -142,8 +143,63 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// trackCursor is a place in the alphabetical list: right after this track,
+// which may be gone by the next request.
+type trackCursor struct {
+	title string
+	id    int64
+}
+
+// Base64, because a title taken from a file name need not be valid UTF-8 and
+// JSON would change it.
+func (c trackCursor) String() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.id, 10) + ":" + c.title))
+}
+
+func parseTrackCursor(value string) (trackCursor, bool) {
+	if value == "" {
+		return trackCursor{}, true
+	}
+
+	decoded, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil {
+		return trackCursor{}, false
+	}
+
+	idText, title, found := strings.Cut(string(decoded), ":")
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if !found || err != nil || id <= 0 {
+		return trackCursor{}, false
+	}
+	return trackCursor{title: title, id: id}, true
+}
+
+// A cursor goes into the address of the next request, and proxies commonly
+// refuse one over 8 KB.
+const maxCursorTitleBytes = 1024
+
+// endOnShortTitle leaves the tracks after the last title that fits a cursor to
+// the next page. Cutting the title instead could skip or repeat tracks. A page
+// without a title that fits stays whole, so that every page moves on.
+func endOnShortTitle(tracks []database.GetTracksAlphabeticalRow) []database.GetTracksAlphabeticalRow {
+	for end := len(tracks); end > 0; end-- {
+		if len(tracks[end-1].Title) <= maxCursorTitleBytes {
+			return tracks[:end]
+		}
+	}
+	return tracks
+}
+
 func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Request) {
 	limit, offset := parseLimitOffsetParams(r, 50, 100)
+
+	query := r.URL.Query()
+	pagesByCursor := query.Has("after")
+	after, ok := parseTrackCursor(query.Get("after"))
+	if !ok {
+		helpers.ErrorJSON(w, errors.New("invalid after cursor"), http.StatusBadRequest)
+		return
+	}
 
 	total, err := app.Queries.GetTracksCount(r.Context())
 	if err != nil {
@@ -151,9 +207,17 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	rowLimit := limit
+	if pagesByCursor {
+		offset = 0
+		// One row past the page tells whether more follow.
+		rowLimit++
+	}
 	tracks, err := app.Queries.GetTracksAlphabetical(r.Context(), database.GetTracksAlphabeticalParams{
-		Limit:  limit,
-		Offset: offset,
+		AfterTitle: after.title,
+		AfterID:    after.id,
+		RowLimit:   rowLimit,
+		RowOffset:  offset,
 	})
 	if err != nil {
 		app.serverError(w, err, "failed to get tracks", "failed to fetch tracks")
@@ -162,16 +226,26 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 
 	// Subtracting avoids offset+limit overflow at the maximum offset.
 	hasMore := total-offset > limit
+	if pagesByCursor {
+		hasMore = int64(len(tracks)) > limit
+		if hasMore {
+			tracks = endOnShortTitle(tracks[:limit])
+		}
+	}
 
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"tracks":   tracks,
-			"total":    total,
-			"offset":   offset,
-			"limit":    limit,
-			"has_more": hasMore,
-		},
-	})
+	data := map[string]any{
+		"tracks":   tracks,
+		"total":    total,
+		"offset":   offset,
+		"limit":    limit,
+		"has_more": hasMore,
+	}
+	if pagesByCursor && hasMore {
+		last := tracks[len(tracks)-1]
+		data["next_cursor"] = trackCursor{title: last.Title, id: last.ID}.String()
+	}
+
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: data})
 }
 
 // A shuffle client sends back what it holds so a refill does not repeat tracks;

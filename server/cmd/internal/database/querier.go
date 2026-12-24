@@ -392,6 +392,8 @@ type Querier interface {
 	// The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
 	// index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
 	// planner walks every track in index order.
+	// after_title and after_id name the track before the page; an empty title and 0
+	// start the list. The test on letter alone is the one the index can seek by.
 	GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error)
 	// Untagged tracks share track_index 0, so id keeps their order stable;
 	// idx_track_album ends in the rowid, which serves the third term.

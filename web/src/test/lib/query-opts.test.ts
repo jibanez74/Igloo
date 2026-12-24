@@ -24,6 +24,7 @@ import {
   requestURL,
 } from "../helpers/api";
 import { authUser } from "../helpers/fixtures";
+import { trackListItem } from "../helpers/music";
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
 const TRACKS_PAGE = apiSuccess({ tracks: [], total: 0, offset: 0, limit: 50, has_more: false });
@@ -92,6 +93,41 @@ describe("window-focus refetching", () => {
     refocusWindow();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("the library's track list", () => {
+  it("skips and repeats no track when a scan changes the library between pages", async () => {
+    let library = Array.from({ length: 120 }, (_, index) => index + 1);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const { searchParams } = new URL(requestURL(input), "http://localhost");
+      const limit = Number(searchParams.get("limit"));
+      const rest = library.filter(id => id > Number(searchParams.get("after")));
+      // The server may end a page early, with more to follow.
+      const size = limit - 1;
+      const tracks = rest.slice(0, size).map(id => trackListItem({ id, title: `Track ${id}` }));
+      const hasMore = rest.length > size;
+      const total = library.length;
+      // The last track of the first page goes too, and one comes in above it.
+      library = [0.5, ...library.filter(id => id >= 1 && id !== 49 && (id < 5 || id > 14))];
+      return jsonResponse(
+        apiSuccess({
+          tracks,
+          total,
+          offset: 0,
+          limit,
+          has_more: hasMore,
+          ...(hasMore ? { next_cursor: String(tracks[size - 1].id) } : {}),
+        }),
+      );
+    });
+    const { pages } = await createTestQueryClient().infiniteQuery({
+      ...tracksInfiniteQueryOpts(),
+      pages: 5,
+    });
+
+    const listed = pages.flatMap(page => page.tracks.map(({ id }) => id));
+    expect(listed).toEqual(Array.from({ length: 120 }, (_, index) => index + 1));
   });
 });
 

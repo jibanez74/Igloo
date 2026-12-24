@@ -314,6 +314,20 @@ func (q *Queries) GetTrackForDirectStream(ctx context.Context, id int64) (GetTra
 }
 
 const getTracksAlphabetical = `-- name: GetTracksAlphabetical :many
+WITH after AS (
+  SELECT
+    CASE
+      WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
+      ELSE '#'
+    END AS letter,
+    UPPER(title) AS upper_title,
+    id
+  FROM (
+    SELECT
+      CAST(?3 AS TEXT) AS title,
+      CAST(?4 AS INTEGER) AS id
+  )
+)
 SELECT
   t.id,
   t.title,
@@ -327,17 +341,25 @@ SELECT
   m.id AS musician_id,
   m.name AS musician_name
 FROM (
-  SELECT id
-  FROM tracks
-  ORDER BY
-    CASE
-      WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
-      ELSE '#'
-    END,
-    UPPER(title),
-    id
-  LIMIT ?
-  OFFSET ?
+  SELECT id, letter, upper_title
+  FROM (
+    SELECT
+      id,
+      CASE
+        WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
+        ELSE '#'
+      END AS letter,
+      UPPER(title) AS upper_title
+    FROM tracks
+  )
+  WHERE letter >= (SELECT letter FROM after)
+    AND (
+      (SELECT id FROM after) = 0
+      OR (letter, upper_title, id) > (SELECT letter, upper_title, id FROM after)
+    )
+  ORDER BY letter, upper_title, id
+  LIMIT ?2
+  OFFSET ?1
 ) AS page
 CROSS JOIN tracks AS t
   ON t.id = page.id
@@ -345,18 +367,14 @@ LEFT JOIN albums AS a
   ON t.album_id = a.id
 LEFT JOIN musicians AS m
   ON t.musician_id = m.id
-ORDER BY
-  CASE
-    WHEN UPPER(SUBSTR(t.title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(t.title, 1, 1))
-    ELSE '#'
-  END,
-  UPPER(t.title),
-  t.id
+ORDER BY page.letter, page.upper_title, page.id
 `
 
 type GetTracksAlphabeticalParams struct {
-	Limit  int64 `json:"limit"`
-	Offset int64 `json:"offset"`
+	RowOffset  int64  `json:"row_offset"`
+	RowLimit   int64  `json:"row_limit"`
+	AfterTitle string `json:"after_title"`
+	AfterID    int64  `json:"after_id"`
 }
 
 type GetTracksAlphabeticalRow struct {
@@ -376,8 +394,15 @@ type GetTracksAlphabeticalRow struct {
 // The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
 // index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
 // planner walks every track in index order.
+// after_title and after_id name the track before the page; an empty title and 0
+// start the list. The test on letter alone is the one the index can seek by.
 func (q *Queries) GetTracksAlphabetical(ctx context.Context, arg GetTracksAlphabeticalParams) ([]GetTracksAlphabeticalRow, error) {
-	rows, err := q.query(ctx, q.getTracksAlphabeticalStmt, getTracksAlphabetical, arg.Limit, arg.Offset)
+	rows, err := q.query(ctx, q.getTracksAlphabeticalStmt, getTracksAlphabetical,
+		arg.RowOffset,
+		arg.RowLimit,
+		arg.AfterTitle,
+		arg.AfterID,
+	)
 	if err != nil {
 		return nil, err
 	}
