@@ -6089,7 +6089,7 @@
           "Music"
         ],
         "summary": "List tracks alphabetically",
-        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.",
+        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.\n\nThere are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between.",
         "operationId": "getTracksAlphabetical",
         "parameters": [
           {
@@ -6097,11 +6097,24 @@
           },
           {
             "$ref": "#/components/parameters/OffsetQuery"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "allowEmptyValue": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Pages by place in the order: empty for the first page, then the `next_cursor` of the page before. The track it names may have been deleted since. `offset` is ignored when this is sent."
           }
         ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/TracksResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -16343,7 +16356,8 @@
           },
           "offset": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "The offset the page starts at; 0 when `after` was sent."
           },
           "limit": {
             "type": "integer",
@@ -16351,7 +16365,11 @@
           },
           "has_more": {
             "type": "boolean",
-            "description": "True when rows remain after offset + limit. False whenever offset is at or beyond total, including for the largest accepted offset."
+            "description": "True when rows remain after this page. False whenever offset is at or beyond total, including for the largest accepted offset."
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain."
           }
         },
         "additionalProperties": false

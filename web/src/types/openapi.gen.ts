@@ -2499,6 +2499,8 @@ export interface paths {
         /**
          * List tracks alphabetically
          * @description Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.
+         *
+         *     There are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between.
          */
         get: operations["getTracksAlphabetical"];
         put?: never;
@@ -4681,12 +4683,17 @@ export interface components {
             tracks: components["schemas"]["TrackListItem"][];
             /** Format: int64 */
             total: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The offset the page starts at; 0 when `after` was sent.
+             */
             offset: number;
             /** Format: int64 */
             limit: number;
-            /** @description True when rows remain after offset + limit. False whenever offset is at or beyond total, including for the largest accepted offset. */
+            /** @description True when rows remain after this page. False whenever offset is at or beyond total, including for the largest accepted offset. */
             has_more: boolean;
+            /** @description What to send as `after` for the next page. Only in answers to a request with `after`, and only when rows remain. */
+            next_cursor?: string;
         };
         TracksEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["TracksData"];
@@ -10825,6 +10832,8 @@ export interface operations {
                 limit?: components["parameters"]["LimitQuery"];
                 /** @description Rows to skip. Missing, non-integer, and negative values use 0. */
                 offset?: components["parameters"]["OffsetQuery"];
+                /** @description Pages by place in the order: empty for the first page, then the `next_cursor` of the page before. The track it names may have been deleted since. `offset` is ignored when this is sent. */
+                after?: string;
             };
             header?: never;
             path?: never;
@@ -10833,6 +10842,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["TracksResponse"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
         };

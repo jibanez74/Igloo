@@ -160,6 +160,22 @@ ORDER BY
 -- The page comes from idx_track_alpha alone so skipped OFFSET rows cost an
 -- index step each. CROSS JOIN keeps the page as the outer loop; otherwise the
 -- planner walks every track in index order.
+-- after_title and after_id name the track before the page; '' and 0 start the
+-- list. The test on letter alone is the one the index can seek by.
+WITH after AS (
+  SELECT
+    CASE
+      WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
+      ELSE '#'
+    END AS letter,
+    UPPER(title) AS upper_title,
+    id
+  FROM (
+    SELECT
+      CAST(sqlc.arg(after_title) AS TEXT) AS title,
+      CAST(sqlc.arg(after_id) AS INTEGER) AS id
+  )
+)
 SELECT
   t.id,
   t.title,
@@ -173,17 +189,25 @@ SELECT
   m.id AS musician_id,
   m.name AS musician_name
 FROM (
-  SELECT id
-  FROM tracks
-  ORDER BY
-    CASE
-      WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
-      ELSE '#'
-    END,
-    UPPER(title),
-    id
-  LIMIT ?
-  OFFSET ?
+  SELECT id, letter, upper_title
+  FROM (
+    SELECT
+      id,
+      CASE
+        WHEN UPPER(SUBSTR(title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(title, 1, 1))
+        ELSE '#'
+      END AS letter,
+      UPPER(title) AS upper_title
+    FROM tracks
+  )
+  WHERE letter >= (SELECT letter FROM after)
+    AND (
+      (SELECT id FROM after) = 0
+      OR (letter, upper_title, id) > (SELECT letter, upper_title, id FROM after)
+    )
+  ORDER BY letter, upper_title, id
+  LIMIT sqlc.arg(row_limit)
+  OFFSET sqlc.arg(row_offset)
 ) AS page
 CROSS JOIN tracks AS t
   ON t.id = page.id
@@ -191,13 +215,7 @@ LEFT JOIN albums AS a
   ON t.album_id = a.id
 LEFT JOIN musicians AS m
   ON t.musician_id = m.id
-ORDER BY
-  CASE
-    WHEN UPPER(SUBSTR(t.title, 1, 1)) BETWEEN 'A' AND 'Z' THEN UPPER(SUBSTR(t.title, 1, 1))
-    ELSE '#'
-  END,
-  UPPER(t.title),
-  t.id;
+ORDER BY page.letter, page.upper_title, page.id;
 
 -- name: GetTracksCount :one
 SELECT

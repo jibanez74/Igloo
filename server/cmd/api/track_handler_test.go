@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -137,6 +139,159 @@ func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 			if len(page.Data.Tracks) != tc.wantTracks || page.Data.HasMore != tc.wantHasMore {
 				t.Fatalf("tracks = %d, has_more = %v; want %d and %v", len(page.Data.Tracks), page.Data.HasMore, tc.wantTracks, tc.wantHasMore)
 			}
+		})
+	}
+}
+
+type tracksCursorPage struct {
+	Tracks []struct {
+		ID    int64  `json:"id"`
+		Title string `json:"title"`
+	} `json:"tracks"`
+	Total      int64   `json:"total"`
+	Offset     int64   `json:"offset"`
+	HasMore    bool    `json:"has_more"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+func (p tracksCursorPage) ids() []int64 {
+	ids := make([]int64, len(p.Tracks))
+	for i, track := range p.Tracks {
+		ids[i] = track.ID
+	}
+	return ids
+}
+
+// tracksPager returns a library's own way in: fetch reads one page, add stores
+// a track and returns its id.
+func tracksPager(t *testing.T) (app *Application, fetch func(url.Values) tracksCursorPage, add func(title string) int64) {
+	t.Helper()
+
+	app = setupSessionTestApp(t)
+	user := createTestUser(t, app, "Listener", "listener@example.com", false)
+	handler := authenticatedRouter(t, app, user.ID)
+	musicianID := createTestMusician(t, app, "Artist")
+	albumID := createTestAlbum(t, app, "Album", "Artist")
+
+	fetch = func(query url.Values) tracksCursorPage {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/music/tracks?"+query.Encode(), nil)
+		w := serveOpenAPIExchange(t, handler, "getTracksAlphabetical", req, http.StatusOK)
+		var body struct {
+			Data tracksCursorPage `json:"data"`
+		}
+		err := json.Unmarshal(w.Body.Bytes(), &body)
+		must.NoErr(t, err, "decode response")
+		return body.Data
+	}
+	added := 0
+	add = func(title string) int64 {
+		t.Helper()
+		added++
+		return createTestTrack(t, app, title, fmt.Sprintf("/music/%d.flac", added), albumID, musicianID)
+	}
+	return app, fetch, add
+}
+
+// One track a page puts every track at a page's end, so each kind of title is
+// a cursor once.
+func TestGetTracksAlphabetical_CursorFollowsTheOffsetOrder(t *testing.T) {
+	_, fetch, add := tracksPager(t)
+
+	ordered := []string{
+		"", "(live)", "1999", "7:30", "[untitled]", "_", "`tick", "{brace",
+		// \xc9 and \xe9 are no UTF-8, as a file name can have them; JSON shows
+		// them as U+FFFD.
+		"\u00c9lan", "\u00e9t\u00e9", "\xc9lan", "\u65e5\u672c", "\xe9t\xe9",
+		"a", "A", "Alpha", "alpha", "ALPHA", "Alpha 2", "B\u00e9b\u00e9", "B\xe9b\xe9",
+		"Intro", "Intro", "Intro", "Z", "z\u00e9",
+	}
+	// Last to first, so only the id can put ties in id order.
+	for _, title := range slices.Backward(ordered) {
+		add(title)
+	}
+
+	all := fetch(url.Values{"limit": {"100"}, "offset": {"0"}})
+	must.Eq(t, "tracks by offset", len(all.Tracks), len(ordered))
+	for i, track := range all.Tracks {
+		want := strings.ToValidUTF8(ordered[i], "\uFFFD")
+		if !strings.EqualFold(track.Title, want) {
+			t.Errorf("track %d by offset = %q, want %q", i, track.Title, want)
+		}
+		tied := i > 0 && strings.EqualFold(track.Title, all.Tracks[i-1].Title)
+		if tied && track.ID < all.Tracks[i-1].ID {
+			t.Errorf("track %d, %q, comes after its tie %d", track.ID, track.Title, all.Tracks[i-1].ID)
+		}
+	}
+	if all.NextCursor != nil {
+		t.Errorf("an answer by offset has next_cursor %q", *all.NextCursor)
+	}
+
+	for _, limit := range []string{"1", "2", "5", "26", "100"} {
+		t.Run("limit="+limit, func(t *testing.T) {
+			var walked []int64
+			after := ""
+			for {
+				page := fetch(url.Values{"limit": {limit}, "after": {after}, "offset": {"3"}})
+				must.Eq(t, "total", page.Total, int64(len(ordered)))
+				must.Eq(t, "offset", page.Offset, int64(0))
+				must.Eq(t, "has a next_cursor", page.NextCursor != nil, page.HasMore)
+				walked = append(walked, page.ids()...)
+				if page.NextCursor == nil || len(walked) > len(ordered) {
+					break
+				}
+				after = *page.NextCursor
+			}
+			assertOrder(t, "tracks by cursor", walked, all.ids())
+		})
+	}
+}
+
+func TestGetTracksAlphabetical_CursorKeepsItsPlaceWhileTheLibraryChanges(t *testing.T) {
+	app, fetch, add := tracksPager(t)
+
+	var ids []int64
+	for i := range 6 {
+		ids = append(ids, add(fmt.Sprintf("Track %d", i)))
+	}
+
+	first := fetch(url.Values{"limit": {"3"}, "after": {""}})
+	assertOrder(t, "first page", first.ids(), ids[:3])
+
+	// The cursor's own track goes too.
+	execOrFatal(t, app, "DELETE FROM tracks WHERE id IN (?, ?)", ids[0], ids[2])
+	add("Before")
+	behind := add("Track 2 and a half")
+
+	second := fetch(url.Values{"limit": {"3"}, "after": {*first.NextCursor}})
+	assertOrder(t, "second page", second.ids(), []int64{behind, ids[3], ids[4]})
+	must.Eq(t, "total", second.Total, int64(6))
+
+	execOrFatal(t, app, "DELETE FROM tracks WHERE id = ?", ids[5])
+	last := fetch(url.Values{"limit": {"3"}, "after": {*second.NextCursor}})
+	if len(last.Tracks) != 0 || last.HasMore || last.NextCursor != nil {
+		t.Errorf("page after the last track = %+v, want no rows and nothing after it", last)
+	}
+}
+
+func TestGetTracksAlphabetical_RejectsABadCursor(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Listener", "listener@example.com", false)
+	handler := authenticatedRouter(t, app, user.ID)
+
+	encode := func(cursor string) string {
+		return base64.RawURLEncoding.EncodeToString([]byte(cursor))
+	}
+	for name, after := range map[string]string{
+		"not base64":   "%25%25",
+		"no id":        encode("Track"),
+		"id zero":      encode("0:Track"),
+		"negative id":  encode("-1:Track"),
+		"id too large": encode("9223372036854775808:Track"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/music/tracks?after="+after, nil)
+			serveOpenAPIExchange(t, handler, "getTracksAlphabetical", req, http.StatusBadRequest)
 		})
 	}
 }
