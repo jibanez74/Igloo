@@ -3,6 +3,7 @@ package providerhttp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
@@ -142,7 +143,7 @@ func TestRetryWaitsTheClampedRetryAfter(t *testing.T) {
 
 			err := client.GetJSON(context.Background(), &Pacer{}, "thing", "http://provider.test", &struct{}{})
 			must.NoErr(t, err)
-			must.Eq(t, "wait after Retry-After "+tc.header, sent[1].Sub(sent[0]), tc.want)
+			must.Eq(t, fmt.Sprintf("wait after Retry-After %q", tc.header), sent[1].Sub(sent[0]), tc.want)
 		})
 	}
 }
