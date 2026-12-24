@@ -42,6 +42,8 @@ type watchRoomPlaybackState struct {
 	// When the last command was applied; nil until the session's first one. A
 	// client that reconnects sees by it whether the room changed meanwhile.
 	ChangedAt *time.Time `json:"changed_at,omitempty"`
+	// The film's length, 0 if unknown: a playing room's clock stops there.
+	maxPositionSec float64
 }
 
 type watchRoomClientEvent struct {
@@ -57,6 +59,7 @@ type watchRoomServerEvent struct {
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
+	Command          string                  `json:"command,omitempty"`
 	CommandID        *int64                  `json:"command_id,omitempty"`
 }
 
@@ -112,6 +115,9 @@ func (state watchRoomPlaybackState) currentPosition(now time.Time) float64 {
 	position := state.PositionSec
 	if !state.Paused {
 		position += now.Sub(state.UpdatedAt).Seconds()
+	}
+	if state.maxPositionSec > 0 {
+		position = min(position, state.maxPositionSec)
 	}
 	return max(position, watchRoomPositionDriftFloor)
 }
@@ -251,16 +257,20 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 	if positionSec < 0 {
 		positionSec = session.state.currentPosition(now)
 	}
-	if maxPositionSec > 0 && positionSec > maxPositionSec {
-		positionSec = maxPositionSec
+	session.state = watchRoomPlaybackState{
+		Paused:         paused,
+		PositionSec:    positionSec,
+		UpdatedAt:      now,
+		ChangedAt:      &now,
+		maxPositionSec: maxPositionSec,
 	}
-	session.state = watchRoomPlaybackState{Paused: paused, PositionSec: positionSec, UpdatedAt: now, ChangedAt: &now}
 
 	snapshot := session.state.snapshot(now)
 	event := &watchRoomServerEvent{
 		Type:     "playback_changed",
 		RoomID:   roomID,
 		Playback: &snapshot,
+		Command:  eventType,
 	}
 	broadcastLocked(session, sender, *event)
 	answer := *event

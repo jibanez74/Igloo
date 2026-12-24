@@ -29,6 +29,7 @@ type watchRoomWSTestEvent struct {
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`
+	Command          string                  `json:"command"`
 	CommandID        *int64                  `json:"command_id"`
 }
 
@@ -1299,6 +1300,36 @@ func TestWatchRoomWebSocket_SaysWhenTheRoomLastChanged(t *testing.T) {
 	}
 }
 
+// A Pause in a paused room looks like a seek there but for the command.
+func TestWatchRoomWebSocket_NamesTheCommandThatChangedTheRoom(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	snapshot := readUntilEventType(t, guestConn, "room_snapshot")
+	if snapshot.Command != "" {
+		t.Fatalf("a snapshot names the command %q", snapshot.Command)
+	}
+
+	for _, command := range []string{"pause", "seek", "play"} {
+		err := ownerConn.WriteJSON(watchRoomClientEvent{Type: command})
+		must.NoErr(t, err)
+		for _, conn := range []*websocket.Conn{ownerConn, guestConn} {
+			event := readUntilEventType(t, conn, "playback_changed")
+			if event.Command != command {
+				t.Fatalf("command = %q after %q", event.Command, command)
+			}
+		}
+	}
+}
+
 func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 	now := time.Now().UTC()
 
@@ -1341,6 +1372,18 @@ func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 			at:  now,
 			min: watchRoomPositionDriftFloor,
 			max: watchRoomPositionDriftFloor,
+		},
+		{
+			name: "playing state stops at the end of the film",
+			state: watchRoomPlaybackState{
+				Paused:         false,
+				PositionSec:    115,
+				UpdatedAt:      now.Add(-10 * time.Second),
+				maxPositionSec: 120,
+			},
+			at:  now,
+			min: 120,
+			max: 120,
 		},
 	}
 
@@ -1421,6 +1464,22 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 		event, ok = hub.applyPlaybackEvent(client, "seek", 10, 0, nil)
 		if !ok || event == nil || !event.Playback.Paused || event.Playback.PositionSec != 10 {
 			t.Fatalf("seek while paused should stay paused: %+v ok=%v", event, ok)
+		}
+	})
+
+	t.Run("a room that ran to the end of the film plays on from a seek back", func(t *testing.T) {
+		hub, client := newHubWithSession(1)
+		_, _ = hub.applyPlaybackEvent(client, "play", 119.9, 120, nil)
+		time.Sleep(150 * time.Millisecond)
+		hub.mu.Lock()
+		snapshot := hub.buildSnapshotLocked(1, hub.sessions[1], time.Now().UTC())
+		hub.mu.Unlock()
+		if snapshot.Playback.PositionSec != 120 {
+			t.Fatalf("position past the end = %.3f, want 120", snapshot.Playback.PositionSec)
+		}
+		event, ok := hub.applyPlaybackEvent(client, "seek", 60, 120, nil)
+		if !ok || event.Playback.Paused || event.Playback.PositionSec != 60 {
+			t.Fatalf("unexpected seek event: %+v ok=%v", event, ok)
 		}
 	})
 
