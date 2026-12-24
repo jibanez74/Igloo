@@ -47,18 +47,28 @@ func (q *Queries) AddTrackToPlaylist(ctx context.Context, arg AddTrackToPlaylist
 	return result.RowsAffected()
 }
 
-const countPlaylistTracks = `-- name: CountPlaylistTracks :one
+const getPlaylistRevision = `-- name: GetPlaylistRevision :one
 SELECT
-  COUNT(*) AS count
-FROM playlist_tracks
-WHERE playlist_id = ?
+  p.updated_at,
+  (
+    SELECT COUNT(*)
+    FROM playlist_tracks AS pt
+    WHERE pt.playlist_id = p.id
+  ) AS total
+FROM playlists AS p
+WHERE p.id = ?
 `
 
-func (q *Queries) CountPlaylistTracks(ctx context.Context, playlistID int64) (int64, error) {
-	row := q.queryRow(ctx, q.countPlaylistTracksStmt, countPlaylistTracks, playlistID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type GetPlaylistRevisionRow struct {
+	UpdatedAt string `json:"updated_at"`
+	Total     int64  `json:"total"`
+}
+
+func (q *Queries) GetPlaylistRevision(ctx context.Context, id int64) (GetPlaylistRevisionRow, error) {
+	row := q.queryRow(ctx, q.getPlaylistRevisionStmt, getPlaylistRevision, id)
+	var i GetPlaylistRevisionRow
+	err := row.Scan(&i.UpdatedAt, &i.Total)
+	return i, err
 }
 
 const getPlaylistTrackSummary = `-- name: GetPlaylistTrackSummary :one
