@@ -269,7 +269,11 @@ describe("music while the shell's session check fails", () => {
       expect(search).toHaveFocus();
     });
 
-    it("is not taken again once the reader has pressed something else", async () => {
+    it.each([
+      ["pressed something else", () => fireEvent.keyDown(document.body, { key: "Shift" })],
+      // Back and Forward in the browser's toolbar send the page no press.
+      ["stepped through the browser's history", () => fireEvent.popState(window)],
+    ])("is not taken again once the reader has %s", async (_name, move) => {
       const user = userEvent.setup();
       const view = await failingGuard();
       screen.getByRole("button", { name: "Try again" }).focus();
@@ -277,7 +281,7 @@ describe("music while the shell's session check fails", () => {
       const again = await retried(view, 1);
       await waitFor(() => expect(again).toHaveFocus());
 
-      await user.keyboard("{Shift}");
+      move();
       blur();
       await act(() => view.router.invalidate());
 

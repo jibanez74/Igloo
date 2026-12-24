@@ -108,8 +108,8 @@ test("the keyboard stays on Try again when a retry fails, with the shell up", as
   await expect(page.getByRole("search")).toBeVisible();
 });
 
-// Back in the browser's toolbar is no press the page hears.
-test("another page's card leaves the keyboard alone after a retry that worked", async ({
+// Back and Forward in the browser's toolbar send the page no press.
+test("a later card leaves the keyboard alone after a retry that worked", async ({
   page,
   browserIssues,
 }) => {
@@ -128,12 +128,14 @@ test("another page's card leaves the keyboard alone after a retry that worked", 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "TV Show Library" })).toBeVisible();
 
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
   await ageSessionCheck(page);
   await page.route("**/api/auth/user", refuse);
-  await page.goBack();
+  await page.goForward();
 
   await expect(page.getByRole("alert")).toHaveText("Couldn’t load Igloo.");
-  await expect(page).toHaveURL(new RegExp(`/music/album/${GLACIER_SESSIONS_ID}$`));
+  await expect(page).toHaveURL(/\/tv-shows$/);
   await expect(tryAgain).toBeVisible();
   await expect(tryAgain).not.toBeFocused();
 });

@@ -73,20 +73,21 @@ export function ShellLoadError({ error }: ErrorComponentProps) {
 }
 
 // A retry puts the loading view in the card's place, which drops the focus
-// its button held. The card that comes back at that address takes it (a page
-// that crashes mounts more than one for a single retry) until the reader's
-// next press.
-let retryHeldFocusAt: string | null = null;
+// its button held. The card that comes back takes it (a page that crashes
+// mounts more than one for a single retry) until the reader's next press or
+// step through the browser's history, which the page hears no press for.
+let retryHeldFocus = false;
 
 const releaseRetryFocus = () => {
-  retryHeldFocusAt = null;
+  retryHeldFocus = false;
 };
 
-function holdRetryFocus(href: string) {
-  retryHeldFocusAt = href;
+function holdRetryFocus() {
+  retryHeldFocus = true;
   for (const press of ["keydown", "pointerdown"]) {
     document.addEventListener(press, releaseRetryFocus, { once: true, capture: true });
   }
+  window.addEventListener("popstate", releaseRetryFocus, { once: true });
 }
 
 function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
@@ -98,13 +99,12 @@ function LoadErrorMessage({ error }: Pick<ErrorComponentProps, "error">) {
   const message = serverFailed ? "Couldn’t load Igloo." : "Couldn’t load this page.";
 
   const retry = () => {
-    if (document.activeElement === retryRef.current) holdRetryFocus(window.location.href);
+    if (document.activeElement === retryRef.current) holdRetryFocus();
     void router.invalidate();
   };
 
   useEffect(() => {
-    const held = retryHeldFocusAt === window.location.href;
-    if (held && document.activeElement === document.body) retryRef.current?.focus();
+    if (retryHeldFocus && document.activeElement === document.body) retryRef.current?.focus();
   }, []);
 
   // What failed for want of a connection is tried again once it is back.
