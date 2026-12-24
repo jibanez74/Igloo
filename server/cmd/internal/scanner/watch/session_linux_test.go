@@ -152,6 +152,17 @@ func (f *watcherFixture) waitForPause(t *testing.T, reason string, earlier int) 
 	}
 }
 
+// controlClock makes changes and refused runs wait for longer than a test
+// runs, so that only the function it returns makes them due. Layout checks stay
+// out of reach: one that stalls would hold up the test's events.
+func (f *watcherFixture) controlClock() (advance func()) {
+	f.watcher.timing.settle, f.watcher.timing.maxBatch, f.watcher.timing.retry = time.Hour, time.Hour, time.Hour
+	f.watcher.polling.recheck = 1000 * time.Hour
+	var ahead atomic.Int64
+	f.watcher.deps.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	return func() { ahead.Add(int64(2 * time.Hour)) }
+}
+
 func sortedPaths(changes scanner.Changes) []string {
 	paths := slices.Clone(changes.Paths)
 	slices.Sort(paths)
@@ -539,6 +550,19 @@ func (l *lossyNotifier) send(t *testing.T, event rawEvent) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the session never read the event")
 	}
+}
+
+// dispatchLater returns once the session has dispatched at the clock that
+// advance moved. The session reads an event only once the dispatch before it is
+// over: the first send waits out the one under way, the third the one that ran
+// at the moved clock, with any pending change long due.
+func (l *lossyNotifier) dispatchLater(t *testing.T, advance func()) {
+	t.Helper()
+	ignored := rawEvent{wd: -1, op: opAttrib}
+	l.send(t, ignored)
+	advance()
+	l.send(t, ignored)
+	l.send(t, ignored)
 }
 
 func TestWatcherFollowsDirectoriesMovedWhileEventsWereLost(t *testing.T) {
@@ -1388,14 +1412,7 @@ func TestWatcherWalksAgainAfterEventsLostDuringTheSetup(t *testing.T) {
 // comes first.
 func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	fixture := newWatcherFixture(t, nil)
-	// Changes settle for longer than the test runs, so the removal is still
-	// pending when the overflow arrives; only the clock makes it due.
-	fixture.watcher.timing.settle, fixture.watcher.timing.maxBatch = time.Hour, time.Hour
-	// The moved clock never reaches a layout check: one that stalls would hold
-	// up the sends below.
-	fixture.watcher.polling.recheck = 1000 * time.Hour
-	var ahead atomic.Int64
-	fixture.watcher.deps.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	advance := fixture.controlClock()
 	root, err := filepath.EvalSymlinks(fixture.root)
 	must.NoErr(t, err)
 	episode := filepath.Join(root, "Show (2020)", "ep.mkv")
@@ -1423,17 +1440,7 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	lossy.losing.Store(false)
 	lossy.send(t, rawEvent{wd: -1, op: opOverflow})
 	scannertest.WaitForSignal(t, entered, 5*time.Second, "the setup after the lost events")
-	// The session reads an event only once the dispatch before it is over: the
-	// first send waits out the dispatch under way, the third the one that ran at
-	// the moved clock, with any pending change long due.
-	dispatchLater := func() {
-		ignored := rawEvent{wd: -1, op: opAttrib}
-		lossy.send(t, ignored)
-		ahead.Add(int64(2 * time.Hour))
-		lossy.send(t, ignored)
-		lossy.send(t, ignored)
-	}
-	dispatchLater()
+	lossy.dispatchLater(t, advance)
 	if len(fixture.scanner.calls) > 0 {
 		t.Fatalf("a run started before the catch-up: %+v", <-fixture.scanner.calls)
 	}
@@ -1441,9 +1448,49 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	if !fixture.scanner.next(t).CatchUp {
 		t.Fatal("the catch-up must come before the held removal")
 	}
-	dispatchLater()
+	lossy.dispatchLater(t, advance)
 	if len(fixture.scanner.calls) > 0 {
 		t.Fatalf("the removal seen before the lost events was applied: %+v", <-fixture.scanner.calls)
+	}
+}
+
+// The catch-up comes first however often the scanner refuses it, and the
+// changes seen meanwhile, long due by then, follow it in one run.
+func TestWatcherHoldsChangesWhileTheCatchUpIsRefused(t *testing.T) {
+	fixture := newWatcherFixture(t, nil)
+	fixture.scanner.script = []scanner.StartStatus{scanner.StartAlreadyRunning, scanner.StartAlreadyRunning, scanner.StartAlreadyRunning}
+	advance := fixture.controlClock()
+	lossy, open := newLossyNotifier(t)
+	fixture.watcher.open = open
+	scannertest.WriteFile(t, fixture.path("old.mkv"), "old")
+	fixture.watcher.Sync(true)
+	if !fixture.scanner.next(t).CatchUp {
+		t.Fatal("expected the first catch-up")
+	}
+
+	// Nothing is lost: the events are handed over one by one, so the session
+	// has both changes before the clock moves.
+	lossy.losing.Store(true)
+	scannertest.WriteFile(t, fixture.path("new.mkv"), "new")
+	lossy.pass(t, opCloseWrite)
+	err := os.Remove(fixture.path("old.mkv"))
+	must.NoErr(t, err)
+	lossy.pass(t, opDelete)
+	for range 2 {
+		lossy.dispatchLater(t, advance)
+		refused := fixture.scanner.next(t)
+		if !refused.CatchUp || len(fixture.scanner.calls) > 0 {
+			t.Fatalf("while the catch-up is refused, only it may be asked for: %+v and %d more", refused, len(fixture.scanner.calls))
+		}
+	}
+
+	lossy.dispatchLater(t, advance)
+	if !fixture.scanner.next(t).CatchUp {
+		t.Fatal("the catch-up must come before the held changes")
+	}
+	held := fixture.scanner.next(t)
+	if held.CatchUp || !slices.Equal(held.Paths, []string{"new.mkv", "old.mkv"}) || len(fixture.scanner.calls) > 0 {
+		t.Fatalf("the changes held back must follow in one run: %+v and %d more", held, len(fixture.scanner.calls))
 	}
 }
 
