@@ -103,11 +103,13 @@ describe("the library's track list", () => {
       const { searchParams } = new URL(requestURL(input), "http://localhost");
       const limit = Number(searchParams.get("limit"));
       const rest = library.filter(id => id > Number(searchParams.get("after")));
-      const tracks = rest.slice(0, limit).map(id => trackListItem({ id, title: `Track ${id}` }));
-      const hasMore = rest.length > limit;
+      // The server may end a page early, with more to follow.
+      const size = limit - 1;
+      const tracks = rest.slice(0, size).map(id => trackListItem({ id, title: `Track ${id}` }));
+      const hasMore = rest.length > size;
       const total = library.length;
       // The last track of the first page goes too, and one comes in above it.
-      library = [0.5, ...library.filter(id => id >= 1 && id !== 50 && (id < 5 || id > 14))];
+      library = [0.5, ...library.filter(id => id >= 1 && id !== 49 && (id < 5 || id > 14))];
       return jsonResponse(
         apiSuccess({
           tracks,
@@ -115,7 +117,7 @@ describe("the library's track list", () => {
           offset: 0,
           limit,
           has_more: hasMore,
-          ...(hasMore ? { next_cursor: String(tracks[limit - 1].id) } : {}),
+          ...(hasMore ? { next_cursor: String(tracks[size - 1].id) } : {}),
         }),
       );
     });

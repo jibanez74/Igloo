@@ -180,7 +180,7 @@ const maxCursorTitleBytes = 1024
 
 // endOnShortTitle leaves the tracks after the last title that fits a cursor to
 // the next page. Cutting the title instead could skip or repeat tracks. A page
-// of longer titles only stays whole, so that every page moves on.
+// without a title that fits stays whole, so that every page moves on.
 func endOnShortTitle(tracks []database.GetTracksAlphabeticalRow) []database.GetTracksAlphabeticalRow {
 	for end := len(tracks); end > 0; end-- {
 		if len(tracks[end-1].Title) <= maxCursorTitleBytes {
