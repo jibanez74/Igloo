@@ -871,9 +871,12 @@ describe("WatchRoomPageContent", () => {
       if (closesAfterMs) window.setTimeout(close, closesAfterMs);
     };
     for (let ping = 0; ping < 3; ping += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(WATCH_ROOM_HEARTBEAT_INTERVAL_MS);
-      });
+      // In steps, so that each reconnect timer has its own render.
+      for (let step = 0; step < 50; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(WATCH_ROOM_HEARTBEAT_INTERVAL_MS / 50);
+        });
+      }
       if (!reconnects) await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
     }
 
@@ -2675,7 +2678,7 @@ describe("WatchRoomPageContent", () => {
   // starts the video again.
   it.each([
     ["has run past it", 122],
-    ["stopped just short of it", 119.9],
+    ["stopped just short of it", 119.95],
   ])("goes to the end of the video once in a room that %s, and stays", async (_where, position) => {
     mockVideoController.clampsSeeks = true;
     await openHlsRoom(false);

@@ -487,6 +487,8 @@ export function useWatchRoomConnection({
     // A replaced socket's close can land after the new one opened; clearing the
     // heartbeat then would silence the live connection.
     if (closedInstanceId !== socketInstanceIdRef.current) return;
+    // Once per socket: the heartbeat can call this before the close event.
+    socketInstanceIdRef.current += 1;
     clearTimeoutRef(connectTimeoutRef);
     clearHeartbeat();
     clearTimeoutRef(stableConnectionTimeoutRef);

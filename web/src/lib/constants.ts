@@ -562,7 +562,7 @@ export const PLAYBACK_BLOCKED_MESSAGE = "Press Play to start. Your browser block
 export const WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC = 0.05;
 // The server stops a room at the film's stored length, which can be a little
 // off the player's: this close to the end, the film is over.
-export const WATCH_ROOM_END_TOLERANCE_SEC = 0.25;
+export const WATCH_ROOM_END_TOLERANCE_SEC = 0.1;
 // Well inside the server's idle timeout. A ping with no answer by the next one
 // closes the socket.
 export const WATCH_ROOM_HEARTBEAT_INTERVAL_MS = 25_000;
