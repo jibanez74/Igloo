@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { AudioPlayerActionsContext } from "@/context/audio-player-contexts";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
-import { apiRequest } from "@/lib/api";
-import { authUserQueryOpts } from "@/lib/query-opts";
-import { beginEndingSession, forgetEndedSession } from "@/lib/session";
+import { apiRequest, onSessionExpired } from "@/lib/api";
+import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
+import { beginEndingSession, forgetEndedSession, isSessionEnding } from "@/lib/session";
 import type { AudioPlayerActions } from "@/types/audio-player";
 import { apiFailure, apiSuccess, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { stubMediaElement } from "../helpers/dom";
@@ -116,6 +116,83 @@ describe("a session that ends while the shell is open", () => {
     expect(stop).toHaveBeenCalledOnce();
     expect(toastMocks.showInfo).toHaveBeenCalledOnce();
   });
+
+  // Otherwise the shell stays, deaf to the next expiry and dropping the
+  // results of its saves, until a reload.
+  it("still ends at the login page when a click takes the place of the way there and the server has a user again", async () => {
+    const server = mockServer("user");
+    const { router, queryClient } = await renderShell().view;
+    await screen.findByRole("button", { name: /^Account: / });
+
+    // Runs after the shell's own listener has set off for the login page.
+    const unsubscribe = onSessionExpired(() => {
+      server.auth = "user";
+      void router.navigate({ to: "/" });
+    });
+    onTestFinished(unsubscribe);
+    onTestFinished(forgetEndedSession);
+    server.auth = "unauthorized";
+    await act(async () => {
+      await apiRequest("/api/notifications");
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login");
+    });
+    expect(router.state.location.search).toEqual({ redirect: "/" });
+    expect(router.state.location.state).toMatchObject({ loggedOut: true });
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(isSessionEnding()).toBe(false);
+    });
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
+  // The server has already ended the session: no answer of the next check
+  // brings it back, and the login page asks nothing.
+  it.each([
+    ["fails", "server-error"],
+    ["is unreachable", "offline"],
+  ] as const)(
+    "still ends at the login page when a click takes the place of the way there and the server %s",
+    async (_name, failure) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const server = mockServer("user");
+      const { router, queryClient } = await renderShell().view;
+      await screen.findByRole("button", { name: /^Account: / });
+      const invalidate = vi.spyOn(router, "invalidate");
+
+      const unsubscribe = onSessionExpired(() => {
+        server.auth = failure;
+        void router.navigate({ to: "/" });
+      });
+      onTestFinished(unsubscribe);
+      onTestFinished(forgetEndedSession);
+      server.auth = "unauthorized";
+      await act(async () => {
+        await apiRequest("/api/notifications");
+      });
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/login");
+      });
+      expect(router.state.location.search).toEqual({ redirect: "/" });
+      expect(router.state.location.state).toMatchObject({ loggedOut: true });
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(isSessionEnding()).toBe(false);
+      });
+      await waitFor(() => {
+        expect(router.state.status).toBe("idle");
+      });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(queryClient.getQueryCache().getAll()).toEqual([]);
+      // Nothing tries the left page again.
+      expect(router.state.location.pathname).toBe("/login");
+      expect(invalidate).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // Ending the session stops the player, and a "Shuffle all" still waiting for
@@ -366,6 +443,38 @@ describe("the shell's guard once someone is signed in", () => {
       forgetEndedSession();
     }
   });
+
+  // A hover runs the guard of the page under the pointer.
+  it.each([
+    ["the server is unreachable", "offline"],
+    ["the server fails", "server-error"],
+  ] as const)(
+    "keeps the user's name and admin controls when a hover finds that %s",
+    async (_name, failure) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const server = mockServer("user");
+      const { router, queryClient } = await renderShell().view;
+      const account = await screen.findByRole("button", { name: /^Account: / });
+      const name = account.getAttribute("aria-label");
+
+      ageAuthEntry(queryClient);
+      server.auth = failure;
+      await act(async () => {
+        await router.preloadRoute({ to: "/" });
+        // The cache tells React a macrotask later.
+        await new Promise(resolve => setTimeout(resolve, 20));
+      });
+
+      expect(authUserFrom(queryClient.getQueryData(authUserQueryOpts().queryKey))).not.toBeNull();
+      expect(screen.getByRole("button", { name: /^Account: / })).toHaveAccessibleName(name!);
+
+      // The page itself still gets the failure.
+      await act(() => router.invalidate());
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+      expect(screen.getByRole("button", { name: /^Account: / })).toHaveAccessibleName(name!);
+    },
+  );
 
   it("signs out when the check finds the session gone", async () => {
     const server = countingServer();

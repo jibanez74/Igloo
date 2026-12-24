@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { focusManager, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { focusManager, onlineManager, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  askSession,
+  authUserFrom,
   authUserQueryOpts,
   libraryMovieDetailsQueryOpts,
   likedTrackIdsQueryOpts,
@@ -11,13 +13,17 @@ import {
   scanStatusQueryOpts,
   tracksInfiniteQueryOpts,
 } from "@/lib/query-opts";
+import { createQueryClient } from "@/lib/query-client";
+import { beginEndingSession, forgetEndedSession } from "@/lib/session";
 import {
   LIKED_TRACK_IDS_URL,
+  apiFailure,
   apiSuccess,
   jsonResponse,
   likedTrackIds,
   requestURL,
 } from "../helpers/api";
+import { authUser } from "../helpers/fixtures";
 import { createTestQueryClient, queryClientWrapper } from "../helpers/render";
 
 const TRACKS_PAGE = apiSuccess({ tracks: [], total: 0, offset: 0, limit: 50, has_more: false });
@@ -120,5 +126,135 @@ describe("abort signals", () => {
 
     expect(signals[0]?.aborted).toBe(true);
     await pending;
+  });
+});
+
+// The app's own client: the test one turns retries off for every query.
+describe("the session check", () => {
+  const { queryKey } = authUserQueryOpts();
+  const cachedUser = (client: QueryClient) => authUserFrom(client.getQueryData(queryKey));
+
+  const noAnswer = [
+    ["the server is unreachable", () => Promise.reject(new TypeError("Failed to fetch")), 500],
+    ["the server fails", () => jsonResponse(apiFailure("internal error"), 502), 502],
+  ] as const;
+
+  it.each(noAnswer)(
+    "reports the failure and keeps the signed-in user when %s",
+    async (_name, answer, status) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(answer);
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(queryKey, authUser({ name: "Ada" }));
+
+      await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status });
+
+      expect(cachedUser(queryClient)).toMatchObject({ name: "Ada" });
+      // One request: a retried check would hold the page it guards.
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(noAnswer)(
+    "keeps the signed-in user when a refetch on window focus finds that %s",
+    async (_name, answer) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(answer);
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(queryKey, authUser({ name: "Ada" }));
+      const { result } = renderHook(() => useQuery(authUserQueryOpts()), {
+        wrapper: queryClientWrapper(queryClient),
+      });
+
+      await act(() => queryClient.refetchQueries({ queryKey }));
+
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(authUserFrom(result.current.data)).toMatchObject({ name: "Ada" });
+    },
+  );
+
+  it("forgets the signed-in user when the server says nobody is signed in", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => jsonResponse(apiFailure("not authorized"), 401)));
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(queryKey, authUser());
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status: 401 });
+
+    expect(cachedUser(queryClient)).toBeNull();
+    expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 401 });
+  });
+
+  it("does not keep the user of a session on its way out when the check gets no answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(queryKey, authUser({ name: "Ada" }));
+    beginEndingSession();
+    onTestFinished(forgetEndedSession);
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status: 500 });
+
+    expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 500 });
+  });
+
+  it("caches the failure while nobody is known to be signed in", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    const queryClient = createQueryClient();
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: true, status: 500 });
+
+    expect(queryClient.getQueryData(queryKey)).toMatchObject({ error: true, status: 500 });
+  });
+
+  describe("while the browser is offline", () => {
+    afterEach(() => {
+      onlineManager.setOnline(true);
+    });
+
+    const soon = () => new Promise(resolve => setTimeout(() => resolve("still waiting"), 200));
+
+    it("fails at once instead of waiting for the connection", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      onlineManager.setOnline(false);
+
+      await expect(Promise.race([askSession(queryClient), soon()])).resolves.toMatchObject({
+        error: true,
+        status: 500,
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("checks a stale user again once the connection is back", async () => {
+      const fetchMock = vi.fn(() => jsonResponse(authUser()));
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(queryKey, authUser());
+      renderHook(() => useQuery(authUserQueryOpts()), { wrapper: queryClientWrapper(queryClient) });
+      await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+
+      act(() => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    });
+  });
+
+  it("takes the user of a new answer", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => jsonResponse(authUser({ name: "Grace" }))));
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(queryKey, authUser({ name: "Ada" }));
+
+    await expect(askSession(queryClient)).resolves.toMatchObject({ error: false });
+
+    expect(cachedUser(queryClient)).toMatchObject({ name: "Grace" });
   });
 });
