@@ -1891,6 +1891,48 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
     });
 
+    // The element's duration grew a little after the seek to its end.
+    it("starts a finished film over from just short of its end", async () => {
+      const socket = await openFinishedFilm();
+      socket.emitMessage(playback("room_snapshot", false, 100));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(100));
+      mockVideoController.duration = 100.02;
+      stubPlay(async () => {
+        mockVideoController.paused = false;
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
+      expect(mockVideoController.paused).toBe(false);
+    });
+
+    it("starts the film over once a blocked play outlasted the room's film", async () => {
+      const socket = await openFinishedFilm();
+      stubPlay(async () => {
+        throw new DOMException("play blocked", "NotAllowedError");
+      });
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      await act(async () => socket.emitMessage(playback("room_snapshot", false, 50)));
+      clock.mockReturnValue(now + 60_000);
+      const played = deferred<void>();
+      stubPlay(() => {
+        mockVideoController.paused = false;
+        return played.promise;
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+      await act(async () => {
+        mockVideoController.element?.dispatchEvent(new Event("canplay"));
+      });
+
+      expect(mockVideoController.currentTime).toBe(0);
+      played.resolve();
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 0 }]));
+      clock.mockRestore();
+    });
+
     it("starts a finished film over when its clock ended just past its duration", async () => {
       const socket = await openFinishedFilm();
       socket.emitMessage(playback("room_snapshot", true, 90));
@@ -2578,7 +2620,7 @@ describe("WatchRoomPageContent", () => {
     clock.mockRestore();
   });
 
-  it("stays at the end of the video in a room that ran past it", async () => {
+  it("plays the rest of the video on a slow link although the room is at its end", async () => {
     await openHlsRoom(false);
     const socket = FakeWebSocket.instances[0];
     const now = Date.now();
@@ -2586,19 +2628,48 @@ describe("WatchRoomPageContent", () => {
     const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
       mockVideoController.readyState = 1;
     });
-    await act(async () => socket.emitMessage(playback("playback_changed", false, 122)));
-    Object.defineProperty(mockVideoController.element!, "ended", {
-      configurable: true,
-      value: true,
-    });
+    mockVideoController.paused = true;
+    await act(async () => socket.emitMessage(playback("playback_changed", false, 110)));
 
-    // An element holds a seek past the end at its end.
-    for (const seconds of [1, 2]) {
-      mockVideoController.currentTime = 120;
+    for (const seconds of [3, 11]) {
       clock.mockReturnValue(now + seconds * 1000);
       await act(async () => mockVideoController.setReadyState(4));
-      expect(mockVideoController.currentTime).toBe(122 + seconds);
     }
+
+    expect(mockVideoController.currentTime).toBe(113);
+    expect(mockVideoController.paused).toBe(false);
+    reload.mockRestore();
+    clock.mockRestore();
+  });
+
+  // The room's clock goes on while each seek loads, and a play from the end
+  // starts the video again.
+  it.each([
+    ["has run past it", 122],
+    ["stopped just short of it", 119.9],
+  ])("goes to the end of the video once in a room that %s, and stays", async (_where, position) => {
+    mockVideoController.clampsSeeks = true;
+    await openHlsRoom(false);
+    const socket = FakeWebSocket.instances[0];
+    const { playCalls, seeks } = mockVideoController;
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const reload = vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {
+      mockVideoController.readyState = 1;
+    });
+    await act(async () => socket.emitMessage(playback("playback_changed", false, position)));
+
+    for (const seconds of [2, 4]) {
+      clock.mockReturnValue(now + seconds * 1000);
+      await act(async () => mockVideoController.setReadyState(4));
+      mockVideoController.readyState = 1;
+    }
+
+    expect(mockVideoController.currentTime).toBe(120);
+    expect(mockVideoController.seeks).toBe(seeks + 1);
+    expect(mockVideoController.playCalls).toBe(playCalls);
+    expect(mockVideoController.paused).toBe(true);
+    expect(screen.getByRole("button", { name: "Play playback" })).toBeInTheDocument();
     reload.mockRestore();
     clock.mockRestore();
   });

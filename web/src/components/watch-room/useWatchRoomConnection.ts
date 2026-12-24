@@ -4,6 +4,7 @@ import { joinWatchRoom } from "@/lib/api";
 import {
   WATCH_ROOM_CLIENT_EVENT_TYPES,
   WATCH_ROOM_CONNECT_TIMEOUT_MS,
+  WATCH_ROOM_END_TOLERANCE_SEC,
   WATCH_ROOM_EVENT_TYPES,
   WATCH_ROOM_HEARTBEAT_INTERVAL_MS,
   WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC,
@@ -197,6 +198,9 @@ export function useWatchRoomConnection({
   const streamCanGrow = (video: HTMLVideoElement) =>
     video.duration < streamLengthSec - STREAM_LENGTH_TOLERANCE_SEC;
 
+  const isFilmEnd = (video: HTMLVideoElement, sec: number) =>
+    !streamCanGrow(video) && sec >= video.duration - WATCH_ROOM_END_TOLERANCE_SEC;
+
   /**
    * Where the room is, when this member still waits to get there: a copied
    * stream ends where FFmpeg has got to.
@@ -215,8 +219,11 @@ export function useWatchRoomConnection({
         return false;
       }
 
-      const targetTime = playback.position_sec;
-      const tolerance = playback.paused
+      // Nothing to play there, and a seek past the end only comes back.
+      const over = !keepPosition && isFilmEnd(video, playback.position_sec);
+      const targetTime = over ? video.duration : playback.position_sec;
+      const paused = playback.paused || over;
+      const tolerance = paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
       // Followed to the stream's end, and on from there as that grows.
@@ -229,7 +236,7 @@ export function useWatchRoomConnection({
         video.currentTime = targetTime;
       }
 
-      if (playback.paused) {
+      if (paused) {
         onCurrentTimeChange(targetTime);
         // A second reload can have dropped the Play since.
         if (waitingPlayRef.current && !video.paused) {
@@ -718,6 +725,11 @@ export function useWatchRoomConnection({
     const press = { reconnecting: connectionState === "reconnecting" };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
+    // Browsers do this at the very end only.
+    if (isFilmEnd(video, video.currentTime)) {
+      pendingPlaybackRef.current = null;
+      video.currentTime = 0;
+    }
     try {
       await video.play();
     } catch (error) {
