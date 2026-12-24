@@ -414,6 +414,16 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
+  it("still asks for the stream again when a seek back overtakes the retry", () => {
+    const { controller, decisions } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    controller.seekOutsideSession(42);
+
+    expect(decisions.at(-1)).toEqual({ kind: "rebase", atSec: 42, sessionLost: true });
+  });
+
   it("drops the notice when the viewer leaves a retry for direct play", () => {
     const { controller, move } = openWindow();
 

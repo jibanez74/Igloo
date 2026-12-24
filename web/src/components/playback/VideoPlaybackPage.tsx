@@ -411,6 +411,9 @@ function VideoPlaybackSession({
     leavingStreamUrlRef.current = leaving ? streamUrl : null;
     if (leaving) playerRef.current?.leaveWindow();
     else playerRef.current?.stayInWindow();
+    // Seeked there already, but a source still loading goes where the URL says.
+    const seeked =
+      bySeek && !leaving && !!video && video.readyState >= HTMLMediaElement.HAVE_METADATA;
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -418,8 +421,7 @@ function VideoPlaybackSession({
         audioTrack: resolvedAudioTrack,
         subtitleTrack: resolvedSubtitleTrack,
       }),
-      // The player has made a seek within its window: this only calls off a change.
-      start: bySeek && !leaving ? start : nextStart,
+      start: seeked ? start : nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
       if (positionNavigationsRef.current > 0) return;

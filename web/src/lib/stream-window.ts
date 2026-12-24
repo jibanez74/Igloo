@@ -28,7 +28,8 @@ export type StreamWindowDecision =
   | { kind: "reload"; atSec: number | null }
   /**
    * Open a window at `atSec`: the seek left what this session can serve. A lost
-   * session needs a new stream even where the window already starts.
+   * session, or a stream the server was too busy for, needs a new one even where
+   * the window already starts.
    */
   | { kind: "rebase"; atSec: number; sessionLost: boolean }
   /** `atSec` is a seek that came with it, for the next try. */
@@ -372,7 +373,8 @@ export function createStreamWindowController() {
       }
       countRecovery(true);
     }
-    decide({ kind: "rebase", atSec, sessionLost });
+    const refused = capacityRetrying && inputs.viewer.keepsWindow(atSec);
+    decide({ kind: "rebase", atSec, sessionLost: sessionLost || refused });
   };
 
   const subscribe = (listener: () => void) => {

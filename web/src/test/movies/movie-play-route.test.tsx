@@ -1877,6 +1877,21 @@ describe("movie play route Try again after a playback failure", () => {
       expect(manifestStarts(fetchMock)).toEqual(["0"]);
     });
 
+    it("goes to a seek made as a stream that serves it too took over", async () => {
+      const { fetchMock, router, video, release, pageSeek } = await openLeaving();
+      pageSeek(7);
+      stubVideo(video, "readyState", () => 0);
+      await act(async () => release());
+      await waitFor(() => expect(manifestStarts(fetchMock)).toEqual(["890", "0"]));
+      await settle();
+
+      stubVideo(video, "readyState", () => 1);
+      fireEvent.loadedMetadata(video);
+
+      expect(searchOf(router).start).toBe(7);
+      expect(video.currentTime).toBe(7);
+    });
+
     it.each(["before", "after"])(
       "opens the place chosen after the end when Play comes %s the change starts",
       async (moment) => {
@@ -1970,6 +1985,21 @@ describe("movie play route Try again after a playback failure", () => {
 
         expect(searchOf(router).start).toBe(1090);
         expect(starts()).toEqual(["890", "1080"]);
+      });
+
+      it("still asks for the stream again when the viewer seeks back meanwhile", async () => {
+        const { router, video, pageSeek, starts } = await openPlaying(openHlsJsRemux);
+        watchTo(video, 610.2);
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const release = holdNavigations(router);
+        await retryAtLimit();
+        expect(router.navigate).toHaveBeenCalledOnce();
+
+        pageSeek(900);
+        await act(() => vi.advanceTimersByTimeAsync(HLS_SEEK_SETTLE_MS));
+
+        await waitFor(() => expect(starts()).toEqual(["890", "890"]));
+        await act(async () => release());
       });
 
       it("asks for the same stream again at its start, without a navigation", async () => {
