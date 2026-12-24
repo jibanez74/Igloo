@@ -1580,6 +1580,19 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["fails", () => vi.fn().mockRejectedValue(new Error("network down"))],
+    ["is refused", () => vi.fn().mockResolvedValue(nativeManifestResponse(500).response)],
+  ])("ends a wait for the server when the preflight %s", async (_name, makeFetch) => {
+    stubNativeFetch(makeFetch());
+    const onManifestLoaded = vi.fn();
+
+    const { video } = renderPlayer({ ...nativeHls, onManifestLoaded });
+
+    await waitFor(() => expect(video).toHaveAttribute("src", firstSrc));
+    expect(onManifestLoaded).toHaveBeenCalledOnce();
+  });
+
   it("falls back to native loading when the preflight stalls past the timeout", async () => {
     vi.useFakeTimers();
     stubNativeFetch(
@@ -1840,6 +1853,47 @@ describe("VideoPlayer HLS seek reporting", () => {
     await settleSeeks();
 
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
+  it("reports a far element seek chosen again after two seeks from the page", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seekTo(video, 300);
+    seek(4000);
+    seek(1050);
+    seekTo(video, 300);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
+  });
+
+  it("reports a far element seek chosen again after one elsewhere had replaced the page's", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seekTo(video, 300);
+    seek(4000);
+    seekTo(video, 400);
+    seekTo(video, 300);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
+  });
+
+  it("takes a seek to the window's start for the viewer's once the element has left its end", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+    fireEvent(video, new Event("ended"));
+    seekTo(video, 30);
+    settleAt(video, 30);
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+
+    seek(4000);
+    seekTo(video, 0);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).not.toHaveBeenCalled();
   });
 
   // The element would wait minutes for a segment far past the encoder.
@@ -2391,8 +2445,7 @@ describe("VideoPlayer held seek and its stream window", () => {
     expect(decisions).toEqual([]);
   });
 
-  // hls.js makes short seeks of its own to get a stalled stream going.
-  it("reports only a far seek made since the page left the window", async () => {
+  it("reports a seek made since the page left the window, near or far", async () => {
     const { decisions, playerRef, rerender, video } = await renderHarness();
     const seekTo = (sec: number) => {
       setPlayhead(video, sec, true);
@@ -2408,17 +2461,34 @@ describe("VideoPlayer held seek and its stream window", () => {
     playerRef.current?.leaveWindow();
     seekTo(11);
     change(1);
-    expect(decisions).toEqual([]);
+    expect(decisions).toEqual([{ kind: "rebase", atSec: 1001, sessionLost: false }]);
 
     playerRef.current?.leaveWindow();
     seekTo(3010);
     change(2);
-    expect(decisions).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
+    expect(decisions.slice(1)).toEqual([{ kind: "rebase", atSec: 4000, sessionLost: false }]);
 
     // Nobody left this window, so the change is not a seek's.
     seekTo(4010);
     change(3);
-    expect(decisions).toHaveLength(1);
+    expect(decisions).toHaveLength(2);
+  });
+
+  // hls.js makes short seeks of its own to get a stalled stream going.
+  it("drops a seek hls.js made since the page left the window", async () => {
+    const { decisions, playerRef, rerender, video } = await renderHarness();
+    playerRef.current?.leaveWindow();
+    setPlayhead(video, 11, true);
+    fail(fakeHlsInstances[0], {
+      type: "mediaError",
+      details: "bufferNudgeOnStall",
+      fatal: false,
+    });
+    fireEvent(video, new Event("seeking"));
+
+    rerender({ src: `${sessionSrc}&change=1`, duringCommit: () => setPlayhead(video, 0) });
+
+    expect(decisions).toEqual([]);
   });
 
   it("keeps a far seek whose event comes as the next window commits", async () => {
