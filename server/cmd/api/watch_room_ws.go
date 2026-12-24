@@ -508,9 +508,27 @@ func connectedUserIDs(ids map[int64]bool) []int64 {
 	return userIDs
 }
 
+// A browser leaves its scheme's default port out of Origin, while a proxy may
+// spell it out in the host it sends.
 func sameWatchRoomOrigin(originURL *url.URL, expectedScheme string, expectedHost string) bool {
+	defaultPort := ""
+	switch expectedScheme {
+	case "http":
+		defaultPort = "80"
+	case "https":
+		defaultPort = "443"
+	}
 	return strings.EqualFold(originURL.Scheme, expectedScheme) &&
-		strings.EqualFold(originURL.Host, expectedHost)
+		strings.EqualFold(trimPort(originURL.Host, defaultPort), trimPort(expectedHost, defaultPort))
+}
+
+// A host that is not a valid host:port, such as "h:8443:443", stays as it is.
+func trimPort(host string, port string) string {
+	_, _, err := net.SplitHostPort(host)
+	if err != nil {
+		return host
+	}
+	return strings.TrimSuffix(host, ":"+port)
 }
 
 func isLocalWatchRoomDevHost(host string) bool {
@@ -550,8 +568,11 @@ func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bo
 
 	requestHostName := requestHost
 	parsedHost, _, err := net.SplitHostPort(requestHost)
-	if err == nil {
+	switch {
+	case err == nil:
 		requestHostName = parsedHost
+	case requestHost == "[::1]":
+		requestHostName = "::1"
 	}
 	return isLocalWatchRoomDevHost(originURL.Hostname()) &&
 		isLocalWatchRoomDevHost(requestHostName) &&
@@ -572,21 +593,25 @@ func isAllowedWatchRoomOrigin(r *http.Request, trustedProxies []netip.Prefix) bo
 	// Behind a TLS-terminating proxy the page is https while this hop is http, so
 	// match the page's own host, not r.TLS; a cross-site page cannot put this host in
 	// its Origin.
-	pageHosts := []string{r.Host}
+	isWebOrigin := originURL.Scheme == "http" || originURL.Scheme == "https"
+	matchesHost := isWebOrigin && strings.EqualFold(originURL.Host, r.Host)
+	if matchesHost {
+		return true
+	}
+
+	pageHost := r.Host
 	// A trusted proxy that rewrites Host sends the page's in X-Forwarded-Host, and
 	// later proxies may append theirs. A page cannot: browsers add no headers of
-	// its choosing to a WebSocket handshake.
+	// its choosing to a WebSocket handshake. The port the proxy put in Host may then
+	// be its own, so Host counts only as written, above.
 	forwardedHost, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
 	forwardedHost = strings.TrimSpace(forwardedHost)
 	if forwardedHost != "" && fromTrustedProxy(r, trustedProxies) {
-		pageHosts = append(pageHosts, forwardedHost)
+		pageHost = forwardedHost
 	}
-	for _, host := range pageHosts {
-		if sameWatchRoomOrigin(originURL, "https", host) || sameWatchRoomOrigin(originURL, "http", host) {
-			return true
-		}
-	}
-	return isAllowedWatchRoomDevOrigin(originURL) ||
+	return sameWatchRoomOrigin(originURL, "https", pageHost) ||
+		sameWatchRoomOrigin(originURL, "http", pageHost) ||
+		isAllowedWatchRoomDevOrigin(originURL) ||
 		isAllowedWatchRoomLocalDevOrigin(originURL, r.Host)
 }
 

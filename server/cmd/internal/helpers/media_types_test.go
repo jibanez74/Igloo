@@ -30,6 +30,7 @@ func TestMimeTypesPinValuesAndCoverValidExtensions(t *testing.T) {
 		"ogg":  "audio/ogg",
 		"aiff": "audio/aiff",
 		"aif":  "audio/aiff",
+		"aifc": "audio/aiff",
 		"wav":  "audio/wav",
 	}
 	if !maps.Equal(AudioMimeTypes, wantAudio) {

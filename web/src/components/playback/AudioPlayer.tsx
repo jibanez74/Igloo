@@ -74,10 +74,10 @@ export default function AudioPlayer({
   const [isSourceLoading, setIsSourceLoading] = useState(false);
   // Cleared by the next load, of this track or another.
   const [sourceError, setSourceError] = useState<string | null>(null);
-  // The refusal comes before the refused load's `loadstart`, and Safari can hold
-  // the load itself back until the press, which a loading player ignores.
   const [isStartBlocked, setIsStartBlocked] = useState(false);
-  const isLoading = isSourceLoading && !isStartBlocked;
+  // Only while it is to play: paused before it could, or refused by the browser,
+  // the track waits for a press.
+  const isLoading = isSourceLoading && isPlaying;
   const playbackError = sourceError ?? (isStartBlocked ? PLAYBACK_BLOCKED_MESSAGE : null);
 
   const artist = musicianName || albumTitle;
@@ -171,6 +171,16 @@ export default function AudioPlayer({
     const timer = window.setTimeout(focusExpandButton, 0);
     return () => window.clearTimeout(timer);
   }, [isExpanded]);
+
+  // Before useAudioMediaSession, whose claim publishes the element's timeline:
+  // by then it has let go of the last track's.
+  useEffect(() => {
+    if (!audioRef.current || !streamUrl) return;
+
+    const audio = audioRef.current;
+    audio.load();
+    void playMediaElement(audio);
+  }, [audioRef, streamUrl]);
 
   // Effects key on primitives: queue rebuilds allocate fresh track objects.
   const trackTitle = track?.title ?? null;
@@ -307,8 +317,6 @@ export default function AudioPlayer({
   }, [audioRef, currentTrackId]);
 
   const handleTogglePlay = () => {
-    // aria-disabled while loading (never `disabled`, which VoiceOver skips).
-    if (isLoading) return;
     toggleMediaPlayback(audioRef.current);
   };
 
@@ -334,14 +342,6 @@ export default function AudioPlayer({
     onPreviousTrack: () => playPrevious(),
     onRestart: () => handleSeek(0),
   });
-
-  useEffect(() => {
-    if (!audioRef.current || !streamUrl) return;
-
-    const audio = audioRef.current;
-    audio.load();
-    void playMediaElement(audio);
-  }, [audioRef, streamUrl]);
 
   const transport = {
     isPlaying,

@@ -412,6 +412,105 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			origin:     "file://igloo.example",
 			want:       false,
 		},
+		{
+			name:       "allows a host that names the https default port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "IGLOO.example:443",
+			origin:     "https://igloo.example",
+			want:       true,
+		},
+		{
+			name:       "allows a host that names the http default port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:80",
+			origin:     "http://igloo.example",
+			want:       true,
+		},
+		{
+			name:       "allows an origin that names its default port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example",
+			origin:     "https://igloo.example:443",
+			want:       true,
+		},
+		{
+			name:       "allows an IPv6 host that names the default port",
+			requestURL: "http://[2001:db8::1]/api/watch-rooms/2/ws",
+			host:       "[2001:db8::1]:443",
+			origin:     "https://[2001:db8::1]",
+			want:       true,
+		},
+		{
+			name:       "rejects an http page when the host names the https port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:443",
+			origin:     "http://igloo.example",
+			want:       false,
+		},
+		{
+			name:       "rejects an https page when the host names the http port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:80",
+			origin:     "https://igloo.example",
+			want:       false,
+		},
+		{
+			name:       "rejects a default-port page when the host names another port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:8443",
+			origin:     "https://igloo.example",
+			want:       false,
+		},
+		{
+			name:       "rejects a host with a second port after its own",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:8443:443",
+			origin:     "https://igloo.example:8443",
+			want:       false,
+		},
+		{
+			name:       "rejects another host that names the default port",
+			requestURL: "http://igloo.example/api/watch-rooms/2/ws",
+			host:       "igloo.example:443",
+			origin:     "https://evil.example",
+			want:       false,
+		},
+		{
+			name:          "allows a configured vite dev origin that names the default port",
+			requestURL:    "http://localhost:8080/api/watch-rooms/2/ws",
+			host:          "localhost:8080",
+			origin:        "https://igloo.test",
+			viteDevServer: "https://igloo.test:443",
+			want:          true,
+		},
+		{
+			name:       "allows an IPv6 local dev origin when the server is on port 80",
+			requestURL: "http://[::1]/api/watch-rooms/2/ws",
+			host:       "[::1]",
+			origin:     "http://[::1]:3000",
+			want:       true,
+		},
+		{
+			name:       "allows an IPv6 local dev origin when the host has a port",
+			requestURL: "http://[::1]:8080/api/watch-rooms/2/ws",
+			host:       "[::1]:8080",
+			origin:     "http://[::1]:3000",
+			want:       true,
+		},
+		{
+			name:       "rejects another local name as the local dev origin",
+			requestURL: "http://[::1]/api/watch-rooms/2/ws",
+			host:       "[::1]",
+			origin:     "http://localhost:3000",
+			want:       false,
+		},
+		{
+			name:       "rejects port 3000 of an IPv6 host that is not local",
+			requestURL: "http://[2001:db8::1]/api/watch-rooms/2/ws",
+			host:       "[2001:db8::1]",
+			origin:     "http://[2001:db8::1]:3000",
+			want:       false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -425,6 +524,37 @@ func TestIsAllowedWatchRoomOrigin(t *testing.T) {
 			t.Setenv("VITE_DEV_SERVER", tt.viteDevServer)
 
 			got := isAllowedWatchRoomOrigin(req, nil)
+			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
+		})
+	}
+}
+
+// A router can forward public port 8443 to a proxy on 443, which then names its
+// own port in Host and the public one in X-Forwarded-Host.
+func TestIsAllowedWatchRoomOrigin_ForwardedPortDiffersFromHost(t *testing.T) {
+	tests := []struct {
+		name    string
+		trusted string
+		origin  string
+		want    bool
+	}{
+		{"the forwarded port", "127.0.0.1", "https://igloo.example:8443", true},
+		{"another app on the default port", "127.0.0.1", "https://igloo.example", false},
+		{"an origin equal to Host as written", "127.0.0.1", "https://igloo.example:443", true},
+		{"a non-web origin equal to Host", "127.0.0.1", "file://igloo.example:443", false},
+		{"a proxy not listed leaves only Host", "10.0.0.1", "https://igloo.example", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prefixes, err := parseTrustedProxies(tt.trusted)
+			must.NoErr(t, err)
+			req := httptest.NewRequest(http.MethodGet, "/api/watch-rooms/2/ws", nil)
+			req.RemoteAddr = "127.0.0.1:40000"
+			req.Host = "igloo.example:443"
+			req.Header.Set("Origin", tt.origin)
+			req.Header.Set("X-Forwarded-Host", "igloo.example:8443")
+
+			got := isAllowedWatchRoomOrigin(req, prefixes)
 			must.Eq(t, "isAllowedWatchRoomOrigin()", got, tt.want)
 		})
 	}
@@ -447,6 +577,9 @@ func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
 		{"the first header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, page, http.StatusSwitchingProtocols},
 		{"a later header line", "127.0.0.1", []string{"igloo.example", "inner.lan"}, "https://inner.lan", http.StatusForbidden},
 		{"plain http page", "127.0.0.1", []string{"igloo.example:8080"}, "http://igloo.example:8080", http.StatusSwitchingProtocols},
+		{"the default port spelled out", "127.0.0.1", []string{"igloo.example:443"}, page, http.StatusSwitchingProtocols},
+		{"the other scheme's default port", "127.0.0.1", []string{"igloo.example:80"}, page, http.StatusForbidden},
+		{"the default port from a peer not listed", "10.0.0.1", []string{"igloo.example:443"}, page, http.StatusForbidden},
 		{"a Host that already matches", "127.0.0.1", []string{"inner.lan"}, "", http.StatusSwitchingProtocols},
 		{"another host", "127.0.0.1", []string{"igloo.example"}, "https://evil.example", http.StatusForbidden},
 		{"another port", "127.0.0.1", []string{"igloo.example"}, page + ":8443", http.StatusForbidden},
@@ -1821,7 +1954,22 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			if !app.WatchRoomHub.connect(room.ID, client) {
 				t.Fatal("connect refused")
 			}
-			<-client.send // the snapshot
+			// Both events are queued before the call that sends them returns.
+			expectQueued := func(want string) {
+				t.Helper()
+				select {
+				case data := <-client.send:
+					var event watchRoomWSTestEvent
+					err := json.Unmarshal(data, &event)
+					must.NoErr(t, err)
+					if event.Type != want {
+						t.Fatalf("event = %q, want %q", event.Type, want)
+					}
+				default:
+					t.Fatalf("the socket was sent nothing, want %q", want)
+				}
+			}
+			expectQueued("room_snapshot")
 
 			tc.change(t, app, room.ID, guest.ID)
 
@@ -1829,12 +1977,7 @@ func TestWatchRoomSocketStillAllowed_CatchesChangesDuringUpgrade(t *testing.T) {
 			if app.watchRoomSocketStillAllowed(req, client) {
 				t.Fatal("the socket was still allowed")
 			}
-			var event watchRoomWSTestEvent
-			err := json.Unmarshal(<-client.send, &event)
-			must.NoErr(t, err)
-			if event.Type != tc.want {
-				t.Fatalf("event = %q, want %q", event.Type, tc.want)
-			}
+			expectQueued(tc.want)
 			select {
 			case <-client.done:
 			default:

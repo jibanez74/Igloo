@@ -138,7 +138,7 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 		err = serveMediaFile(w, r, track.Path, track.Name, track.ContentType)
 	}
 	if err != nil {
-		app.Logger.Error("failed to stream track file", "error", err, "path", track.Path, "id", id)
+		app.logStreamFailure(err, "failed to stream track file", "path", track.Path, "id", id)
 	}
 }
 

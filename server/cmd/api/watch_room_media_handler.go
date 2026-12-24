@@ -206,6 +206,6 @@ func (app *Application) StreamWatchRoomMovie(w http.ResponseWriter, r *http.Requ
 
 	err = serveMediaFile(w, r, movie.Path, movie.Name, movie.ContentType)
 	if err != nil {
-		app.Logger.Error("failed to stream watch room movie file", "error", err, "path", movie.Path, "room_id", room.ID, "movie_id", room.MovieID)
+		app.logStreamFailure(err, "failed to stream watch room movie file", "path", movie.Path, "room_id", room.ID, "movie_id", room.MovieID)
 	}
 }

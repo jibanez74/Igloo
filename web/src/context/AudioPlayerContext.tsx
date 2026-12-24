@@ -14,9 +14,17 @@ import { unwrapString } from "@/lib/nullable";
 import { albumDetailsQueryOpts } from "@/lib/query-opts";
 import { showInfo } from "@/lib/toast-helpers";
 
+// A track counts as played once this much of it was heard, whichever is less.
 const MINIMUM_PLAY_SECONDS = 30;
 const MINIMUM_PLAY_FRACTION = 0.8;
-const PLAY_CHECK_INTERVAL_MS = 5000;
+
+// The parts of the track that played, each counted once: the time paused, spent
+// loading or skipped over is not in them.
+function secondsHeard({ played }: HTMLMediaElement) {
+  let seconds = 0;
+  for (let i = 0; i < played.length; i++) seconds += played.end(i) - played.start(i);
+  return seconds;
+}
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -37,10 +45,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   // The queue reaches AudioPlayer as props, so an endless-queue append
   // re-renders only the player.
   const view = useSyncExternalStore(queue.subscribe, queue.getView);
-
-  const playStartTimeRef = useRef<number | null>(null);
-  const hasRecordedPlayRef = useRef(false);
-  const currentTrackIdRef = useRef<number | null>(null);
 
   // The queue tells these in its own turn: the player expands in the commit
   // that shows the track, and a pause issued after a start still wins. A layout
@@ -86,52 +90,26 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
   const currentTrackId = view.current?.track.id ?? null;
 
+  // Once per track in the queue: AudioPlayer's own effect has loaded the track by
+  // now, which empties `played`, and the listener goes with the report.
   useEffect(() => {
-    const trackId = currentTrackId;
+    const audio = audioRef.current;
+    if (currentTrackId === null || !audio) return;
 
-    if (trackId !== currentTrackIdRef.current) {
-      currentTrackIdRef.current = trackId;
-      hasRecordedPlayRef.current = false;
-      playStartTimeRef.current = isPlaying && trackId ? Date.now() : null;
-    }
+    const onTimeUpdate = () => {
+      const seconds = secondsHeard(audio);
+      const isPlay =
+        seconds >= MINIMUM_PLAY_SECONDS ||
+        (seconds > 0 && seconds >= audio.duration * MINIMUM_PLAY_FRACTION);
+      if (!isPlay) return;
 
-    if (isPlaying && trackId && !playStartTimeRef.current) {
-      playStartTimeRef.current = Date.now();
-    } else if (!isPlaying) {
-      playStartTimeRef.current = null;
-    }
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+      void recordPlayEvent(currentTrackId, Math.floor(seconds));
+    };
 
-    if (!isPlaying || !trackId || hasRecordedPlayRef.current) {
-      return;
-    }
-
-    const interval = setInterval(() => {
-      const audio = audioRef.current;
-      const startTime = playStartTimeRef.current;
-
-      if (!audio || !trackId || !startTime || hasRecordedPlayRef.current) {
-        return;
-      }
-
-      const elapsedSeconds = (Date.now() - startTime) / 1000;
-      const progress = audio.duration > 0 ? audio.currentTime / audio.duration : 0;
-
-      if (elapsedSeconds >= MINIMUM_PLAY_SECONDS || progress >= MINIMUM_PLAY_FRACTION) {
-        hasRecordedPlayRef.current = true;
-
-        const sendPlayEvent = async () => {
-          try {
-            await recordPlayEvent(trackId, Math.floor(elapsedSeconds));
-          } catch {
-            // Silently fail - don't interrupt playback for stats.
-          }
-        };
-
-        void sendPlayEvent();
-      }
-    }, PLAY_CHECK_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [isPlaying, currentTrackId]);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    return () => audio.removeEventListener("timeupdate", onTimeUpdate);
+  }, [currentTrackId]);
 
   const pause = () => {
     audioRef.current?.pause();

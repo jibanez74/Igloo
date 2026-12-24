@@ -187,8 +187,8 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
     refetch: refetchTracks,
   } = useInfiniteQuery(playlistTracksInfiniteQueryOpts(playlistId));
 
-  // Pages read around an edit can repeat a track, and a reorder may not. Only a
-  // whole list can be reordered; until then the loader needs each page's rows.
+  // The server refuses a reorder that repeats a track. Only a whole list can be
+  // reordered; until then the loader needs each page's rows.
   const loadedTracks = tracksData?.pages.flatMap((page) => page.tracks) ?? [];
   const allTracks = hasNextPage ? loadedTracks : dedupeById(loadedTracks);
   // A failed later page keeps the pages shown and offers its own retry.
@@ -245,9 +245,9 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
   // Drains the remaining pages after playback started.
   // - fetchNextPage without throwOnError never rejects: read hasNextPage and
   //   isFetchNextPageError off its result, not this closure.
-  // - An edit's refetch cancels the page in flight; a round that adds nothing
-  //   and changes nothing ends the loop. Wait out others' fetches first, or
-  //   asking for a page cancels them.
+  // - An edit's refetch cancels the page in flight; a round that changes
+  //   nothing ends the loop. Wait out others' fetches first, or asking for a
+  //   page cancels them.
   // - Its own disabled observer keeps the query alive after unmount: with none
   //   the page in flight is cancelled and a false failure toasts. Disabled so
   //   subscribing never refetches; fetchNextPage ignores enabled.
@@ -267,8 +267,7 @@ function PlaylistContent({ playlistId, data }: PlaylistContentProps) {
       result = await drain.fetchNextPage();
       if (result.isFetchNextPageError) break;
 
-      const added = (result.data?.pages.length ?? 0) > (before.data?.pages.length ?? 0);
-      if (!added && result.dataUpdatedAt === before.dataUpdatedAt) break;
+      if (result.data === before.data && result.dataUpdatedAt === before.dataUpdatedAt) break;
     }
 
     // Not in a finally: fetchNextPage without throwOnError never rejects.
@@ -606,6 +605,10 @@ function VirtualizedPlaylistTracksList({
 }: VirtualizedPlaylistTracksListProps) {
   const matchTrackPlayback = useTrackPlaybackMatcher();
 
+  // Keyed by track: an edit made elsewhere can move the rows under an open menu.
+  // A list that is not whole yet can repeat a track.
+  const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
+
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,
     hasNextPage,
@@ -620,6 +623,9 @@ function VirtualizedPlaylistTracksList({
       count={tracks.length}
       // A removal can land before track_count catches up.
       setSize={Math.max(totalTracks, tracks.length)}
+      getItemKey={(index) =>
+        lastRowOf.get(tracks[index].id) === index ? tracks[index].id : `repeat-${index}`
+      }
       onChange={onChange}
       renderRow={(index) => {
         const track = tracks[index];
