@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/must"
@@ -203,11 +206,11 @@ func TestExtractEmbeddedZstdPrunesOldVersions(t *testing.T) {
 // there until its next restart.
 func TestExtractEmbeddedZstdKeepsTheEntryOfARunningServer(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	newPayload := zstdCompress(t, []byte("version-two"))
+	oldPayload, newPayload := zstdCompress(t, []byte("version-one")), zstdCompress(t, []byte("version-two"))
 
-	oldPath, _, err := extractEmbeddedZstd("fakebin", zstdCompress(t, []byte("version-one")))
+	oldServers := []*os.File{lockCacheEntry("fakebin", oldPayload), lockCacheEntry("fakebin", oldPayload)}
+	oldPath, _, err := extractEmbeddedZstd("fakebin", oldPayload)
 	must.NoErr(t, err, "extract of old version failed")
-	oldServers := []*os.File{lockCacheEntry(filepath.Dir(oldPath)), lockCacheEntry(filepath.Dir(oldPath))}
 
 	for _, oldServer := range oldServers {
 		_, _, err = extractEmbeddedZstd("fakebin", newPayload)
@@ -226,6 +229,59 @@ func TestExtractEmbeddedZstdKeepsTheEntryOfARunningServer(t *testing.T) {
 	}
 	_, err = os.Stat(newPath)
 	must.NoErr(t, err, "new version missing after prune")
+}
+
+// As two services do after a reboot, each finding the files of both.
+func TestTwoBuildsStartingAtOnceKeepTheirEntries(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	payloads := [][]byte{zstdCompress(t, []byte("version-one")), zstdCompress(t, []byte("version-two"))}
+
+	for range 300 {
+		paths, locks, errs := make([]string, 2), make([]*os.File, 2), make([]error, 2)
+		var wg sync.WaitGroup
+		for i, payload := range payloads {
+			wg.Go(func() {
+				locks[i] = lockCacheEntry("fakebin", payload)
+				paths[i], _, errs[i] = extractEmbeddedZstd("fakebin", payload)
+			})
+		}
+		wg.Wait()
+
+		for i, path := range paths {
+			must.NoErr(t, errs[i], "start")
+			_, err := os.Stat(path)
+			must.NoErr(t, err, "a server that started has its binary")
+		}
+		for _, lock := range locks {
+			must.NoErr(t, lock.Close(), "server ends")
+		}
+	}
+}
+
+// The lock a server waited for while its entry was removed is on nothing.
+func TestLockCacheEntryHoldsTheEntryMadeAfterARemoval(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	payload := zstdCompress(t, []byte("version-one"))
+	dir, err := cacheEntryDir("fakebin", payload)
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
+	removing, err := os.Open(dir)
+	must.NoErr(t, err)
+	must.NoErr(t, syscall.Flock(int(removing.Fd()), syscall.LOCK_EX))
+
+	locked := make(chan *os.File, 1)
+	go func() { locked <- lockCacheEntry("fakebin", payload) }()
+	time.Sleep(100 * time.Millisecond)
+	must.NoErr(t, os.RemoveAll(dir))
+	must.NoErr(t, removing.Close())
+	lock := <-locked
+	defer lock.Close()
+
+	path, _, err := extractEmbeddedZstd("fakebin", payload)
+	must.NoErr(t, err)
+	removeUnusedCacheEntry(dir)
+	_, err = os.Stat(path)
+	must.NoErr(t, err, "the running server's binary was removed")
 }
 
 // ffmpeg and ffprobe share one cache root, so pruning one binary's old

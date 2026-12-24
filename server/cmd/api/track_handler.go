@@ -201,16 +201,20 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	rowLimit := limit
+	total, err := app.Queries.GetTracksCount(r.Context())
+	if err != nil {
+		app.serverError(w, err, "failed to get tracks count", "failed to fetch tracks count")
+		return
+	}
+
 	if pagesByCursor {
 		offset = 0
-		// One row past the page tells whether more follow.
-		rowLimit++
 	}
+	// One row past the page tells whether more follow.
 	tracks, err := app.Queries.GetTracksAlphabetical(r.Context(), database.GetTracksAlphabeticalParams{
 		AfterTitle: after.title,
 		AfterID:    after.id,
-		RowLimit:   rowLimit,
+		RowLimit:   limit + 1,
 		RowOffset:  offset,
 	})
 	if err != nil {
@@ -218,20 +222,16 @@ func (app *Application) GetTracksAlphabetical(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// After the rows: a scan can add tracks between the two reads, and a total
-	// from before them would end the list early.
-	total, err := app.Queries.GetTracksCount(r.Context())
-	if err != nil {
-		app.serverError(w, err, "failed to get tracks count", "failed to fetch tracks count")
-		return
+	// A scan can add tracks after the count, and a client may stop at the total.
+	if len(tracks) > 0 {
+		total = max(total, offset+int64(len(tracks)))
 	}
-
-	hasMore := total > offset+int64(len(tracks))
-	if pagesByCursor {
-		hasMore = int64(len(tracks)) > limit
-		if hasMore {
-			tracks = endOnShortTitle(tracks[:limit])
-		}
+	hasMore := int64(len(tracks)) > limit
+	if hasMore {
+		tracks = tracks[:limit]
+	}
+	if pagesByCursor && hasMore {
+		tracks = endOnShortTitle(tracks)
 	}
 
 	data := map[string]any{

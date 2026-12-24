@@ -180,6 +180,11 @@ func serveFileContent(w http.ResponseWriter, r *http.Request, name string, modTi
 
 	// sendfile reports the file's failure and the connection's alike, and stops
 	// where it failed: only a broken file fails there again.
+	var syscallErr *os.SyscallError
+	isAmbiguous := errors.As(body.err, &syscallErr) && syscallErr.Syscall == "sendfile"
+	if !isAmbiguous {
+		return nil
+	}
 	_, err := file.Read(make([]byte, 1))
 	if errors.Is(err, io.EOF) {
 		return nil

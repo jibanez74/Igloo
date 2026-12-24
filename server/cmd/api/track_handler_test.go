@@ -176,16 +176,18 @@ func TestGetTracksAlphabetical_OffsetPageCountsWhatAScanChangedMeanwhile(t *test
 	for _, tt := range []struct {
 		name          string
 		before        []string
+		offset        string
 		scan          func(app *Application, add func(string) int64)
 		wantTracks    int
 		wantTotal     int64
 		wantMoreAfter bool
 	}{
-		{"tracks added after a full page", []string{"A", "B"}, func(_ *Application, add func(string) int64) { add("C") }, 2, 3, true},
-		{"tracks added after a short page", []string{"A"}, func(_ *Application, add func(string) int64) { add("B") }, 1, 2, true},
-		{"the rest deleted", []string{"A", "B", "C"}, func(app *Application, _ func(string) int64) {
+		{"tracks added after a full page", []string{"A", "B"}, "0", func(_ *Application, add func(string) int64) { add("C") }, 2, 3, true},
+		{"the page filled", []string{"A"}, "0", func(_ *Application, add func(string) int64) { add("B") }, 2, 2, false},
+		{"tracks added where the list ended", []string{"A"}, "1", func(_ *Application, add func(string) int64) { add("B") }, 1, 2, false},
+		{"the rest deleted", []string{"A", "B", "C"}, "0", func(app *Application, _ func(string) int64) {
 			execOrFatal(t, app, "DELETE FROM tracks WHERE title = 'C'")
-		}, 2, 2, false},
+		}, 2, 3, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app, fetch, add := tracksPager(t)
@@ -198,7 +200,7 @@ func TestGetTracksAlphabetical_OffsetPageCountsWhatAScanChangedMeanwhile(t *test
 				tt.scan(app, add)
 			}})
 
-			page := fetch(url.Values{"limit": {"2"}})
+			page := fetch(url.Values{"limit": {"2"}, "offset": {tt.offset}})
 			must.Eq(t, "tracks", len(page.Tracks), tt.wantTracks)
 			must.Eq(t, "total", page.Total, tt.wantTotal)
 			must.Eq(t, "has_more", page.HasMore, tt.wantMoreAfter)

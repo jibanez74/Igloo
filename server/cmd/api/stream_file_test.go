@@ -214,15 +214,16 @@ func TestStreamFailureLogLevel(t *testing.T) {
 	}
 }
 
-// failingSendfile stands in for a connection whose sendfile(2) fails partway.
-type failingSendfile struct {
+// failingSocket stands in for a connection that fails partway through the body.
+type failingSocket struct {
 	*httptest.ResponseRecorder
-	err error
+	call string
+	err  error
 }
 
-func (w *failingSendfile) ReadFrom(r io.Reader) (int64, error) {
+func (w *failingSocket) ReadFrom(r io.Reader) (int64, error) {
 	n, _ := io.CopyN(w.Body, r, 2)
-	return n, fmt.Errorf("readfrom tcp: %w", os.NewSyscallError("sendfile", w.err))
+	return n, fmt.Errorf("readfrom tcp: %w", os.NewSyscallError(w.call, w.err))
 }
 
 type readerAndSeeker struct {
@@ -258,9 +259,10 @@ func TestServeFileContentReportsOnlyABrokenFile(t *testing.T) {
 		{"served to the end", httptest.NewRecorder(), content(nil), open(t, path), nil},
 		{"a read that failed", httptest.NewRecorder(), content(diskError), open(t, path), syscall.EIO},
 		// Reading a directory fails every time, as a bad sector does.
-		{"sendfile of a broken file", &failingSendfile{httptest.NewRecorder(), syscall.EIO}, content(nil), open(t, filepath.Dir(path)), syscall.EISDIR},
-		{"sendfile to a client that left", &failingSendfile{httptest.NewRecorder(), syscall.EPIPE}, content(nil), open(t, path), nil},
-		{"a client that left at the end of the file", &failingSendfile{httptest.NewRecorder(), syscall.ECONNRESET}, content(nil), open(t, os.DevNull), nil},
+		{"sendfile of a broken file", &failingSocket{httptest.NewRecorder(), "sendfile", syscall.EIO}, content(nil), open(t, filepath.Dir(path)), syscall.EISDIR},
+		{"sendfile to a client that left", &failingSocket{httptest.NewRecorder(), "sendfile", syscall.EPIPE}, content(nil), open(t, path), nil},
+		{"a client that left is not a reason to read", &failingSocket{httptest.NewRecorder(), "write", syscall.EPIPE}, content(nil), open(t, filepath.Dir(path)), nil},
+		{"a client that left at the end of the file", &failingSocket{httptest.NewRecorder(), "sendfile", syscall.ECONNRESET}, content(nil), open(t, os.DevNull), nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/", nil)

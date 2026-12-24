@@ -87,6 +87,8 @@ func (b *Binary[T]) Cleanup() error {
 	b.value = zero
 	b.ready = false
 	b.extractedDir = ""
+	_ = b.cacheLock.Close()
+	b.cacheLock = nil
 	return nil
 }
 
@@ -105,7 +107,7 @@ func runVersion(path string) (string, error) {
 	return RunCheck(ctx, path, "-version")
 }
 
-// RunCheck runs a startup check to its end and returns what it wrote.
+// RunCheck runs a short check of the binary and returns what it wrote.
 func RunCheck(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := Command(ctx, path, args...)
 	cmd.WaitDelay = CheckWaitDelay

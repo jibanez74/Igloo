@@ -82,13 +82,10 @@ func extractEmbeddedZstd(binaryName string, compressed []byte) (string, string, 
 // a local attacker could pre-create the binary and its marker and have it run.
 // The caller falls back to a randomized temp dir instead.
 func extractToCache(binaryName string, compressed []byte) (string, error) {
-	cacheRoot, err := os.UserCacheDir()
+	dir, err := cacheEntryDir(binaryName, compressed)
 	if err != nil {
-		return "", fmt.Errorf("no user cache directory available: %w", err)
+		return "", err
 	}
-
-	key := sha256.Sum256(compressed)
-	dir := filepath.Join(cacheRoot, "igloo", "bin", binaryName+"-"+hex.EncodeToString(key[:])[:16])
 	binPath := filepath.Join(dir, binaryName)
 	markerPath := binPath + ".sha256"
 
@@ -207,25 +204,46 @@ func fileSHA256(path string) (string, error) {
 
 // A running server holds this shared lock on the entry it runs FFmpeg from, so
 // that a second build starting beside it leaves the entry in place. The kernel
-// drops it when the server ends, however that happens. Without it, on a
-// filesystem that has no locks, the second build removes the entry.
-func lockCacheEntry(dir string) *os.File {
-	lock, err := os.Open(dir)
+// drops it when the server ends, however that happens. On a filesystem without
+// locks the second build removes the entry.
+func lockCacheEntry(binaryName string, compressed []byte) *os.File {
+	dir, err := cacheEntryDir(binaryName, compressed)
 	if err != nil {
 		return nil
 	}
-	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH)
-	return lock
+	for range 10 {
+		err = os.MkdirAll(dir, 0o700)
+		if err != nil {
+			return nil
+		}
+		lock, err := os.Open(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil
+		}
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH)
+
+		// Another build may have removed the entry before the lock was taken.
+		locked, lockedErr := lock.Stat()
+		current, currentErr := os.Stat(dir)
+		isCurrent := lockedErr == nil && currentErr == nil && os.SameFile(locked, current)
+		if isCurrent {
+			return lock
+		}
+		_ = lock.Close()
+	}
+	return nil
 }
 
-func cacheEntryInUse(dir string) bool {
-	entry, err := os.Open(dir)
+func cacheEntryDir(binaryName string, compressed []byte) (string, error) {
+	cacheRoot, err := os.UserCacheDir()
 	if err != nil {
-		return false
+		return "", fmt.Errorf("no user cache directory available: %w", err)
 	}
-	defer entry.Close()
-	err = syscall.Flock(int(entry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	return errors.Is(err, syscall.EWOULDBLOCK)
+	key := sha256.Sum256(compressed)
+	return filepath.Join(cacheRoot, "igloo", "bin", binaryName+"-"+hex.EncodeToString(key[:])[:16]), nil
 }
 
 // Removes older releases' extractions so upgrades do not accumulate 100MB+
@@ -241,11 +259,21 @@ func pruneStaleCacheEntries(binRoot, binaryName, keep string) {
 		if !entry.IsDir() || name == keep || !strings.HasPrefix(name, binaryName+"-") {
 			continue
 		}
-		staleDir := filepath.Join(binRoot, name)
-		inUse := cacheEntryInUse(staleDir)
-		if !inUse {
-			os.RemoveAll(staleDir)
-		}
+		removeUnusedCacheEntry(filepath.Join(binRoot, name))
+	}
+}
+
+func removeUnusedCacheEntry(dir string) {
+	entry, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	// Held until the entry is gone, so that a server cannot start from it meanwhile.
+	defer entry.Close()
+	err = syscall.Flock(int(entry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	inUse := errors.Is(err, syscall.EWOULDBLOCK)
+	if !inUse {
+		os.RemoveAll(dir)
 	}
 }
 
