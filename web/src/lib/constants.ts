@@ -211,6 +211,12 @@ function streamModeIds<T extends readonly { id: string }[]>(modes: T) {
 
 export const STREAM_MODE_IDS = streamModeIds(STREAM_MODES);
 
+/**
+ * Every request that changes something needs it: the server refuses the rest
+ * over plain http (fromAnotherOrigin in server/cmd/api/middleware.go).
+ */
+export const WEB_CLIENT_HEADERS = { "X-Igloo-Web-Client": "1" } as const;
+
 export const HLS_PLAYBACK_SESSION_QUERY_PARAM = "playback_session";
 export const HLS_VIDEO_CODECS_QUERY_PARAM = "video_codecs";
 export const HLS_KEEPALIVE_QUERY_PARAM = "keepalive";
