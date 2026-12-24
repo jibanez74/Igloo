@@ -30,7 +30,7 @@ const (
 	subtitleTrackWebVTTExt          = ".vtt"
 	// Raise it when Igloo's FFmpeg writes WebVTT or SubRip another way, so that
 	// what the build before converted is converted again.
-	subtitleTrackConversionRevision = "-r3"
+	subtitleTrackConversionRevision = "-r4"
 	subtitleTrackSubRipSuffix       = "-srt"
 	subtitleTrackCutShortExt        = ".cut"
 	subtitleTrackTempExt            = ".tmp"
