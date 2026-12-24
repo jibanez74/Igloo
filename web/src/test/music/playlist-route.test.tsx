@@ -1442,12 +1442,17 @@ describe("music playlist route", () => {
       await waitFor(() => expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus());
     });
 
-    it("leaves it where the reader has gone since", async () => {
+    // A click on plain text puts focus on <main>, not on the body.
+    it.each([
+      ["a control", () => screen.getByRole("button", { name: "More actions for Borrowed Light" })],
+      ["plain text", () => screen.getByRole("main")],
+    ])("leaves it where the reader has gone since: %s", async (where, focused) => {
       const answerRemoval = await removeAlabaster();
-      const other = screen.getByRole("button", { name: "More actions for Borrowed Light" });
-      act(() => other.focus());
+      if (where === "plain text") await userEvent.click(screen.getByText("Borrowed Light"));
+      else act(() => focused().focus());
+      expect(focused()).toHaveFocus();
       await answerRemoval();
-      expect(other).toHaveFocus();
+      expect(focused()).toHaveFocus();
     });
   });
 
