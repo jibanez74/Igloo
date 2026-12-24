@@ -1374,8 +1374,7 @@ page keeps the typed navigation, so the shared tabs never
 learn a route. Navigations go through `searchPatcher(Route.useNavigate(), "/movies")`
 (`lib/route-search.ts`), which merges a patch into the previous search (a
 function patch, `prev => ({ sort: … })`, for a toggle) and replaces the history
-entry (offline it adds one, so Back leaves the load error card), and the
-route's `stripSearchParams` middleware drops whatever equals
+entry, and the route's `stripSearchParams` middleware drops whatever equals
 a default, so a tab, page or sort at its default never appears in the address
 bar; the liked view is `playlistsView=liked` on both library pages. `LibraryAllTab`'s `sort`/`onSortToggle` pair is optional: an
 API that sorts (movies, shows) passes both, one that does not (albums,
@@ -1867,8 +1866,7 @@ is unknown or empty.
     back before the card showed. For the minute in which the guard answers
     from its cache, the page's own loads fail the same way (`loadStatic`,
     above), an in-page tab or page change included: the same card, and the
-    same retry, and Back returns to the view before. While the browser
-    reports that it is offline, the card says
+    same retry. While the browser reports that it is offline, the card says
     so after its sentence ("Couldn’t load Igloo. You’re offline."), for the
     failures it tries again on reconnect and no others. No page has a
     boundary of its own, so that card also catches one that fails to render

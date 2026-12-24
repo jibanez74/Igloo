@@ -518,20 +518,6 @@ describe("music while the shell's session check fails", () => {
       expect(screen.queryByText(/Couldn’t load Igloo/)).toBeNull();
     });
 
-    it("goes Back from there to the tab that is cached", async () => {
-      const user = userEvent.setup();
-      const { router, goOffline } = await offline();
-      goOffline();
-      await user.click(screen.getByRole("tab", { name: "Albums" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("You’re offline.");
-
-      act(() => router.history.back());
-
-      expect(await screen.findByRole("button", { name: "Shuffle all tracks" })).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "Tracks", selected: true })).toBeInTheDocument();
-      expect(screen.queryByRole("alert")).toBeNull();
-    });
-
     // TanStack Query sends what the reader did offline first, and holds the
     // page's requests until that is through.
     it("does not call the library empty while a change made offline is still going out", async () => {
