@@ -100,7 +100,10 @@ for (const theme of ["light", "dark"]) {
       await page.keyboard.press("Space");
       await expect(more).toHaveAttribute("aria-expanded", "false");
       await page.getByLabel("Media type").selectOption("tv");
-      await expect(page.getByText("No credits match these filters.")).toBeVisible();
+      // The live region repeats this text once its 100 ms delay has passed.
+      await expect(
+        page.getByRole("paragraph").filter({ hasText: "No credits match these filters." }),
+      ).toBeVisible();
       await expectPageHasNoHorizontalScroll(page);
       await page.getByLabel("Media type").selectOption("all");
       await expect(page.getByText("No credits match these filters.")).toHaveCount(0);
