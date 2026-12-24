@@ -174,6 +174,9 @@ let nextUserId = 2;
 let nextDeviceId = 1;
 
 const sessions = new Map<string, number>();
+// The user of every movie position saved. A page's last save is a keepalive
+// request, which Playwright does not report.
+const progressSavers: number[] = [];
 // Quick Connect pairing state. Starts empty so specs that only render the
 // settings page see no devices. Bearer-token auth on other routes is
 // deliberately not simulated: token validity/revocation semantics are covered
@@ -1604,10 +1607,6 @@ const watchRooms = createMockWatchRooms({
   sendFailure,
   readJSONBody,
 });
-
-// The user of every movie position saved. A page's last save is a keepalive
-// request, which Playwright does not report.
-const progressSavers: number[] = [];
 
 function resetState() {
   progressSavers.splice(0);

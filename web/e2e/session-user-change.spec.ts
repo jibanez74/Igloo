@@ -209,7 +209,7 @@ test("a playing video stops without saving its position for the new user", async
 }) => {
   const movie = { kind: "movie", id: MOCK_MOVIE_ID } as const;
   await serveClip(page, movie);
-  const { second, signInElsewhere } = await openTwoTabs(
+  const { admin, second, signInElsewhere } = await openTwoTabs(
     page,
     context,
     `/movies/${MOCK_MOVIE_ID}/play?mode=direct&audio_track=0&subtitle_track=off&start=0`,
@@ -223,17 +223,25 @@ test("a playing video stops without saving its position for the new user", async
     element.currentTime = 35;
   });
   await expect.poll(playhead).toBeGreaterThan(35);
+  const savers = async () => {
+    const saved = await getApiData<{ user_ids: number[] }>(
+      context.request,
+      "/api/e2e/progress-savers",
+    );
+    return saved.user_ids;
+  };
+  // A pause saves, so the list does see this player.
+  await video.evaluate((element: HTMLVideoElement) => element.pause());
+  await expect.poll(savers).toEqual([admin.id]);
+  await playButton(page).click();
+  await expect.poll(playhead).toBeGreaterThan(37);
 
   await signInElsewhere(secondUser);
 
   await expect(account(page, secondUser.name)).toBeVisible();
   await expect(page).toHaveURL(url => url.pathname === "/");
   await expect(video).toHaveCount(0);
-  const { user_ids: savers } = await getApiData<{ user_ids: number[] }>(
-    context.request,
-    "/api/e2e/progress-savers",
-  );
-  expect(savers).not.toContain(second.id);
+  expect(await savers()).not.toContain(second.id);
 });
 
 test("the first tab leaves the first user's watch room", async ({ page, context }) => {
