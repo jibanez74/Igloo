@@ -1869,8 +1869,8 @@ is unknown or empty.
     signs the reader out through `useEndSession`: playback stops, an info
     toast says "You've been signed out.", and the login page returns to the
     page they were on. A click that takes the place of the way there still
-    ends on the login page, even when the server has a user again by then:
-    only the login page forgets the ended session.
+    ends on the login page, whatever the server answers by then (a user
+    again, an error, nothing): only the login page forgets the ended session.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.
   - **The UI owns the words for failures it can name.** `apiRequest` stamps the
     HTTP `status` on every failure envelope it returns, and a surface maps the

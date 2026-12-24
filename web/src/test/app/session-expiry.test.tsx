@@ -147,6 +147,52 @@ describe("a session that ends while the shell is open", () => {
     });
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
+
+  // The server has already ended the session: no answer of the next check
+  // brings it back, and the login page asks nothing.
+  it.each([
+    ["fails", "server-error"],
+    ["is unreachable", "offline"],
+  ] as const)(
+    "still ends at the login page when a click takes the place of the way there and the server %s",
+    async (_name, failure) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const server = mockServer("user");
+      const { router, queryClient } = await renderShell().view;
+      await screen.findByRole("button", { name: /^Account: / });
+      const invalidate = vi.spyOn(router, "invalidate");
+
+      const unsubscribe = onSessionExpired(() => {
+        server.auth = failure;
+        void router.navigate({ to: "/" });
+      });
+      onTestFinished(unsubscribe);
+      onTestFinished(forgetEndedSession);
+      server.auth = "unauthorized";
+      await act(async () => {
+        await apiRequest("/api/notifications");
+      });
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/login");
+      });
+      expect(router.state.location.search).toEqual({ redirect: "/" });
+      expect(router.state.location.state).toMatchObject({ loggedOut: true });
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(isSessionEnding()).toBe(false);
+      });
+      await waitFor(() => {
+        expect(router.state.status).toBe("idle");
+      });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(queryClient.getQueryCache().getAll()).toEqual([]);
+      // Nothing tries the left page again.
+      expect(router.state.location.pathname).toBe("/login");
+      expect(invalidate).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // Ending the session stops the player, and a "Shuffle all" still waiting for
