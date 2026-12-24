@@ -65,6 +65,11 @@ function renderPicker(
   return { searchFn };
 }
 
+/** The count in the dialog; the live region repeats it 100 ms later. */
+function findResultCount(text: string) {
+  return screen.findByText(text, { selector: "p" });
+}
+
 describe("MusicRequestPicker", () => {
   // Neither request dialog test reaches an empty result set.
   it("names the kind in the no-matches notice", async () => {
@@ -97,7 +102,7 @@ describe("MusicRequestPicker", () => {
 
     await user.click(screen.getByRole("button", { name: "Search" }));
 
-    expect(await screen.findByText("1 result found")).toBeInTheDocument();
+    expect(await findResultCount("1 result found")).toBeInTheDocument();
   });
 
   it("counts several results in the plural", async () => {
@@ -109,7 +114,7 @@ describe("MusicRequestPicker", () => {
 
     await user.click(screen.getByRole("button", { name: "Search" }));
 
-    expect(await screen.findByText("2 results found")).toBeInTheDocument();
+    expect(await findResultCount("2 results found")).toBeInTheDocument();
     expect(screen.getByText("MusicBrainz ID: group999")).toBeInTheDocument();
   });
 
@@ -176,7 +181,7 @@ describe("MusicRequestPicker", () => {
     expect(screen.getByRole("button", { name: /Searching\.\.\./ })).toBeDisabled();
 
     search.resolve({ error: false, data: { results: [albumResult()] } });
-    expect(await screen.findByText("1 result found")).toBeInTheDocument();
+    expect(await findResultCount("1 result found")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
 

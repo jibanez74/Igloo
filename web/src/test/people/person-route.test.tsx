@@ -16,6 +16,9 @@ function mockPerson(profile: PersonData | (() => PersonData), status = 200) {
   });
 }
 
+// Looked up as a paragraph: the live region repeats the text 100 ms later.
+const NO_CREDITS = "No credits match these filters.";
+
 describe("person route", () => {
   it("renders biography paragraphs, facts, grouped roles and external destinations", async () => {
     mockPerson(personProfile());
@@ -60,7 +63,7 @@ describe("person route", () => {
     expect(screen.queryByRole("heading", { name: "Photos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Known for" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "No photo available for Alex Vega" })).toBeVisible();
-    expect(screen.getByText("No credits match these filters.")).toBeVisible();
+    expect(screen.getByText(NO_CREDITS, { selector: "p" })).toBeVisible();
   });
   it("keeps URL filters, paginates at 24, and resets the page when filters change", async () => {
     const data = personProfile({ filmography: Array.from({ length: 50 }, (_, i) => personTitle(i + 1, { title: `Career ${String(i).padStart(2, "0")}`, media_type: i < 25 ? "movie" : "tv" })) });
@@ -73,7 +76,7 @@ describe("person route", () => {
     expect(router.state.location.search.page).toBeUndefined();
     expect(within(section).getAllByRole("link")).toHaveLength(24);
     fireEvent.change(screen.getByLabelText("Work"), { target: { value: "crew" } });
-    expect(await screen.findByText("No credits match these filters.")).toBeVisible();
+    expect(await screen.findByText(NO_CREDITS, { selector: "p" })).toBeVisible();
   });
   it("retries partial profiles without hiding local data", async () => {
     let available = false;
