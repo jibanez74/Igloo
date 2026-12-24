@@ -690,9 +690,11 @@ function WatchRoomPlayerPanel({
 }: WatchRoomPlayerPanelProps) {
   // The bar keeps the range a drag began with: while this member waits its end
   // is the room's position, and following that would rescale the track under
-  // the pointer.
+  // the pointer. Firefox reads the pointer against the range once more after
+  // `pointerup`, so the range is let go a task later.
   const [dragEndSec, setDragEndSec] = useState<number | null>(null);
-  const endDrag = () => setDragEndSec(null);
+  const endDrag = () => window.setTimeout(() => setDragEndSec(null));
+  const barEndSec = dragEndSec ?? duration;
 
   return (
     <section
@@ -769,7 +771,7 @@ function WatchRoomPlayerPanel({
           >
             <ProgressBar
               currentTime={currentTime}
-              duration={dragEndSec ?? duration}
+              duration={barEndSec}
               onSeek={onSeek}
               variant="video"
             />
@@ -801,8 +803,8 @@ function WatchRoomPlayerPanel({
             </div>
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
-                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}{" "}
-                / {formatTimecode(duration)}
+                {formatTimecode(currentTime, { forceHours: barEndSec >= 3600 })}{" "}
+                / {formatTimecode(barEndSec)}
               </p>
               <VolumeControl mediaRef={videoRef} />
               <PlayerIconButton

@@ -2044,10 +2044,12 @@ describe("WatchRoomPageContent", () => {
           expect(bar).toHaveAttribute("max", "178");
           expect(bar).toHaveValue(String(target));
         }
+        expect(readout()).toBe("0:40 / 2:58");
         fireEvent.pointerUp(bar);
 
+        expect(bar).toHaveAttribute("max", "178");
+        await waitFor(() => expect(bar).toHaveAttribute("max", "80"));
         await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 40 }]));
-        expect(bar).toHaveAttribute("max", "80");
       } finally {
         progressBar.real = false;
       }
@@ -2066,7 +2068,8 @@ describe("WatchRoomPageContent", () => {
 
           fireEvent[end](bar);
 
-          expect(bar).toHaveAttribute("max", "134");
+          expect(bar).toHaveAttribute("max", "178");
+          await waitFor(() => expect(bar).toHaveAttribute("max", "134"));
         } finally {
           progressBar.real = false;
         }
