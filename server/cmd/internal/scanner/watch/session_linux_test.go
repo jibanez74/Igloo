@@ -671,7 +671,7 @@ func TestWatcherPausesALibraryWhoseRootDoesNotAnswer(t *testing.T) {
 	// Nothing is dispatched for a library that does not answer, and the
 	// hanging stat is not retried while it still hangs.
 	fixture.waitForPause(t, "the library directory did not answer")
-	fixture.scanner.quiet(t, 500*time.Millisecond)
+	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	if len(probes) != 0 {
 		t.Fatalf("%d more probes started while the first still hung", len(probes))
 	}
@@ -714,7 +714,11 @@ func TestWatcherAppliesNothingDuringALibraryScan(t *testing.T) {
 			})
 		}
 	})
-	t.Cleanup(scans.Wait)
+	t.Cleanup(func() {
+		// The watcher starts scans, so it stops before the wait for them.
+		fixture.watcher.Sync(false)
+		scans.Wait()
+	})
 	gate, release := newGate(t)
 	scanning.Store(true)
 	launcher.Start(func() sql.NullString { return sql.NullString{String: fixture.root, Valid: true} }, nil, func(scanner.ScanScope) {}, func(string, *scanner.Changes) {
@@ -1045,7 +1049,7 @@ func TestWatcherPausesALibraryWhoseLayoutCheckHangs(t *testing.T) {
 	// nothing is dispatched for it meanwhile.
 	scannertest.WriteFile(t, fixture.path("New (2020)", "new.mkv"), "new")
 	fixture.waitForPause(t, "the library directory did not answer")
-	fixture.scanner.quiet(t, 500*time.Millisecond)
+	fixture.scanner.quiet(t, 1500*time.Millisecond)
 	started := time.Now()
 	fixture.watcher.Sync(false)
 	if elapsed := time.Since(started); elapsed > time.Second {
@@ -1355,7 +1359,8 @@ func TestWatcherHoldsChangesUntilTheCatchUpAfterLostEvents(t *testing.T) {
 	// Changes settle for longer than the test runs, so the removal is still
 	// pending when the overflow arrives; only the clock makes it due.
 	fixture.watcher.timing.settle, fixture.watcher.timing.maxBatch = time.Hour, time.Hour
-	// The moved clock never reaches a layout check, which could stall.
+	// The moved clock never reaches a layout check: one that stalls would hold
+	// up the sends below.
 	fixture.watcher.polling.recheck = 1000 * time.Hour
 	var ahead atomic.Int64
 	fixture.watcher.deps.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
