@@ -52,6 +52,7 @@ describe("HLS playback sessions", () => {
         method: "POST",
         credentials: "include",
         keepalive: false,
+        headers: { "X-Igloo-Web-Client": "1" },
       },
     );
   });
@@ -72,6 +73,7 @@ describe("HLS playback sessions", () => {
         method: "POST",
         credentials: "include",
         keepalive: true,
+        headers: { "X-Igloo-Web-Client": "1" },
       },
     );
   });
