@@ -8,6 +8,7 @@ import {
 } from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, pagedList } from "./e2e-api";
 import { ageSessionCheck } from "./e2e-auth";
+import { failedRequests } from "./e2e-browser-issues";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
 import { fulfillEmptyTrackStream, mockApi, silentWav } from "./e2e-mock-api";
 import {
@@ -345,15 +346,7 @@ test("an unreachable server on navigation shows the shell's load error and keeps
   // While the server is down, refused requests and the app's reports of them
   // are what the test causes; nothing else is allowed, then or after.
   let serverDown = false;
-  browserIssues.ignore({
-    ignoreRequestFailure: request =>
-      serverDown && request.failure()?.errorText === "net::ERR_CONNECTION_REFUSED",
-    ignoreConsole: (_type, text) =>
-      serverDown &&
-      (text === "Failed to load resource: net::ERR_CONNECTION_REFUSED" ||
-        text.startsWith("apiRequest failed: ") ||
-        text.startsWith("ApiFailureError: ")),
-  });
+  browserIssues.ignore(failedRequests("net::ERR_CONNECTION_REFUSED", () => serverDown));
   await mockAlbumDetailsApi(page);
   await page.route(/\/api\/music\/tracks\/\d+\/stream$/, route =>
     route.fulfill({ contentType: "audio/wav", body: silentWav(120) }),
