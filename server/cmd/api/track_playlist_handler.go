@@ -115,26 +115,36 @@ func (app *Application) GetPlaylistTracks(w http.ResponseWriter, r *http.Request
 
 	limit, offset := parseLimitOffsetParams(r, 50, 100)
 
+	ctx := r.Context()
+
 	// One snapshot, so the rows are the ones the revision describes.
-	var tracks []database.GetPlaylistTracksInfiniteRow
-	var revision database.GetPlaylistRevisionRow
-	err := app.inTx(r.Context(), func(qtx *database.Queries) error {
-		var err error
-		revision, err = qtx.GetPlaylistRevision(r.Context(), playlistId)
-		if err != nil {
-			return err
-		}
-		tracks, err = qtx.GetPlaylistTracksInfinite(r.Context(), database.GetPlaylistTracksInfiniteParams{
-			PlaylistID: playlistId,
-			Limit:      limit,
-			Offset:     offset,
-		})
-		return err
-	})
+	tx, err := app.beginReadTx(ctx)
 	if err != nil {
-		app.lookupFailed(w, err, playlistNotFoundMessage, "failed to get playlist tracks", "failed to fetch playlist tracks", "playlist_id", playlistId)
+		app.serverError(w, err, beginTransactionLogMessage, "failed to fetch playlist tracks")
 		return
 	}
+	defer tx.Rollback()
+
+	qtx := app.Queries.WithTx(tx)
+
+	revision, err := qtx.GetPlaylistRevision(ctx, playlistId)
+	if err != nil {
+		app.lookupFailed(w, err, playlistNotFoundMessage, "failed to get playlist revision", "failed to fetch playlist tracks", "playlist_id", playlistId)
+		return
+	}
+
+	tracks, err := qtx.GetPlaylistTracksInfinite(ctx, database.GetPlaylistTracksInfiniteParams{
+		PlaylistID: playlistId,
+		Limit:      limit,
+		Offset:     offset,
+	})
+	if err != nil {
+		app.serverError(w, err, "failed to get playlist tracks", "failed to fetch playlist tracks", "playlist_id", playlistId)
+		return
+	}
+
+	_ = tx.Rollback()
+
 	nextOffset := offset + int64(len(tracks))
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{

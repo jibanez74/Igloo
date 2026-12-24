@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"igloo/cmd/internal/must"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -194,26 +196,19 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 		fmt.Sprintf(`{"track_ids":[%d,%d]}`, fixtures.trackID, second))
 	must.Status(t, w, http.StatusOK)
 
-	const edits = 100
-	edited := make(chan struct{})
-	go func() {
-		defer close(edited)
-		for i := range edits {
-			// Past the last edit's millisecond, or two revisions would share a stamp.
-			time.Sleep(2 * time.Millisecond)
-			first := []int64{fixtures.trackID, second}[i%2]
-			serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder",
-				fmt.Sprintf(`{"track_ids":[%d]}`, first))
-		}
-	}()
-
 	var firstTracks sync.Map
+	var revisionsSeen atomic.Int64
 	var readers sync.WaitGroup
+	stop := make(chan struct{})
+	defer func() {
+		close(stop)
+		readers.Wait()
+	}()
 	for range 4 {
 		readers.Go(func() {
 			for {
 				select {
-				case <-edited:
+				case <-stop:
 					return
 				default:
 				}
@@ -223,6 +218,9 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 					return
 				}
 				known, seen := firstTracks.LoadOrStore(page.UpdatedAt, page.Tracks[0].ID)
+				if !seen {
+					revisionsSeen.Add(1)
+				}
 				if seen && known != page.Tracks[0].ID {
 					t.Errorf("revision %s starts with track %d and with track %d", page.UpdatedAt, known, page.Tracks[0].ID)
 					return
@@ -230,12 +228,45 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 			}
 		})
 	}
-	readers.Wait()
-	<-edited
 
-	revisions := 0
-	firstTracks.Range(func(_, _ any) bool { revisions++; return true })
-	if revisions < edits/2 {
-		t.Fatalf("the readers saw %d revisions of %d edits", revisions, edits)
+	// Edits go on for as long as the readers need, however slow the machine.
+	const wantRevisions = 100
+	deadline := time.Now().Add(time.Minute)
+	for i := 0; revisionsSeen.Load() < wantRevisions && !t.Failed(); i++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("the readers saw %d of %d revisions within a minute and %d edits", revisionsSeen.Load(), wantRevisions, i)
+		}
+		// Past the last edit's millisecond, or two revisions would share a stamp.
+		time.Sleep(2 * time.Millisecond)
+		first := []int64{fixtures.trackID, second}[i%2]
+		w = serveAs(t, app, fixtures.editor.ID, http.MethodPut, playlistPath+"/tracks/reorder",
+			fmt.Sprintf(`{"track_ids":[%d]}`, first))
+		must.Status(t, w, http.StatusOK)
+	}
+}
+
+// The web client aborts page reads all the time. A temporary table lives and
+// dies with its connection, so it tells whether an abort cost the server its
+// only one. The aborts land at every stage of the request.
+func TestGetPlaylistTracks_AbortedReadKeepsTheConnection(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+	path := "/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10) + "/tracks"
+	handler := authenticatedRouter(t, app, fixtures.owner.ID)
+	execOrFatal(t, app, "CREATE TEMP TABLE connection_marker (id INTEGER)")
+
+	for i := range 300 {
+		ctx, cancel := context.WithCancel(t.Context())
+		abort := time.AfterFunc(time.Duration(i)*2*time.Microsecond, cancel)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx))
+		abort.Stop()
+		cancel()
+
+		var marker int
+		err := app.DB.QueryRow("SELECT COUNT(*) FROM temp.connection_marker").Scan(&marker)
+		if err != nil {
+			t.Fatalf("abort %d (status %d) discarded the connection: %v", i, w.Code, err)
+		}
 	}
 }
