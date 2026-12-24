@@ -182,8 +182,8 @@ func TestCleanupStaleHLSTempDirs_KeepsADirectoryItMayNotOpen(t *testing.T) {
 	must.NoErr(t, err)
 }
 
-// The configured directory of a server that keeps its streams elsewhere often
-// does not exist, and must not log a warning on every start.
+// A transcode directory that does not exist yet has nothing to clean, and must not
+// log a warning.
 func TestCleanupStaleHLSTempDirs_WarnsOnlyOfADirectoryItCannotList(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
