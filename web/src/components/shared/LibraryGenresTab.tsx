@@ -99,7 +99,7 @@ export default function LibraryGenresTab<
   const {
     data: genresRes,
     isError: genresError,
-    isLoading: genresLoading,
+    isPending: genresLoading,
     refetch: refetchGenres,
   } = useQuery(genresQueryOpts);
 
@@ -108,7 +108,7 @@ export default function LibraryGenresTab<
   const {
     data: itemsRes,
     isError: itemsError,
-    isLoading: itemsLoading,
+    isPending: itemsLoading,
     refetch: refetchItems,
   } = useQuery(itemsQueryOpts);
 

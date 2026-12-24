@@ -1,9 +1,9 @@
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { MutationObserver, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { lazyRouteComponent } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { authUserQueryOpts } from "@/lib/query-opts";
+import { authUserQueryOpts, showsStatsQueryOpts } from "@/lib/query-opts";
 import { Route as MoviePlayRoute } from "@/routes/_auth/_session/movies/$id/play";
 import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
 import { Route as EpisodePlayRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
@@ -516,6 +516,41 @@ describe("music while the shell's session check fails", () => {
       reconnect();
       expect(await screen.findByRole("tab", { name: "Albums", selected: true })).toBeInTheDocument();
       expect(screen.queryByText(/Couldn’t load Igloo/)).toBeNull();
+    });
+
+    it("goes Back from there to the tab that is cached", async () => {
+      const user = userEvent.setup();
+      const { router, goOffline } = await offline();
+      goOffline();
+      await user.click(screen.getByRole("tab", { name: "Albums" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("You’re offline.");
+
+      act(() => router.history.back());
+
+      expect(await screen.findByRole("button", { name: "Shuffle all tracks" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Tracks", selected: true })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    // TanStack Query sends what the reader did offline first, and holds the
+    // page's requests until that is through.
+    it("does not call the library empty while a change made offline is still going out", async () => {
+      const { router, queryClient, goOffline, reconnect } = await offline();
+      await queryClient.query(showsStatsQueryOpts());
+      goOffline();
+      const sent = deferred<null>();
+      void new MutationObserver(queryClient, { mutationFn: () => sent.promise }).mutate();
+      act(() => void router.navigate({ to: "/tv-shows" }));
+      await screen.findByRole("alert");
+
+      reconnect();
+
+      expect(await screen.findByRole("heading", { level: 1, name: "TV Show Library" })).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Loading shows" })).toBeInTheDocument();
+      expect(screen.queryByText(/No shows found/)).toBeNull();
+
+      sent.resolve(null);
+      expect(await screen.findByRole("link", { name: /Harbor Lights/ })).toBeInTheDocument();
     });
 
     it("still opens a page it has cached", async () => {

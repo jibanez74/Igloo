@@ -69,7 +69,7 @@ export default function LibraryAllTab<
   skeletonCard,
   toolbarStartSlot,
 }: LibraryAllTabProps<TItem, TData, TKey>) {
-  const { data, isLoading, isError, refetch } = useQuery(queryOpts);
+  const { data, isPending, isError, refetch } = useQuery(queryOpts);
 
   const items = data?.error === false ? getItems(data.data) : [];
   const totalPages = data?.error === false ? data.data.total_pages : 0;
@@ -78,7 +78,7 @@ export default function LibraryAllTab<
   const hasSort = sort !== undefined;
   // Renders while loading: appearing only afterwards would shift the row.
   const total = data?.error === false ? data.data.total : 0;
-  const sortToggleVisible = isLoading || (!isError && total >= 2);
+  const sortToggleVisible = isPending || (!isError && total >= 2);
 
   // The API does not clamp the page, and the empty state has no pagination, so
   // an out-of-range page walks back to the last real one.
@@ -89,7 +89,7 @@ export default function LibraryAllTab<
   }, [currentPage, totalPages, onPageChange]);
 
   const getAnnouncement = () => {
-    if (isLoading || isError || isApiFailure(data)) return undefined;
+    if (isPending || isError || isApiFailure(data)) return undefined;
     if (items.length === 0) return `No ${noun.plural} found`;
     return `Showing ${items.length} ${nounForCount(items.length, noun)}, page ${currentPage} of ${totalPages}`;
   };
@@ -103,7 +103,7 @@ export default function LibraryAllTab<
   // moves down (§3.4). Without a start slot the row drops once it knows it has
   // a single page, nothing, or an error.
   const showToolbar =
-    (hasSort && sortToggleVisible) || toolbarStartSlot != null || hasMultiplePages || isLoading;
+    (hasSort && sortToggleVisible) || toolbarStartSlot != null || hasMultiplePages || isPending;
   const toolbar = showToolbar && (
     <div
       data-slot="library-tab-toolbar"
@@ -120,7 +120,7 @@ export default function LibraryAllTab<
   );
 
   const renderBody = () => {
-    if (isLoading) {
+    if (isPending) {
       return (
         <SkeletonStatus label={`Loading ${noun.plural}`}>
           <LibraryAllTabSkeleton

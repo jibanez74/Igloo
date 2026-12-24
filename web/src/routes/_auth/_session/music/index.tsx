@@ -318,7 +318,7 @@ function TracksTabContent() {
     isError,
     isFetchingNextPage,
     isFetchNextPageError,
-    isLoading,
+    isPending,
     refetch,
   } = useInfiniteQuery(tracksInfiniteQueryOpts());
 
@@ -334,13 +334,13 @@ function TracksTabContent() {
   const virtualItems = flattenToVirtualItems(allTracks);
 
   const getAnnouncement = () => {
-    if (isLoading) return undefined;
+    if (isPending) return undefined;
     if (allTracks.length === 0) return "No tracks found";
     if (isFetchingNextPage) return undefined;
     return `${allTracks.length} of ${totalTracks} tracks loaded`;
   };
 
-  if (isLoading) {
+  if (isPending) {
     return <TracksListSkeleton />;
   }
 

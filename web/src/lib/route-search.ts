@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { personReturnTo } from "@/lib/person-profile";
 import { z } from "zod/mini";
 import { STREAM_MODE_IDS, SUBTITLE_OFF_VALUE } from "@/lib/constants";
@@ -90,12 +91,14 @@ type LibrarySearch = {
 type SearchNavigate<To, S> = (options: {
   to: To;
   search: (prev: S) => S;
-  replace: true;
+  replace: boolean;
 }) => Promise<void>;
 
 /**
- * Replaces the history entry. A function patch reads the latest params, as
- * a toggle must. Usage: `searchPatcher(Route.useNavigate(), "/movies")`.
+ * Replaces the history entry, except offline: a view that is not cached ends
+ * at the load error card, and Back is the way to the one before. A function
+ * patch reads the latest params, as a toggle must.
+ * Usage: `searchPatcher(Route.useNavigate(), "/movies")`.
  */
 export function searchPatcher<To extends keyof LibrarySearch>(
   navigate: SearchNavigate<NoInfer<To>, LibrarySearch[NoInfer<To>]>,
@@ -106,7 +109,7 @@ export function searchPatcher<To extends keyof LibrarySearch>(
     navigate({
       to,
       search: prev => ({ ...prev, ...(typeof patch === "function" ? patch(prev) : patch) }),
-      replace: true,
+      replace: onlineManager.isOnline(),
     });
 }
 
