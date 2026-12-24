@@ -223,8 +223,11 @@ func TestGetTracksAlphabetical_CursorFollowsTheOffsetOrder(t *testing.T) {
 			t.Errorf("track %d, %q, comes after its tie %d", track.ID, track.Title, all.Tracks[i-1].ID)
 		}
 	}
-	if all.NextCursor != nil {
-		t.Errorf("an answer by offset has next_cursor %q", *all.NextCursor)
+
+	byOffset := fetch(url.Values{"limit": {"1"}, "offset": {"3"}})
+	assertOrder(t, "page by offset", byOffset.ids(), all.ids()[3:4])
+	if !byOffset.HasMore || byOffset.NextCursor != nil {
+		t.Errorf("page by offset: has_more %v, next_cursor %v; want more and no cursor", byOffset.HasMore, byOffset.NextCursor)
 	}
 
 	for _, limit := range []string{"1", "2", "5", "26", "100"} {
