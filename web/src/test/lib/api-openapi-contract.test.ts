@@ -149,7 +149,7 @@ const WRAPPER_CALLS: [string, string, () => Promise<unknown>][] = [
     () => api.setMovieWatched(1, true),
   ],
   ["deleteAlbum", "DELETE /api/music/albums/1", () => api.deleteAlbum(1)],
-  ["getTracksPaginated", "GET /api/music/tracks", () => api.getTracksPaginated(50, 0)],
+  ["getTracksPaginated", "GET /api/music/tracks", () => api.getTracksPaginated(50, "")],
   ["getShuffleTracks", "GET /api/music/tracks/shuffle", () => api.getShuffleTracks(10, [1, 2])],
   ["toggleLikeTrack", "POST /api/music/tracks/1/like", () => api.toggleLikeTrack(1)],
   ["recordPlayEvent", "POST /api/music/user-stats/play", () => api.recordPlayEvent(1, 30)],

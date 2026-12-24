@@ -475,12 +475,16 @@ export const setMovieWatched = (movieId: number, watched: boolean) =>
 export const deleteAlbum = (id: number) =>
   apiRequest<Record<string, never>>(`/api/music/albums/${id}`, { method: "DELETE" });
 
+/** `after`: the `next_cursor` of the page before, or "" for the first page. */
 export const getTracksPaginated = (
   limit: number,
-  offset: number,
+  after: string,
   signal?: AbortSignal,
 ) =>
-  getOffsetPage<TracksListResponseType>("/api/music/tracks", limit, offset, signal);
+  apiRequest<TracksListResponseType>(
+    withQuery("/api/music/tracks", { limit, after }),
+    { signal },
+  );
 
 // Comma-separated: one entry keeps the URL short.
 export const getShuffleTracks = (

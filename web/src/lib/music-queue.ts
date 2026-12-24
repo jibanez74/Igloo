@@ -80,8 +80,8 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   // on every advance. A new queue has a new id, which clears it.
   let exhaustedQueueId: number | null = null;
 
-  let playAllOffset = 0;
-  let playAllTotal = 0;
+  // Undefined once Play all has read the library to its end.
+  let playAllCursor: string | undefined;
 
   // Keyed by queue, so a refill for a replaced queue does not lock out the new
   // one.
@@ -149,28 +149,17 @@ export function createMusicQueue(deps: MusicQueueDeps) {
   const fetchPlayAllBatch = async (forQueueId: number) => {
     // More than one page when a page only repeats queued tracks: a listener on
     // the last track has nowhere to step, so nothing would ask again.
-    while (playAllOffset < playAllTotal) {
-      const offset = playAllOffset;
-
-      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, offset);
+    while (playAllCursor !== undefined) {
+      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, playAllCursor);
       // Before the cursor moves: a restart reset it, and moving it now would
       // skip a page the new queue never fetched.
       if (response.error || queueId !== forQueueId) {
         return [];
       }
 
-      // The library shrank under us: treat the cursor as the end.
-      if (response.data.tracks.length === 0) {
-        playAllTotal = offset;
-        return [];
-      }
+      playAllCursor = response.data.next_cursor;
 
-      playAllOffset = offset + response.data.tracks.length;
-      // The total the queue opened with is a count from before it started.
-      playAllTotal = response.data.total;
-
-      // A track added to the library behind the cursor shifts the offsets, and
-      // the page repeats tracks the last one ended on.
+      // A track whose title changed can come again further down the list.
       const queued = new Set(entries.map(entry => entry.track.id));
       const fresh = response.data.tracks.filter(track => !queued.has(track.id));
       if (fresh.length > 0) {
@@ -232,7 +221,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     opened: QueueEntry[],
     startIndex: number,
     openedMode: QueueMode,
-    playAll = { offset: 0, total: 0 },
+    cursor?: string,
   ) => {
     const keptTrack = view.current?.track.id === opened[startIndex].track.id;
 
@@ -242,8 +231,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     currentIndex = startIndex;
     mode = openedMode;
     trimmedCount = 0;
-    playAllOffset = playAll.offset;
-    playAllTotal = playAll.total;
+    playAllCursor = cursor;
     queueChanged();
 
     // A subscriber may have started another queue while it heard of this one.
@@ -278,16 +266,16 @@ export function createMusicQueue(deps: MusicQueueDeps) {
     /**
      * Replaces the queue and returns its id, which later work names so it is
      * dropped once the queue ended; null when `startTrackId` is not among
-     * `tracks` or there are none. A repeated id plays once. libraryTotal: the
-     * library's track count; `tracks` are the head of its list, and the queue
-     * goes on from where they end as Play all does.
+     * `tracks` or there are none. A repeated id plays once. libraryCursor:
+     * `tracks` are the head of the library's list, and the queue goes on from
+     * this place in it as Play all does.
      */
     start: (
       tracks: PlayableTrackData[],
       options?: {
         startTrackId?: number;
         shuffle?: boolean;
-        libraryTotal?: number;
+        libraryCursor?: string;
       },
     ) => {
       const unique = dedupeById(tracks);
@@ -298,12 +286,8 @@ export function createMusicQueue(deps: MusicQueueDeps) {
           : ordered.findIndex(track => track.id === options.startTrackId);
       if (ordered.length === 0 || startIndex < 0) return null;
 
-      if (options?.libraryTotal !== undefined && !options.shuffle) {
-        // The cursor counts what the list loaded, repeats included.
-        return open(toQueueEntries(ordered), startIndex, "playAll", {
-          offset: tracks.length,
-          total: options.libraryTotal,
-        });
+      if (options?.libraryCursor !== undefined && !options.shuffle) {
+        return open(toQueueEntries(ordered), startIndex, "playAll", options.libraryCursor);
       }
       return open(toQueueEntries(ordered), startIndex, "fixed");
     },
@@ -335,7 +319,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         return;
       }
 
-      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, 0);
+      const response = await deps.getTracksPaginated(TRACKS_INFINITE_PAGE_SIZE, "");
       if (!isCurrent()) return;
       if (response.error) {
         throw new Error(response.message || "Failed to fetch tracks");
@@ -345,10 +329,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
         return;
       }
 
-      open(toQueueEntries(response.data.tracks), 0, "playAll", {
-        offset: response.data.tracks.length,
-        total: response.data.total,
-      });
+      open(toQueueEntries(response.data.tracks), 0, "playAll", response.data.next_cursor);
     },
 
     /**
@@ -422,8 +403,7 @@ export function createMusicQueue(deps: MusicQueueDeps) {
       currentIndex = -1;
       mode = "fixed";
       trimmedCount = 0;
-      playAllOffset = 0;
-      playAllTotal = 0;
+      playAllCursor = undefined;
       publish();
     },
 

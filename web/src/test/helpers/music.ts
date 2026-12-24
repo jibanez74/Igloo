@@ -225,7 +225,10 @@ export const shufflePage = (ids: number[]) => ({
   data: { tracks: ids.map(id => queueTrack(id)) },
 });
 
-/** A Play all page of queueTrack rows, `limit` 10, at `offset` in a library of `total`. */
+/**
+ * A Play all page of queueTrack rows, `limit` 10, at `offset` in a library of
+ * `total`. Its cursor is the offset of the next page.
+ */
 export const playAllPage = (ids: number[], total = ids.length, offset = 0) => ({
   error: false as const,
   data: {
@@ -234,5 +237,6 @@ export const playAllPage = (ids: number[], total = ids.length, offset = 0) => ({
     offset,
     limit: 10,
     has_more: offset + ids.length < total,
+    ...(offset + ids.length < total ? { next_cursor: String(offset + ids.length) } : {}),
   },
 });

@@ -326,10 +326,13 @@ function TracksTabContent() {
 
   const allTracks = pages.flatMap(page => page.tracks);
 
-  // The newest page's count: a row's queue walks the library up to it, and
-  // the first page's is stale once a scan has added tracks. Never below the
-  // rows on screen, which a library that shrank meanwhile still lists.
-  const totalTracks = Math.max(pages.at(-1)?.total ?? 0, allTracks.length);
+  // The newest page's count, since a scan may run while the list loads. Never
+  // below the rows on screen, which a library that shrank meanwhile still
+  // lists. At the end the rows count themselves: tracks added above the last
+  // page are not among them until the list is read again.
+  const totalTracks = hasNextPage
+    ? Math.max(pages.at(-1)?.total ?? 0, allTracks.length)
+    : allTracks.length;
 
   const virtualItems = flattenToVirtualItems(allTracks);
 
@@ -375,6 +378,7 @@ function TracksTabContent() {
         virtualItems={virtualItems}
         allTracks={allTracks}
         totalTracks={totalTracks}
+        nextCursor={pages.at(-1)?.next_cursor}
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}
         fetchNextPage={fetchNextPage}
@@ -386,13 +390,14 @@ function TracksTabContent() {
   );
 }
 
-// The pages of the library's track list loaded so far, and its size.
-type LoadedLibrary = { tracks: TrackListItemType[]; total: number };
+// The pages of the library's track list loaded so far, and where they end.
+type LoadedLibrary = { tracks: TrackListItemType[]; cursor: string | undefined };
 
 type VirtualizedTracksListProps = {
   virtualItems: VirtualItem[];
   allTracks: TrackListItemType[];
   totalTracks: number;
+  nextCursor: string | undefined;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: FetchNextPage;
@@ -403,15 +408,16 @@ function VirtualizedTracksList({
   virtualItems,
   allTracks,
   totalTracks,
+  nextCursor,
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
   loadMoreError,
 }: VirtualizedTracksListProps) {
   // Rows are memoized, so they read the list through a stable ref.
-  const libraryRef = useRef<LoadedLibrary>({ tracks: allTracks, total: totalTracks });
+  const libraryRef = useRef<LoadedLibrary>({ tracks: allTracks, cursor: nextCursor });
   useEffect(() => {
-    libraryRef.current = { tracks: allTracks, total: totalTracks };
+    libraryRef.current = { tracks: allTracks, cursor: nextCursor };
   });
 
   const onChange = useVirtualizedInfiniteLoader({
@@ -547,8 +553,8 @@ const TrackListItem = memo(function TrackListItem({
   // The loaded pages are the head of what Play all walks, so the queue goes on
   // past them instead of ending where the list stopped loading.
   const handlePlay = () => {
-    const { tracks, total } = libraryRef.current;
-    audioPlayer.playTracks(tracks, { startTrackId: track.id, libraryTotal: total });
+    const { tracks, cursor } = libraryRef.current;
+    audioPlayer.playTracks(tracks, { startTrackId: track.id, libraryCursor: cursor });
   };
   return (
     <TrackItem
