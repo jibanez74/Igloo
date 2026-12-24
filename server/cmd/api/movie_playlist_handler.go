@@ -328,7 +328,7 @@ func (app *Application) RemoveMovieFromMoviePlaylist(w http.ResponseWriter, r *h
 		return
 	}
 
-	err := app.removeFromPlaylist(r.Context(), playlistID, func(qtx *database.Queries) error {
+	err := app.removeFromPlaylist(r.Context(), playlistID, func(qtx *database.Queries) (int64, error) {
 		return qtx.RemoveMovieFromPlaylist(r.Context(), database.RemoveMovieFromPlaylistParams{
 			PlaylistID: playlistID,
 			MovieID:    movieID,

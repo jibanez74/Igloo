@@ -745,6 +745,46 @@ func TestAddCollaborator_MissingUserIDIsABadRequest(t *testing.T) {
 	}
 }
 
+// Two people removing one item, or a double press, is no failure and no second
+// change: the playlist keeps its place in the list.
+func TestPlaylistRemoveOfAMissingItemChangesNothing(t *testing.T) {
+	app := setupTestApp(t)
+	fixtures := createPlaylistFixtures(t, app)
+
+	for _, kind := range []struct {
+		name, items, body string
+		playlistID, item  int64
+	}{
+		{"music", "/api/music/playlists/%d/tracks", `{"track_ids":[%d]}`, fixtures.trackPlaylist.ID, fixtures.trackID},
+		{"movies", "/api/movies/playlists/%d/movies", `{"movie_ids":[%d]}`, fixtures.moviePlaylist.ID, fixtures.movieID},
+	} {
+		t.Run(kind.name, func(t *testing.T) {
+			items := fmt.Sprintf(kind.items, kind.playlistID)
+			const past = "2026-01-02 03:04:05.678"
+			updatedAt := func() string {
+				playlist, err := app.Queries.GetPlaylistWithAccess(t.Context(), database.GetPlaylistWithAccessParams{PlaylistID: kind.playlistID})
+				must.NoErr(t, err)
+				return playlist.UpdatedAt
+			}
+			remove := func() {
+				execOrFatal(t, app, "UPDATE playlists SET updated_at = ? WHERE id = ?", past, kind.playlistID)
+				w := serveAs(t, app, fixtures.editor.ID, http.MethodDelete, fmt.Sprintf("%s/%d", items, kind.item), "")
+				must.Status(t, w, http.StatusOK)
+			}
+
+			w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, items, fmt.Sprintf(kind.body, kind.item))
+			must.Status(t, w, http.StatusOK)
+
+			remove()
+			if updatedAt() == past {
+				t.Fatal("updated_at stayed as it was after a removal")
+			}
+			remove()
+			must.Eq(t, "updated_at after removing it again", updatedAt(), past)
+		})
+	}
+}
+
 // A database failure partway through a reorder or a removal answers 500 and
 // leaves the playlist as it was, rather than committing half of the change.
 func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
