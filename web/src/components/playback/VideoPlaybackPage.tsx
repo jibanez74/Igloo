@@ -38,7 +38,7 @@ import {
   watchListQueryKeys,
 } from "@/lib/video-playback-exit";
 import {
-  MOTION_MEDIA_OVERLAY_ENTER_CLASS,
+  MEDIA_STATUS_OVERLAY_CLASS,
   MOTION_PLAYER_CHROME_PANEL_CLASS,
   MOVIE_CONTROLS_IDLE_MS,
   MOVIE_SEEK_STEP_SEC,
@@ -860,12 +860,7 @@ function VideoPlaybackSession({
   );
 
   const capacityOverlay = waitingForCapacity ? (
-    <div
-      className={cn(
-        MOTION_MEDIA_OVERLAY_ENTER_CLASS,
-        "pointer-events-none absolute inset-0 z-10 flex items-center justify-center",
-      )}
-    >
+    <div className={MEDIA_STATUS_OVERLAY_CLASS}>
       <div className="flex items-center gap-3 rounded-full bg-background/80 px-5 py-3 backdrop-blur-sm">
         <Spinner size="md" tone="primary" aria-hidden="true" />
         <p className="text-sm font-medium text-foreground">Waiting for server capacity…</p>
