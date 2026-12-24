@@ -319,7 +319,6 @@ export function useWatchRoomConnection({
     const ownPosition = playheadSec(video);
     const press = unansweredPressRef.current;
     const last = lastChangeRef.current;
-    lastChangeRef.current = { at: playback.changed_at };
     clearTimeoutRef(seekTimeoutRef);
 
     // Without the member list, overwriting the room could undo others'
@@ -331,8 +330,9 @@ export function useWatchRoomConnection({
     const restores = alone && last?.at !== undefined && playback.changed_at === undefined;
     const untouched = last === null || last.at === playback.changed_at;
     const takenBack = press?.type === PAUSE && waitingPlayRef.current !== null;
-    if (!restores && (!untouched || waitingPlayRef.current?.reconnecting)) {
-      waitingPlayRef.current = null;
+    if (!restores) {
+      lastChangeRef.current = { at: playback.changed_at };
+      if (!untouched || waitingPlayRef.current?.reconnecting) waitingPlayRef.current = null;
     }
 
     // Sent since this socket opened: the room has it, and its answer is next.

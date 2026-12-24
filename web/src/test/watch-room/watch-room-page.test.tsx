@@ -2857,7 +2857,7 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toEqual([]);
     });
 
-    it("puts a forgotten room back again if the first try was lost", async () => {
+    it("puts a forgotten room back again if the first try was lost, however long ago", async () => {
       let socket = await openPlayingRoom();
       for (const count of [2, 3]) {
         await dropAndReconnect(socket);
@@ -2866,6 +2866,7 @@ describe("WatchRoomPageContent", () => {
           socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
         );
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 50 }]);
+        vi.setSystemTime(Date.now() + WATCH_ROOM_PRESS_RESEND_MS);
       }
     });
 
