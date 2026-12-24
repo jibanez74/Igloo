@@ -1107,7 +1107,7 @@ describe("movie play route Try again after a playback failure", () => {
     const { queryClient, router } = await renderMovieRoute(playSearch("remux", startAt));
     const video = await movieVideo();
     // The window opens a rewind before the URL start.
-    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual([String(startAt - 10)]));
+    await waitFor(() => expect(manifestStarts(fetchMock)).toEqual([String(Math.max(0, startAt - 10))]));
     await waitFor(() => expect(video.getAttribute("src")).toContain("start="));
     return { fetchMock, queryClient, router, video, starts: () => manifestStarts(fetchMock) };
   }
@@ -1855,6 +1855,26 @@ describe("movie play route Try again after a playback failure", () => {
 
       expect(searchOf(router).start).toBe(900);
       expect(manifestStarts(fetchMock)).toEqual(["890"]);
+    });
+
+    // Near the title's beginning, several starts share one stream.
+    it("does not go back when a change called off has settled", async () => {
+      const sessionCheck = slowSessionCheck();
+      const { fetchMock, queryClient, router, video, pageSeek, moveElement } = await openPlaying(
+        () => openRemux({ startAt: 5, authUser: sessionCheck.authUser }),
+      );
+      sessionCheck.hold(queryClient);
+      pageSeek(3000);
+      await waitFor(() => expect(router.state.status).toBe("pending"));
+      pageSeek(7);
+      await settle();
+      expect(video.currentTime).toBe(7);
+      moveElement(20);
+      await sessionCheck.release();
+      await waitFor(() => expect(router.state.status).toBe("idle"));
+
+      expect(video.currentTime).toBe(20);
+      expect(manifestStarts(fetchMock)).toEqual(["0"]);
     });
 
     it.each(["before", "after"])(

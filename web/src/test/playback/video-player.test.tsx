@@ -1868,6 +1868,19 @@ describe("VideoPlayer HLS seek reporting", () => {
     expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
   });
 
+  it("reports a far element seek chosen again after one elsewhere had replaced the page's", async () => {
+    const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
+    playTo(video, 42);
+
+    seekTo(video, 300);
+    seek(4000);
+    seekTo(video, 400);
+    seekTo(video, 300);
+    await settleSeeks();
+
+    expect(onSeekOutsideSession).toHaveBeenCalledExactlyOnceWith(1290);
+  });
+
   it("takes a seek to the window's start for the viewer's once the element has left its end", async () => {
     const { video, seek, onSeekOutsideSession } = await renderSessionPlayer();
     playTo(video, 42);

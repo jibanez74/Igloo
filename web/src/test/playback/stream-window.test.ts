@@ -414,6 +414,16 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
+  it("drops the notice when the viewer leaves a retry for direct play", () => {
+    const { controller, move } = openWindow();
+
+    controller.capacityBusy(5);
+    vi.advanceTimersByTime(5_000);
+    move({ windowKey: "movie:1:direct:0", viewer: { ...hlsViewer, isHls: false } });
+
+    expect(controller.getView().waitingForCapacity).toBe(false);
+  });
+
   it("ignores duplicate busy signals while a retry is scheduled", () => {
     const { controller, decisions } = openWindow();
 

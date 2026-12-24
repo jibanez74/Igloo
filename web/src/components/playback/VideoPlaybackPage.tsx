@@ -418,7 +418,8 @@ function VideoPlaybackSession({
         audioTrack: resolvedAudioTrack,
         subtitleTrack: resolvedSubtitleTrack,
       }),
-      start: nextStart,
+      // The player has made a seek within its window: this only calls off a change.
+      start: bySeek && !leaving ? start : nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
       if (positionNavigationsRef.current > 0) return;

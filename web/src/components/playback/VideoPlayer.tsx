@@ -389,6 +389,7 @@ export default function VideoPlayer({
 
   const startSeekRun = (run: SeekRun) => {
     seekRunRef.current = { ...run, whileLeaving: leavingRef.current };
+    disownedSeekSecRef.current = undefined;
     clearTimeoutRef(seekRunTimerRef);
     seekRunTimerRef.current = window.setTimeout(reportSeekRun, HLS_SEEK_SETTLE_MS);
   };
@@ -449,7 +450,6 @@ export default function VideoPlayer({
         disownPendingSeek();
         return false;
       }
-      disownedSeekSecRef.current = undefined;
       moveElement(sec);
       return true;
     },

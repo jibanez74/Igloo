@@ -201,7 +201,7 @@ export function createStreamWindowController() {
     hevcFallbackAttempted = false;
     capacityAttempts = 0;
     cancelCapacityRetry();
-    if (!sameWait) setView({ waitingForCapacity: false });
+    if (!sameWait || !inputs?.viewer?.isHls) setView({ waitingForCapacity: false });
   };
 
   const switchMode = (
