@@ -202,24 +202,51 @@ func TestSubtitleStream_RealFFmpegEndToEnd(t *testing.T) {
 		})
 	}
 
+	// Between two formats FFmpeg holds a hard space as "\h", which a TV app would
+	// show as those two characters.
+	t.Run("a WebVTT track's hard space", func(t *testing.T) {
+		ref := subtitleTrackRef{Kind: mediaKindMovie, FileID: matroskaID, StreamIndex: subtitletestutil.MatroskaWebVTTStream, SourcePath: fixtures.Matroska, ConvertToSubRip: true}
+		requireText := func(label string, body []byte, want string) {
+			t.Helper()
+			hasText := bytes.Contains(body, []byte(want))
+			if !hasText {
+				t.Errorf("%s does not hold %q", label, want)
+			}
+		}
+
+		requireText("the stream", get(t, movieSubtitleStreamPath(matroskaID, "3", "")), "Three\u00a0four")
+		app.cacheSubtitleTrack(ref)
+		copied, readErr := os.ReadFile(app.cachedSubtitleTrack(ref))
+		must.NoErr(t, readErr, "read the cached copy")
+		requireText("the cached copy", copied, "Three\u00a0four")
+		requireText("the WebVTT", get(t, fmt.Sprintf("/api/movies/%d/subtitles/3/web.vtt", matroskaID)), "Three four")
+	})
+
 	// The viewer sees none of the WebVTT tags a SubRip file carries, and all of
 	// its words in angle brackets. A voice tag with a "<" in the speaker's name
-	// is no tag to FFmpeg, so the viewer sees that one whole.
+	// is no tag to FFmpeg, so the viewer sees that one whole. A cue goes on after a
+	// blank line.
 	t.Run("a SubRip file's words in angle brackets are sent as text, without its WebVTT tags", func(t *testing.T) {
 		srt := "1\n00:00:01,000 --> 00:00:02,000\n<c.yellow>a</c> <c>b</c>\n" +
 			"<00:00:01.280><c> hello</c><00:00:01.600><c> world</c>\n<v.speaker Alice>hey\n<v.speaker Alice < Bob>hi\n" +
-			"1 < 2 & 3 > 2\nI <3 you > <y> <i>all</i>\n\n"
+			"1 < 2 & 3 > 2\nI <3 you > <y> <i>all</i>\n\n" +
+			"2\n00:00:03,000 --> 00:00:04,000\nbefore\n \nafter\n\n" +
+			"3\n00:00:05,000 --> 00:00:06,000\n< i>slanted\n\n" +
+			"4\n00:00:07,000 --> 00:00:08,000\nif (a <v && b > d)\n\n"
 		srtPath := filepath.Join(t.TempDir(), "markup.srt")
 		must.NoErr(t, os.WriteFile(srtPath, []byte(srt), 0o600), "write the SubRip file")
 
 		converted, _, convertErr := realFFmpeg.ExtractSubtitleAsWebVTT(t.Context(), srtPath, 0)
 
 		must.NoErr(t, convertErr, "convert the SubRip file")
-		wantCue := "\na b\n hello world\nhey\n&lt;v.speaker Alice &lt; Bob&gt;hi\n" +
-			"1 &lt; 2 & 3 &gt; 2\nI &lt;3 you &gt; &lt;y&gt; <i>all</i>\n"
+		wantCue := " --> 00:02.000\na b\n hello world\nhey\n&lt;v.speaker Alice &lt; Bob&gt;hi\n" +
+			"1 &lt; 2 & 3 &gt; 2\nI &lt;3 you &gt; &lt;y&gt; <i>all</i>\n\n" +
+			"00:03.000 --> 00:04.000\nbefore\nafter\n\n" +
+			"00:05.000 --> 00:06.000\n<i>slanted</i>\n\n" +
+			"00:07.000 --> 00:08.000\nif (a &lt;v && b &gt; d)\n"
 		hasCue := bytes.Contains(converted, []byte(wantCue))
 		if !hasCue {
-			t.Fatalf("FFmpeg wrote:\n%s\nwant a cue reading:\n%s", converted, wantCue)
+			t.Fatalf("FFmpeg wrote:\n%s\nwant cues reading:\n%s", converted, wantCue)
 		}
 		sent := helpers.EscapeWebVTTText(converted)
 		must.Eq(t, "sent, against what FFmpeg wrote", string(sent), string(converted))
