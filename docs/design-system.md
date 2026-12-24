@@ -1857,9 +1857,10 @@ is unknown or empty.
     reading "Reload Igloo" (`window.location.reload()`): another try cannot
     bring back a file the server no longer has. Nothing reloads the page by
     itself, since a reload ends the music and its queue; the card tries again
-    only when the browser comes back online, which reopens a page but not a
-    dialog or list loaded with `React.lazy` (that keeps its failure until
-    the reload). `lib/missing-script.ts` marks these errors and keeps the
+    only when the browser comes back online. That reopens a page where the
+    browser fetches its script again (Chromium and Firefox do); a browser
+    that keeps the failed import, and a dialog or list loaded with
+    `React.lazy`, need the reload. `lib/missing-script.ts` marks these errors and keeps the
     router from reloading the document for them. Before the shell is up, and
     on the way to the login page, the router's own single reload stays.
   - The session ends mid-visit (expired, revoked, the user deleted) → a 401
