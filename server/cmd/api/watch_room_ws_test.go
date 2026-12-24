@@ -1234,6 +1234,56 @@ func TestWatchRoomWebSocket_AnswersOnlyTheSenderWithItsCommandID(t *testing.T) {
 	}
 }
 
+func TestWatchRoomWebSocket_SaysWhenTheRoomLastChanged(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	guest := createTestUser(t, app, "Guest", "guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	changedAt := readUntilEventType(t, ownerConn, "room_snapshot").Playback.ChangedAt
+	if changedAt != nil {
+		t.Fatalf("a new room says it changed at %v", changedAt)
+	}
+
+	for _, command := range []string{"play", "seek", "pause"} {
+		err := ownerConn.WriteJSON(watchRoomClientEvent{Type: command})
+		must.NoErr(t, err)
+		next := readUntilEventType(t, ownerConn, "playback_changed").Playback.ChangedAt
+		if next == nil {
+			t.Fatalf("no changed_at after %s", command)
+		}
+		if changedAt != nil && !next.After(*changedAt) {
+			t.Fatalf("changed_at after %s = %v, want later than %v", command, next, changedAt)
+		}
+		changedAt = next
+	}
+
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	snapshot := readUntilEventType(t, guestConn, "room_snapshot").Playback
+	if snapshot.ChangedAt == nil || !snapshot.ChangedAt.Equal(*changedAt) {
+		t.Fatalf("changed_at in a later snapshot = %v, want %v", snapshot.ChangedAt, changedAt)
+	}
+	if !snapshot.UpdatedAt.After(*changedAt) {
+		t.Fatalf("updated_at = %v, want the snapshot's own time", snapshot.UpdatedAt)
+	}
+
+	_ = ownerConn.Close()
+	_ = guestConn.Close()
+	// Each socket is counted there until it has left the hub.
+	app.Wait.Wait()
+	againConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer againConn.Close()
+	changedAt = readUntilEventType(t, againConn, "room_snapshot").Playback.ChangedAt
+	if changedAt != nil {
+		t.Fatalf("a room that was empty says it changed at %v", changedAt)
+	}
+}
+
 func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 	now := time.Now().UTC()
 
