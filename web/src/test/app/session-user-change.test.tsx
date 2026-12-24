@@ -231,12 +231,14 @@ describe("the shell learns by itself that the user changed", () => {
 // Firefox keeps the left document and shows it again on Back.
 it("loads afresh when Back brings the left page out of the browser's page cache", async () => {
   await openHome();
+  const listen = vi.spyOn(window, "addEventListener");
   announceSignIn(GRACE.id);
   await expectStartedOver();
   expect(location.reload).not.toHaveBeenCalled();
 
-  window.dispatchEvent(new Event("pageshow"));
-
-  // Each start-over above left its listener on this window too.
-  expect(location.reload).toHaveBeenCalled();
+  // Not an event: the start-overs above left their listeners on this window too.
+  const onPageShow = listen.mock.calls.filter(([type]) => type === "pageshow");
+  expect(onPageShow).toHaveLength(1);
+  (onPageShow[0][1] as () => void)();
+  expect(location.reload).toHaveBeenCalledOnce();
 });
