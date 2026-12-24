@@ -154,6 +154,7 @@ function VideoPlaybackSession({
   // on, and its reports must not replace the position just chosen.
   const positionNavigationsRef = useRef(0);
   const leavingStreamUrlRef = useRef<string | null>(null);
+  const leavingBySeekRef = useRef(false);
   const retryPendingRef = useRef(false);
   const durationRef = useRef(0);
   // So the up-next hand-off starts on the first canplay, as a rebase does.
@@ -313,8 +314,28 @@ function VideoPlaybackSession({
   const changingWindow = () =>
     positionNavigationsRef.current > 0 && leavingStreamUrlRef.current === streamUrl;
 
+  // The viewer has chosen a place in another window. What becomes of this one no
+  // longer says anything about the title.
+  const seekLeavesWindow = () =>
+    playerRef.current?.holdsSeek() || (changingWindow() && leavingBySeekRef.current);
+
+  const retractUpNext = () => {
+    endedStreamUrlRef.current = null;
+    setEnded(false);
+    setUpNextDismissed(false);
+  };
+
+  // The title ended while a recovery opened this window, near its end.
+  const endedInReplacedWindow = () =>
+    endedStreamUrlRef.current !== null && endedStreamUrlRef.current !== streamUrl;
+
   const reportPlayhead = (timeSec: number, moved: boolean) => {
+    // The end stays the position to save.
+    if (endedInReplacedWindow()) return;
     const changing = changingWindow();
+    // The element has left the end it reached: the viewer sought back.
+    const endLeft = endedStreamUrlRef.current === streamUrl && !videoRef.current?.ended;
+    if (endLeft && moved) retractUpNext();
     if (!changing) replayedStreamUrlRef.current = null;
     // Played again after its end, the old window starts over: no progress to save.
     if (replayedStreamUrlRef.current === streamUrl) return;
@@ -323,12 +344,6 @@ function VideoPlaybackSession({
     if (changing) return;
     setCurrentTime(timeSec);
     if (moved) retryPositionRef.current = timeSec;
-  };
-
-  const retractUpNext = () => {
-    endedStreamUrlRef.current = null;
-    setEnded(false);
-    setUpNextDismissed(false);
   };
 
   const displayedDuration = displayedMediaDuration(duration, playbackTiming);
@@ -371,7 +386,7 @@ function VideoPlaybackSession({
 
   const navigateToPlaybackPosition = (
     targetTimeSec: number,
-    { sessionLost = false }: { sessionLost?: boolean } = {},
+    { sessionLost = false, bySeek = false }: { sessionLost?: boolean; bySeek?: boolean } = {},
   ) => {
     const clampedTargetTime = clampTime(targetTimeSec);
     // Shown, but not in the ref the progress saver reads: nothing played there.
@@ -396,8 +411,15 @@ function VideoPlaybackSession({
     }
 
     positionNavigationsRef.current += 1;
-    leavingStreamUrlRef.current = sessionLost || !sameUrl ? streamUrl : null;
-    playerRef.current?.leaveWindow();
+    const leaving = sessionLost || !sameUrl;
+    // A recovery that carries out a far seek still leaves by it.
+    leavingBySeekRef.current = bySeek || seekLeavesWindow();
+    leavingStreamUrlRef.current = leaving ? streamUrl : null;
+    if (leaving) playerRef.current?.leaveWindow();
+    else playerRef.current?.stayInWindow();
+    // Seeked there already, but a source still loading goes where the URL says.
+    const seeked =
+      bySeek && !leaving && !!video && video.readyState >= HTMLMediaElement.HAVE_METADATA;
     void onNavigateSearch((prev) => ({
       ...prev,
       ...playbackSettingsToPlaySearch({
@@ -405,13 +427,20 @@ function VideoPlaybackSession({
         audioTrack: resolvedAudioTrack,
         subtitleTrack: resolvedSubtitleTrack,
       }),
-      start: nextStart,
+      start: seeked ? start : nextStart,
     })).finally(() => {
       positionNavigationsRef.current -= 1;
       if (positionNavigationsRef.current > 0) return;
       setLeavingError((error) => error && { ...error, stays: true });
     });
   };
+
+  const pendingSeekSec = () => {
+    const seekSec = playerRef.current?.seekTargetSec() ?? null;
+    return seekSec !== null ? clampTime(seekSec) : null;
+  };
+
+  const positionSec = () => pendingSeekSec() ?? retryPositionRef.current ?? start;
 
   const switchModeAfterFailure = ({
     mode,
@@ -435,7 +464,9 @@ function VideoPlaybackSession({
       (!!before?.playing && !viewerPausedRef.current) || (!!video && !video.paused && !video.ended);
     // Not the playhead: a source that has not moved reads its own clock
     // start there, which for HLS is the rewind buffer before the URL start.
-    const knownSec = before?.timeSec ?? retryPositionRef.current;
+    // In a window being left, only the position it is left for counts.
+    const failedAtSec = changingWindow() ? null : before?.timeSec;
+    const knownSec = pendingSeekSec() ?? failedAtSec ?? retryPositionRef.current;
     const timeSec = knownSec !== null ? clampTime(knownSec) : null;
     retryPositionRef.current = timeSec;
     // A failed direct play always starts; an HEVC copy keeps the play intent.
@@ -449,15 +480,6 @@ function VideoPlaybackSession({
     }));
   };
 
-  // A seek the old window is left with is older than the change, unless it has
-  // yet to be reported.
-  const pendingSeekSec = () => {
-    const player = playerRef.current;
-    if (!player) return null;
-    const seekSec = changingWindow() ? player.unreportedSeekSec() : player.seekTargetSec();
-    return seekSec !== null ? clampTime(seekSec) : null;
-  };
-
   const streamWindow = useStreamWindow({
     windowKey: sessionWindowKey,
     streamUrl,
@@ -469,17 +491,20 @@ function VideoPlaybackSession({
           switchModeAfterFailure(decision);
           return;
         case "reload":
-          if (decision.atSec === null) {
+          if (decision.atSec === null && Math.floor(positionSec()) === Math.floor(start)) {
             setStreamReloadKey((prev) => prev + 1);
             return;
           }
-          navigateToPlaybackPosition(decision.atSec, { sessionLost: true });
+          navigateToPlaybackPosition(decision.atSec ?? positionSec(), { sessionLost: true });
           return;
         case "rebase":
           // A seek from outside the page (PiP, a native scrubber) has not
           // retracted it.
           retractUpNext();
-          navigateToPlaybackPosition(decision.atSec, { sessionLost: decision.sessionLost });
+          navigateToPlaybackPosition(decision.atSec, {
+            sessionLost: decision.sessionLost,
+            bySeek: true,
+          });
           return;
         case "give-up": {
           // Offline the change waits for the network, with nothing to show for it.
@@ -499,7 +524,7 @@ function VideoPlaybackSession({
       media,
       playbackSessionId,
       videoRef,
-      positionSec: () => pendingSeekSec() ?? retryPositionRef.current ?? start,
+      positionSec,
       changingWindow,
       pendingSeekSec,
       keepsWindow,
@@ -584,13 +609,17 @@ function VideoPlaybackSession({
     // A target the session cannot serve is held while its rebase settles, so
     // later steps only move it; the controls show it and relative seeks build
     // on it.
-    player.seek(t);
-    setPlayhead(t);
+    const moved = player.seek(t);
+    // A held target is only shown: nothing played there to save as progress.
+    if (moved) setPlayhead(t);
+    else setCurrentTime(t);
     retryPositionRef.current = t;
   };
 
-  const seekForward = () => seek(currentTime + MOVIE_SEEK_STEP_SEC);
-  const seekBackward = () => seek(currentTime - MOVIE_SEEK_STEP_SEC);
+  // The playhead on screen is still 0 while the first source loads.
+  const seekBy = (stepSec: number) => seek((retryPositionRef.current ?? start) + stepSec);
+  const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
+  const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
 
   const handleChapterSelect = (startTimeSec: number, title: string) => {
     seek(startTimeSec);
@@ -765,11 +794,15 @@ function VideoPlaybackSession({
       onPlay={() => {
         const video = videoRef.current;
         // Played again after its end, the element starts over where its session
-        // does, not where the title does. Before the paused return: a Pause that
-        // overtook the press leaves the title open at its beginning.
+        // does, not where the title does; a recovery's window opens near the end.
+        // Before the paused return: a Pause that overtook the press leaves the
+        // title open at its beginning.
         const restarted =
           endedStreamUrlRef.current === streamUrl && video !== null && video.currentTime < 1;
-        if (restarted && actualHlsStartSec > 0 && !changingWindow()) {
+        if (
+          endedInReplacedWindow() ||
+          (restarted && (actualHlsStartSec > 0 || changingWindow()))
+        ) {
           seek(0);
           replayedStreamUrlRef.current = streamUrl;
         }
@@ -782,14 +815,23 @@ function VideoPlaybackSession({
         setPlaying(true);
       }}
       onPause={(byViewer) => {
-        // The next window opens paused too, unless this one only reached its end.
-        if (byViewer && !videoRef.current?.ended) pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
+        if (videoRef.current?.ended) {
+          // It played to its end under a seek: the next window plays on.
+          if (seekLeavesWindow()) {
+            pendingAutoPlayOnLoadRef.current = true;
+            return;
+          }
+        } else if (byViewer) {
+          // The next window opens paused too.
+          pendingAutoPlayOnLoadRef.current = false;
+        }
         void handlePauseSave();
       }}
       onEnded={() => {
-        // The window a replay leaves can reach its end again.
-        if (replayedStreamUrlRef.current === streamUrl) return;
+        if (seekLeavesWindow()) return;
+        // A recovery under way must not play the last seconds again.
+        pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
         setEnded(true);
@@ -815,6 +857,9 @@ function VideoPlaybackSession({
       }
       onActualStart={handleActualHlsStart}
       onSeekOutsideSession={(sec) => streamWindow.seekOutsideSession(clampTime(sec))}
+      onElementSeek={() => {
+        if (endedInReplacedWindow()) retractUpNext();
+      }}
     />
   );
 

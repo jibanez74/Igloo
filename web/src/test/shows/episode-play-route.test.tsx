@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import { EPISODE_KEY, MOVIE_CONTROLS_IDLE_MS } from "@/lib/constants";
-import { stubMediaElement } from "../helpers/dom";
+import { fireMediaError, stubMediaElement, stubMediaError } from "../helpers/dom";
 import { nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
 import { apiFailure, apiSuccess, jsonResponse, requestURL, stubApi } from "../helpers/api";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
@@ -140,6 +141,9 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
     [`GET ${episodes(NEXT_EPISODE_ID)}/watch-progress`]: unwatchedProgress,
     [`PUT ${episodes(EPISODE_ID)}/watch-progress`]: savedProgress,
     [`PUT ${episodes(NEXT_EPISODE_ID)}/watch-progress`]: savedProgress,
+    // Native HLS preflights the manifest before handing it to the element.
+    [`GET ${episodes(EPISODE_ID)}/hls/remux/playlist.m3u8`]: () => new Response("#EXTM3U\n"),
+    [`POST ${episodes(EPISODE_ID)}/hls/session/stop`]: {},
     // Starting over clears the saved position and ends the playback session
     // the resume prompt held.
     [`DELETE ${episodes(EPISODE_ID)}/watch-progress`]: { cleared: true },
@@ -330,6 +334,197 @@ describe("episode play route", () => {
 
     expect(upNext()).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
+  });
+
+  // The browser's own controls, in picture-in-picture or fullscreen.
+  it("dismisses up next when the viewer seeks back without playing", async () => {
+    mockEpisodeApi();
+    const { video } = await openPlayer();
+    let ended = true;
+    Object.defineProperty(video, "ended", { configurable: true, get: () => ended });
+    video.currentTime = 2700;
+    fireEvent.ended(video);
+    await screen.findByRole("region", { name: "Up next" });
+
+    // The browser's last word on the end itself.
+    fireEvent.timeUpdate(video);
+    expect(upNext()).toBeInTheDocument();
+
+    ended = false;
+    video.currentTime = 2650;
+    fireEvent.seeking(video);
+    fireEvent.timeUpdate(video);
+    fireEvent.seeked(video);
+
+    expect(upNext()).not.toBeInTheDocument();
+  });
+
+  describe("an episode that ends while a lost stream opens again", () => {
+    /** The stream is lost at 2400 of 2700 seconds and plays its buffer to the end. */
+    async function endDuringRecovery(windowStart = 2290) {
+      vi.spyOn(browserCapabilities, "nativeHls", "get").mockReturnValue(true);
+      stubMediaError();
+      const fetchMock = mockEpisodeApi();
+      const { router } = await renderEpisodeRoute(
+        `${playPath(EPISODE_ID)}?mode=remux&audio_track=0&subtitle_track=off&start=${windowStart && windowStart + 10}`,
+      );
+      const player = await screen.findByRole("region", { name: /Video player for/ });
+      const video = player.querySelector("video")!;
+      await waitFor(() => expect(video.getAttribute("src")).toContain(`start=${windowStart}`));
+      const state = { paused: false, ended: false, seeking: false, readyState: 4 };
+      for (const name of ["paused", "ended", "seeking", "readyState"] as const) {
+        Object.defineProperty(video, name, { configurable: true, get: () => state[name] });
+      }
+      fireEvent.play(video);
+      video.currentTime = 2400 - windowStart;
+      fireEvent.timeUpdate(video);
+
+      const navigate = router.navigate.bind(router);
+      let release = () => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      vi.spyOn(router, "navigate").mockImplementation((options) =>
+        released.then(() => navigate(options)),
+      );
+      fireMediaError(video, MediaError.MEDIA_ERR_NETWORK);
+      await waitFor(() => expect(router.navigate).toHaveBeenCalledOnce());
+      Object.assign(state, { paused: true, ended: true });
+      video.currentTime = 2700 - windowStart;
+      fireEvent.timeUpdate(video);
+      fireEvent.pause(video);
+      fireEvent.ended(video);
+
+      const play = vi.mocked(HTMLMediaElement.prototype.play);
+      play.mockImplementation(async () => {
+        state.paused = false;
+        fireEvent.play(video);
+      });
+      const seekElement = (sec: number) => {
+        state.seeking = true;
+        video.currentTime = sec;
+        fireEvent.seeking(video);
+        state.seeking = false;
+        fireEvent.timeUpdate(video);
+        fireEvent.seeked(video);
+      };
+      /** The new stream loads and goes to its start, as a browser does. */
+      const openStream = async () => {
+        Object.assign(state, { ended: false, readyState: 0 });
+        await act(async () => release());
+        await waitFor(() => expect(video.getAttribute("src")).toContain("start=2390"));
+        Object.assign(state, { seeking: true, readyState: 4 });
+        fireEvent.loadedMetadata(video);
+        fireEvent.seeking(video);
+        state.seeking = false;
+        fireEvent.timeUpdate(video);
+        fireEvent.seeked(video);
+        fireEvent.canPlay(video);
+        await act(async () => {});
+        expect(video.currentTime).toBe(10);
+      };
+      const saves = () =>
+        fetchMock.mock.calls
+          .filter(([, init]) => init?.method === "PUT")
+          .map(([, init]) => JSON.parse(String(init?.body)).progress_sec);
+      const manifestStarts = () =>
+        fetchMock.mock.calls
+          .map(([input]) => new URL(requestURL(input), "http://igloo.test"))
+          .filter(({ pathname }) => pathname.endsWith("/playlist.m3u8"))
+          .map(({ searchParams }) => searchParams.get("start"));
+      await waitFor(() => expect(saves()).toContain(2700));
+      const completed = saves();
+      return {
+        router,
+        video,
+        play,
+        release: () => release(),
+        seekElement,
+        openStream,
+        manifestStarts,
+        saves,
+        completed,
+      };
+    }
+
+    it("keeps up next and the completion", async () => {
+      const { play, openStream, saves, completed } = await endDuringRecovery();
+      await openStream();
+
+      expect(play).not.toHaveBeenCalled();
+      expect(upNext()).toBeInTheDocument();
+      fireEvent(window, new Event("pagehide"));
+      await act(async () => {});
+      expect(saves()).toEqual(completed);
+      expect(completed.at(-1)).toBe(2700);
+    });
+
+    it.each(["Play now", "Back to previous page"])(
+      "saves nothing over the completion on %s",
+      async (name) => {
+        const { router, openStream, saves, completed } = await endDuringRecovery();
+        await openStream();
+
+        fireEvent.click(screen.getByRole("button", { name }));
+
+        await waitFor(() =>
+          expect(router.state.location.pathname).not.toBe(playPath(EPISODE_ID)),
+        );
+        expect(saves()).toEqual(completed);
+      },
+    );
+
+    it.each([
+      ["after the stream opens", 2290, true],
+      ["before the stream opens", 2290, false],
+      ["before the stream opens, in a window that starts at 0", 0, false],
+    ])(
+      "starts over on a Play that comes %s",
+      async (_name, windowStart, opened) => {
+        const { router, video, release, openStream, manifestStarts } =
+          await endDuringRecovery(windowStart);
+        if (opened) await openStream();
+        // Play returns an ended element to the start of its window.
+        else video.currentTime = 0;
+
+        await act(async () => video.play());
+        expect(upNext()).not.toBeInTheDocument();
+        release();
+
+        await waitFor(() => {
+          const [first, ...later] = manifestStarts();
+          expect(first).toBe(String(windowStart));
+          expect(later.at(-1)).toBe("0");
+        });
+        expect(searchOf(router).start).toBe(0);
+        await waitFor(() => expect(router.state.status).toBe("idle"));
+      },
+    );
+
+    it.each([
+      ["near", 60, 2390 + 60],
+      ["far", 280, 2390 + 280],
+    ])("goes on from a %s seek with the browser's controls", async (_name, sec, position) => {
+      const { video, seekElement, openStream, saves } = await endDuringRecovery();
+      await openStream();
+
+      seekElement(sec);
+      expect(upNext()).not.toBeInTheDocument();
+      expect(video.currentTime).toBe(sec);
+
+      fireEvent(window, new Event("pagehide"));
+      await waitFor(() => expect(saves().at(-1)).toBe(position));
+    });
+  });
+
+  it("keeps up next while an emptied element reads its start", async () => {
+    mockEpisodeApi();
+    const { video } = await openPlayer();
+    fireEvent.ended(video);
+    await screen.findByRole("region", { name: "Up next" });
+
+    video.currentTime = 0;
+    fireEvent.timeUpdate(video);
+
+    expect(upNext()).toBeInTheDocument();
   });
 
   it("keeps the finished player when the up-next card is cancelled", async () => {

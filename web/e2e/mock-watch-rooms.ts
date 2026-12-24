@@ -18,7 +18,13 @@ import { WATCH_ROOM_CLIENT_EVENT_TYPES, WATCH_ROOM_EVENT_TYPES } from "../src/li
 
 type RoomUser = WatchRoomMemberType & { email: string };
 
-type PlaybackState = { paused: boolean; positionSec: number; updatedAt: number };
+type PlaybackState = {
+  paused: boolean;
+  positionSec: number;
+  updatedAt: number;
+  /** Its last command, absent until the first since the room was empty. */
+  changedAt?: string;
+};
 
 type Room = {
   id: number;
@@ -56,6 +62,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   const stallNextUpgrade = new Set<number>();
   const stalledSockets = new Set<Duplex>();
   let nextRoomId = 1;
+  let commands = 0;
   const wss = new WebSocketServer({ noServer: true });
 
   const summary = (id: number): WatchRoomMemberType => {
@@ -72,6 +79,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       paused: room.playback.paused,
       position_sec: positionAt(room.playback, now),
       updated_at: new Date(now).toISOString(),
+      changed_at: room.playback.changedAt,
     };
   };
 
@@ -306,8 +314,9 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   }
 
   /**
-   * Test controls, outside the contract: `drop` closes every socket in a room
-   * the way a network blip does, so a spec can watch the page reconnect;
+   * Test controls, outside the contract: `drop` closes every socket in a room,
+   * or only those of `?user=`, the way a network blip does, so a spec can watch
+   * the page reconnect;
    * `stall` leaves the room's next socket upgrade unanswered, the way a proxy
    * that accepted the connection and then hung would.
    */
@@ -320,15 +329,17 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       deps.sendSuccess(response, { stalled: true });
       return true;
     }
+    const dropped = url.searchParams.get("user");
     for (const socket of [...sockets]) {
-      if (socket.roomId === roomId) socket.ws.terminate();
+      const chosen = dropped === null || socket.userId === Number(dropped);
+      if (socket.roomId === roomId && chosen) socket.ws.terminate();
     }
     deps.sendSuccess(response, { dropped: true });
     return true;
   }
 
   function onSocketMessage(socket: RoomSocket, raw: string) {
-    let event: { type?: unknown; position_sec?: unknown };
+    let event: { type?: unknown; position_sec?: unknown; command_id?: unknown };
     try {
       event = JSON.parse(raw) as typeof event;
     } catch {
@@ -363,13 +374,19 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
             : event.type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE
               ? true
               : room.playback.paused;
-        room.playback = { paused, positionSec: position, updatedAt: now };
-        // Everyone, the sender included, as the Go hub does.
-        broadcast(room.id, {
+        // The count tells two commands of one millisecond apart.
+        const changedAt = `${new Date(now).toISOString().slice(0, -1)}${++commands}Z`;
+        room.playback = { paused, positionSec: position, updatedAt: now, changedAt };
+        // Everyone, the sender included, as the Go hub does; the sender's
+        // carries the command's id.
+        const changed = {
           type: WATCH_ROOM_EVENT_TYPES.PLAYBACK_CHANGED,
           room_id: room.id,
           playback: playbackSnapshot(room),
-        });
+        };
+        const id = typeof event.command_id === "number" ? { command_id: event.command_id } : {};
+        broadcast(room.id, changed, socket);
+        send(socket, { ...changed, ...id });
         return;
       }
       default:
