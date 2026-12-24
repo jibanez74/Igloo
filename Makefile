@@ -349,7 +349,7 @@ generate: check-go-tools
 # Writes nothing. `make build` compiles the checked-in code as it is, so this is
 # what notices a schema or query change that was not generated.
 check-generate: check-go-tools
-	@cd $(SERVER_DIR)/sqlc && env CGO_ENABLED=1 go run $(SQLC_TOOL) diff || (echo "generated database code is out of date: run make generate"; exit 1)
+	@cd $(SERVER_DIR)/sqlc && env CGO_ENABLED=1 go run $(SQLC_TOOL) diff || (echo "database code check failed; if it printed a diff, run make generate"; exit 1)
 
 prepare-webdist-placeholder:
 	@mkdir -p $(WEB_EMBED_DIR)
