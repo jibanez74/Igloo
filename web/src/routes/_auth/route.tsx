@@ -5,7 +5,12 @@ import { Outlet, createFileRoute, useLocation } from "@tanstack/react-router";
 import { authUserFrom, authUserQueryOpts } from "@/lib/query-opts";
 import { keepShellOnMissingScript } from "@/lib/missing-script";
 import { requireSession } from "@/lib/require-session";
-import { isShellMounted, onSignInElsewhere, trackShellMounted } from "@/lib/session";
+import {
+  isShellMounted,
+  onSignInElsewhere,
+  startsOverFor,
+  trackShellMounted,
+} from "@/lib/session";
 import { useSignOutOnSessionExpiry } from "@/hooks/useEndSession";
 import AppShell from "@/components/app/AppShell";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
@@ -44,10 +49,14 @@ function AuthShell() {
   const queryClient = useQueryClient();
   useSignOutOnSessionExpiry();
   useEffect(keepShellOnMissingScript, []);
-  // An invalidation: a guard's check would join one sent before the sign-in.
   useEffect(
     () =>
-      onSignInElsewhere(() => {
+      onSignInElsewhere(userId => {
+        if (userId !== null) {
+          startsOverFor(userId);
+          return;
+        }
+        // An invalidation: a guard's check would join one sent before the sign-in.
         void queryClient.invalidateQueries({ queryKey: authUserQueryOpts().queryKey });
       }),
     [queryClient],

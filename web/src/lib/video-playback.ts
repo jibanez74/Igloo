@@ -324,7 +324,7 @@ export async function persistWatchProgress(
   if (!shouldPersistWatchProgress(clampedProgress, durationSec)) return true;
 
   if (options?.keepalive) {
-    // As in apiRequest, which this does not use.
+    // Nothing is sent, as in apiRequest, and false would ask for a retry.
     if (isStartingOver()) return true;
     try {
       const response = await fetch(`${mediaApiBasePath(media)}/watch-progress`, {

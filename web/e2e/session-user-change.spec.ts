@@ -184,16 +184,19 @@ test.describe("music", () => {
 
   test("plays on when the same user signs in again", async ({ page, context }) => {
     const { admin, signInElsewhere, documentLoads, playhead } = await playAlbum(page, context);
-    const checked = page.waitForResponse("**/api/auth/user");
+    const checks: string[] = [];
+    page.on("request", request => {
+      if (request.url().endsWith("/api/auth/user")) checks.push(request.url());
+    });
 
     await signInElsewhere(readE2EEnv());
-    await checked;
 
     const before = await playhead();
     await expect.poll(playhead).toBeGreaterThan(before + 0.5);
     await expect(account(page, admin.name)).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
     expect(documentLoads()).toBe(1);
+    expect(checks).toEqual([]);
   });
 });
 

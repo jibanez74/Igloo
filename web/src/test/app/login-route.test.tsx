@@ -294,13 +294,13 @@ describe("login route redirects", () => {
     );
   });
 
-  it("tells the browser's other tabs once the server has taken the sign-in", async () => {
-    let refused = true;
+  it("tells the browser's other tabs who signed in, once the server has taken it", async () => {
+    let failure: { url: string; status: number } | null = { url: "/api/auth/login", status: 401 };
     const { fetchMock } = await renderLoginRouteTree("/login");
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((input, init) =>
-      refused && requestURL(input) === "/api/auth/login"
-        ? jsonResponse(apiFailure("invalid credentials"), 401)
+      requestURL(input) === failure?.url
+        ? jsonResponse(apiFailure("no"), failure.status)
         : answer(input, init),
     );
     const heard = vi.fn();
@@ -312,9 +312,14 @@ describe("login route redirects", () => {
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(heard).not.toHaveBeenCalled();
 
-    refused = false;
+    // Taken, but the check that names the user fails.
+    failure = { url: "/api/auth/user", status: 503 };
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(heard).toHaveBeenCalledOnce());
+    await waitFor(() => expect(heard).toHaveBeenCalledExactlyOnceWith(null));
+
+    failure = null;
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(heard).toHaveBeenLastCalledWith(adminUser().id));
   });
 
   it("reenables login controls after an API error response", async () => {

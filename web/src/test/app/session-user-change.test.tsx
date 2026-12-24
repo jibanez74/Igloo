@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -50,6 +51,14 @@ async function openHome() {
   return { ...view, server, cachedUser };
 }
 
+/** So that the next navigation asks the server. */
+function ageTheCheck(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({
+    queryKey: authUserQueryOpts().queryKey,
+    refetchType: "none",
+  });
+}
+
 const location = { replace: vi.fn(), reload: vi.fn() };
 
 beforeEach(() => {
@@ -75,13 +84,14 @@ async function expectNothingSent(server: { requests: string[] }) {
 }
 
 describe("another tab signs in", () => {
-  it("as someone else: the shell goes, and the new user never reaches its cache", async () => {
+  it("as someone else: the shell goes without a question that could fail", async () => {
     const { server, cachedUser } = await openHome();
-    server.user = GRACE;
+    server.held = Promise.resolve(jsonResponse(apiFailure("unavailable"), 503));
 
-    announceSignIn();
+    announceSignIn(GRACE.id);
 
     await expectStartedOver();
+    expect(server.requests).toEqual([]);
     expect(cachedUser()).toMatchObject({ name: "Ada" });
     await expectNothingSent(server);
   });
@@ -92,9 +102,8 @@ describe("another tab signs in", () => {
     const { router, server, queryClient, cachedUser } = await openHome();
     beginEndingSession();
     queryClient.setQueryData(authUserQueryOpts().queryKey, apiFailure("not authorized"));
-    server.user = GRACE;
 
-    announceSignIn();
+    announceSignIn(GRACE.id);
 
     await expectStartedOver();
     expect(cachedUser()).toBeNull();
@@ -103,7 +112,9 @@ describe("another tab signs in", () => {
     await act(() =>
       router.navigate({ to: "/login", state: previous => ({ ...previous, loggedOut: true }) }),
     );
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/login");
+    expect(screen.getByText("Starting Igloo...")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     expect(isStartingOver()).toBe(true);
     await expectNothingSent(server);
   });
@@ -113,8 +124,7 @@ describe("another tab signs in", () => {
     const { router, server } = await openHome();
     await user.click(screen.getByRole("button", { name: "Account: Ada" }));
     await user.click(await screen.findByRole("menuitem", { name: "Logout" }));
-    server.user = GRACE;
-    announceSignIn();
+    announceSignIn(GRACE.id);
     await expectStartedOver();
 
     server.logout.resolve(jsonResponse({ error: false, message: "Logged out" }));
@@ -126,9 +136,8 @@ describe("another tab signs in", () => {
   });
 
   it("twice: starts over once", async () => {
-    const { server, queryClient } = await openHome();
-    server.user = GRACE;
-    announceSignIn();
+    const { queryClient } = await openHome();
+    announceSignIn(GRACE.id);
     await expectStartedOver();
 
     act(() => setSignedInUser(queryClient, GRACE));
@@ -136,22 +145,41 @@ describe("another tab signs in", () => {
     expect(location.replace).toHaveBeenCalledOnce();
   });
 
-  it("as the same user: one check, and nothing changes", async () => {
+  it("as the same user: no request, and nothing changes", async () => {
     const { server } = await openHome();
     const account = screen.getByRole("button", { name: "Account: Ada" });
 
-    announceSignIn();
+    announceSignIn(ADA.id);
 
-    await waitFor(() => expect(server.requests).toEqual(["/api/auth/user"]));
-    await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
     expect(screen.getByRole("button", { name: "Account: Ada" })).toBe(account);
-    expect(server.requests).toEqual(["/api/auth/user"]);
+    expect(server.requests).toEqual([]);
     expect(location.replace).not.toHaveBeenCalled();
     expect(isSessionEnding()).toBe(false);
   });
 
-  // Its answer is about the cookie from before the sign-in.
-  it("does not settle for a check that was already under way", async () => {
+  it("while a page waits for a check from before: its answer opens nothing", async () => {
+    const { router, server, queryClient } = await openHome();
+    await ageTheCheck(queryClient);
+    const before = deferredResponse();
+    server.held = before.promise;
+    act(() => void router.navigate({ to: "/movies" }));
+    await waitFor(() => expect(server.requests).toEqual(["/api/auth/user"]));
+
+    announceSignIn(GRACE.id);
+    await expectStartedOver();
+    // This load never settles, on purpose.
+    trackedRouters.delete(router);
+    before.resolve(jsonResponse(authUser(ADA)));
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+    expect(screen.getByText("Starting Igloo...")).toBeInTheDocument();
+    expect(router.state.location.pathname).not.toBe("/login");
+    expect(server.requests).toEqual(["/api/auth/user"]);
+  });
+
+  // The check from before is about the old cookie.
+  it("but could not tell who: asks, and not by the check already under way", async () => {
     const { server, queryClient } = await openHome();
     const before = deferredResponse();
     server.held = before.promise;
@@ -159,7 +187,7 @@ describe("another tab signs in", () => {
     await waitFor(() => expect(server.requests).toHaveLength(1));
     server.user = GRACE;
 
-    announceSignIn();
+    announceSignIn(null);
     await waitFor(() => expect(server.requests).toHaveLength(2));
     before.resolve(jsonResponse(authUser(ADA)));
 
@@ -171,14 +199,7 @@ describe("the shell learns by itself that the user changed", () => {
   it("from the check of a navigation, which then opens nothing", async () => {
     const { router, server, queryClient, cachedUser } = await openHome();
     server.user = GRACE;
-    await queryClient.invalidateQueries({
-      queryKey: authUserQueryOpts().queryKey,
-      refetchType: "none",
-    });
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: authUserQueryOpts().queryKey, exact: true })
-      ?.setState({ dataUpdatedAt: Date.now() - 2 * 60_000 });
+    await ageTheCheck(queryClient);
 
     act(() => void router.navigate({ to: "/movies" }));
 
@@ -207,9 +228,8 @@ describe("the shell learns by itself that the user changed", () => {
 
 // Firefox keeps the left document and shows it again on Back.
 it("loads afresh when Back brings the left page out of the browser's page cache", async () => {
-  const { server } = await openHome();
-  server.user = GRACE;
-  announceSignIn();
+  await openHome();
+  announceSignIn(GRACE.id);
   await expectStartedOver();
   expect(location.reload).not.toHaveBeenCalled();
 

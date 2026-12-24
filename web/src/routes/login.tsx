@@ -2,12 +2,13 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { showSuccess, showError } from "@/lib/toast-helpers";
 import { Mail, Lock, Eye, EyeOff, LogIn } from "lucide-react";
+import AppLoadingScreen from "@/components/app/AppLoadingScreen";
 import BrandMark from "@/components/app/BrandMark";
 import { login } from "@/lib/api";
 import { arrivedLoggedOut, useForgetEndedSession } from "@/hooks/useEndSession";
-import { askSession } from "@/lib/query-opts";
+import { askSession, authUserFrom } from "@/lib/query-opts";
 import { loginSearchSchema } from "@/lib/route-search";
-import { announceSignIn } from "@/lib/session";
+import { announceSignIn, isStartingOver } from "@/lib/session";
 import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
@@ -106,8 +107,8 @@ function LoginPage() {
 
       // Nothing the previous session cached may carry over to this user.
       queryClient.clear();
-      announceSignIn();
       const authRes = await askSession(queryClient);
+      announceSignIn(authUserFrom(authRes)?.id ?? null);
       if (authRes.error) {
         showError(
           "Login failed",
@@ -129,6 +130,9 @@ function LoginPage() {
       setIsSubmitting(false);
     }
   };
+
+  // Home as another tab's user is on its way.
+  if (isStartingOver()) return <AppLoadingScreen />;
   return (
     <main className="relative flex min-h-svh items-center justify-center px-4">
       <img
