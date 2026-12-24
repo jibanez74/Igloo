@@ -375,6 +375,21 @@ async function waitForJoin() {
   });
 }
 
+// The room as the messages of a test describe it, for the `changed_at` the server
+// would send: each command changes it, a snapshot shows a change only if its
+// state does not follow from the last one, and a room paused at 0 is one that
+// started over.
+let serverRoom = { paused: true, positionSec: 0, commands: 0 };
+
+function changedAt(type: string, paused: boolean, positionSec: number) {
+  const { paused: wasPaused, positionSec: was, commands } = serverRoom;
+  const follows = paused === wasPaused && (paused ? positionSec === was : positionSec >= was);
+  const changed = type === "playback_changed" || !follows;
+  serverRoom = { paused, positionSec, commands: changed ? commands + 1 : commands };
+  if (type === "room_snapshot" && paused && positionSec === 0) return undefined;
+  return `2026-04-18T12:00:00.${serverRoom.commands}1Z`;
+}
+
 function playback(
   type: "room_snapshot" | "playback_changed",
   paused: boolean,
@@ -385,7 +400,12 @@ function playback(
   return {
     type,
     room_id: 7,
-    playback: { paused, position_sec: positionSec, updated_at: updatedAt },
+    playback: {
+      paused,
+      position_sec: positionSec,
+      updated_at: updatedAt,
+      changed_at: changedAt(type, paused, positionSec),
+    },
     ...extra,
   };
 }
@@ -500,6 +520,7 @@ describe("WatchRoomPageContent", () => {
     FakeWebSocket.instances = [];
     FakeWebSocket.autoOpen = true;
     FakeWebSocket.hang = false;
+    serverRoom = { paused: true, positionSec: 0, commands: 0 };
     mockVideoController.reset();
     lastVideoPlayerProps.current = null;
     navigateMock.mockReset();
@@ -2805,6 +2826,109 @@ describe("WatchRoomPageContent", () => {
       expect(sent(last)).toEqual([]);
       expect(mockVideoController.currentTime).toBe(10);
       expect(mockVideoController.paused).toBe(true);
+    });
+
+    it("puts nothing back in a room that never had a command", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let { socket } = await openRoom();
+      for (const count of [1, 2]) {
+        socket = await waitForSocket(count);
+        await act(async () =>
+          socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+        );
+        expect(sent(socket)).toEqual([]);
+        if (count === 1) await dropAndReconnect(socket);
+      }
+    });
+
+    it("gives up a Play pressed offline in a paused room nobody changed", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      await act(async () => socket.serverClose());
+      const { pause } = await pressPlayWithoutData();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 50, { connected_user_ids: [1, 2] })),
+      );
+
+      expect(pause).toHaveBeenCalled();
+      expect(sent(next)).toEqual([]);
+    });
+
+    it("puts a forgotten room back again if the first try was lost", async () => {
+      let socket = await openPlayingRoom();
+      for (const count of [2, 3]) {
+        await dropAndReconnect(socket);
+        socket = await waitForSocket(count);
+        await act(async () =>
+          socket.emitMessage(playback("room_snapshot", true, 0, { connected_user_ids: [2] })),
+        );
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 50 }]);
+      }
+    });
+
+    // The room got the press before the link broke; only the answer was lost.
+    it.each([
+      { press: "Play playback", before: true, room: "paused it since", after: true, at: 54 },
+      { press: "Pause playback", before: false, room: "went back since", after: false, at: 20 },
+      { press: "Pause playback", before: false, room: "has only that press", after: true, at: 50 },
+    ])("does not send $press again to a room that $room", async ({ press, before, after, at }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", before, 50)));
+      await act(async () => screen.getByRole("button", { name: press }).click());
+      expect(sent(socket)).toHaveLength(1);
+
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", after, at, { connected_user_ids: [1, 2] })),
+      );
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.paused).toBe(after);
+      expect(mockVideoController.currentTime).toBe(at);
+    });
+
+    it("gives up a waiting Play if the room was played and paused during the drop", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      const { started, pause } = await pressPlayWithoutData();
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      await act(async () =>
+        next.emitMessage(playback("room_snapshot", true, 55, { connected_user_ids: [1, 2] })),
+      );
+      await act(async () => started.resolve());
+
+      expect(pause).toHaveBeenCalled();
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.currentTime).toBe(55);
+    });
+
+    // The same account's TV counts as this viewer, so the page looks alone.
+    it.each([
+      ["loaded", 4],
+      ["still loading", 0],
+    ])("keeps a TV's return to the start with the video %s", async (_loaded, readyState) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { socket } = await openRoom();
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+      if (readyState === 0) {
+        vi.spyOn(mockVideoController, "reloadAtTarget").mockImplementation(() => {});
+        emptyMedia();
+      }
+      await dropAndReconnect(socket);
+      const next = await waitForSocket(2);
+      const rewound = playback("room_snapshot", true, 0, { connected_user_ids: [2] });
+      rewound.playback.changed_at = "2026-04-18T12:30:00Z";
+      await act(async () => next.emitMessage(rewound));
+      loadMedia();
+
+      expect(sent(next)).toEqual([]);
+      expect(mockVideoController.currentTime).toBe(0);
     });
 
     it("does not send a Pause again that a waiting Play took back", async () => {

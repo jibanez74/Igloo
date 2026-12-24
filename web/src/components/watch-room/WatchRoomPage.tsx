@@ -396,7 +396,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
               sendPlaybackEvent(
                 WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE,
                 video ? video.currentTime : duration,
-                0,
               );
             }}
             onSeek={seek}
