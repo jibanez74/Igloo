@@ -60,6 +60,9 @@ type fakeFFmpeg struct {
 	// unprobed value is trusted by the explicit-audio encoder gate, matching
 	// ResolveHLSDevice's treatment of unprobed builds.
 	capabilities *ffmpeg.Capabilities
+	// recheckedCapabilities replaces capabilities on RecheckCapabilities; unset,
+	// nothing timed out.
+	recheckedCapabilities *ffmpeg.Capabilities
 	// seekLandingFunc answers SeekLanding; unset, the measurement fails and
 	// the session's start stays unknown. Calls are recorded.
 	seekLandingFunc  func(ctx context.Context, params ffmpeg.SeekLandingParams) (float64, error)
@@ -245,6 +248,14 @@ func (f *fakeFFmpeg) Capabilities() ffmpeg.Capabilities {
 		return *f.capabilities
 	}
 	return ffmpeg.Capabilities{}
+}
+
+func (f *fakeFFmpeg) RecheckCapabilities(context.Context) bool {
+	if f.recheckedCapabilities == nil {
+		return false
+	}
+	f.capabilities = f.recheckedCapabilities
+	return true
 }
 
 func (f *fakeFFmpeg) CallCount() int {

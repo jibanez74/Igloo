@@ -211,6 +211,12 @@ function streamModeIds<T extends readonly { id: string }[]>(modes: T) {
 
 export const STREAM_MODE_IDS = streamModeIds(STREAM_MODES);
 
+/**
+ * Every request that changes something needs it: the server refuses the rest
+ * over plain http (fromAnotherOrigin in server/cmd/api/middleware.go).
+ */
+export const WEB_CLIENT_HEADERS = { "X-Igloo-Web-Client": "1" } as const;
+
 export const HLS_PLAYBACK_SESSION_QUERY_PARAM = "playback_session";
 export const HLS_VIDEO_CODECS_QUERY_PARAM = "video_codecs";
 export const HLS_KEEPALIVE_QUERY_PARAM = "keepalive";
@@ -571,10 +577,9 @@ export const WATCH_ROOM_SYNC_ANNOUNCE_DEBOUNCE_MS = 1200;
 // A run of seeks goes to the room as one, this long after the last. IglooTV
 // coalesces the same way.
 export const WATCH_ROOM_SEEK_COALESCE_MS = 400;
-// The server echoes each command to its sender too; an echo is the same
-// command within this of the position sent.
-export const WATCH_ROOM_ECHO_POSITION_TOLERANCE_SEC = 0.5;
-export const WATCH_ROOM_ECHO_TIMEOUT_MS = 5_000;
+// A press the room had not answered when the link broke is sent again after a
+// reconnect, unless it is older than this: the others have long moved on.
+export const WATCH_ROOM_PRESS_RESEND_MS = 30_000;
 
 // So the live region is in the DOM first. Tests advance past it to prove a
 // message was never spoken.
