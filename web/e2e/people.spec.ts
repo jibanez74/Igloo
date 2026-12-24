@@ -100,7 +100,10 @@ for (const theme of ["light", "dark"]) {
       await page.keyboard.press("Space");
       await expect(more).toHaveAttribute("aria-expanded", "false");
       await page.getByLabel("Media type").selectOption("tv");
-      await expect(page.getByText("No credits match these filters.")).toBeVisible();
+      // The announcement repeats the text for a moment.
+      await expect(
+        page.getByRole("paragraph").filter({ hasText: "No credits match these filters." }),
+      ).toBeVisible();
       await expectPageHasNoHorizontalScroll(page);
       await page.getByLabel("Media type").selectOption("all");
       await expect(page.getByText("No credits match these filters.")).toHaveCount(0);
