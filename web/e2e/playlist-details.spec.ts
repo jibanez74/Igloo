@@ -41,8 +41,6 @@ const allPlaylistTracks = Array.from({ length: TOTAL_TRACKS }, (_, index) =>
   longHaulTrack(index + 1),
 );
 
-const REMOVED_TRACK = allPlaylistTracks[1];
-
 const playlistDetails = playlistDetail({
   playlist: playlist({
     id: PLAYLIST_ID,
@@ -91,17 +89,11 @@ async function mockPlaylistApi(page: Page, options: MockOptions = {}) {
 
         return {
           tracks: slice,
-          total: tracks.length,
+          total: TOTAL_TRACKS,
           updated_at: `2026-12-23 10:00:00.${tracks === allPlaylistTracks ? "000" : "001"}`,
-          has_more: offset + slice.length < tracks.length,
+          has_more: offset + slice.length < TOTAL_TRACKS,
           next_offset: offset + slice.length,
         };
-      },
-      [`DELETE ${TRACKS_PATH}/${REMOVED_TRACK.id}`]: () => {
-        tracks = tracks.filter(track => track.id !== REMOVED_TRACK.id);
-        details.track_count = tracks.length;
-        details.duration -= REMOVED_TRACK.duration;
-        return apiReply({ error: false, message: "Track removed from playlist" });
       },
       "/api/music/tracks/liked-ids": { liked_track_ids: [] },
     },
@@ -266,31 +258,6 @@ test("a focused row control keeps focus when the list becomes sortable", async (
 
   await expect(control).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
-});
-
-// The row takes its menu button along, and focus fell to the document: the
-// next Tab started at the top of the page.
-test("a track removed with the keyboard leaves focus on the Tracks heading", async ({ page }) => {
-  await mockPlaylistApi(page);
-  await page.setViewportSize(VIEWPORTS.desktop);
-  await openPlaylist(page);
-  await page.evaluate(() => window.scrollTo(0, 300));
-  const scrolledTo = await page.evaluate(() => window.scrollY);
-
-  await page
-    .getByRole("button", { name: `More actions for ${REMOVED_TRACK.title}`, exact: true })
-    .press("Enter");
-  await page.getByRole("menuitem", { name: "Remove from Playlist" }).press("Enter");
-
-  await expect(
-    page.getByRole("button", { name: `Play ${REMOVED_TRACK.title}`, exact: true }),
-  ).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Tracks" })).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
-  await page.keyboard.press("Tab");
-  await expect(
-    page.locator(`[data-track-id="${allPlaylistTracks[0].id}"] button`).first(),
-  ).toBeFocused();
 });
 
 // The track moved to the front falls between two pages: only a list read again

@@ -1,4 +1,4 @@
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -9,7 +9,7 @@ import type { components } from "@/types/openapi.gen";
 import { apiFailure, deferred, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
-import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
+import { nullableString, userSummary } from "../helpers/fixtures";
 import {
   musicianDetailsResponse,
   playlist,
@@ -838,8 +838,6 @@ describe("music playlist route", () => {
         failTracks: false,
         headerCount: undefined as number | undefined,
         beforeHeader: undefined as (() => Promise<void>) | undefined,
-        beforeRemoval: undefined as (() => Promise<void>) | undefined,
-        canEdit: true,
         beforePage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
         /** Holds an answer the server has already read. */
         delayPage: undefined as ((offset: number) => Promise<void> | undefined) | undefined,
@@ -853,14 +851,7 @@ describe("music playlist route", () => {
             playlist: playlist({ id: 21, name: server.name, updated_at: server.updatedAt }),
             track_count: server.headerCount ?? server.ids.length,
             duration: server.ids.reduce((sum, id) => sum + all[id - 1].duration, 0),
-            is_owner: server.canEdit,
-            can_edit: server.canEdit,
           });
-        },
-        "DELETE /api/music/playlists/21/tracks/2": async () => {
-          await server.beforeRemoval?.();
-          Object.assign(server, removal);
-          return jsonResponse({ error: false, message: "Track removed" });
         },
         "/api/music/playlists/21/tracks": async ({ search }) => {
           const offset = Number(search.get("offset"));
@@ -1098,187 +1089,25 @@ describe("music playlist route", () => {
       expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
     });
 
-    describe("a row that goes away with focus inside it", () => {
-      const removeElsewhere = async (server: object, queryClient: QueryClient) => {
-        Object.assign(server, removal);
-        await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
-        await waitFor(() => expect(screen.queryByText("Borrowed Light")).toBeNull());
-      };
-
-      it.each([
-        { control: "a button", open: false },
-        { control: "the open menu", open: true },
-      ])("gives the Tracks heading focus from $control of a track removed elsewhere", async ({ open }) => {
-        const user = userEvent.setup();
-        const { server } = mockChangingPlaylist();
-        const { queryClient } = await openWhole();
-        const more = screen.getByRole("button", { name: "More actions for Borrowed Light" });
-        more.focus();
-        if (open) {
-          await user.click(more);
-          await screen.findByRole("menu");
-        }
-
-        await removeElsewhere(server, queryClient);
-
-        expect(screen.queryByRole("menu")).toBeNull();
-        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
+    // The hand-over runs while the playlist's own heading is still in the page:
+    // the artist's page has a Tracks heading too.
+    it("leaves focus to the artist's page when the reader leaves with focus on Try again", async () => {
+      const mock = roadTrip();
+      let failTracks = false;
+      mockPlaylistFetch(mock, {
+        [TRACKS_PAGE_URL(0)]: () =>
+          failTracks ? jsonResponse(apiFailure("tracks query failed"), 503) : tracksPage(mock),
+        "/api/music/musicians/20": musicianDetailsResponse(),
       });
+      const { queryClient, router } = await renderRoute("/music/playlist/21");
+      await screen.findByRole("button", { name: "Play Alabaster" });
+      failTracks = true;
+      await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
+      (await screen.findByRole("button", { name: "Try again" })).focus();
 
-      it("gives the Tracks heading focus in a list that is not whole yet", async () => {
-        const { server } = mockChangingPlaylist();
-        server.beforePage = offset => (offset === 2 ? new Promise(() => {}) : undefined);
-        const { queryClient } = await renderRoute("/music/playlist/21");
-        (await screen.findByRole("button", { name: "Play Borrowed Light" })).focus();
+      await act(() => router.navigate({ to: "/music/musician/$id", params: { id: "20" } }));
 
-        await removeElsewhere(server, queryClient);
-
-        expect(screen.queryByRole("button", { name: "Drag to reorder" })).toBeNull();
-        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
-      });
-
-      // The menu has closed and its button has focus again when the row goes.
-      it("gives the Tracks heading focus when the reader removes the track", async () => {
-        const user = userEvent.setup();
-        const { server } = mockChangingPlaylist();
-        const { promise: held, resolve: release } = deferred<void>();
-        server.beforeRemoval = () => held;
-        await openWhole();
-        const more = screen.getByRole("button", { name: "More actions for Borrowed Light" });
-        more.focus();
-
-        await user.keyboard("{Enter}");
-        await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
-        await user.keyboard("{End}{Enter}");
-        await waitFor(() => expect(more).toHaveFocus());
-        release();
-
-        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
-        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
-      });
-
-      // A viewer's list stays the virtual one. The page that finds the removal
-      // starts over, and the page read before it is still in the cache.
-      it("gives the Tracks heading focus when a later page finds the track removed", async () => {
-        const { server } = mockChangingPlaylist();
-        const { promise: held, resolve: release } = deferred<void>();
-        Object.assign(server, { canEdit: false, beforePage: (offset: number) => (offset === 2 ? held : undefined) });
-        await renderRoute("/music/playlist/21");
-        (await screen.findByRole("button", { name: "Play Borrowed Light" })).focus();
-
-        Object.assign(server, removal);
-        release();
-
-        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
-        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
-      });
-
-      // The artist's page has a Tracks heading of its own, further down.
-      it.each(["the keyboard", "the mouse"])(
-        "leaves focus to the artist's page when %s follows Go to Artist",
-        async (input) => {
-          const user = userEvent.setup();
-          const tracks = [
-            playlistTrack({ id: 1, title: "Alabaster", position: 1, musician_id: nullableInt64(20) }),
-          ];
-          mockPlaylistFetch(roadTrip({}, tracks), {
-            "/api/music/musicians/20": musicianDetailsResponse(),
-          });
-          await renderRoute("/music/playlist/21");
-          await screen.findByRole("button", { name: "Drag to reorder" });
-          screen.getByRole("button", { name: "More actions for Alabaster" }).focus();
-
-          await user.keyboard("{Enter}");
-          const link = await screen.findByRole("menuitem", { name: "Go to Artist" });
-          if (input === "the mouse") await user.click(link);
-          else {
-            link.focus();
-            await user.keyboard("{Enter}");
-          }
-
-          const heading = await screen.findByRole("heading", { name: "All Tracks" });
-          await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-          expect(heading).not.toHaveFocus();
-        },
-      );
-
-      it("leaves focus to the artist's page when the reader leaves with focus on Try again", async () => {
-        const mock = roadTrip();
-        let failTracks = false;
-        mockPlaylistFetch(mock, {
-          [TRACKS_PAGE_URL(0)]: () =>
-            failTracks ? jsonResponse(apiFailure("tracks query failed"), 503) : tracksPage(mock),
-          "/api/music/musicians/20": musicianDetailsResponse(),
-        });
-        const { queryClient, router } = await renderRoute("/music/playlist/21");
-        await screen.findByRole("button", { name: "Play Alabaster" });
-        failTracks = true;
-        await queryClient.invalidateQueries({ queryKey: [PLAYLIST_TRACKS_KEY, 21] });
-        (await screen.findByRole("button", { name: "Try again" })).focus();
-
-        await act(() => router.navigate({ to: "/music/musician/$id", params: { id: "20" } }));
-
-        expect(await screen.findByRole("heading", { name: "All Tracks" })).not.toHaveFocus();
-      });
-
-      // Here the row goes after the menu has closed and before its button has
-      // focus again.
-      it("gives the Tracks heading focus when the removal lands as the menu closes", async () => {
-        const user = userEvent.setup();
-        mockChangingPlaylist();
-        await openWhole();
-        screen.getByRole("button", { name: "More actions for Borrowed Light" }).focus();
-
-        await user.keyboard("{Enter}");
-        await screen.findByRole("menuitem", { name: /Remove from Playlist/ });
-        await user.keyboard("{End}{Enter}");
-
-        await waitFor(() => expect(listed()).toEqual(["Alabaster", "Cinder", "Driftwood"]));
-        expect(screen.getByRole("heading", { name: "Tracks" })).toHaveFocus();
-      });
-
-      it("leaves focus on another row", async () => {
-        const { server } = mockChangingPlaylist();
-        const { queryClient } = await openWhole();
-        const play = screen.getByRole("button", { name: "Play Cinder" });
-        play.focus();
-
-        await removeElsewhere(server, queryClient);
-
-        expect(play).toHaveFocus();
-      });
-
-      // The virtual list lets go of rows as the page scrolls; their tracks are
-      // still in the playlist, and the reader is reading on.
-      it("leaves focus alone when the virtual list lets go of the focused row", async () => {
-        const tracks = Array.from({ length: 40 }, (_, index) =>
-          playlistTrack({ id: index + 1, title: `Track ${index + 1}`, position: index + 1 }),
-        );
-        mockPlaylistFetch(roadTrip({ track_count: 40, is_owner: false, can_edit: false }, tracks), {
-          [TRACKS_PAGE_URL(0)]: { tracks, total: 40, has_more: false, next_offset: 40 },
-        });
-        await renderRoute("/music/playlist/21");
-        const play = await screen.findByRole("button", { name: "Play Track 1" });
-        play.focus();
-
-        onTestFinished(() => void Reflect.deleteProperty(window, "scrollY"));
-        Object.defineProperty(window, "scrollY", { value: 2000, configurable: true });
-        act(() => void window.dispatchEvent(new Event("scroll")));
-
-        await waitFor(() => expect(play).not.toBeInTheDocument());
-        expect(screen.getByRole("button", { name: "Play Track 40" })).toBeInTheDocument();
-        expect(document.body).toHaveFocus();
-      });
-
-      it("leaves focus alone when it was nowhere", async () => {
-        const { server } = mockChangingPlaylist();
-        const { queryClient } = await openWhole();
-        expect(document.body).toHaveFocus();
-
-        await removeElsewhere(server, queryClient);
-
-        expect(document.body).toHaveFocus();
-      });
+      expect(await screen.findByRole("heading", { name: "All Tracks" })).not.toHaveFocus();
     });
 
     // The rows are back first, and the last header, which nothing has been

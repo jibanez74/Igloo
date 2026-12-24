@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   InfiniteQueryObserver,
@@ -578,36 +569,6 @@ const focusTracksHeading = () =>
 
 const keepFocusOffBody = handFocusOn(focusTracksHeading);
 
-// An open menu is outside its row and closes with it.
-const focusedRowControl = () => {
-  const focused = document.activeElement;
-  const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
-  return triggerId ? document.getElementById(triggerId) : focused;
-};
-
-/**
- * A row's ref: a removal, here or elsewhere, or a deleted file takes the row
- * away. The cleanup runs while it is still in the page. Its open menu holds
- * focus until both are gone, and a menu that has just closed has yet to give
- * it back. The virtual list also lets go of rows whose track is still `listed`,
- * and a reader who leaves the page takes every row away.
- */
-const rowFocusHandOver =
-  (listed?: { current: ReadonlyMap<number, unknown> }) => (row: HTMLElement | null) => () => {
-    const inRow =
-      document.activeElement === document.body
-        ? row?.querySelector("[data-focus-returning]") != null
-        : row?.contains(focusedRowControl());
-    if (!row || !inRow) return;
-    const heading = document.getElementById("tracks-heading");
-    queueMicrotask(() => {
-      if (document.activeElement !== document.body || !heading?.isConnected) return;
-      if (!listed?.current.has(Number(row.dataset.trackId))) focusTracksHeading();
-    });
-  };
-
-const keepRowFocusOffBody = rowFocusHandOver();
-
 // Reversed: a sortable row has a drag handle before the controls both lists have.
 const rowControls = (row: Element) => [...row.querySelectorAll("button")].reverse();
 
@@ -630,7 +591,10 @@ function rowFocusKeeper() {
     }
 
     return () => {
-      const control = focusedRowControl();
+      const focused = document.activeElement;
+      // An open menu is outside its row and closes with it.
+      const triggerId = focused?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+      const control = triggerId ? document.getElementById(triggerId) : focused;
       const row = control?.closest<HTMLElement>("[data-track-id]");
       if (!row?.dataset.trackId) return;
       kept = {
@@ -706,7 +670,6 @@ function PlaylistTracksList({
               onReorder={onReorderTracks}
               onPlayTrack={handlePlayTrack}
               onRemoveTrack={onRemoveTrack}
-              rowRef={keepRowFocusOffBody}
             />
             {footer}
           </>
@@ -760,14 +723,6 @@ function VirtualizedPlaylistTracksList({
   // A list that is not whole yet can repeat a track.
   const lastRowOf = new Map(tracks.map((track, index) => [track.id, index]));
 
-  // A row that has gone asks for the list as it is by then; its own ref is
-  // from the render before.
-  const listed = useRef(lastRowOf);
-  useLayoutEffect(() => {
-    listed.current = lastRowOf;
-  });
-  const keepRemovedRowFocusOffBody = rowFocusHandOver(listed);
-
   const onChange = useVirtualizedInfiniteLoader({
     itemCount: tracks.length,
     hasNextPage,
@@ -789,7 +744,6 @@ function VirtualizedPlaylistTracksList({
         const track = tracks[index];
         return (
           <TrackItem
-            ref={keepRemovedRowFocusOffBody}
             {...trackRowProps(track)}
             variant="playlist"
             {...matchTrackPlayback(track.id)}
