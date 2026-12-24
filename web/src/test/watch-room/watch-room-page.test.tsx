@@ -1842,12 +1842,17 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(0);
     });
 
-    it("goes on to the room when the playlist is finished before the element grows", async () => {
+    it.each([
+      ["a long last segment", 80, 182],
+      ["a last segment shorter than the drift threshold", 177.5, 178.4],
+    ])("goes on to the room through %s, finished before the element grows", async (_case, end, length) => {
       await waitAtStreamEnd(true);
+      growStream(end);
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(end));
 
-      reportLength(182);
+      reportLength(length);
       await act(async () => {});
-      growStream(182);
+      growStream(length);
 
       await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
     });

@@ -197,7 +197,7 @@ export function useWatchRoomConnection({
   });
 
   const streamCanGrow = (video: HTMLVideoElement) =>
-    video.duration < streamLengthSec - WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
+    video.duration < streamLengthSec - WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC;
 
   /**
    * Where the room is, when this member still waits to get there: a copied
