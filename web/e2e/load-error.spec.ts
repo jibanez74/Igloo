@@ -9,6 +9,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { ageSessionCheck } from "./e2e-auth";
 import { expectPageHasNoHorizontalScroll, VIEWPORTS } from "./e2e-layout";
 import { mockApi, silentWav } from "./e2e-mock-api";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
@@ -46,15 +47,6 @@ async function openAlbum(
   await page.setViewportSize(viewport);
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
   await expect(page.getByRole("heading", { level: 1, name: "Glacier Sessions" })).toBeVisible();
-}
-
-/**
- * Past the minute in which the shell's guard answers from the cache, counted
- * from now and without firing the timers in between.
- */
-async function ageSessionCheck(page: Page) {
-  const now = await page.evaluate(() => Date.now());
-  await page.clock.setSystemTime(now + 61_000);
 }
 
 const refuse = (route: Route) => route.abort("connectionrefused");

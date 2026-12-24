@@ -7,6 +7,7 @@ import {
   expectNoOverflowingElements,
 } from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, pagedList } from "./e2e-api";
+import { ageSessionCheck } from "./e2e-auth";
 import { SHOWS_PER_PAGE } from "../src/lib/constants";
 import { fulfillEmptyTrackStream, mockApi, silentWav } from "./e2e-mock-api";
 import {
@@ -306,17 +307,9 @@ test("a slow detail load shows the page's skeleton inside the app shell", async 
   await expect(page.getByRole("heading", { level: 1, name: "Aurora Pines" })).toBeVisible();
 });
 
-// The shell's guard answers from a session checked within the last minute,
-// and waits for a fresh check after that. Moves the page's clock past it
-// without firing the timers in between.
-async function ageSessionCheck(page: Page, start: Date) {
-  await page.clock.setSystemTime(new Date(start.getTime() + 61_000));
-}
-
 test("a slow auth re-check on navigation keeps the shell and the current page", async ({ page }) => {
   await mockAlbumDetailsApi(page);
-  const start = new Date();
-  await page.clock.install({ time: start });
+  await page.clock.install();
 
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
@@ -325,7 +318,7 @@ test("a slow auth re-check on navigation keeps the shell and the current page", 
   // Once the session check is a minute old, _session's beforeLoad checks again
   // before the navigation. The shell and the page must stay up meanwhile, with
   // neither the boot splash nor a pending view.
-  await ageSessionCheck(page, start);
+  await ageSessionCheck(page);
   const authCheck = await gateRoute(page, "**/api/auth/user");
   await page.getByRole("link", { name: "Aurora Pines" }).first().click();
   await expect.poll(authCheck.requested).toBe(true);
@@ -365,8 +358,7 @@ test("an unreachable server on navigation shows the shell's load error and keeps
   await page.route(/\/api\/music\/tracks\/\d+\/stream$/, route =>
     route.fulfill({ contentType: "audio/wav", body: silentWav(120) }),
   );
-  const start = new Date();
-  await page.clock.install({ time: start });
+  await page.clock.install();
 
   await page.setViewportSize(VIEWPORTS.desktop);
   await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
@@ -390,7 +382,7 @@ test("an unreachable server on navigation shows the shell's load error and keeps
 
   // The session check that fails first is the one the guard waits for once
   // the last check is a minute old.
-  await ageSessionCheck(page, start);
+  await ageSessionCheck(page);
 
   // Registered last, so it answers before the API mock.
   serverDown = true;

@@ -562,6 +562,10 @@ func isAllowedWatchRoomDevOrigin(originURL *url.URL) bool {
 }
 
 func isAllowedWatchRoomLocalDevOrigin(originURL *url.URL, requestHost string) bool {
+	if viteDevServerURL() == "" {
+		return false
+	}
+
 	if originURL.Scheme != "http" {
 		return false
 	}
