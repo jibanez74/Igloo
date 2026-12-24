@@ -1864,9 +1864,10 @@ is unknown or empty.
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online, also when it was
     back before the card showed. For the minute in which the guard answers
-    from its cache, the page's own loads fail the same way (`loadStatic`,
-    above), an in-page tab or page change included: the same card, and the
-    same retry. While the browser reports that it is offline, the card says
+    from its cache, what the page reads through `loadStatic` (above) fails
+    the same way, for an in-page tab or page change too: the same card, and
+    the same retry. A read its loader does not wait for (Music's Tracks tab)
+    shows its loading view instead. While the browser reports that it is offline, the card says
     so after its sentence ("Couldn’t load Igloo. You’re offline."), for the
     failures it tries again on reconnect and no others. No page has a
     boundary of its own, so that card also catches one that fails to render

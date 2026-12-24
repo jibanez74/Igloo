@@ -37,6 +37,15 @@ async function openMusicLibrary() {
         limit: Number(search.get("limit")),
         has_more: false,
       }),
+      "/api/music/albums": {
+        albums: [
+          { id: 9, title: "Glacier Sessions", musician: nullableString("The Band"), cover: nullableString(), year: nullableInt64(2020) },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 24,
+        total_pages: 1,
+      },
       "/api/music/tracks/shuffle": {
         tracks: [queueTrack(1, { title: "Alabaster" }), queueTrack(2, { title: "Basalt" })],
       },
@@ -506,15 +515,17 @@ describe("music while the shell's session check fails", () => {
     // An in-page navigation does not wait for its requests: the page's
     // skeleton would stand for the wait instead.
     it("says so for a tab of the page on show", async () => {
-      const { router, goOffline, reconnect } = await offline();
+      const user = userEvent.setup();
+      const { goOffline, reconnect } = await offline();
       goOffline();
 
-      act(() => void router.navigate({ to: "/music", search: { tab: "albums" } }));
+      await user.click(screen.getByRole("tab", { name: "Albums" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent("You’re offline.");
 
       reconnect();
-      expect(await screen.findByRole("tab", { name: "Albums", selected: true })).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: /Glacier Sessions/ })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Albums", selected: true })).toBeInTheDocument();
       expect(screen.queryByText(/Couldn’t load Igloo/)).toBeNull();
     });
 
