@@ -13,7 +13,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
-import { fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
+import { apiReply, fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import {
   playlistSummary,
   simpleAlbum,
@@ -72,6 +72,7 @@ const mockPlaylist = playlistSummary({
 async function mockMusicApi(page: Page) {
   const trackCursors: string[] = [];
   let trackIds = Array.from({ length: TOTAL_TRACKS }, (_, index) => index + 1);
+  const tracksApi = { failing: false };
   const albumRequests: URL[] = [];
 
   await mockApi(page, {
@@ -110,6 +111,9 @@ async function mockMusicApi(page: Page) {
         );
         const after = url.searchParams.get("after") ?? "";
         trackCursors.push(after);
+        if (tracksApi.failing) {
+          return apiReply({ error: true, message: "Failed to fetch tracks" }, 500);
+        }
         const rest = trackIds.filter(id => id > Number(after));
         const hasMore = rest.length > limit;
 
@@ -131,7 +135,7 @@ async function mockMusicApi(page: Page) {
     trackIds = trackIds.filter(id => id < first || id > last);
   };
 
-  return { trackCursors, deleteTracks, albumRequests };
+  return { trackCursors, deleteTracks, albumRequests, tracksApi };
 }
 
 test("music library shell and URL-backed tabs render accessibly", async ({ page }) => {
@@ -285,6 +289,44 @@ test("tracks deleted while the list loads leave no other track out", async ({ pa
   const nextRow = page.getByRole("listitem").filter({ hasText: "Track 0051" });
   await expect(nextRow).toHaveAttribute("aria-posinset", "51");
   await expect(nextRow).toHaveAttribute("aria-setsize", String(TOTAL_TRACKS - 10));
+});
+
+// The rows stayed without a word, as if they were up to date.
+test("a refresh that fails says so above the rows, and Try again brings them up to date", async ({
+  page,
+  browserIssues,
+}) => {
+  // The failed refresh is the point of the test, so its 500s are expected.
+  browserIssues.ignore({
+    ignoreConsole: (_type, text) =>
+      text ===
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)" ||
+      text.startsWith("Failed to refresh music library:"),
+    ignoreResponse: response => new URL(response.url()).pathname === "/api/music/tracks",
+  });
+  const { deleteTracks, tracksApi } = await mockMusicApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto("/music?tab=tracks");
+  const firstRow = page.getByRole("button", { name: "Play Track 0001", exact: true });
+  await expect(firstRow).toBeVisible();
+
+  deleteTracks(1, 1);
+  tracksApi.failing = true;
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Refresh Library" }).click();
+
+  const alert = page.getByRole("alert").filter({ hasText: "Couldn’t refresh tracks." });
+  await expect(alert).toBeVisible({ timeout: 15_000 });
+  await expect(firstRow).toBeVisible();
+
+  tracksApi.failing = false;
+  await alert.getByRole("button", { name: "Try again" }).press("Enter");
+
+  await expect(alert).toHaveCount(0);
+  await expect(firstRow).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Play Track 0002", exact: true })).toBeVisible();
+  // The button went with the message.
+  await expect(page.getByRole("tabpanel", { name: "Tracks" })).toBeFocused();
 });
 
 // A row used to queue only the pages the list had loaded, so playback ended
