@@ -1682,6 +1682,40 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBeLessThan(180);
     });
 
+    // Chrome fires `canplay` at the end too, and the room only gets further away.
+    it("does not play behind a playing room between two steps of the stream", async () => {
+      const clock = vi.spyOn(Date, "now");
+      try {
+        await waitAtStreamEnd(false);
+        const now = Date.now();
+
+        for (const seconds of [2, 4, 6]) {
+          clock.mockReturnValue(now + seconds * 1000);
+          await act(async () => {
+            mockVideoController.element?.dispatchEvent(new Event("canplay"));
+          });
+        }
+
+        expect(mockVideoController.playCalls).toBe(0);
+        expect(mockVideoController.currentTime).toBe(80);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("sends a skip the link broke under again, counted from the room", async () => {
+      const socket = await waitAtStreamEnd(true);
+      fireEvent.click(
+        screen.getByRole("button", { name: `Rewind ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      const target = 178 - MOVIE_SEEK_STEP_SEC;
+      closeAndRunReconnect(socket, timeout => timeout === 1000);
+      const next = await waitForSocket(2);
+      next.emitMessage(playback("room_snapshot", true, 178));
+
+      await waitFor(() => expect(sent(next)).toEqual([{ type: "seek", position_sec: target }]));
+    });
+
     it("does not seek again while the stream has not grown", async () => {
       await waitAtStreamEnd(true);
       const seeks = mockVideoController.seeks;
