@@ -7,6 +7,7 @@ import { forgetEndedSession } from "@/lib/session";
 import type { DeviceType } from "@/types/devices";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import { apiFailure, apiSuccess } from "../helpers/api";
+import { devicesQueryOpts } from "@/lib/query-opts";
 import { goOffline } from "../helpers/offline";
 
 const lookupQuickConnectMock = vi.fn();
@@ -548,5 +549,29 @@ describe("QuickConnectApproveCard", () => {
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+  });
+
+  // DevicesCard refetches the same list on a return to the window; offline that
+  // request waits for the connection, and the approval must not wait with it.
+  it("does not wait behind a devices request the connection holds, nor lose the list", async () => {
+    const user = userEvent.setup();
+    const queryClient = renderCard();
+    const { queryKey } = devicesQueryOpts();
+    const listed = devicesResponse([makeDevice(1, "Bedroom TV")]);
+    queryClient.setQueryData(queryKey, listed);
+    await user.type(screen.getByRole("textbox", { name: "Quick Connect code" }), "XK4T7P");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const approve = await screen.findByRole("button", { name: "Approve device" });
+
+    goOffline();
+    void queryClient.query({ ...devicesQueryOpts(), staleTime: 0 }).catch(() => {});
+    expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe("paused");
+    getDevicesMock.mockResolvedValue(apiFailure("offline", 500));
+    approveQuickConnectMock.mockResolvedValue(apiFailure("offline", 500));
+    await user.click(approve);
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+    expect(queryClient.getQueryData(queryKey)).toEqual(listed);
   });
 });

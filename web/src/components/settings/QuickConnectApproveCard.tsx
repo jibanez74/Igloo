@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { MonitorSmartphone } from "lucide-react";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
-import { approveQuickConnect, lookupQuickConnect } from "@/lib/api";
+import { apiRequest, approveQuickConnect, lookupQuickConnect } from "@/lib/api";
 import { MOTION_SETTINGS_SURFACE_CLASS } from "@/lib/constants";
 import { devicesQueryOpts } from "@/lib/query-opts";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
@@ -116,8 +116,8 @@ export default function QuickConnectApproveCard() {
     },
   });
 
-  // The mutationFn refreshes [DEVICES_KEY] itself via query(), and the poll
-  // below keeps it current, so there is nothing left to invalidate.
+  // The mutationFn stores the fresh device list itself, and the poll below
+  // keeps it current, so there is nothing left to invalidate.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const approveMutation = useSessionMutation({
     networkMode: "always",
@@ -129,13 +129,13 @@ export default function QuickConnectApproveCard() {
       let baselineDeviceIds: number[] | null;
 
       try {
-        baselineDeviceIds = getDeviceIds(
-          await queryClient.query({
-            ...devicesQueryOpts(),
-            staleTime: 0,
-            networkMode: "always",
-          }),
-        );
+        // Not through the query: it would join a refetch that waits for the
+        // connection, and cache a failure over the list DevicesCard shows.
+        const devices = await apiRequest<DevicesListResponseType>("/api/devices");
+        baselineDeviceIds = getDeviceIds(devices);
+        if (!devices.error && !sessionEndedSince(session)) {
+          queryClient.setQueryData(devicesQueryOpts().queryKey, devices);
+        }
       } catch {
         baselineDeviceIds = null;
       }
