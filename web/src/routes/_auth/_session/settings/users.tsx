@@ -148,6 +148,7 @@ function UsersSettings() {
     success: string,
     applied?: (variables: TVariables) => void,
   ) => ({
+    networkMode: "always" as const,
     onSuccess: (res: ApiFailureType | { error: false }, variables: TVariables) => {
       if (res.error) {
         setDialogError(apiErrorMessage(res, refused));

@@ -7,6 +7,7 @@ import { forgetEndedSession } from "@/lib/session";
 import type { DeviceType } from "@/types/devices";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import { apiFailure, apiSuccess } from "../helpers/api";
+import { goOffline } from "../helpers/offline";
 
 const lookupQuickConnectMock = vi.fn();
 const approveQuickConnectMock = vi.fn();
@@ -533,5 +534,19 @@ describe("QuickConnectApproveCard", () => {
     expect(
       await screen.findByRole("heading", { name: /^Waiting for Living Room TV/ }),
     ).toBeInTheDocument();
+  });
+
+  it("does not wait for the connection with Back disabled", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    goOffline();
+    await user.type(screen.getByRole("textbox", { name: "Quick Connect code" }), "XK4T7P");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    approveQuickConnectMock.mockResolvedValue(apiFailure("offline", 500));
+    await user.click(await screen.findByRole("button", { name: "Approve device" }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
   });
 });

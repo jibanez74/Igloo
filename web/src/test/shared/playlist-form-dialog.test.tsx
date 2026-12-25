@@ -15,6 +15,7 @@ import {
   expectRefetchedBeforeReload,
   recordRefreshOrder,
 } from "../helpers/route-refresh";
+import { goOffline } from "../helpers/offline";
 
 const apiMocks = vi.hoisted(() => ({
   createPlaylist: vi.fn(),
@@ -255,4 +256,37 @@ describe("PlaylistFormDialog", () => {
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it.each(["create", "edit"] as const)(
+    "does not wait for the connection with the %s dialog held open",
+    async mode => {
+      const user = userEvent.setup();
+      apiMocks.createPlaylist.mockResolvedValue(apiFailure("offline"));
+      apiMocks.updatePlaylist.mockResolvedValue(apiFailure("offline"));
+      const onOpenChange = vi.fn();
+      const playlist = {
+        id: 7,
+        name: "Road Trip",
+        description: { String: "", Valid: false },
+        cover_image: { String: "", Valid: false },
+        is_public: false,
+      };
+      renderWithQueryClient(
+        <PlaylistFormDialog
+          kind="music"
+          open
+          onOpenChange={onOpenChange}
+          {...(mode === "edit" ? { mode, playlist } : { mode })}
+        />,
+      );
+
+      goOffline();
+      await user.type(screen.getByRole("textbox", { name: /^Name/ }), " Two{Enter}");
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+      await waitFor(() => expect(toastMocks.showActionFailed).toHaveBeenCalledOnce());
+      await user.keyboard("{Escape}");
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    },
+  );
 });

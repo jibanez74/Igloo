@@ -45,12 +45,20 @@ export default function LibraryMoreMenu({
   );
 }
 
-type RefreshLibraryMenuItemProps = { library: Library; onSettled: () => void };
+type RefreshLibraryMenuItemProps = {
+  library: Library;
+  menuOpen: boolean;
+  onSettled: () => void;
+};
 
-export function RefreshLibraryMenuItem({ library, onSettled }: RefreshLibraryMenuItemProps) {
+export function RefreshLibraryMenuItem({
+  library,
+  menuOpen,
+  onSettled,
+}: RefreshLibraryMenuItemProps) {
   const queryClient = useQueryClient();
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
-  const stampOpening = useOpeningStamp();
+  const stampOpening = useOpeningStamp(menuOpen);
 
   const handleRefreshLibrary = async () => {
     if (refreshingLibrary) return;

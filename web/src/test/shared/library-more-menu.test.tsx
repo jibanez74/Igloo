@@ -144,7 +144,7 @@ describe("RefreshLibraryMenuItem", () => {
     const [open, setOpen] = useState(false);
     return (
       <LibraryMoreMenu open={open} onOpenChange={setOpen}>
-        <RefreshLibraryMenuItem library="music" onSettled={() => setOpen(false)} />
+        <RefreshLibraryMenuItem library="music" menuOpen={open} onSettled={() => setOpen(false)} />
       </LibraryMoreMenu>
     );
   }

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -95,25 +96,21 @@ export default function DevicesCard() {
     },
   });
 
+  const stampRename = useOpeningStamp(deviceToRename);
   const renameMutation = useSessionMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) => renameDevice(id, name),
-    onSuccess: (res, { id }) => {
+    onSuccess: res => {
       if (res.error) {
         showActionFailed("rename device", res);
         return;
       }
       showSuccess("Device renamed");
-      // Cancelled meanwhile, another device's rename can be open.
-      if (deviceToRename?.id === id) closeRename();
       void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
     },
     onError: () => {
       showActionFailed("rename device", "An unexpected error occurred");
     },
   });
-
-  const savingRename =
-    renameMutation.isPending && renameMutation.variables.id === deviceToRename?.id;
 
   const handleRenameSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -125,7 +122,16 @@ export default function DevicesCard() {
       return;
     }
 
-    renameMutation.mutate({ id: deviceToRename.id, name });
+    const isSameForm = stampRename();
+    renameMutation.mutate(
+      { id: deviceToRename.id, name },
+      {
+        // Cancelled meanwhile, another rename can be open.
+        onSuccess: res => {
+          if (!res.error && isSameForm()) closeRename();
+        },
+      },
+    );
   };
 
   const devices = data?.error === false && data.data?.devices ? data.data.devices : [];
@@ -203,10 +209,10 @@ export default function DevicesCard() {
                               type="submit"
                               size="sm"
                               variant="accent"
-                              disabled={savingRename}
+                              disabled={renameMutation.isPending}
                             >
-                              {savingRename ? <Spinner aria-hidden="true" /> : null}
-                              {savingRename ? "Saving..." : "Save"}
+                              {renameMutation.isPending ? <Spinner aria-hidden="true" /> : null}
+                              {renameMutation.isPending ? "Saving..." : "Save"}
                             </Button>
                             <Button size="sm" variant="ghost" onClick={closeRename}>Cancel</Button>
                           </div>

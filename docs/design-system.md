@@ -452,7 +452,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `DialogContent size` | `md` (default), `lg`, `xl`, `2xl` | the `sm:max-w-*` it may grow to; below `sm` every dialog spans the viewport less a margin |
   | `DialogContent elevation` | `raised` (default), `floating` | `floating` (§1.4) for a dialog that opens over media: Resume, Playback Settings |
   | `DialogTitle tone`, `AlertDialogTitle tone` | `default`, `destructive` | `destructive` when the action cannot be undone |
-  | `Dialog busy` | `false` (default), `true` | `true` while the form's request runs and its Cancel is disabled: Escape, the overlay and the close button wait for the answer too |
+  | `Dialog busy` | `false` (default), `true` | `true` while the form's request runs and its Cancel is disabled: Escape, the overlay and the close button (disabled too) wait for the answer. Its mutation sets `networkMode: "always"`, or offline it would hold the reader |
 
   The surface is the card (`bg-card`) for every dialog; the title takes the
   page's text color and the description is muted, so neither needs a color

@@ -13,6 +13,7 @@ import type { WatchRoomType } from "@/types/watch-rooms";
 import { renderWithQueryClient } from "@/test/helpers/render";
 import { watchRoom } from "@/test/helpers/watch-rooms";
 import { apiFailure, apiSuccess } from "@/test/helpers/api";
+import { goOffline } from "@/test/helpers/offline";
 
 const deleteWatchRoomMock = vi.fn();
 const leaveWatchRoomMock = vi.fn();
@@ -360,6 +361,23 @@ describe("WatchRoomCard", () => {
     expect(dialog).toHaveAttribute("data-state", "open");
 
     answer(apiFailure("not now"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it("does not wait for the connection with the invitees dialog held open", async () => {
+    const user = userEvent.setup();
+    updateWatchRoomMembersMock.mockResolvedValue(apiFailure("offline"));
+    renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: true })} />);
+
+    await user.click(screen.getByRole("button", { name: /^Edit invitees/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit invitees" });
+    await user.click(await screen.findByRole("checkbox", { name: /Third Viewer/ }));
+    goOffline();
+    await user.click(screen.getByRole("button", { name: "Save invitees" }));
+
+    await waitFor(() => expect(updateWatchRoomMembersMock).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dialog).not.toBeInTheDocument());

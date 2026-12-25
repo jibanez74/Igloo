@@ -5,10 +5,10 @@ import { useEffect, useRef } from "react";
  * go of the request, so a late answer leaves a later opening alone.
  *
  * Call the result before the request; what it returns says afterwards whether
- * the same opening is still up. `opening` names it where the component outlives
- * a close.
+ * the same opening is still up. `opening` is the owner's open state, or what is
+ * open: content stays mounted while it fades out, and a tab can unmount early.
  */
-export function useOpeningStamp(opening?: string | boolean) {
+export function useOpeningStamp(opening: unknown) {
   const openingRef = useRef<object>({});
   useEffect(
     () => () => {

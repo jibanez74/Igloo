@@ -98,7 +98,9 @@ export default function QuickConnectApproveCard() {
   // A pure in-memory lookup, POST only because the code travels in the body.
   // It changes no server state and no query caches it.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
+  // Offline these fail at once: waiting would keep the field and Back locked.
   const lookupMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: (deviceCode: string) => lookupQuickConnect(deviceCode),
     onSuccess: (res, lookedUpCode) => {
       if (res.error) {
@@ -118,6 +120,7 @@ export default function QuickConnectApproveCard() {
   // below keeps it current, so there is nothing left to invalidate.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const approveMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: async ({ code: deviceCode }: {
       code: string;
       device: QuickConnectLookupType;
@@ -127,7 +130,11 @@ export default function QuickConnectApproveCard() {
 
       try {
         baselineDeviceIds = getDeviceIds(
-          await queryClient.query({ ...devicesQueryOpts(), staleTime: 0 }),
+          await queryClient.query({
+            ...devicesQueryOpts(),
+            staleTime: 0,
+            networkMode: "always",
+          }),
         );
       } catch {
         baselineDeviceIds = null;

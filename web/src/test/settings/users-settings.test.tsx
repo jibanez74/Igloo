@@ -19,6 +19,7 @@ import { passwordCases } from "../helpers/password-cases";
 import { watchRoomInviteUsersQueryOpts } from "@/lib/query-opts";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
+import { goOffline } from "../helpers/offline";
 
 const showValidationErrorMock = vi.fn();
 const showActionFailedMock = vi.fn();
@@ -558,12 +559,15 @@ describe("Users settings", () => {
     expect(screen.getByRole("button", { name: "Edit Dana Scully", hidden: true })).toBeInTheDocument();
   });
 
+  // Offline, the request must go out and fail: a dialog that waits for its
+  // answer would otherwise hold the reader until the connection is back.
   it.each([
     ["Add user", "Add user", "Create user", "POST /api/admin/users"],
     ["Edit Dana Scully", "Edit user", "Save changes", "PATCH /api/admin/users/2"],
     ["Reset password for Dana Scully", "Reset password", "Reset password", "PUT /api/admin/users/2/password"],
     ["Delete Dana Scully", "Delete user", "Delete user", "DELETE /api/admin/users/2"],
-  ])("keeps the %s dialog open while its request runs", async (opener, title, submit, route) => {
+  ].flatMap(dialog => [["online", ...dialog], ["offline", ...dialog]]),
+  )("%s, keeps the %s dialog open while its request runs", async (connection, opener, title, submit, route) => {
     const user = userEvent.setup();
     const held = deferredResponse();
     await renderUsersRoute(defaultUsers(), { hold: { [route]: held.promise } });
@@ -580,13 +584,14 @@ describe("Users settings", () => {
     fill("New password", "long enough password");
     fill("Confirm new password", "long enough password");
     fill("Type DELETE to confirm", "DELETE");
+    if (connection === "offline") goOffline();
     await user.click(within(dialog).getByRole("button", { name: submit }));
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled(),
     );
 
     await user.keyboard("{Escape}");
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
     expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
 
     held.resolve(jsonResponse(apiFailure("not now"), 409));

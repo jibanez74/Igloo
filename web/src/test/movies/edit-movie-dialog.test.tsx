@@ -496,4 +496,20 @@ describe("EditMovieDialog", () => {
       expect(screen.getByRole("dialog")).toBe(dialog);
     },
   );
+
+  it("closes on a TMDB save that lands after the reader changed tabs", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
+    apiMocks.identifyMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(screen.getByRole("button", { name: "Search TMDB" }));
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Apply Selected" }));
+    await openManualTab(user);
+    answer(apiSuccess({}));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
 });

@@ -92,6 +92,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
   const [description, setDescription] = useState(() => unwrapString(playlist?.description) ?? "");
 
   const createMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () =>
       api.create({
         name: name.trim(),
@@ -113,6 +114,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
   });
 
   const updateMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () => {
       if (!playlist) throw new Error("Playlist is required for edit mode");
       // PUT replaces every field: leaving the cover out would clear it.

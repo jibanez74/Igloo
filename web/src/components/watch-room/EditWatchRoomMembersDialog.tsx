@@ -47,6 +47,7 @@ export default function EditWatchRoomMembersDialog({
   }
 
   const mutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: (ids: number[]) => updateWatchRoomMembers(roomId, { invited_user_ids: ids }),
     onSuccess: data => {
       if (data.error) {
