@@ -289,7 +289,11 @@ describe("EpisodeMatchDialog", () => {
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
   });
 
-  it("keeps the pick and the focus when a refresh of the list fails during the save", async () => {
+  it.each([
+    ["fails", () => jsonResponse(apiFailure("TMDB is down"), 502)],
+    ["comes back empty", () =>
+      jsonResponse(apiSuccess({ ...episodeTmdbCandidates(), seasons: [] }))],
+  ])("keeps the pick and the focus when a refresh of the list %s during the save", async (_how, answer) => {
     const user = userEvent.setup();
     const save = deferredResponse();
     const refresh = deferredResponse();
@@ -311,11 +315,11 @@ describe("EpisodeMatchDialog", () => {
     });
     await user.click(first);
     await user.click(useThisMatch(dialog));
-    await act(async () => refresh.resolve(jsonResponse(apiFailure("TMDB is down"), 502)));
+    await act(async () => refresh.resolve(answer()));
 
     await expectDialogHeld(user, dialog, "Saving match…");
     expect(first).toBeChecked();
-    expect(within(dialog).queryByText("TMDB is down")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     save.resolve(jsonResponse(apiSuccess({})));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
@@ -342,6 +346,16 @@ describe("EpisodeMatchDialog", () => {
     expect(within(dialog).getByLabelText("Title")).toHaveValue("p");
     expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
     expect(useThisMatch(dialog)).toBeEnabled();
+
+    // The list may be out of date: it says so, and can be read again.
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Couldn’t load the TMDB episodes.",
+    );
+    down = false;
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
+    expect(document.body).not.toHaveFocus();
   });
 
   // A refusal can mean TMDB's list changed under the dialog. The list is read

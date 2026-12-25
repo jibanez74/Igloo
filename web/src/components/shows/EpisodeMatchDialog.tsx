@@ -157,11 +157,11 @@ function EpisodeMatchPicker({
   onConfirm,
 }: EpisodeMatchPickerProps) {
   const { data, isPending, refetch } = useQuery(showEpisodeTmdbCandidatesQueryOpts(episodeId));
-  // The last list that loaded. A later read can fail, during a save or after a
-  // refused one, and an error in its place would take the pick, the filters and
-  // the focused button away.
+  // The last list that loaded, held during a save. A later read can fail or
+  // come back empty, and what replaced the list would take the pick, the
+  // filters and the focused button away.
   const [listed, setListed] = useState<ShowEpisodeTmdbCandidatesDataType | null>(null);
-  if (data?.error === false && data.data !== listed) setListed(data.data);
+  if (!saving && data?.error === false && data.data !== listed) setListed(data.data);
 
   if (isPending) {
     return (
@@ -172,23 +172,24 @@ function EpisodeMatchPicker({
     );
   }
 
-  const candidates = data?.error === false ? data.data : listed;
-  if (!candidates) {
-    return (
-      <LoadErrorAlert
-        message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
-        onRetry={() => void refetch()}
-      />
-    );
-  }
   return (
-    <EpisodeMatchList
-      candidates={candidates}
-      open={open}
-      titleRef={titleRef}
-      saving={saving}
-      onConfirm={onConfirm}
-    />
+    <div className="space-y-4">
+      {data?.error !== false && !saving && (
+        <LoadErrorAlert
+          message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
+          onRetry={() => void refetch()}
+        />
+      )}
+      {listed && (
+        <EpisodeMatchList
+          candidates={listed}
+          open={open}
+          titleRef={titleRef}
+          saving={saving}
+          onConfirm={onConfirm}
+        />
+      )}
+    </div>
   );
 }
 
