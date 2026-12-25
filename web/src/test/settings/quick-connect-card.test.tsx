@@ -574,4 +574,42 @@ describe("QuickConnectApproveCard", () => {
     expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
     expect(queryClient.getQueryData(queryKey)).toEqual(listed);
   });
+
+  it("leaves a device list that changed during the approval alone", async () => {
+    const user = userEvent.setup();
+    const queryClient = renderCard();
+    const { queryKey } = devicesQueryOpts();
+    let answerBaseline: (value: unknown) => void = () => {};
+    getDevicesMock.mockReturnValue(new Promise(resolve => { answerBaseline = resolve; }));
+    approveQuickConnectMock.mockResolvedValue(apiFailure("code expired", 404));
+
+    await user.type(screen.getByRole("textbox", { name: "Quick Connect code" }), "XK4T7P");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Approve device" }));
+    await waitFor(() => expect(getDevicesMock).toHaveBeenCalledOnce());
+    // The phone is revoked while the older list is still on its way.
+    const revoked = devicesResponse([]);
+    queryClient.setQueryData(queryKey, revoked);
+    await act(async () => answerBaseline(devicesResponse([makeDevice(1, "Old Phone")])));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(queryClient.getQueryData(queryKey)).toEqual(revoked);
+  });
+
+  it("takes the devices it knows from after the approval, not from an old list", async () => {
+    vi.useFakeTimers();
+    const queryClient = renderCard();
+    queryClient.setQueryData([DEVICES_KEY], devicesResponse([]));
+    await flushAsync(1000);
+    // Same name as the one being paired, but signed in before the approval.
+    const earlier = devicesResponse([makeDevice(1, "Living Room TV")]);
+    getDevicesMock.mockResolvedValueOnce(apiFailure("devices query failed", 500));
+    getDevicesMock.mockResolvedValue(earlier);
+
+    await submitCodeAndConfirm();
+    await flushAsync(4000);
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Waiting for/);
+    expect(showSuccessMock).not.toHaveBeenCalled();
+  });
 });

@@ -44,7 +44,12 @@ type Step =
   /** The code the device was looked up by, so that is the one approved. */
   | { name: "confirm"; code: string; device: QuickConnectLookupType }
   /** `knownDeviceIds` is null until the first poll, if the approval could not read them. */
-  | { name: "waiting"; device: QuickConnectLookupType; knownDeviceIds: number[] | null }
+  | {
+      name: "waiting";
+      device: QuickConnectLookupType;
+      knownDeviceIds: number[] | null;
+      approvedAt: number;
+    }
   /** `connectedName` is null when the device did not show up in time. */
   | { name: "done"; connectedName: string | null };
 
@@ -97,8 +102,9 @@ export default function QuickConnectApproveCard() {
 
   // A pure in-memory lookup, POST only because the code travels in the body.
   // It changes no server state and no query caches it.
+  // Offline both mutations fail at once: waiting would keep the field and Back
+  // locked.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
-  // Offline these fail at once: waiting would keep the field and Back locked.
   const lookupMutation = useSessionMutation({
     networkMode: "always",
     mutationFn: (deviceCode: string) => lookupQuickConnect(deviceCode),
@@ -116,8 +122,8 @@ export default function QuickConnectApproveCard() {
     },
   });
 
-  // The mutationFn stores the fresh device list itself, and the poll below
-  // keeps it current, so there is nothing left to invalidate.
+  // The poll below refetches the device list at once, so there is nothing left
+  // to invalidate.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const approveMutation = useSessionMutation({
     networkMode: "always",
@@ -130,12 +136,10 @@ export default function QuickConnectApproveCard() {
 
       try {
         // Not through the query: it would join a refetch that waits for the
-        // connection, and cache a failure over the list DevicesCard shows.
-        const devices = await apiRequest<DevicesListResponseType>("/api/devices");
-        baselineDeviceIds = getDeviceIds(devices);
-        if (!devices.error && !sessionEndedSince(session)) {
-          queryClient.setQueryData(devicesQueryOpts().queryKey, devices);
-        }
+        // connection, and its answer can be older than the list DevicesCard shows.
+        baselineDeviceIds = getDeviceIds(
+          await apiRequest<DevicesListResponseType>("/api/devices"),
+        );
       } catch {
         baselineDeviceIds = null;
       }
@@ -161,7 +165,12 @@ export default function QuickConnectApproveCard() {
       }
 
       setError(null);
-      setStep({ name: "waiting", device, knownDeviceIds: baselineDeviceIds });
+      setStep({
+        name: "waiting",
+        device,
+        knownDeviceIds: baselineDeviceIds,
+        approvedAt: Date.now(),
+      });
     },
     onError: () => {
       const message = "An unexpected error occurred";
@@ -172,14 +181,19 @@ export default function QuickConnectApproveCard() {
 
   // DevicesCard observes the same key, so its list updates live.
   const waiting = step.name === "waiting";
-  const { data: devicesData } = useQuery({
+  const { data: devicesData, dataUpdatedAt } = useQuery({
     ...devicesQueryOpts(),
     enabled: waiting,
     staleTime: 0,
     refetchInterval: waiting ? 2000 : false,
   });
 
-  if (step.name === "waiting" && devicesData?.error === false) {
+  // A list cached before the approval says nothing about what is new since.
+  if (
+    step.name === "waiting" &&
+    devicesData?.error === false &&
+    dataUpdatedAt >= step.approvedAt
+  ) {
     const { devices } = devicesData.data;
     const { device: pendingDevice, knownDeviceIds } = step;
     if (knownDeviceIds === null) {
