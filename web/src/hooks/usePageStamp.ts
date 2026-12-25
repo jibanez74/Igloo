@@ -12,7 +12,9 @@ export function usePageStamp() {
   const router = useRouter();
 
   return () => {
-    const { pathname } = router.state.location;
+    // The page on screen. `location` is already the next one while it loads.
+    const { location, resolvedLocation = location } = router.state;
+    const { pathname } = resolvedLocation;
     return () => router.state.location.pathname === pathname;
   };
 }

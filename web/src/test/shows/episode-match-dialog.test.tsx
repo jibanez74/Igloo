@@ -293,15 +293,19 @@ describe("EpisodeMatchDialog", () => {
     const user = userEvent.setup();
     const save = deferredResponse();
     const refresh = deferredResponse();
-    let listed = false;
+    let refreshes = false;
     stubShow({
-      [CANDIDATES]: () => (listed ? refresh.promise : episodeTmdbCandidates()),
+      [CANDIDATES]: () => {
+        if (!refreshes) return episodeTmdbCandidates();
+        refreshes = false;
+        return refresh.promise;
+      },
       [MATCH]: () => save.promise,
     });
     const queryClient = createTestQueryClient();
     const dialog = await openFixMatch(user, queryClient);
     const [first] = await within(dialog).findAllByRole("radio");
-    listed = true;
+    refreshes = true;
     void queryClient.invalidateQueries({
       queryKey: showEpisodeTmdbCandidatesQueryOpts(70102).queryKey,
     });
@@ -314,6 +318,30 @@ describe("EpisodeMatchDialog", () => {
     expect(within(dialog).queryByText("TMDB is down")).not.toBeInTheDocument();
     save.resolve(jsonResponse(apiSuccess({})));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  // As when TMDB is down: it refuses the save, and then the list as well.
+  it("keeps the pick, the filter and the focus when the list cannot be read after a refusal", async () => {
+    const user = userEvent.setup();
+    let down = false;
+    const fetchMock = stubShow({
+      [CANDIDATES]: () =>
+        down ? jsonResponse(apiFailure("TMDB is down"), 502) : episodeTmdbCandidates(),
+      [MATCH]: () => {
+        down = true;
+        return jsonResponse(apiFailure("TMDB is down"), 502);
+      },
+    });
+    const dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.type(within(dialog).getByLabelText("Title"), "p");
+    await user.click(useThisMatch(dialog));
+
+    await waitFor(() => expect(countFetchRequests(fetchMock, CANDIDATES)).toBe(2));
+    await waitFor(() => expect(useThisMatch(dialog)).toHaveFocus());
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("p");
+    expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
+    expect(useThisMatch(dialog)).toBeEnabled();
   });
 
   // A refusal can mean TMDB's list changed under the dialog. The list is read

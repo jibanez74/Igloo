@@ -82,13 +82,6 @@ export default function EpisodeMatchDialog({
         tmdb_season_number: candidate.seasonNumber,
         tmdb_episode_number: candidate.episodeNumber,
       }),
-    // A refresh that fails during the save would replace the list, with the
-    // pick and the focused button in it, by an error.
-    onMutate: () => {
-      void queryClient.cancelQueries({
-        queryKey: showEpisodeTmdbCandidatesQueryOpts(episodeId).queryKey,
-      });
-    },
     onError: () => showActionFailed(FAILURE),
     onSuccess: (response, candidate) => {
       if (response.error) {
@@ -163,10 +156,12 @@ function EpisodeMatchPicker({
   saving,
   onConfirm,
 }: EpisodeMatchPickerProps) {
-  const { data, isPending, isError, refetch } = useQuery({
-    ...showEpisodeTmdbCandidatesQueryOpts(episodeId),
-    enabled: !saving,
-  });
+  const { data, isPending, refetch } = useQuery(showEpisodeTmdbCandidatesQueryOpts(episodeId));
+  // The last list that loaded. A later read can fail, during a save or after a
+  // refused one, and an error in its place would take the pick, the filters and
+  // the focused button away.
+  const [listed, setListed] = useState<ShowEpisodeTmdbCandidatesDataType | null>(null);
+  if (data?.error === false && data.data !== listed) setListed(data.data);
 
   if (isPending) {
     return (
@@ -177,7 +172,8 @@ function EpisodeMatchPicker({
     );
   }
 
-  if (isError || data.error) {
+  const candidates = data?.error === false ? data.data : listed;
+  if (!candidates) {
     return (
       <LoadErrorAlert
         message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
@@ -187,7 +183,7 @@ function EpisodeMatchPicker({
   }
   return (
     <EpisodeMatchList
-      candidates={data.data}
+      candidates={candidates}
       open={open}
       titleRef={titleRef}
       saving={saving}
