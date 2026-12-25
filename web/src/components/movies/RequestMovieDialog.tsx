@@ -104,6 +104,8 @@ export default function RequestMovieDialog({
                 <Link
                   to="/movies/$id"
                   params={{ id: String(result.library_movie_id) }}
+                  // It would leave the page, and the dialog, during the request.
+                  disabled={mutation.isPending}
                   className="underline decoration-primary/60 underline-offset-2 hover:text-primary"
                 >
                   Open existing movie

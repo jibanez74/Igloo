@@ -474,8 +474,9 @@ of its own, as tall as its text: the size for the two link variants).
     name of the focused button changes.
   - What is being sent does not change: fields, checkboxes and radio cards
     are `busy`, not `disabled`, so Enter in a field keeps its focus too. A
-    form's submit handler returns early, and a picker's Search and the Edit
-    Movie tabs, which would take the pick or the form away, are disabled.
+    form's submit handler returns early. What would take the pick or the form
+    away is disabled: a picker's Search, the Edit Movie tabs, a link to
+    another page.
   - A refusal leaves it open, with what was typed, to try again, and is said
     once: a toast, or a `FieldError` in the dialog (the user dialogs), not
     both. The one exception is a Save bar's confirmation, which closes: the
@@ -674,7 +675,7 @@ of its own, as tall as its text: the size for the two link variants).
     submitted the form, so the field is what holds focus.
   - In a dialog the button that sent the request stays focusable instead
     (`BusyButton`, §1.6): a modal has no better place for focus to wait.
-  - They all show it: `Switch`, `SelectTrigger`, `Checkbox`, `RadioCard`,
+  - They all show it: `Switch`, `SelectTrigger`, `NativeSelect`, `Checkbox`, `RadioCard`,
     `Button`, `Input` and `Textarea` take `busy`, which sets `aria-disabled`
     (or `readOnly` on the text fields) and `BUSY_CONTROL_CLASS` — 70%
     opacity and a progress cursor, lighter than the disabled dim, so a busy

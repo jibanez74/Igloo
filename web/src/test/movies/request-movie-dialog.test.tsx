@@ -258,7 +258,9 @@ describe("RequestMovieDialog", () => {
     const user = userEvent.setup();
     let answer: (value: unknown) => void = () => {};
     apiMocks.searchTmdbMovies.mockResolvedValue(
-      apiSuccess({ results: [tmdbResult(), tmdbResult({ tmdb_id: 604, title: "Reloaded" })] }),
+      apiSuccess({ results: [tmdbResult(), tmdbResult({
+        tmdb_id: 604, title: "Reloaded", already_in_library: true, library_movie_id: 22,
+      })] }),
     );
     apiMocks.createNotification.mockReturnValue(new Promise(resolve => { answer = resolve; }));
     const { onOpenChange } = renderDialog();
@@ -272,6 +274,10 @@ describe("RequestMovieDialog", () => {
     await user.click(screen.getByRole("button", { name: "Send Request" }));
 
     await expectDialogHeld(user, dialog, "Sending request…");
+    // It would leave the page, and the dialog, during the request.
+    const link = screen.getByRole("link", { name: "Open existing movie" });
+    expect(link).toHaveAttribute("aria-disabled", "true");
+    expect(link).not.toHaveAttribute("href");
     // A new search would clear the pick.
     expect(screen.getByRole("button", { name: "Search TMDB" })).toBeDisabled();
     await user.click(second);

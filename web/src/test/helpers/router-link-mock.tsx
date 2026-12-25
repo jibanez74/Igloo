@@ -3,6 +3,7 @@ import { vi } from "vitest";
 
 type LinkStubProps = {
   children: ReactNode;
+  disabled?: boolean;
   params?: Record<string, string | undefined>;
   search?: unknown;
   to?: string;
@@ -11,7 +12,7 @@ type LinkStubProps = {
 // A Link rendered without a router: the href carries the resolved path
 // params and data-search the search the component passed, so a test can
 // assert both without booting the route tree.
-function AnchorLink({ children, params, search, to, ...props }: LinkStubProps) {
+function AnchorLink({ children, disabled, params, search, to, ...props }: LinkStubProps) {
   const href =
     typeof to === "string"
       ? Object.entries(params ?? {}).reduce(
@@ -20,8 +21,15 @@ function AnchorLink({ children, params, search, to, ...props }: LinkStubProps) {
         )
       : "#";
 
+  // Disabled as the real Link is: no href, and said to be unavailable.
   return (
-    <a href={href} data-search={JSON.stringify(search ?? null)} {...props}>
+    <a
+      href={disabled ? undefined : href}
+      role={disabled ? "link" : undefined}
+      aria-disabled={disabled || undefined}
+      data-search={JSON.stringify(search ?? null)}
+      {...props}
+    >
       {children}
     </a>
   );

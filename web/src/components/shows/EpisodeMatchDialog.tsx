@@ -82,6 +82,13 @@ export default function EpisodeMatchDialog({
         tmdb_season_number: candidate.seasonNumber,
         tmdb_episode_number: candidate.episodeNumber,
       }),
+    // A refresh that fails during the save would replace the list, with the
+    // pick and the focused button in it, by an error.
+    onMutate: () => {
+      void queryClient.cancelQueries({
+        queryKey: showEpisodeTmdbCandidatesQueryOpts(episodeId).queryKey,
+      });
+    },
     onError: () => showActionFailed(FAILURE),
     onSuccess: (response, candidate) => {
       if (response.error) {
@@ -156,9 +163,10 @@ function EpisodeMatchPicker({
   saving,
   onConfirm,
 }: EpisodeMatchPickerProps) {
-  const { data, isPending, isError, refetch } = useQuery(
-    showEpisodeTmdbCandidatesQueryOpts(episodeId),
-  );
+  const { data, isPending, isError, refetch } = useQuery({
+    ...showEpisodeTmdbCandidatesQueryOpts(episodeId),
+    enabled: !saving,
+  });
 
   if (isPending) {
     return (
@@ -305,7 +313,7 @@ function EpisodeMatchList({
           <NativeSelect
             id={`${pickerId}-season`}
             value={season}
-            disabled={saving}
+            busy={saving}
             onChange={event => setPickedSeason(event.target.value)}
             className="mt-1"
           >

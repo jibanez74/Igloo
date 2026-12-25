@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react"
 
 import { BUSY_CONTROL_CLASS, MOTION_MICRO_COLORS_CLASS, PEER_FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
@@ -17,6 +17,11 @@ type RadioCardProps = Omit<
   className?: string
   /** Focusable, `aria-disabled` (§3.7), and the choice does not change. */
   busy?: boolean
+}
+
+// The browser would move focus to another card, away from the choice being sent.
+function keepChoice(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === " " || event.key.startsWith("Arrow")) event.preventDefault()
 }
 
 /** The native input stays (out of sight) for the browser's arrow keys. */
@@ -53,7 +58,7 @@ function RadioCard({
         aria-disabled={busy || undefined}
         // A change nobody records: React puts the controlled choice back.
         onChange={busy ? () => {} : onChange}
-        onKeyDown={busy ? undefined : onKeyDown}
+        onKeyDown={busy ? keepChoice : onKeyDown}
         className="peer sr-only"
         {...props}
       />

@@ -25,7 +25,8 @@ export default function BusyButton({
   const pressedRef = useRef(false);
 
   // `busy` follows a press a moment later. On a slow device a second press can
-  // come in between, and would send the request twice.
+  // come in between, and would send the request twice. Two timers: a form's
+  // submit comes after the click, and its `busy` waits behind the first one.
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (pressedRef.current) {
       event.preventDefault();
@@ -34,7 +35,9 @@ export default function BusyButton({
     pressedRef.current = true;
     onClick?.(event);
     window.setTimeout(() => {
-      pressedRef.current = false;
+      window.setTimeout(() => {
+        pressedRef.current = false;
+      }, 0);
     }, 0);
   };
 

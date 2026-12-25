@@ -56,6 +56,7 @@ vi.mock("@/lib/session", async importOriginal => {
 });
 const getMovieTechnicalDetailsMock = vi.fn();
 const navigateMock = vi.fn();
+const location = { pathname: "/movies/22" };
 const showActionFailedMock = vi.fn();
 const showCreatedMock = vi.fn();
 const showValidationErrorMock = vi.fn();
@@ -63,6 +64,7 @@ const showValidationErrorMock = vi.fn();
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWith({
     useNavigate: () => navigateMock,
+    useRouter: () => ({ state: { location } }),
   }),
 );
 
@@ -173,6 +175,7 @@ function renderDialog(
 }
 
 beforeEach(() => {
+  location.pathname = "/movies/22";
   createWatchRoomMock.mockReset();
   getMovieTechnicalDetailsMock.mockReset();
   getMovieTechnicalDetailsMock.mockReturnValue(new Promise(() => {}));
@@ -428,6 +431,22 @@ describe("CreateWatchRoomDialog", () => {
     await waitFor(() => expect(showCreatedMock).toHaveBeenCalledOnce());
     // One task covers whatever follows the toast.
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not open the room for a reader whose next page is still loading", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    createWatchRoomMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
+    location.pathname = "/movies";
+    await act(async () => answer(apiSuccess<CreateWatchRoomResponseType>({ room_id: 123 })));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false));
     expect(navigateMock).not.toHaveBeenCalled();
   });
 

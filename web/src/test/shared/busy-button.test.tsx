@@ -51,9 +51,28 @@ describe("BusyButton", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
 
     // Nothing was sent, such as a form with a missing field: it works again.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 20));
     fireEvent.click(button);
     expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  // The request's own news arrives by a timer that starts at the submit, after
+  // the click; a press can land just before it.
+  it("sends once for a second press just before the form turns busy", async () => {
+    const onSubmit = vi.fn((event: React.SubmitEvent) => {
+      event.preventDefault();
+      if (onSubmit.mock.calls.length === 1) {
+        setTimeout(() => fireEvent.click(screen.getByRole("button")), 0);
+      }
+    });
+    render(
+      <form onSubmit={onSubmit}>
+        <BusyButton type="submit" busy={false} busyLabel="Saving...">Save</BusyButton>
+      </form>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it("stays focusable while busy even when its form would disable it", () => {

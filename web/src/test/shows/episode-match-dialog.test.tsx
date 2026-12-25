@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { showEpisodeTmdbCandidatesQueryOpts } from "@/lib/query-opts";
 import ShowSeasonEpisodeList from "@/components/shows/ShowSeasonEpisodeList";
 import { forgetEndedSession } from "@/lib/session";
 import {
@@ -269,7 +270,7 @@ describe("EpisodeMatchDialog", () => {
     // Another filter would hide the pick.
     await user.type(within(dialog).getByLabelText("Title"), "zzz");
     expect(within(dialog).getByLabelText("Title")).toHaveValue("");
-    expect(within(dialog).getByLabelText("Season")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Season")).toHaveAttribute("aria-disabled", "true");
     await user.click(second);
     expect(first).toBeChecked();
     within(dialog).getByRole("button", { name: "Saving match…" }).focus();
@@ -286,6 +287,33 @@ describe("EpisodeMatchDialog", () => {
     );
     await expectDialogReleased(dialog, "Use This Match");
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pick and the focus when a refresh of the list fails during the save", async () => {
+    const user = userEvent.setup();
+    const save = deferredResponse();
+    const refresh = deferredResponse();
+    let listed = false;
+    stubShow({
+      [CANDIDATES]: () => (listed ? refresh.promise : episodeTmdbCandidates()),
+      [MATCH]: () => save.promise,
+    });
+    const queryClient = createTestQueryClient();
+    const dialog = await openFixMatch(user, queryClient);
+    const [first] = await within(dialog).findAllByRole("radio");
+    listed = true;
+    void queryClient.invalidateQueries({
+      queryKey: showEpisodeTmdbCandidatesQueryOpts(70102).queryKey,
+    });
+    await user.click(first);
+    await user.click(useThisMatch(dialog));
+    await act(async () => refresh.resolve(jsonResponse(apiFailure("TMDB is down"), 502)));
+
+    await expectDialogHeld(user, dialog, "Saving match…");
+    expect(first).toBeChecked();
+    expect(within(dialog).queryByText("TMDB is down")).not.toBeInTheDocument();
+    save.resolve(jsonResponse(apiSuccess({})));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   // A refusal can mean TMDB's list changed under the dialog. The list is read
