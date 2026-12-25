@@ -57,8 +57,8 @@ export default function DeleteMovieDialog({
 
     queryClient.removeQueries({ queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey });
     showDeleted(`"${movieTitle}"`);
+    onOpenChange(false);
     if (isSamePage()) {
-      onOpenChange(false);
       // Leave first, so the deleted movie's queries never refetch into a 404.
       try {
         await navigate({ to: "/" });

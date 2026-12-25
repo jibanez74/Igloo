@@ -7,6 +7,7 @@ import { albumDetailsQueryOpts, likedTrackIdsQueryOpts } from "@/lib/query-opts"
 import { routeTree } from "@/routeTree.gen";
 import type { AlbumDetailsResponseType } from "@/types/music";
 import {
+  apiFailure,
   apiSuccess,
   countFetchRequests,
   deferredResponse,
@@ -549,6 +550,37 @@ describe("album details deletion", () => {
       expect(queryClient.getQueryData(albumDetailsQueryOpts(42).queryKey)).toBeUndefined(),
     );
     expect(router.state.location.pathname).toBe("/settings/account");
+  });
+
+  it("closes the confirmation of a deleted album while the next page is loading", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const next = deferredResponse();
+    mockAlbumDetailsFetch({
+      isAdmin: true,
+      routes: {
+        "DELETE /api/music/albums/42": () => held.promise,
+        "/api/music/albums/details/43": () => next.promise,
+      },
+    });
+    const { router } = await renderRoute("/music/album/42");
+
+    await user.click(await screen.findByRole("button", { name: "More options" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete Album" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Album" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete Album" }));
+    await within(dialog).findByRole("button", { name: "Deleting..." });
+    act(() => void router.navigate({ to: "/music/album/$id", params: { id: "43" } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/music/album/43"));
+    expect(dialog).toBeInTheDocument();
+
+    held.resolve(jsonResponse(apiSuccess({})));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(router.state.resolvedLocation?.pathname).toBe("/music/album/42");
+    expect(router.state.location.pathname).toBe("/music/album/43");
+
+    next.resolve(jsonResponse(apiFailure("album not found"), 404));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
   });
 
   it("keeps the delete dialog open and reenabled after an API error response", async () => {

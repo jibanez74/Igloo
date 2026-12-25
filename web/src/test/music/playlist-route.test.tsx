@@ -6,7 +6,16 @@ import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants"
 import { playlistDetailsQueryOpts, playlistTracksInfiniteQueryOpts } from "@/lib/query-opts";
 import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import type { components } from "@/types/openapi.gen";
-import { apiFailure, deferred, deferredResponse, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  deferred,
+  deferredResponse,
+  jsonResponse,
+  requestURL,
+  stubApi,
+  type StubApiRoute,
+} from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
@@ -243,6 +252,34 @@ describe("music playlist route", () => {
     held.resolve(jsonResponse(apiFailure("offline"), 503));
     await expectDialogReleased(confirm, "Delete");
     expect(showActionFailed).toHaveBeenCalledOnce();
+  });
+
+  it("closes the confirmation of a deleted playlist while the next page is loading", async () => {
+    const held = deferredResponse();
+    const next = deferredResponse();
+    mockPlaylistFetch(roadTrip(), {
+      "DELETE /api/music/playlists/21": () => held.promise,
+      "/api/music/albums/details/43": () => next.promise,
+      "/api/music/playlists": { playlists: [] },
+    });
+    const user = userEvent.setup();
+    const { router } = await renderRoute("/music/playlist/21");
+
+    await user.click(await screen.findByRole("button", { name: "Delete playlist" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Delete playlist" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete" }));
+    await within(confirm).findByRole("button", { name: "Deleting..." });
+    act(() => void router.navigate({ to: "/music/album/$id", params: { id: "43" } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/music/album/43"));
+    expect(confirm).toBeInTheDocument();
+
+    held.resolve(jsonResponse(apiSuccess({})));
+    await waitFor(() => expect(confirm).not.toBeInTheDocument());
+    expect(router.state.resolvedLocation?.pathname).toBe("/music/playlist/21");
+    expect(router.state.location.pathname).toBe("/music/album/43");
+
+    next.resolve(jsonResponse(apiFailure("album not found"), 404));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
   });
 
   it("shows the empty copy and no Play pair for a playlist without tracks", async () => {

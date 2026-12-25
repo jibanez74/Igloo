@@ -41,6 +41,7 @@ vi.mock("@tanstack/react-router", async () =>
 const MOVIE_ID = 7;
 
 function renderDialog() {
+  const onOpenChange = vi.fn();
   const queryClient = createTestQueryClient();
   // Cached lists that can each hold the movie being deleted.
   const listKeys = [
@@ -60,12 +61,12 @@ function renderDialog() {
       movieId={MOVIE_ID}
       movieTitle="Heat"
       open
-      onOpenChange={vi.fn()}
+      onOpenChange={onOpenChange}
     />,
     { queryClient },
   );
 
-  return { queryClient, listKeys };
+  return { queryClient, listKeys, onOpenChange };
 }
 
 describe("DeleteMovieDialog", () => {
@@ -137,7 +138,7 @@ describe("DeleteMovieDialog", () => {
     let answer: (value: unknown) => void = () => {};
     mocks.deleteMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
     const user = userEvent.setup();
-    const { queryClient, listKeys } = renderDialog();
+    const { queryClient, listKeys, onOpenChange } = renderDialog();
     await user.click(screen.getByRole("button", { name: "Delete" }));
 
     mocks.router.state.location.pathname = "/movies/8";
@@ -148,5 +149,7 @@ describe("DeleteMovieDialog", () => {
     );
     expect(mocks.showDeleted).toHaveBeenCalledWith('"Heat"');
     expect(mocks.navigate).not.toHaveBeenCalled();
+    // Their next page may still be loading, with this one on screen.
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

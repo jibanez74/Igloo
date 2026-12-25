@@ -55,6 +55,7 @@ export default function PlaylistOwnerActions({
         return;
       }
       showDeleted("Playlist");
+      setShowDeleteDialog(false);
       // The Playlists tab renders from the cached list on arrival.
       queryClient.setQueryData<PlaylistsListData>([api.listKey], list =>
         withoutPlaylist(list, playlist.id),

@@ -178,8 +178,8 @@ function AlbumDetailsContent({
       }
 
       showDeleted("Album", `"${album.title}" has been removed from your library.`);
+      setIsDeleteDialogOpen(false);
       if (isSamePage()) {
-        setIsDeleteDialogOpen(false);
         // Leave first, or the observed details query refetches into a 404.
         await navigate({ to: "/music", search: { tab: "albums" } });
       }
