@@ -18,6 +18,8 @@ type WatchRoomInviteePickerProps = {
   selectedUserIds: number[];
   onSelectedUserIdsChange: (ids: number[]) => void;
   description: string;
+  /** The selection is on its way to the server and does not change. */
+  busy: boolean;
 };
 
 export default function WatchRoomInviteePicker({
@@ -25,6 +27,7 @@ export default function WatchRoomInviteePicker({
   selectedUserIds,
   onSelectedUserIdsChange,
   description,
+  busy,
 }: WatchRoomInviteePickerProps) {
   const headingId = useId();
   const searchId = useId();
@@ -94,6 +97,7 @@ export default function WatchRoomInviteePicker({
               size="sm"
               shape="pill"
               className="max-w-full"
+              busy={busy}
               onClick={() => handleToggleUser(user.id, false)}
               aria-label={`Remove ${user.name} from invited users`}
             >
@@ -135,6 +139,7 @@ export default function WatchRoomInviteePicker({
                   >
                     <Checkbox
                       checked={checked}
+                      busy={busy}
                       onCheckedChange={value => handleToggleUser(user.id, value === true)}
                       aria-label={`Invite ${user.name}`}
                     />

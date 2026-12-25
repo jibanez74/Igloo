@@ -76,6 +76,7 @@ export default function DeleteMovieDialog({
         </>
       }
       confirmLabel="Delete"
+      pendingLabel="Deleting..."
       pending={deleting}
       restoreFocusRef={restoreFocusRef}
       onConfirm={() => void handleDelete()}
@@ -84,6 +85,7 @@ export default function DeleteMovieDialog({
         <Checkbox
           id="delete-file"
           checked={deleteFile}
+          busy={deleting}
           onCheckedChange={(checked) => setDeleteFile(checked === true)}
         />
         <Label htmlFor="delete-file" tone="muted" className="text-sm">

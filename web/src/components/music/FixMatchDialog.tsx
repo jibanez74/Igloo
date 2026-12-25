@@ -10,11 +10,11 @@ import {
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { useOpeningStamp } from "@/hooks/useOpeningStamp";
+import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { fixMusicMatch, searchAlbumMatches, searchMusicianMatches } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { MUSIC_MATCH_PROVIDER_NAMES } from "@/lib/music-match";
-import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { showActionFailed, showUpdated } from "@/lib/toast-helpers";
 import type {
   AlbumSearchResultType,
@@ -32,6 +32,13 @@ type FixMatchDialogProps = {
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
   target: FixMatchTarget;
+};
+
+type MatchPick = {
+  id: number;
+  label: string;
+  provider: MusicMatchProvider;
+  providerId: string;
 };
 
 type MusicianPick = MusicianMatchResultType & {
@@ -66,30 +73,49 @@ export default function FixMatchDialog({
   const queryClient = useQueryClient();
   const copy = COPY[target.kind];
   const label = target.kind === "album" ? target.title : target.name;
-  // Switching entity lets go of a fix too.
+  // The page can move to another album or artist under a running fix.
   const stampOpening = useOpeningStamp(open && `${target.kind}-${target.id}`);
 
-  async function applyMatch(provider: MusicMatchProvider, providerId: string) {
-    const body = { provider, provider_id: providerId };
+  const mutation = useSessionMutation({
+    networkMode: "always",
+    mutationFn: ({ id, provider, providerId }: MatchPick) =>
+      fixMusicMatch(target.kind, id, { provider, provider_id: providerId }),
+    onSuccess: (response, pick) => {
+      if (response.error) {
+        showActionFailed(copy.failure, response);
+        return;
+      }
+
+      invalidateLibraryQueries(queryClient, "music");
+      showUpdated(
+        copy.toastTitle,
+        `"${pick.label}" now uses the ${MUSIC_MATCH_PROVIDER_NAMES[pick.provider]} match.`,
+      );
+    },
+    onError: () => {
+      showActionFailed(copy.failure, "Unable to complete this action right now.");
+    },
+  });
+
+  function applyMatch(provider: MusicMatchProvider, providerId: string) {
     const isSameOpening = stampOpening();
-    const session = sessionStamp();
-    const response = await fixMusicMatch(target.kind, target.id, body);
-    if (sessionEndedSince(session)) return;
-
-    if (response.error) {
-      showActionFailed(copy.failure, response);
-      return;
-    }
-
-    invalidateLibraryQueries(queryClient, "music");
-    showUpdated(
-      copy.toastTitle,
-      `"${label}" now uses the ${MUSIC_MATCH_PROVIDER_NAMES[provider]} match.`,
+    mutation.mutate(
+      { id: target.id, label, provider, providerId },
+      {
+        onSuccess: response => {
+          if (!response.error && isSameOpening()) onOpenChange(false);
+        },
+      },
     );
-    if (isSameOpening()) onOpenChange(false);
   }
+
+  const confirmProps = {
+    confirmLabel: "Use This Match",
+    confirmingLabel: "Saving match...",
+    confirming: mutation.isPending,
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         size="2xl"
         className="max-h-[85vh] overflow-y-auto"
@@ -102,8 +128,7 @@ export default function FixMatchDialog({
         {target.kind === "album" ? (
           <MusicRequestPicker<AlbumSearchResultType>
             kind="album"
-            confirmLabel="Use This Match"
-            confirmAction={copy.failure}
+            {...confirmProps}
             initialTitle={target.title}
             initialArtist={target.artist}
             searchFn={body => searchAlbumMatches(target.id, body)}
@@ -124,8 +149,7 @@ export default function FixMatchDialog({
         ) : (
           <MusicRequestPicker<MusicianPick>
             kind="musician"
-            confirmLabel="Use This Match"
-            confirmAction={copy.failure}
+            {...confirmProps}
             initialTitle={target.name}
             searchFn={body => searchMusicians(target.id, body.title)}
             onConfirm={result => applyMatch(result.provider, result.provider_id)}

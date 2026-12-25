@@ -12,6 +12,7 @@ import {
 } from "@/lib/constants";
 import { apiFailure, apiSuccess } from "../helpers/api";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 
 const mocks = vi.hoisted(() => ({
   deleteMovie: vi.fn(),
@@ -108,5 +109,24 @@ describe("DeleteMovieDialog", () => {
     for (const key of listKeys) {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     }
+  });
+
+  it("holds the dialog and the file choice while the delete runs", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mocks.deleteMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const user = userEvent.setup();
+    renderDialog();
+    const dialog = screen.getByRole("alertdialog", { name: "Delete Movie" });
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await expectDialogHeld(user, dialog, "Deleting...");
+    const file = screen.getByRole("checkbox", { name: /delete the movie file/ });
+    await user.click(file);
+    expect(file).not.toBeChecked();
+    expect(mocks.deleteMovie).toHaveBeenCalledExactlyOnceWith(MOVIE_ID, false);
+
+    screen.getByRole("button", { name: "Deleting..." }).focus();
+    answer(apiFailure("Movie is playing."));
+    await expectDialogReleased(dialog, "Delete");
   });
 });

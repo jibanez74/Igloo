@@ -66,6 +66,7 @@ export default function DevicesCard() {
   };
 
   const revokeMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: (id: number) => revokeDevice(id),
     onSuccess: (res, id) => {
       if (res.error) {
@@ -87,12 +88,10 @@ export default function DevicesCard() {
           : current,
       );
       void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
+      setDeviceToRevoke(null);
     },
     onError: () => {
       showActionFailed("revoke device", "An unexpected error occurred");
-    },
-    onSettled: () => {
-      setDeviceToRevoke(null);
     },
   });
 

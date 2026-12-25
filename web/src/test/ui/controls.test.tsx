@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RadioCard } from "@/components/ui/radio-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 import { expectNoClass } from "../helpers/dom";
 
@@ -219,5 +222,43 @@ describe("RadioCard", () => {
     );
 
     expect(screen.getByRole("radio", { name: "Solo" }).parentElement?.tagName).toBe("DIV");
+  });
+});
+
+describe("busy fields", () => {
+  it("keep focus, take no change, and show it", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <>
+        <Textarea aria-label="Notes" busy value="Draft" onChange={onChange} />
+        <Checkbox aria-label="Admin" busy checked={false} onCheckedChange={onChange} />
+        <RadioCard id="a" name="pick" busy checked onChange={onChange} onKeyDown={onChange}>One</RadioCard>
+        <RadioCard id="b" name="pick" busy checked={false} onChange={onChange}>Two</RadioCard>
+      </>,
+    );
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    const admin = screen.getByRole("checkbox", { name: "Admin" });
+    const [one, two] = screen.getAllByRole("radio");
+
+    await user.type(notes, "!");
+    expect(notes).toHaveFocus();
+    expect(notes).toHaveAttribute("readonly");
+    await user.click(admin);
+    expect(admin).toHaveFocus();
+    expect(admin).not.toBeChecked();
+    await user.click(two);
+    one.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(one).toBeChecked();
+    expect(two).not.toBeChecked();
+
+    expect(onChange).not.toHaveBeenCalled();
+    for (const control of [admin, one, two]) {
+      expect(control).toBeEnabled();
+      expect(control).toHaveAttribute("aria-disabled", "true");
+    }
+    const busyClasses = BUSY_CONTROL_CLASS.split(" ");
+    for (const shown of [notes, admin, one.parentElement]) expect(shown).toHaveClass(...busyClasses);
   });
 });

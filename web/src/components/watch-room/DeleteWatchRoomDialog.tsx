@@ -81,6 +81,7 @@ export default function DeleteWatchRoomDialog({
         </>
       }
       confirmLabel="Close room"
+      pendingLabel="Closing room..."
       pending={deleting}
       restoreFocusRef={restoreFocusRef}
       onConfirm={() => void handleDelete()}

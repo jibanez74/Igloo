@@ -1,0 +1,39 @@
+import type { ComponentProps } from "react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+
+type BusyButtonProps = Omit<ComponentProps<typeof Button>, "asChild"> & {
+  busy: boolean;
+  /** Shown and announced while busy, so it says what is happening: "Deleting...". */
+  busyLabel: string;
+};
+
+/**
+ * The button that sends a dialog's request. It keeps focus while the request
+ * runs, which `disabled` would drop to the page body, and announces the wait.
+ */
+export default function BusyButton({
+  busy,
+  busyLabel,
+  disabled,
+  children,
+  className,
+  ...props
+}: BusyButtonProps) {
+  return (
+    <>
+      {/* First, so a stack's spacing never sees it as the last child. */}
+      <span role="status" className="sr-only">{busy ? busyLabel : ""}</span>
+      <Button
+        busy={busy}
+        disabled={disabled && !busy}
+        // The spinner shows the wait; the label is there to be read.
+        className={cn("opacity-100", className)}
+        {...props}
+      >
+        {busy ? <><Spinner aria-hidden="true" />{busyLabel}</> : children}
+      </Button>
+    </>
+  );
+}

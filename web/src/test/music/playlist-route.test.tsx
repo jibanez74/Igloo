@@ -6,7 +6,7 @@ import { PLAYLIST_TRACKS_KEY, PLAYLIST_TRACKS_PAGE_SIZE } from "@/lib/constants"
 import { playlistDetailsQueryOpts, playlistTracksInfiniteQueryOpts } from "@/lib/query-opts";
 import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import type { components } from "@/types/openapi.gen";
-import { apiFailure, deferred, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import { apiFailure, deferred, deferredResponse, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
 import { audioPlayerActionsMock } from "../helpers/audio-player";
 import { layOutTrackRows, pressKey } from "../helpers/drag";
 import { nullableString, userSummary } from "../helpers/fixtures";
@@ -19,6 +19,7 @@ import {
 import { goOffline } from "../helpers/offline";
 import { createTestQueryClient } from "../helpers/render";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
@@ -225,6 +226,23 @@ describe("music playlist route", () => {
     expect(
       queryClient.getQueriesData({ queryKey: [PLAYLIST_TRACKS_KEY, 21] }),
     ).toEqual([]);
+  });
+
+  it("holds the delete confirmation while it runs, even offline", async () => {
+    const held = deferredResponse();
+    mockPlaylistFetch(roadTrip(), { "DELETE /api/music/playlists/21": () => held.promise });
+    const user = userEvent.setup();
+    await renderRoute("/music/playlist/21");
+
+    await user.click(await screen.findByRole("button", { name: "Delete playlist" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Delete playlist" });
+    goOffline();
+    await user.click(within(confirm).getByRole("button", { name: "Delete" }));
+    await expectDialogHeld(user, confirm, "Deleting...");
+
+    held.resolve(jsonResponse(apiFailure("offline"), 503));
+    await expectDialogReleased(confirm, "Delete");
+    expect(showActionFailed).toHaveBeenCalledOnce();
   });
 
   it("shows the empty copy and no Play pair for a playlist without tracks", async () => {

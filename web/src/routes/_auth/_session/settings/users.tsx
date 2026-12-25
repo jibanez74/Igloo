@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError, TextField } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import BusyButton from "@/components/shared/BusyButton";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
 import SettingsPage from "@/components/settings/SettingsPage";
 import {
@@ -427,6 +428,7 @@ function UserFormDialog({
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
+    if (isPending) return;
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
     const nextErrors = validateNameEmail(users, trimmedName, trimmedEmail, user?.id);
@@ -468,6 +470,7 @@ function UserFormDialog({
             error={errors.name}
             name="name"
             value={name}
+            busy={isPending}
             onChange={e => {
               setName(e.target.value);
               setErrors(current => ({ ...current, name: undefined }));
@@ -482,6 +485,7 @@ function UserFormDialog({
             name="email"
             type="email"
             value={email}
+            busy={isPending}
             onChange={e => {
               setEmail(e.target.value);
               setErrors(current => ({ ...current, email: undefined }));
@@ -500,6 +504,7 @@ function UserFormDialog({
               name="password"
               type="password"
               value={password}
+              busy={isPending}
               onChange={e => {
                 setPassword(e.target.value);
                 setErrors(current => ({ ...current, password: undefined }));
@@ -512,6 +517,7 @@ function UserFormDialog({
             <Checkbox
               id={isAdminId}
               checked={isAdmin}
+              busy={isPending}
               onCheckedChange={checked => setIsAdmin(checked === true)}
             />
             <Label htmlFor={isAdminId} tone="muted" className="mb-0 cursor-pointer">
@@ -521,10 +527,14 @@ function UserFormDialog({
           {serverError && <FieldError>{serverError}</FieldError>}
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
-            <Button type="submit" variant="accent" disabled={isPending}>
-              {isPending ? <Spinner aria-hidden="true" /> : null}
-              {isPending ? copy.pending : copy.submit}
-            </Button>
+            <BusyButton
+              type="submit"
+              variant="accent"
+              busy={isPending}
+              busyLabel={copy.pending}
+            >
+              {copy.submit}
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -562,7 +572,7 @@ function DeleteUserDialog({
           className="space-y-4 py-2"
           onSubmit={event => {
             event.preventDefault();
-            if (confirmText !== "DELETE") return;
+            if (isPending || confirmText !== "DELETE") return;
             onClearServerError();
             onConfirm();
           }}
@@ -572,6 +582,7 @@ function DeleteUserDialog({
             label={<>Type <span className="font-mono font-bold">DELETE</span> to confirm</>}
             error={invalid ? "Type DELETE exactly, in capital letters." : undefined}
             value={confirmText}
+            busy={isPending}
             onChange={e => {
               setConfirmText(e.target.value);
               onClearServerError();
@@ -581,14 +592,15 @@ function DeleteUserDialog({
         {serverError && <FieldError>{serverError}</FieldError>}
         <DialogFooter className="pt-2">
           <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
-          <Button
-            type="submit"
-            variant="destructive"
-            disabled={isPending || confirmText !== "DELETE"}
-          >
-            {isPending ? <Spinner aria-hidden="true" /> : null}
-            {isPending ? "Deleting..." : "Delete user"}
-          </Button>
+          <BusyButton
+              type="submit"
+              variant="destructive"
+              busy={isPending}
+              busyLabel="Deleting..."
+              disabled={confirmText !== "DELETE"}
+            >
+              Delete user
+            </BusyButton>
         </DialogFooter>
         </form>
       </DialogContent>
@@ -618,6 +630,7 @@ function ResetPasswordDialog({
 
   const handleSubmit = (e: SubmitEvent) => {
     e.preventDefault();
+    if (isPending) return;
     const nextErrors: UserFormErrors = {};
 
     const passwordRule = passwordRuleError(password);
@@ -649,7 +662,7 @@ function ResetPasswordDialog({
   const passwordError = errors.password ?? (password.length > 0 ? passwordRule : null) ?? undefined;
   const confirmPasswordError =
     errors.confirmPassword ?? (mismatch ? "Passwords do not match." : undefined);
-  const resetDisabled = isPending || passwordRule !== null || mismatch;
+  const resetDisabled = passwordRule !== null || mismatch;
   return (
     <Dialog open busy={isPending} onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
@@ -668,6 +681,7 @@ function ResetPasswordDialog({
             name="password"
             type="password"
             value={password}
+            busy={isPending}
             onChange={e => {
               setPassword(e.target.value);
               setErrors(current => ({ ...current, password: undefined }));
@@ -682,6 +696,7 @@ function ResetPasswordDialog({
             name="confirmPassword"
             type="password"
             value={confirmPassword}
+            busy={isPending}
             onChange={e => {
               setConfirmPassword(e.target.value);
               setErrors(current => ({ ...current, confirmPassword: undefined }));
@@ -692,10 +707,15 @@ function ResetPasswordDialog({
           {serverError && <FieldError>{serverError}</FieldError>}
           <DialogFooter className="pt-2">
             <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
-            <Button type="submit" variant="accent" disabled={resetDisabled}>
-              {isPending ? <Spinner aria-hidden="true" /> : null}
-              {isPending ? "Resetting..." : "Reset password"}
-            </Button>
+            <BusyButton
+              type="submit"
+              variant="accent"
+              busy={isPending}
+              busyLabel="Resetting..."
+              disabled={resetDisabled}
+            >
+              Reset password
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

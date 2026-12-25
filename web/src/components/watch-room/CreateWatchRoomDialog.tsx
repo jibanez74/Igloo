@@ -25,6 +25,7 @@ import {
   watchRoomsQueryOpts,
 } from "@/lib/query-opts";
 import { showActionFailed, showCreated, showValidationError } from "@/lib/toast-helpers";
+import BusyButton from "@/components/shared/BusyButton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -176,7 +177,7 @@ export default function CreateWatchRoomDialog({
   // getAvailableModes keeps `direct` until technical details resolve, so an
   // early submit could post an unsupported mode.
   const createDisabled =
-    mutation.isPending || inviteUsersPending || !techLoaded || inviteUsers.length === 0;
+    inviteUsersPending || !techLoaded || inviteUsers.length === 0;
   return (
     <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -244,6 +245,7 @@ export default function CreateWatchRoomDialog({
               selectedUserIds={selectedUserIds}
               onSelectedUserIdsChange={setSelectedUserIds}
               description="Choose who can discover and join this room."
+              busy={mutation.isPending}
             />
           </div>
           <DialogFooter className="border-t border-border pt-4">
@@ -254,9 +256,15 @@ export default function CreateWatchRoomDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="accent" disabled={createDisabled}>
-              {mutation.isPending ? <><Spinner />Creating room…</> : ("Create and join room")}
-            </Button>
+            <BusyButton
+              type="submit"
+              variant="accent"
+              busy={mutation.isPending}
+              busyLabel="Creating room…"
+              disabled={createDisabled}
+            >
+              Create and join room
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

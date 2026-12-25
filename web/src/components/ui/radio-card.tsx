@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react"
 
-import { MOTION_MICRO_COLORS_CLASS, PEER_FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
+import { BUSY_CONTROL_CLASS, MOTION_MICRO_COLORS_CLASS, PEER_FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
 import { Label } from "./label"
@@ -15,6 +15,8 @@ type RadioCardProps = Omit<
   children: ReactNode
   footer?: ReactNode
   className?: string
+  /** Focusable, `aria-disabled` (§3.7), and the choice does not change. */
+  busy?: boolean
 }
 
 /** The native input stays (out of sight) for the browser's arrow keys. */
@@ -25,6 +27,9 @@ function RadioCard({
   children,
   footer,
   className,
+  busy = false,
+  onChange,
+  onKeyDown,
   ...props
 }: RadioCardProps) {
   const labelId = `${id}-label`
@@ -36,6 +41,7 @@ function RadioCard({
         MOTION_MICRO_COLORS_CLASS,
         "overflow-hidden rounded-lg border",
         checked ? "border-primary bg-primary/10" : "border-border bg-muted/60 hover:border-border",
+        busy && BUSY_CONTROL_CLASS,
         className
       )}
     >
@@ -44,6 +50,10 @@ function RadioCard({
         type="radio"
         checked={checked}
         aria-labelledby={labelId}
+        aria-disabled={busy || undefined}
+        // A change nobody records: React puts the controlled choice back.
+        onChange={busy ? () => {} : onChange}
+        onKeyDown={busy ? undefined : onKeyDown}
         className="peer sr-only"
         {...props}
       />
@@ -51,7 +61,8 @@ function RadioCard({
         id={labelId}
         htmlFor={id}
         className={cn(
-          "mb-0 flex cursor-pointer gap-3 rounded-lg p-2",
+          "mb-0 flex gap-3 rounded-lg p-2",
+          busy ? "cursor-progress" : "cursor-pointer",
           PEER_FOCUS_VISIBLE_RING_CLASS
         )}
       >

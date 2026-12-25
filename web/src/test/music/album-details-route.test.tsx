@@ -12,6 +12,8 @@ import { createTestQueryClient } from "../helpers/render";
 import { albumDetailsResponse, albumTrack } from "../helpers/music";
 import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import { expectStaggerReplay, expectThreeStageStagger } from "../helpers/motion";
+import { expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
@@ -541,6 +543,7 @@ describe("album details deletion", () => {
     });
     const cancelButton = screen.getByRole("button", { name: "Cancel" });
 
+    goOffline();
     await user.click(confirmButton);
 
     await waitFor(() => {
@@ -552,8 +555,8 @@ describe("album details deletion", () => {
 
     expect(router.state.location.pathname).toBe("/music/album/42");
     expect(dialog).toBeInTheDocument();
-    expect(confirmButton).toBeEnabled();
     expect(cancelButton).toBeEnabled();
+    await expectDialogReleased(dialog, "Delete Album");
   });
 });
 

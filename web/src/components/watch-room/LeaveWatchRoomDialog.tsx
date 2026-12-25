@@ -77,6 +77,7 @@ export default function LeaveWatchRoomDialog({
         </>
       }
       confirmLabel="Leave room"
+      pendingLabel="Leaving room..."
       pending={leaving}
       restoreFocusRef={restoreFocusRef}
       onConfirm={() => void handleLeave()}

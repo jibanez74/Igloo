@@ -70,6 +70,7 @@ function AlertDialogStage() {
       title="Delete playlist"
       description="Are you sure you want to delete “Weekend Marathon”? This action cannot be undone."
       confirmLabel="Delete"
+      pendingLabel="Deleting..."
       onConfirm={noop}
     />
   );

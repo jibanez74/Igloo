@@ -1,4 +1,5 @@
 import { useRef, type RefObject } from "react";
+import BusyButton from "@/components/shared/BusyButton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { formatTimecode } from "@/lib/format";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 
@@ -47,12 +47,6 @@ export default function ResumeDialog({
     description = `Resume from ${formatTimecode(resumeTargetSec)} or start from the beginning.`;
   }
 
-  let secondaryLabel = "Start from beginning";
-  if (playFrom) {
-    secondaryLabel = `Play from ${playFrom.label}`;
-  } else if (pending) {
-    secondaryLabel = "Clearing progress...";
-  }
   return (
     <Dialog open={open}>
       <DialogContent
@@ -73,7 +67,7 @@ export default function ResumeDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button
+          <BusyButton
             variant="outline"
             onClick={() => {
               if (playFrom) {
@@ -82,11 +76,12 @@ export default function ResumeDialog({
               }
               onStartFromBeginning();
             }}
+            busy={pending && !playFrom}
+            busyLabel="Clearing progress..."
             disabled={pending}
           >
-            {pending && !playFrom ? <Spinner aria-hidden="true" /> : null}
-            {secondaryLabel}
-          </Button>
+            {playFrom ? `Play from ${playFrom.label}` : "Start from beginning"}
+          </BusyButton>
           <Button
             ref={resumeButtonRef}
             variant="accent"

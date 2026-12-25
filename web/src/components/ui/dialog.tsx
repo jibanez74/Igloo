@@ -8,9 +8,8 @@ import { cn } from "@/lib/utils"
 const DialogBusyContext = React.createContext(false)
 
 /**
- * `busy`, with a controlled `open`, while the request of a form with a disabled
- * Cancel runs: nothing the reader does closes it, so its answer finds the
- * dialog that sent it. Its mutation needs `networkMode: "always"`: one that
+ * `busy`, with a controlled `open`, while the dialog's request runs: nothing the
+ * reader does closes it, so its answer finds the dialog that sent it. Its mutation needs `networkMode: "always"`: one that
  * waits for the connection would hold the reader until it is back.
  */
 function Dialog({

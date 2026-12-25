@@ -4,6 +4,7 @@ import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { updateWatchRoomMembers } from "@/lib/api";
 import { setWatchRoomMembers } from "@/lib/query-opts";
 import { showActionFailed, showUpdated } from "@/lib/toast-helpers";
+import BusyButton from "@/components/shared/BusyButton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import WatchRoomInviteePicker from "@/components/watch-room/WatchRoomInviteePicker";
 
@@ -75,7 +75,7 @@ export default function EditWatchRoomMembersDialog({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={event => {
             event.preventDefault();
-            if (unchanged) return;
+            if (unchanged || mutation.isPending) return;
             mutation.mutate(selectedUserIds);
           }}
         >
@@ -92,6 +92,7 @@ export default function EditWatchRoomMembersDialog({
               selectedUserIds={selectedUserIds}
               onSelectedUserIdsChange={setSelectedUserIds}
               description="Everyone checked here can join and control playback."
+              busy={mutation.isPending}
             />
           </div>
           <DialogFooter className="border-t border-border pt-4">
@@ -102,9 +103,15 @@ export default function EditWatchRoomMembersDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="accent" disabled={mutation.isPending || unchanged}>
-              {mutation.isPending ? <><Spinner />Saving…</> : ("Save invitees")}
-            </Button>
+            <BusyButton
+              type="submit"
+              variant="accent"
+              busy={mutation.isPending}
+              busyLabel="Saving…"
+              disabled={unchanged}
+            >
+              Save invitees
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -20,6 +20,8 @@ import {
 import { nullableString } from "../helpers/fixtures";
 import { albumDetailsResponse } from "../helpers/music";
 import { renderRoute } from "../helpers/render-route";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 vi.mock("@/hooks/useAudioPlayerActions", () => import("../helpers/audio-player"));
 vi.mock("@/hooks/useAudioPlayerNowPlaying", () => import("../helpers/audio-player"));
@@ -284,7 +286,7 @@ describe("album Fix match", () => {
     expect(within(dialog).getByRole("button", { name: "Use This Match" })).toBeEnabled();
   });
 
-  it("leaves a reopened dialog open when an earlier fix lands", async () => {
+  it("holds the dialog while the fix runs, even offline", async () => {
     const user = userEvent.setup();
     const held = deferredResponse();
     const fetchMock = stubMusic({
@@ -295,25 +297,17 @@ describe("album Fix match", () => {
     });
     await renderRoute("/music/album/42");
 
-    let dialog = await openFixMatch(user, "Fix Album Match");
+    const dialog = await openFixMatch(user, "Fix Album Match");
     await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(await within(dialog).findByRole("radio"));
+    goOffline();
     await user.click(within(dialog).getByRole("button", { name: "Use This Match" }));
 
-    // Closed while the fix is on its way, and opened again.
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Fix Album Match" })).not.toBeInTheDocument(),
-    );
-    dialog = await openFixMatch(user, "Fix Album Match");
+    await expectDialogHeld(user, dialog, "Saving match...");
+    expect(countFetchRequests(fetchMock, "/api/music/albums/42/match")).toBe(1);
 
-    held.resolve(jsonResponse({ error: false, data: {} }));
-
-    await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
-    await waitFor(() =>
-      expect(countFetchRequests(fetchMock, "/api/music/albums/details/42")).toBe(2),
-    );
-    expect(screen.getByRole("dialog", { name: "Fix Album Match" })).toBe(dialog);
+    held.resolve(jsonResponse(apiFailure("offline"), 503));
+    await expectDialogReleased(dialog, "Use This Match");
   });
 
   // The next user must not see the previous one's result. The same-session case

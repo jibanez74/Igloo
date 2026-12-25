@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ShowSeasonEpisodeList from "@/components/shows/ShowSeasonEpisodeList";
@@ -14,12 +14,14 @@ import {
   stubApi,
 } from "../helpers/api";
 import { nullableInt64 } from "../helpers/fixtures";
-import { renderWithQueryClient } from "../helpers/render";
+import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   SHOW_ID,
   episodeTmdbCandidates,
   seasonEpisodes,
 } from "../helpers/show-details";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const toastMocks = vi.hoisted(() => ({
   showActionFailed: vi.fn(),
@@ -47,9 +49,13 @@ function stubShow(routes: Record<string, StubApiRoute> = {}) {
   );
 }
 
-async function openFixMatch(user: ReturnType<typeof userEvent.setup>) {
+async function openFixMatch(
+  user: ReturnType<typeof userEvent.setup>,
+  queryClient = createTestQueryClient(),
+) {
   renderWithQueryClient(
     <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    { queryClient },
   );
   return reopenFixMatch(user);
 }
@@ -254,15 +260,15 @@ describe("EpisodeMatchDialog", () => {
     stubShow({ [MATCH]: () => held.promise });
 
     const dialog = await openFixMatch(user);
-    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    const [first, second] = await within(dialog).findAllByRole("radio");
+    await user.click(first);
+    goOffline();
     await user.click(useThisMatch(dialog));
 
-    // The button is disabled while it saves, so the title holds focus.
-    const saving = within(dialog).getByRole("button", { name: /Use This Match…/ });
-    expect(saving).toBeDisabled();
-    expect(
-      within(dialog).getByRole("heading", { name: "Fix Episode Match" }),
-    ).toHaveFocus();
+    await expectDialogHeld(user, dialog, "Saving match…");
+    await user.click(second);
+    expect(first).toBeChecked();
+    within(dialog).getByRole("button", { name: "Saving match…" }).focus();
 
     held.resolve(
       jsonResponse(apiFailure("TMDB has no such episode for this show"), 400),
@@ -274,9 +280,7 @@ describe("EpisodeMatchDialog", () => {
         expect.objectContaining({ error: true, status: 400 }),
       ),
     );
-    expect(dialog).toBeInTheDocument();
-    expect(useThisMatch(dialog)).toBeEnabled();
-    expect(useThisMatch(dialog)).toHaveFocus();
+    await expectDialogReleased(dialog, "Use This Match");
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
   });
 
@@ -410,34 +414,9 @@ describe("EpisodeMatchDialog", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("leaves a reopened dialog open when an earlier save lands", async () => {
-    const user = userEvent.setup();
-    const held = deferredResponse();
-    stubShow({ [MATCH]: () => held.promise });
-
-    let dialog = await openFixMatch(user);
-    await user.click((await within(dialog).findAllByRole("radio"))[0]);
-    await user.click(useThisMatch(dialog));
-
-    // Closed while the save is on its way, and opened again.
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
-      ).not.toBeInTheDocument(),
-    );
-    dialog = await reopenFixMatch(user);
-
-    held.resolve(jsonResponse(apiSuccess({})));
-
-    await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
-    await within(dialog).findAllByRole("radio");
-    expect(screen.getByRole("dialog", { name: "Fix Episode Match" })).toBe(dialog);
-  });
-
   // The server applies picks in the order TMDB answers them, so the later
   // pick must not be sent while the earlier one is still on its way.
-  it("sends a pick made from a reopened dialog only after the earlier save lands", async () => {
+  it("sends a pick made after leaving the page and coming back only once the earlier save lands", async () => {
     const user = userEvent.setup();
     const first = deferredResponse();
     const sent: unknown[] = [];
@@ -450,17 +429,13 @@ describe("EpisodeMatchDialog", () => {
       },
     });
 
-    let dialog = await openFixMatch(user);
+    const queryClient = createTestQueryClient();
+    let dialog = await openFixMatch(user, queryClient);
     await user.click((await within(dialog).findAllByRole("radio"))[0]);
     await user.click(useThisMatch(dialog));
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
-      ).not.toBeInTheDocument(),
-    );
+    cleanup();
 
-    dialog = await reopenFixMatch(user);
+    dialog = await openFixMatch(user, queryClient);
     await user.click((await within(dialog).findAllByRole("radio"))[1]);
     await user.click(useThisMatch(dialog));
     await act(async () => {
@@ -470,8 +445,8 @@ describe("EpisodeMatchDialog", () => {
       { tmdb_id: 1001, tmdb_season_number: 1, tmdb_episode_number: 1 },
     ]);
     expect(
-      within(dialog).getByRole("button", { name: /Use This Match…/ }),
-    ).toBeDisabled();
+      within(dialog).getByRole("button", { name: "Saving match…" }),
+    ).toHaveAttribute("aria-disabled", "true");
 
     first.resolve(jsonResponse(apiSuccess({})));
 

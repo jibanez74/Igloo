@@ -8,8 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import BusyButton from "@/components/shared/BusyButton";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 
 type ConfirmDialogProps = {
@@ -19,7 +18,9 @@ type ConfirmDialogProps = {
   description?: ReactNode;
   children?: ReactNode;
   confirmLabel: string;
-  pendingLabel?: string;
+  /** Announced while the request runs, so it says what is happening: "Deleting...". */
+  pendingLabel: string;
+  /** A mutation behind it sets `networkMode: "always"`, as for `Dialog busy`. */
   pending?: boolean;
   restoreFocusRef?: RefObject<HTMLElement | null>;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
@@ -53,10 +54,14 @@ export default function ConfirmDialog({
         {children}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" onClick={onConfirm} disabled={pending}>
-            {pending ? <Spinner aria-hidden="true" /> : null}
-            {pending ? (pendingLabel ?? `${confirmLabel}...`) : confirmLabel}
-          </Button>
+          <BusyButton
+            variant="destructive"
+            onClick={onConfirm}
+            busy={pending}
+            busyLabel={pendingLabel}
+          >
+            {confirmLabel}
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

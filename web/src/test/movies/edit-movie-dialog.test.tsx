@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import EditMovieDialog from "@/components/movies/EditMovieDialog";
 import {
@@ -16,6 +16,8 @@ import {
   expectRefetchedBeforeReload,
   recordRefreshOrder,
 } from "../helpers/route-refresh";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const apiMocks = vi.hoisted(() => ({
   identifyMovie: vi.fn(),
@@ -133,12 +135,8 @@ function renderDialog(options: Partial<DialogHarnessProps> = {}) {
     movieId: options.movieId ?? options.movie?.id ?? 17,
   };
 
-  let reopen = () => {};
   function DialogHarness({ movieId, movie }: DialogHarnessProps) {
     const [open, setOpen] = useState(true);
-    useEffect(() => {
-      reopen = () => setOpen(true);
-    }, []);
 
     return (
       <EditMovieDialog
@@ -161,7 +159,6 @@ function renderDialog(options: Partial<DialogHarnessProps> = {}) {
   return {
     onOpenChange,
     queryClient,
-    reopen: () => act(() => reopen()),
     rerenderDialog(nextProps: Partial<DialogHarnessProps>) {
       currentProps = {
         ...currentProps,
@@ -462,54 +459,65 @@ describe("EditMovieDialog", () => {
     expect(routerMocks.invalidate).not.toHaveBeenCalled();
   });
 
+  async function startSave(tab: "TMDB" | "manual", user: ReturnType<typeof userEvent.setup>) {
+    let answer: (value: unknown) => void = () => {};
+    const held = new Promise(resolve => { answer = resolve; });
+    apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
+    apiMocks.identifyMovie.mockReturnValue(held);
+    apiMocks.updateMovieMetadata.mockReturnValue(held);
+    const view = renderDialog();
+
+    if (tab === "TMDB") {
+      await user.click(screen.getByRole("button", { name: "Search TMDB" }));
+      await user.click(await screen.findByRole("radio"));
+      goOffline();
+      await user.click(screen.getByRole("button", { name: "Apply Selected" }));
+    } else {
+      await openManualTab(user);
+      await user.type(getManualInput("Title"), " Again");
+      goOffline();
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    }
+    return { ...view, answer: (value: unknown) => answer(value) };
+  }
+
+  it.each([
+    ["TMDB", "Apply Selected", "Applying…"],
+    ["manual", "Save Changes", "Saving…"],
+  ] as const)("holds the dialog while a %s save runs, even offline", async (tab, label, busyLabel) => {
+    const user = userEvent.setup();
+    const { onOpenChange, answer } = await startSave(tab, user);
+    const dialog = screen.getByRole("dialog");
+
+    await expectDialogHeld(user, dialog, busyLabel);
+    // Another tab would take the saving one away, and focus with it.
+    for (const other of screen.getAllByRole("tab")) expect(other).toBeDisabled();
+    if (tab === "manual") {
+      expect(getManualInput("Title")).toHaveAttribute("readonly");
+      expect(screen.getByRole("textbox", { name: "Overview" })).toHaveAttribute("readonly");
+    }
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    answer(apiFailure("offline"));
+    await expectDialogReleased(dialog, label);
+    expect(toastMocks.error).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it.each(["TMDB", "manual"] as const)(
-    "leaves a reopened dialog open when an earlier %s save lands",
+    "leaves another movie's dialog open when an earlier %s save lands",
     async tab => {
       const user = userEvent.setup();
-      let answer: (value: unknown) => void = () => {};
-      const held = new Promise(resolve => { answer = resolve; });
-      apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
-      apiMocks.identifyMovie.mockReturnValue(held);
-      apiMocks.updateMovieMetadata.mockReturnValue(held);
-      const { onOpenChange, reopen } = renderDialog();
+      const { onOpenChange, rerenderDialog, answer } = await startSave(tab, user);
 
-      if (tab === "TMDB") {
-        await user.click(screen.getByRole("button", { name: "Search TMDB" }));
-        await user.click(await screen.findByRole("radio"));
-        await user.click(screen.getByRole("button", { name: "Apply Selected" }));
-      } else {
-        await openManualTab(user);
-        await user.type(getManualInput("Title"), " Again");
-        await user.click(screen.getByRole("button", { name: "Save Changes" }));
-      }
-
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      reopen();
-      const dialog = await screen.findByRole("dialog");
-      onOpenChange.mockClear();
-
+      // Back or Forward, with the dialog up.
+      rerenderDialog({ movieId: 18, movie: buildMovie({ id: 18, title: "Inception" }) });
       answer(apiSuccess({}));
+
       await waitFor(() => expect(toastMocks.success).toHaveBeenCalledOnce());
-      await waitFor(() => expect(routerMocks.invalidate).toHaveBeenCalledOnce());
+      await act(() => new Promise(resolve => setTimeout(resolve, 0)));
       expect(onOpenChange).not.toHaveBeenCalled();
-      expect(screen.getByRole("dialog")).toBe(dialog);
     },
   );
-
-  it("closes on a TMDB save that lands after the reader changed tabs", async () => {
-    const user = userEvent.setup();
-    let answer: (value: unknown) => void = () => {};
-    apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
-    apiMocks.identifyMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
-    const { onOpenChange } = renderDialog();
-
-    await user.click(screen.getByRole("button", { name: "Search TMDB" }));
-    await user.click(await screen.findByRole("radio"));
-    await user.click(screen.getByRole("button", { name: "Apply Selected" }));
-    await openManualTab(user);
-    answer(apiSuccess({}));
-
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  });
 });

@@ -21,7 +21,12 @@ import {
   type PlaylistKind,
 } from "@/lib/playlist-kinds";
 import { capitalize, pluralize } from "@/lib/format";
-import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
+import {
+  BUSY_CONTROL_CLASS,
+  FOCUS_VISIBLE_RING_CLASS,
+  MOTION_MICRO_COLORS_CLASS,
+} from "@/lib/constants";
+import BusyButton from "@/components/shared/BusyButton";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
@@ -68,6 +73,7 @@ export default function AddToPlaylistDialog({
     : editablePlaylists.filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const mutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: (playlistIds: number[]) =>
       Promise.all(playlistIds.map((id) => addItems(id, [itemId]))),
     onSuccess: (results, playlistIds) => {
@@ -92,8 +98,7 @@ export default function AddToPlaylistDialog({
 
       if (totalAdded > 0) {
         showAdded(itemLabel, `to ${pluralize(playlistIds.length, "playlist")}`);
-        // Not handleClose: this render still reports the mutation pending.
-        resetAndClose();
+        handleClose();
       } else {
         showInfo(`${itemLabel} already in selected playlists`);
       }
@@ -103,18 +108,11 @@ export default function AddToPlaylistDialog({
     },
   });
 
-  const resetAndClose = () => {
+  const handleClose = () => {
     setSearchQuery("");
     setSelectedPlaylists(new Set());
     setAnnouncement("");
     onOpenChange(false);
-  };
-
-  const handleClose = () => {
-    if (mutation.isPending) {
-      return;
-    }
-    resetAndClose();
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -126,6 +124,7 @@ export default function AddToPlaylistDialog({
   };
 
   const togglePlaylist = (id: number, playlistName: string) => {
+    if (mutation.isPending) return;
     // Outside the updater: React may invoke it twice, and announcing from
     // inside is a render-phase update.
     const next = new Set(selectedPlaylists);
@@ -147,7 +146,7 @@ export default function AddToPlaylistDialog({
     mutation.mutate(Array.from(selectedPlaylists));
   };
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
       <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
         <LiveAnnouncer message={announcement} />
         <DialogHeader>
@@ -195,11 +194,12 @@ export default function AddToPlaylistDialog({
                       type="button"
                       onClick={() => togglePlaylist(playlist.id, playlist.name)}
                       aria-pressed={selectedPlaylists.has(playlist.id)}
+                      aria-disabled={mutation.isPending || undefined}
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${MOTION_MICRO_COLORS_CLASS} ${FOCUS_VISIBLE_RING_CLASS} ${
                         selectedPlaylists.has(playlist.id)
                           ? "bg-primary/20 text-foreground"
                           : "text-muted-foreground hover:bg-muted"
-                      }`}
+                      } ${mutation.isPending ? BUSY_CONTROL_CLASS : ""}`}
                     >
                       <div
                         className={`flex size-5 items-center justify-center rounded-sm border ${
@@ -229,22 +229,17 @@ export default function AddToPlaylistDialog({
           <Button variant="outline" onClick={handleClose} disabled={mutation.isPending}>
             Cancel
           </Button>
-          <Button
+          <BusyButton
             variant="accent"
             onClick={handleAdd}
-            disabled={mutation.isPending || selectedPlaylists.size === 0}
+            busy={mutation.isPending}
+            busyLabel="Adding..."
+            disabled={selectedPlaylists.size === 0}
           >
-            {mutation.isPending ? (
-              <>
-                <Spinner className="mr-2" />
-                Adding...
-              </>
-            ) : (
-              selectedPlaylists.size === 0
-                ? "Add to Playlists"
-                : `Add to ${pluralize(selectedPlaylists.size, "Playlist")}`
-            )}
-          </Button>
+            {selectedPlaylists.size === 0
+              ? "Add to Playlists"
+              : `Add to ${pluralize(selectedPlaylists.size, "Playlist")}`}
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

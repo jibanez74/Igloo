@@ -7,9 +7,11 @@ import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import { AUTH_USER_KEY } from "@/lib/constants";
 import type { CreateNotificationResponseType } from "@/types/notifications";
 import type { AlbumSearchResultType, SpotifyTrackSearchResultType } from "@/types/music";
-import { apiSuccess } from "../helpers/api";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const apiMocks = vi.hoisted(() => ({
   createNotification: vi.fn(),
@@ -320,26 +322,26 @@ describe.each(CASES)("$name", (testCase) => {
     ).toBeInTheDocument();
   });
 
-  it("leaves a reopened dialog open when an earlier request lands", async () => {
+  it("holds the dialog while the request runs, even offline", async () => {
     const user = userEvent.setup();
     let answer: (value: unknown) => void = () => {};
     testCase.searchMock.mockResolvedValue(apiSuccess({ results: testCase.results() }));
     apiMocks.createNotification.mockReturnValue(new Promise(resolve => { answer = resolve; }));
     renderDialog(testCase.Dialog);
+    const dialog = screen.getByRole("dialog");
 
     await user.type(screen.getByLabelText(testCase.titleLabel), testCase.query);
     await user.click(screen.getByRole("button", { name: testCase.searchButton }));
     await user.click(await screen.findByRole("radio"));
+    goOffline();
     await user.click(screen.getByRole("button", { name: "Send Request" }));
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: "More options" }));
-    const dialog = await screen.findByRole("dialog");
-    answer(notificationResponse());
+    await expectDialogHeld(user, dialog, "Sending request...");
+    expect(screen.getByRole("button", { name: testCase.searchButton })).toBeDisabled();
+    expect(apiMocks.createNotification).toHaveBeenCalledOnce();
 
-    expect(await screen.findByTestId("toast")).toHaveTextContent(testCase.toastTitle);
-    expect(screen.getByRole("dialog")).toBe(dialog);
+    answer(apiFailure("offline"));
+    await expectDialogReleased(dialog, "Send Request");
   });
 });
 

@@ -9,6 +9,7 @@ import { FieldError, FieldHint, TextField } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import BusyButton from "@/components/shared/BusyButton";
 import {
   Dialog,
   DialogContent,
@@ -404,6 +405,7 @@ function AccountSettings() {
   };
 
   const handleDeleteAccount = () => {
+    if (isDeleting) return;
     if (deleteConfirmText !== "DELETE") {
       showFieldError("deleteConfirm", DELETE_CONFIRM_ERROR, deleteConfirmId);
       return;
@@ -415,8 +417,6 @@ function AccountSettings() {
 
         if (res.error) {
           showActionFailed("delete account", res);
-          setDeleteDialogOpen(false);
-          setDeleteConfirmText("");
           return;
         }
 
@@ -424,8 +424,6 @@ function AccountSettings() {
         await endSession();
       } catch {
         showError("Failed to delete account");
-        setDeleteDialogOpen(false);
-        setDeleteConfirmText("");
       }
     });
   };
@@ -770,6 +768,7 @@ function AccountSettings() {
               error={deleteConfirmError}
               type="text"
               value={deleteConfirmText}
+              busy={isDeleting}
               onChange={e => {
                 setDeleteConfirmText(e.target.value);
                 clearError("deleteConfirm");
@@ -784,14 +783,15 @@ function AccountSettings() {
             >
               Cancel
             </Button>
-            <Button
+            <BusyButton
               type="submit"
               variant="destructive"
-              disabled={isDeleting || deleteConfirmText !== "DELETE"}
+              busy={isDeleting}
+              busyLabel="Deleting..."
+              disabled={deleteConfirmText !== "DELETE"}
             >
-              {isDeleting ? <Spinner aria-hidden="true" /> : null}
-              {isDeleting ? "Deleting..." : "Delete account"}
-            </Button>
+              Delete account
+            </BusyButton>
           </DialogFooter>
           </form>
         </DialogContent>

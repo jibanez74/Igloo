@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Slot } from "radix-ui"
 
+import { BUSY_CONTROL_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
 // Keep the base literal: the motion contract test reads its transition and
@@ -75,9 +76,16 @@ function Button({
   size = "default",
   shape = "default",
   asChild = false,
+  busy = false,
+  "aria-disabled": ariaDisabled,
+  onClick,
   ...props
 }: React.ComponentProps<"button"> &
-  Omit<ButtonVariantOptions, "className"> & { asChild?: boolean }) {
+  Omit<ButtonVariantOptions, "className"> & {
+    asChild?: boolean
+    /** Stays focusable, `aria-disabled` (§3.7), and ignores presses. */
+    busy?: boolean
+  }) {
   const Comp = asChild ? Slot.Root : "button"
   return (
     <Comp
@@ -85,7 +93,15 @@ function Button({
       data-variant={variant}
       data-size={size}
       data-shape={shape}
-      className={buttonVariants({ variant, size, shape, className })}
+      aria-disabled={busy || ariaDisabled}
+      className={buttonVariants({
+        variant,
+        size,
+        shape,
+        className: cn(busy && BUSY_CONTROL_CLASS, className),
+      })}
+      // Also what stops Enter in a field from submitting the form again.
+      onClick={busy ? event => event.preventDefault() : onClick}
       // A native button submits its form unless told otherwise.
       {...(asChild ? {} : { type: "button" as const })}
       {...props}

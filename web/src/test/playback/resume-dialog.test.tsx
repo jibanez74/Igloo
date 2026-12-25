@@ -114,8 +114,9 @@ describe("ResumeDialog", () => {
     );
 
     expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Clearing progress..." }),
-    ).toBeDisabled();
+    // Focusable: it is the button that was pressed.
+    const clearing = screen.getByRole("button", { name: "Clearing progress..." });
+    expect(clearing).toBeEnabled();
+    expect(clearing).toHaveAttribute("aria-disabled", "true");
   });
 });

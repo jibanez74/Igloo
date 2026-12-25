@@ -44,6 +44,7 @@ export default function PlaylistOwnerActions({
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const deleteMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () => api.remove(playlist.id),
     onSuccess: async (result) => {
       if (result.error) {
@@ -118,6 +119,7 @@ export default function PlaylistOwnerActions({
           </>
         }
         confirmLabel="Delete"
+        pendingLabel="Deleting..."
         pending={deleteMutation.isPending}
         restoreFocusRef={deleteButtonRef}
         onConfirm={() => deleteMutation.mutate()}

@@ -166,6 +166,7 @@ function AlbumDetailsContent({
 
   // Its tracks can show on musician pages, liked lists and playlists.
   const deleteMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () => deleteAlbum(album.id),
     onSuccess: async (result) => {
       if (result.error) {
@@ -378,6 +379,7 @@ function AlbumDetailsContent({
                   </>
                 }
                 confirmLabel="Delete Album"
+                pendingLabel="Deleting..."
                 pending={deleteMutation.isPending}
                 restoreFocusRef={moreOptionsButtonRef}
                 onConfirm={() => deleteMutation.mutate()}

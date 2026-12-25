@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DevicesCard from "@/components/settings/DevicesCard";
 import type { DeviceType } from "@/types/devices";
 import { renderWithQueryClient } from "../helpers/render";
-import { apiFailure, apiSuccess } from "../helpers/api";
+import { apiFailure, apiSuccess, deferred } from "../helpers/api";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const getDevicesMock = vi.fn();
 const renameDeviceMock = vi.fn();
@@ -157,14 +159,20 @@ describe("DevicesCard", () => {
     });
   });
 
-  it("shows a failure toast and closes the dialog when revoke fails", async () => {
+  it("holds the confirmation while the revoke runs, even offline, and keeps it after a refusal", async () => {
     serveDevices(device());
-    revokeDeviceMock.mockResolvedValue(apiFailure("something went wrong"));
+    const held = deferred<ReturnType<typeof apiFailure>>();
+    revokeDeviceMock.mockReturnValue(held.promise);
     const user = renderCard();
 
     await openRevoke(user);
+    const dialog = screen.getByRole("alertdialog");
+    goOffline();
     await user.click(screen.getByRole("button", { name: "Revoke" }));
+    await expectDialogHeld(user, dialog, "Revoking...");
+    expect(revokeDeviceMock).toHaveBeenCalledOnce();
 
+    held.resolve(apiFailure("something went wrong"));
     await waitFor(() => {
       expect(showActionFailedMock).toHaveBeenCalledWith(
         "revoke device",
@@ -172,11 +180,7 @@ describe("DevicesCard", () => {
       );
     });
     expect(showSuccessMock).not.toHaveBeenCalled();
-
-    // onSettled resets the pending device, closing the confirm dialog.
-    await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    });
+    await expectDialogReleased(dialog, "Revoke");
   });
 
   it("renames a device inline", async () => {
