@@ -59,7 +59,9 @@ export async function routerWith(overrides: RouterOverrides) {
  *   );
  */
 export async function routerWithAnchorLinks(overrides: RouterOverrides = {}) {
-  return routerWith({ Link: AnchorLink, ...overrides });
+  // One page that never changes, for what asks where the reader is.
+  const router = { state: { location: { pathname: "/" } } };
+  return routerWith({ Link: AnchorLink, useRouter: () => router, ...overrides });
 }
 
 /** The search a stubbed Link was rendered with. */

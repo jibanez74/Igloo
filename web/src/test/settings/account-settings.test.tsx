@@ -970,6 +970,23 @@ describe("Account settings", () => {
     ).toHaveValue("");
   });
 
+  it("does not end the next reader's session with a late deletion", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const { router } = await renderAccountRoute(testUser(), { deleteResponse: held.promise });
+
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete account" });
+    await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE{Enter}");
+    await within(dialog).findByRole("button", { name: "Deleting..." });
+
+    forgetEndedSession();
+    held.resolve(jsonResponse(apiSuccess({})));
+    await within(dialog).findByRole("button", { name: "Delete account" });
+    expect(showSuccessMock).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/settings/account");
+  });
+
   it("keeps the delete dialog open while the deletion runs", async () => {
     const user = userEvent.setup();
     const held = deferredResponse();

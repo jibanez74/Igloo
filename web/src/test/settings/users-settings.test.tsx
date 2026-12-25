@@ -512,10 +512,9 @@ describe("Users settings", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("email is already registered")).toBeInTheDocument();
-    expect(showActionFailedMock).toHaveBeenCalledWith(
-      "create user",
-      expect.objectContaining({ status: 409 }),
-    );
+    // Said once, in the dialog.
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("email is already registered");
+    expect(showActionFailedMock).not.toHaveBeenCalled();
     expect(showSuccessMock).not.toHaveBeenCalled();
   });
 

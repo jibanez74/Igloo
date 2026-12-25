@@ -42,7 +42,7 @@ import {
 } from "@/lib/api";
 import { isValidEmail, PASSWORD_HINT, passwordRuleError } from "@/lib/form-validation";
 import { cn, codePointLength, getInitials } from "@/lib/utils";
-import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
+import { showSuccess } from "@/lib/toast-helpers";
 import type { AdminUserType } from "@/types/user";
 import type { ApiFailureType } from "@/types/api";
 import { useDialogFocusRestore } from "@/hooks/useDialogFocusRestore";
@@ -144,7 +144,6 @@ function UsersSettings() {
   // What every dialog's mutation does with its answer. `applied` runs
   // between the toast and the close.
   const dialogOutcome = <TVariables,>(
-    action: string,
     refused: string,
     success: string,
     applied?: (variables: TVariables) => void,
@@ -152,8 +151,8 @@ function UsersSettings() {
     networkMode: "always" as const,
     onSuccess: (res: ApiFailureType | { error: false }, variables: TVariables) => {
       if (res.error) {
+        // In the dialog only: a toast as well would be read out a second time.
         setDialogError(apiErrorMessage(res, refused));
-        showActionFailed(action, res);
         return;
       }
       showSuccess(success);
@@ -161,30 +160,28 @@ function UsersSettings() {
       closeDialog();
     },
     onError: () => {
-      const message = "An unexpected error occurred";
-      setDialogError(message);
-      showActionFailed(action, message);
+      setDialogError("An unexpected error occurred");
     },
   });
 
   const createMutation = useSessionMutation({
     mutationFn: adminCreateUser,
     ...dialogOutcome(
-      "create user", "Couldn’t create the user.", "User created successfully", refreshUserLists,
+      "Couldn’t create the user.", "User created successfully", refreshUserLists,
     ),
   });
 
   const updateMutation = useSessionMutation({
     mutationFn: ({ id, data }: { id: number; data: UserFormData }) => adminUpdateUser(id, data),
     ...dialogOutcome(
-      "update user", "Couldn’t save the user.", "User updated successfully", refreshUserLists,
+      "Couldn’t save the user.", "User updated successfully", refreshUserLists,
     ),
   });
 
   const deleteMutation = useSessionMutation({
     mutationFn: adminDeleteUser,
     ...dialogOutcome(
-      "delete user", "Couldn’t delete the user.", "User deleted successfully", (id: number) => {
+      "Couldn’t delete the user.", "User deleted successfully", (id: number) => {
         // Now, not at the refetch: focus must not return to a row that is
         // going away.
         queryClient.setQueryData(adminUsersQueryOpts().queryKey, current =>
@@ -207,7 +204,7 @@ function UsersSettings() {
     mutationFn: ({ id, password }: { id: number; password: string }) =>
       adminResetUserPassword(id, password),
     ...dialogOutcome(
-      "reset password", "Couldn’t reset the password.", "Password reset successfully",
+      "Couldn’t reset the password.", "Password reset successfully",
     ),
   });
 

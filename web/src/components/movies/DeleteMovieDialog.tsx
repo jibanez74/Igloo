@@ -1,6 +1,7 @@
 import { useState, type RefObject } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { usePageStamp } from "@/hooks/usePageStamp";
 import { deleteMovie } from "@/lib/api";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
@@ -27,6 +28,7 @@ export default function DeleteMovieDialog({
 }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const stampPage = usePageStamp();
   const [deleteFile, setDeleteFile] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -35,6 +37,7 @@ export default function DeleteMovieDialog({
 
     let deleted = false;
     const session = sessionStamp();
+    const isSamePage = stampPage();
     try {
       const res = await deleteMovie(movieId, deleteFile);
       // The next reader's cache and page are not ours.
@@ -54,12 +57,14 @@ export default function DeleteMovieDialog({
 
     queryClient.removeQueries({ queryKey: libraryMovieDetailsQueryOpts(movieId).queryKey });
     showDeleted(`"${movieTitle}"`);
-    onOpenChange(false);
-    // Leave first, so the deleted movie's queries never refetch into a 404.
-    try {
-      await navigate({ to: "/" });
-    } catch {
-      // A failed navigation leaves the reader here; the lists still go stale.
+    if (isSamePage()) {
+      onOpenChange(false);
+      // Leave first, so the deleted movie's queries never refetch into a 404.
+      try {
+        await navigate({ to: "/" });
+      } catch {
+        // A failed navigation leaves the reader here; the lists still go stale.
+      }
     }
     invalidateLibraryQueries(queryClient, "movies");
   }

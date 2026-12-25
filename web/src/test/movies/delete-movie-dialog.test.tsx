@@ -17,6 +17,7 @@ import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 const mocks = vi.hoisted(() => ({
   deleteMovie: vi.fn(),
   navigate: vi.fn(),
+  router: { state: { location: { pathname: "/movies/7" } } },
   showActionFailed: vi.fn(),
   showDeleted: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/toast-helpers", () => ({
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWith({
     useNavigate: () => mocks.navigate,
+    useRouter: () => mocks.router,
   }),
 );
 
@@ -68,6 +70,7 @@ function renderDialog() {
 
 describe("DeleteMovieDialog", () => {
   beforeEach(() => {
+    mocks.router.state.location.pathname = "/movies/7";
     mocks.navigate.mockResolvedValue(undefined);
   });
 
@@ -128,5 +131,22 @@ describe("DeleteMovieDialog", () => {
     screen.getByRole("button", { name: "Deleting..." }).focus();
     answer(apiFailure("Movie is playing."));
     await expectDialogReleased(dialog, "Delete");
+  });
+
+  it("leaves a reader who went elsewhere during the delete where they are", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mocks.deleteMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const user = userEvent.setup();
+    const { queryClient, listKeys } = renderDialog();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    mocks.router.state.location.pathname = "/movies/8";
+    answer({ error: false });
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(listKeys[0])?.isInvalidated).toBe(true),
+    );
+    expect(mocks.showDeleted).toHaveBeenCalledWith('"Heat"');
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 });

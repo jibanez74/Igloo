@@ -293,6 +293,8 @@ function EpisodeMatchList({
           <Input
             id={`${pickerId}-title`}
             value={title}
+            // Another filter would hide the pick that is being saved.
+            busy={saving}
             onChange={event => setTitle(event.target.value)}
             className="mt-1"
             autoComplete="off"
@@ -303,6 +305,7 @@ function EpisodeMatchList({
           <NativeSelect
             id={`${pickerId}-season`}
             value={season}
+            disabled={saving}
             onChange={event => setPickedSeason(event.target.value)}
             className="mt-1"
           >

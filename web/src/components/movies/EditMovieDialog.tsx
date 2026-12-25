@@ -82,7 +82,8 @@ function buildMovieMetadataForm(movie: LibraryMovieDetailsMovieType): MovieMetad
   return {
     title: movie.title,
     year: String(unwrapInt(movie.year) ?? ""),
-    releaseDate: unwrapString(movie.release_date) ?? "",
+    // A date input shows nothing for a value that also has a time.
+    releaseDate: (unwrapString(movie.release_date) ?? "").slice(0, 10),
     overview: unwrapString(movie.overview) ?? "",
     tagLine: unwrapString(movie.tag_line) ?? "",
     certification: unwrapString(movie.certification) ?? "",
@@ -333,9 +334,7 @@ type ManualFieldProps = {
   dispatch: Dispatch<MovieMetadataFormAction>;
 };
 
-// Its own component, so typing in one field leaves the others' inputs alone:
-// React writes a re-rendered input's value again, and the date input warns
-// about a timestamp every time.
+// Its own component, so typing in one field leaves the others' inputs alone.
 function ManualField({ spec, value, busy, dispatch }: ManualFieldProps) {
   const { field, label, id, type, placeholder } = spec;
   return (

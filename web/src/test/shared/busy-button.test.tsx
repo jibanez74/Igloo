@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import BusyButton from "@/components/shared/BusyButton";
@@ -33,6 +33,27 @@ describe("BusyButton", () => {
     rerender(view(false));
     expect(region).toBeEmptyDOMElement();
     expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+  });
+
+  // Two presses before React has rendered `busy`, as on a slow device.
+  it("sends once for a second press that comes before it is busy", async () => {
+    const onClick = vi.fn();
+    const onSubmit = vi.fn((event: React.SubmitEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <BusyButton type="submit" busy={false} busyLabel="Saving..." onClick={onClick}>Save</BusyButton>
+      </form>,
+    );
+    const button = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(onSubmit).toHaveBeenCalledOnce();
+
+    // Nothing was sent, such as a form with a missing field: it works again.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fireEvent.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it("stays focusable while busy even when its form would disable it", () => {

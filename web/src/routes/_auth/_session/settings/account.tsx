@@ -411,9 +411,12 @@ function AccountSettings() {
       return;
     }
 
+    const session = sessionStamp();
     startDeleteTransition(async () => {
       try {
         const res = await deleteUserAccount();
+        // The next reader's session is not ours to end.
+        if (sessionEndedSince(session)) return;
 
         if (res.error) {
           showActionFailed("delete account", res);

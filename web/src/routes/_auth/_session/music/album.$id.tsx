@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePageStamp } from "@/hooks/usePageStamp";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { showDeleted, showActionFailed } from "@/lib/toast-helpers";
 import { Disc3, Calendar, Music, MoreHorizontal, Trash2, ListOrdered, User } from "lucide-react";
@@ -165,19 +166,23 @@ function AlbumDetailsContent({
     : undefined;
 
   // Its tracks can show on musician pages, liked lists and playlists.
+  const stampPage = usePageStamp();
   const deleteMutation = useSessionMutation({
     networkMode: "always",
     mutationFn: () => deleteAlbum(album.id),
-    onSuccess: async (result) => {
+    onMutate: () => stampPage(),
+    onSuccess: async (result, _variables, isSamePage) => {
       if (result.error) {
         showActionFailed("delete album", result);
         return;
       }
 
       showDeleted("Album", `"${album.title}" has been removed from your library.`);
-      setIsDeleteDialogOpen(false);
-      // Leave first, or the observed details query refetches into a 404.
-      await navigate({ to: "/music", search: { tab: "albums" } });
+      if (isSamePage()) {
+        setIsDeleteDialogOpen(false);
+        // Leave first, or the observed details query refetches into a 404.
+        await navigate({ to: "/music", search: { tab: "albums" } });
+      }
       queryClient.removeQueries({ queryKey: albumDetailsQueryOpts(album.id).queryKey });
       invalidateLibraryQueries(queryClient, "music");
     },

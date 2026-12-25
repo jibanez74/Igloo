@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
-import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 import { WatchRoomPage as WatchRoomPageContent } from "@/components/watch-room/WatchRoomPage";
 import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
 import { formatTimecode } from "@/lib/format";
@@ -43,6 +43,7 @@ import { audioPlayerActionsMock } from "../helpers/audio-player";
 
 const navigateMock = vi.fn();
 let routeParamId: number | null = 7;
+let pathnameNow = "/watch-rooms/7";
 const joinWatchRoomMock = vi.fn();
 const deleteWatchRoomMock = vi.fn();
 const getWatchRoomMock = vi.fn();
@@ -208,6 +209,7 @@ vi.mock("@tanstack/react-router", async () => {
   return (await import("../helpers/router-link-mock")).routerWith({
     createFileRoute,
     useNavigate: () => navigateMock,
+    useRouter: () => ({ state: { location: { get pathname() { return pathnameNow; } } } }),
   });
 });
 
@@ -1356,6 +1358,26 @@ describe("WatchRoomPageContent", () => {
     });
 
     expect(webkitEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("leaves an owner who went elsewhere while the room closed where they are", async () => {
+    let answer: (value: unknown) => void = () => {};
+    deleteWatchRoomMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    onTestFinished(() => { pathnameNow = "/watch-rooms/7"; });
+    getWatchRoomMock.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderRoomPage(buildRoom({ is_owner: true }));
+    await waitForJoin();
+    await waitForSocket();
+
+    await user.click(screen.getByRole("button", { name: /close watch room for arrival/i }));
+    await user.click(screen.getByRole("button", { name: "Close room" }));
+    pathnameNow = "/movies";
+    answer(apiSuccess({ deleted: true }));
+
+    await waitFor(() => expect(showSuccessMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it("redirects only once for owner-initiated deletion", async () => {

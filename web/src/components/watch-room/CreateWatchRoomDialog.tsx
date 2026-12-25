@@ -157,6 +157,7 @@ export default function CreateWatchRoomDialog({
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (mutation.isPending) return;
 
     if (selectedUserIds.length === 0) {
       showValidationError("Select at least one person to invite.");

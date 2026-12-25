@@ -266,6 +266,10 @@ describe("EpisodeMatchDialog", () => {
     await user.click(useThisMatch(dialog));
 
     await expectDialogHeld(user, dialog, "Saving match…");
+    // Another filter would hide the pick.
+    await user.type(within(dialog).getByLabelText("Title"), "zzz");
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Season")).toBeDisabled();
     await user.click(second);
     expect(first).toBeChecked();
     within(dialog).getByRole("button", { name: "Saving match…" }).focus();

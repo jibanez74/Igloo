@@ -470,19 +470,23 @@ of its own, as tall as its text: the size for the two link variants).
     ignores a second press, and shows a `Spinner` and `busyLabel`, which a
     live region also announces. The label says what is happening
     ("Deleting...", "Saving match..."), never the button's own name again.
+    The live region is what Orca speaks: in a page it says nothing when the
+    name of the focused button changes.
   - What is being sent does not change: fields, checkboxes and radio cards
     are `busy`, not `disabled`, so Enter in a field keeps its focus too. A
     form's submit handler returns early, and a picker's Search and the Edit
     Movie tabs, which would take the pick or the form away, are disabled.
-  - A refusal leaves it open, with what was typed, to try again. The one
-    exception is a Save bar's confirmation, which closes: the form behind it
-    shows what to fix.
+  - A refusal leaves it open, with what was typed, to try again, and is said
+    once: a toast, or a `FieldError` in the dialog (the user dialogs), not
+    both. The one exception is a Save bar's confirmation, which closes: the
+    form behind it shows what to fix.
   - `test/helpers/held-dialog.ts` checks this for each of them, and
     `e2e/dialog-request.spec.ts` checks focus in a real browser.
 - **A late answer never closes a dialog it was not sent from.** The page can
   move to another movie, album or artist under a running save, and a menu or
   an inline form closes at any time: `useOpeningStamp` keeps the answer from
-  closing what is open by then.
+  closing what is open by then. A delete that leaves its page asks
+  `usePageStamp` first, so a reader who went elsewhere stays there.
 - **A primitive's `className` is for layout**: a margin, padding around an
   icon (`pl-10`), a width, scrolling (`max-h-[85vh] overflow-y-auto`),
   `resize-none`, a font (`font-mono`), a text size. A color or height class
@@ -1721,12 +1725,13 @@ and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
 code, title and air date; the current match is preselected and carries "The
 current match." through `aria-describedby`. The episode count is shown above the
 list and reaches a screen reader through `LiveAnnouncer`. "Use This Match" stays
-disabled until a listed episode is picked, and while it saves: the title holds
-focus for that time and gives it back if the match is refused
-(`useFocusHandoff`, §1.7), but not while the dialog fades out after a match. Saves for one episode run one at a time, so a pick
-made from a reopened dialog lands after the one still on its way. A refused
-match keeps the dialog open, toasts the server's reason and reads TMDB's list
-again; a match closes it, refetches the show queries
+disabled until a listed episode is picked. While it saves, the dialog waits for
+the answer (§1.6) and the filters do too, since another one would hide the pick.
+Saves for one episode run one at a time, so a pick made after leaving the page
+and coming back lands after the one still on its way. A refused match keeps the
+dialog open, toasts the server's reason and reads TMDB's list again; if the pick
+is gone from it, the title holds focus until the button works again
+(`useFocusHandoff`, §1.7). A match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a
 `LoadErrorAlert` with the server's reason and a retry.
 

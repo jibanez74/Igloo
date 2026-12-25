@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -6,7 +6,15 @@ import { ALBUMS_PER_PAGE } from "@/lib/constants";
 import { albumDetailsQueryOpts, likedTrackIdsQueryOpts } from "@/lib/query-opts";
 import { routeTree } from "@/routeTree.gen";
 import type { AlbumDetailsResponseType } from "@/types/music";
-import { countFetchRequests, jsonResponse, requestURL, stubApi, type StubApiRoute } from "../helpers/api";
+import {
+  apiSuccess,
+  countFetchRequests,
+  deferredResponse,
+  jsonResponse,
+  requestURL,
+  stubApi,
+  type StubApiRoute,
+} from "../helpers/api";
 import { nullableInt64, nullableString } from "../helpers/fixtures";
 import { createTestQueryClient } from "../helpers/render";
 import { albumDetailsResponse, albumTrack } from "../helpers/music";
@@ -514,6 +522,33 @@ describe("album details deletion", () => {
       ).toBeUndefined();
     });
     expect(detailsRequests()).toBe(requestsBeforeDelete);
+  });
+
+  it("leaves a reader who went elsewhere during the delete where they are", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    mockAlbumDetailsFetch({
+      isAdmin: true,
+      routes: {
+        "DELETE /api/music/albums/42": () => held.promise,
+        "/api/devices": { devices: [] },
+      },
+    });
+    const { router, queryClient } = await renderRoute("/music/album/42");
+
+    await user.click(await screen.findByRole("button", { name: "More options" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete Album" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Album" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete Album" }));
+    await within(dialog).findByRole("button", { name: "Deleting..." });
+    await act(() => router.navigate({ to: "/settings/account" }));
+
+    held.resolve(jsonResponse(apiSuccess({})));
+    await waitFor(() => expect(toastMocks.showDeleted).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(queryClient.getQueryData(albumDetailsQueryOpts(42).queryKey)).toBeUndefined(),
+    );
+    expect(router.state.location.pathname).toBe("/settings/account");
   });
 
   it("keeps the delete dialog open and reenabled after an API error response", async () => {

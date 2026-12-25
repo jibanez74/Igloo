@@ -262,6 +262,18 @@ describe("EditMovieDialog", () => {
     );
   });
 
+  it("shows the release date of a movie whose date also has a time", async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      movie: buildMovie({ release_date: nullableString("1999-03-31T12:00:00Z") }),
+    });
+    await openManualTab(user);
+
+    expect(screen.getByLabelText("Release Date")).toHaveValue("1999-03-31");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(apiMocks.updateMovieMetadata).not.toHaveBeenCalled();
+  });
+
   it("saves only fields changed from the current manual baseline", async () => {
     apiMocks.updateMovieMetadata.mockResolvedValue(apiSuccess({}));
 

@@ -83,7 +83,10 @@ function Button({
 }: React.ComponentProps<"button"> &
   Omit<ButtonVariantOptions, "className"> & {
     asChild?: boolean
-    /** Stays focusable, `aria-disabled` (§3.7), and ignores presses. */
+    /**
+     * Stays focusable, `aria-disabled` (§3.7), and ignores presses. Not with
+     * `asChild`, where the child's own handler would still run.
+     */
     busy?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
