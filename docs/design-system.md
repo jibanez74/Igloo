@@ -1735,7 +1735,8 @@ is gone from it, the title holds focus until the button works again
 (`useFocusHandoff`, §1.7). A match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a
 `LoadErrorAlert` with the server's reason and a retry; when an earlier list
-had loaded, the alert goes above it and the pick and the filters stay.
+had loaded, the alert goes above it and the pick and the filters stay. Its
+"Try again" hands focus to the title, and a second failure is announced again.
 
 The show hero's `actionsSlot` is `ShowDetailsHeroActions`: one accent button
 that reads the same season query and picks its target for the viewer — "Resume

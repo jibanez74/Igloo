@@ -156,7 +156,9 @@ function EpisodeMatchPicker({
   saving,
   onConfirm,
 }: EpisodeMatchPickerProps) {
-  const { data, isPending, refetch } = useQuery(showEpisodeTmdbCandidatesQueryOpts(episodeId));
+  const { data, dataUpdatedAt, isPending, refetch } = useQuery(
+    showEpisodeTmdbCandidatesQueryOpts(episodeId),
+  );
   // The last list that loaded, held during a save. A later read can fail or
   // come back empty, and what replaced the list would take the pick, the
   // filters and the focused button away.
@@ -176,8 +178,14 @@ function EpisodeMatchPicker({
     <div className="space-y-4">
       {data?.error !== false && !saving && (
         <LoadErrorAlert
+          // A new alert for each failed read, so a screen reader says it again.
+          key={dataUpdatedAt}
           message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
-          onRetry={() => void refetch()}
+          onRetry={() => {
+            // Either answer takes the pressed button away.
+            titleRef.current?.focus();
+            void refetch();
+          }}
         />
       )}
       {listed && (

@@ -351,11 +351,19 @@ describe("EpisodeMatchDialog", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Couldn’t load the TMDB episodes.",
     );
+    const said = within(dialog).getByRole("alert");
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    // A new alert, or a second failure would pass in silence.
+    await waitFor(() => expect(said).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    const heading = within(dialog).getByRole("heading", { name: "Fix Episode Match" });
+    expect(heading).toHaveFocus();
+
     down = false;
     await user.click(within(dialog).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
-    expect(document.body).not.toHaveFocus();
+    expect(heading).toHaveFocus();
   });
 
   // A refusal can mean TMDB's list changed under the dialog. The list is read
