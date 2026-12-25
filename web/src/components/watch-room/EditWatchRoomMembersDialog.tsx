@@ -64,7 +64,7 @@ export default function EditWatchRoomMembersDialog({
 
   const unchanged = sameIds(selectedUserIds, inviteeIds);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         size="xl"
         className="flex max-h-[90vh] flex-col overflow-hidden"

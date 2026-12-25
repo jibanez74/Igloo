@@ -391,4 +391,19 @@ describe("CreateWatchRoomDialog", () => {
     expect(navigateMock).not.toHaveBeenCalled();
     expect(screen.getByText("Watch together")).toBeInTheDocument();
   });
+
+  // The room is made either way, and its answer opens it.
+  it("stays open while the room is being created", async () => {
+    const user = userEvent.setup();
+    createWatchRoomMock.mockReturnValue(new Promise(() => {}));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Creating room/ })).toBeDisabled();
+  });
 });

@@ -317,4 +317,24 @@ describe("DevicesCard", () => {
     expect(error).toHaveTextContent("Couldn’t load your devices.");
     expect(error).not.toHaveTextContent(/network error/);
   });
+
+  it("leaves another device's rename open when an earlier one is answered", async () => {
+    serveDevices(device(), device({ id: 2, name: "Pixel", platform: "android" }));
+    const finishRename = holdRename();
+    const user = renderCard();
+
+    await user.type(await openRename(user), "Den TV{Enter}");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Rename Pixel" }));
+    const input = screen.getByRole("textbox", { name: "New name for Pixel" });
+    await user.type(input, " 9");
+    // The other save is not this form's.
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    finishRename({ error: false });
+    await waitFor(() => expect(showSuccessMock).toHaveBeenCalledWith("Device renamed"));
+
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("Pixel 9");
+  });
 });

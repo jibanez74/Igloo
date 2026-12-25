@@ -1,6 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import EditMovieDialog from "@/components/movies/EditMovieDialog";
 import {
@@ -133,8 +133,12 @@ function renderDialog(options: Partial<DialogHarnessProps> = {}) {
     movieId: options.movieId ?? options.movie?.id ?? 17,
   };
 
+  let reopen = () => {};
   function DialogHarness({ movieId, movie }: DialogHarnessProps) {
     const [open, setOpen] = useState(true);
+    useEffect(() => {
+      reopen = () => setOpen(true);
+    }, []);
 
     return (
       <EditMovieDialog
@@ -157,6 +161,7 @@ function renderDialog(options: Partial<DialogHarnessProps> = {}) {
   return {
     onOpenChange,
     queryClient,
+    reopen: () => act(() => reopen()),
     rerenderDialog(nextProps: Partial<DialogHarnessProps>) {
       currentProps = {
         ...currentProps,
@@ -456,4 +461,39 @@ describe("EditMovieDialog", () => {
     expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
     expect(routerMocks.invalidate).not.toHaveBeenCalled();
   });
+
+  it.each(["TMDB", "manual"] as const)(
+    "leaves a reopened dialog open when an earlier %s save lands",
+    async tab => {
+      const user = userEvent.setup();
+      let answer: (value: unknown) => void = () => {};
+      const held = new Promise(resolve => { answer = resolve; });
+      apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
+      apiMocks.identifyMovie.mockReturnValue(held);
+      apiMocks.updateMovieMetadata.mockReturnValue(held);
+      const { onOpenChange, reopen } = renderDialog();
+
+      if (tab === "TMDB") {
+        await user.click(screen.getByRole("button", { name: "Search TMDB" }));
+        await user.click(await screen.findByRole("radio"));
+        await user.click(screen.getByRole("button", { name: "Apply Selected" }));
+      } else {
+        await openManualTab(user);
+        await user.type(getManualInput("Title"), " Again");
+        await user.click(screen.getByRole("button", { name: "Save Changes" }));
+      }
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      reopen();
+      const dialog = await screen.findByRole("dialog");
+      onOpenChange.mockClear();
+
+      answer(apiSuccess({}));
+      await waitFor(() => expect(toastMocks.success).toHaveBeenCalledOnce());
+      await waitFor(() => expect(routerMocks.invalidate).toHaveBeenCalledOnce());
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toBe(dialog);
+    },
+  );
 });

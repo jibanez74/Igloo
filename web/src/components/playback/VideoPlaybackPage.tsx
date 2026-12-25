@@ -66,6 +66,9 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import type { StreamWindowDecision } from "@/lib/stream-window";
 import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 
+/** `warmup`: the last trailer plays over the movie, which already loads. */
+type PrerollStage = "trailers" | "warmup" | "over";
+
 type ChapterAnnouncement = { key: number; text: string };
 
 type VideoPlaybackPageProps = {
@@ -176,23 +179,20 @@ function VideoPlaybackSession({
     message: string;
     stays: boolean;
   } | null>(null);
-  const [ended, setEnded] = useState(false);
+  // Offered from the title's end until the viewer plays or seeks again.
+  const [upNextCard, setUpNextCard] = useState<"none" | "offered" | "dismissed">("none");
   // A Play can read it before the next render; one in a later window must not count.
   const endedStreamUrlRef = useRef<string | null>(null);
   // The window a replay leaves, until it reports with no change under way.
   const replayedStreamUrlRef = useRef<string | null>(null);
-  const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [resumeActionPending, setResumeActionPending] = useState(false);
   // Pre-roll only for a movie opened from the beginning; the movie stays
   // unmounted (mounting starts the stream) until the last trailer's warm-up.
   // Decided once: the URL changes under a playing movie, and reading it live
   // sent a mid-way movie into the pre-roll on a rebase to 0.
-  const [openedFromBeginning] = useState(
-    () => kind === "movie" && start === 0 && search.autoplay !== true,
+  const [prerollStage, setPrerollStage] = useState<PrerollStage>(() =>
+    kind === "movie" && start === 0 && search.autoplay !== true ? "trailers" : "over",
   );
-  const [prerollBypassed, setPrerollBypassed] = useState(false);
-  const [prerollFinished, setPrerollFinished] = useState(false);
-  const [prerollWarmup, setPrerollWarmup] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
   // Tagged with its session, so a rebase invalidates it by derivation.
   const [reportedProfile, setReportedProfile] = useState<{
@@ -291,17 +291,16 @@ function VideoPlaybackSession({
     modeUnavailable,
     playbackError,
   });
-  const prerollEligible = openedFromBeginning && !prerollBypassed;
-  const prerollPhase = prerollEligible && !prerollFinished;
+  const prerollPhase = prerollStage !== "over";
   // From the first render, so the queue is usually known before the resume
   // decision. The override replaces the factory's `id > 0` guard.
   const prerollQuery = useQuery({ ...moviePrerollQueryOpts(id), enabled: prerollPhase && id > 0 });
   const prerollTrailers =
     prerollQuery.data?.error === false ? prerollQuery.data.data.trailers : undefined;
   const prerollLoadFailed = prerollQuery.isError || prerollQuery.data?.error === true;
-  const movieSurfaceMounted = !prerollPhase || prerollWarmup;
+  const movieSurfaceMounted = prerollStage !== "trailers";
   const playerMounted = status.kind === "ready" && movieSurfaceMounted;
-  const upNextOpen = ended && !!upNext && !upNextDismissed;
+  const upNextOpen = upNextCard === "offered" && !!upNext;
 
   // The ref is read between renders, and saved as the watch progress.
   const setPlayhead = (timeSec: number) => {
@@ -320,8 +319,7 @@ function VideoPlaybackSession({
 
   const retractUpNext = () => {
     endedStreamUrlRef.current = null;
-    setEnded(false);
-    setUpNextDismissed(false);
+    setUpNextCard("none");
   };
 
   const reportPlayhead = (timeSec: number, moved: boolean) => {
@@ -729,7 +727,7 @@ function VideoPlaybackSession({
   const handleResume = () => {
     if (resumeTargetSec === null) return;
 
-    setPrerollBypassed(true);
+    setPrerollStage("over");
     dismissResumeDecision();
     navigateToPlaybackPosition(resumeTargetSec);
   };
@@ -739,7 +737,7 @@ function VideoPlaybackSession({
     if (prerollTrailers && prerollTrailers.length > 0) {
       pendingAutoPlayOnLoadRef.current = true;
     }
-    setPrerollFinished(true);
+    setPrerollStage("over");
   };
 
   const handleStartFromBeginning = async () => {
@@ -828,7 +826,7 @@ function VideoPlaybackSession({
         pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
-        setEnded(true);
+        setUpNextCard((card) => (card === "dismissed" ? card : "offered"));
         void handleEndedSave();
       }}
       onTimeUpdate={reportPlayhead}
@@ -878,7 +876,7 @@ function VideoPlaybackSession({
           // A keyboard cancel brings no mousemove, so the hidden chrome is
           // revived here.
           showControlsAndResetIdle();
-          setUpNextDismissed(true);
+          setUpNextCard("dismissed");
           focusDialogRestoreTarget(containerRef.current);
         }}
       />
@@ -1044,7 +1042,7 @@ function VideoPlaybackSession({
             isImmersiveViewport={isImmersiveViewport}
             skipButtonRef={prerollSkipButtonRef}
             onFinish={handlePrerollFinish}
-            onWarmup={() => setPrerollWarmup(true)}
+            onWarmup={() => setPrerollStage((stage) => (stage === "over" ? stage : "warmup"))}
             onShowControls={showControlsAndResetIdle}
             // WebKit's video-only fullscreen would show the warmed-up movie
             // instead.

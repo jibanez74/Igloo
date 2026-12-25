@@ -5,7 +5,21 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
-const Dialog = DialogPrimitive.Root
+/**
+ * `busy` while the request of a form with a disabled Cancel runs: nothing the
+ * reader does closes it, so its answer finds the dialog that sent it.
+ */
+function Dialog({
+  busy = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root> & { busy?: boolean }) {
+  const handleOpenChange = (open: boolean) => {
+    if (busy && !open) return
+    onOpenChange?.(open)
+  }
+  return <DialogPrimitive.Root onOpenChange={handleOpenChange} {...props} />
+}
 
 const DialogPortal = DialogPrimitive.Portal
 

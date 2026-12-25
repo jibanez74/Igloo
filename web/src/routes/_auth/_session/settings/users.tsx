@@ -452,7 +452,7 @@ function UserFormDialog({
     onSubmit({ name: trimmedName, email: trimmedEmail, is_admin: isAdmin }, password);
   };
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open busy={isPending} onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{copy.title}</DialogTitle>
@@ -546,7 +546,7 @@ function DeleteUserDialog({
   const confirmId = useId();
   const invalid = confirmText.length > 0 && confirmText !== "DELETE";
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open busy={isPending} onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle tone="destructive">Delete user</DialogTitle>
@@ -650,7 +650,7 @@ function ResetPasswordDialog({
     errors.confirmPassword ?? (mismatch ? "Passwords do not match." : undefined);
   const resetDisabled = isPending || passwordRule !== null || mismatch;
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open busy={isPending} onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Reset password</DialogTitle>

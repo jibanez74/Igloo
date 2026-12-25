@@ -7,6 +7,7 @@ import type { AuthUser } from "@/types/user";
 import {
   apiFailure,
   apiSuccess,
+  deferredResponse,
   jsonResponse,
   requestURL,
   stubApi,
@@ -79,12 +80,15 @@ function setupUsersFetch(
     failList = false,
     stallListAfterDelete = false,
     refuse = {},
+    hold = {},
   }: {
     failList?: boolean;
     /** The list's refetch after a delete never answers. */
     stallListAfterDelete?: boolean;
     /** The message the server refuses each named change with. */
     refuse?: Partial<Record<"create" | "update" | "delete" | "reset", string>>;
+    /** Answers these routes in place of the reply the options pick. */
+    hold?: Record<string, Promise<Response>>;
   } = {},
 ) {
   let listStalled = false;
@@ -124,6 +128,8 @@ function setupUsersFetch(
       return jsonResponse({ error: false, message: "User deleted" });
     };
   }
+
+  for (const [route, response] of Object.entries(hold)) routes[route] = () => response;
 
   return stubApi(routes, { user: null });
 }
@@ -550,5 +556,42 @@ describe("Users settings", () => {
     expect(showSuccessMock).not.toHaveBeenCalled();
     // The row is still listed.
     expect(screen.getByRole("button", { name: "Edit Dana Scully", hidden: true })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Add user", "Add user", "Create user", "POST /api/admin/users"],
+    ["Edit Dana Scully", "Edit user", "Save changes", "PATCH /api/admin/users/2"],
+    ["Reset password for Dana Scully", "Reset password", "Reset password", "PUT /api/admin/users/2/password"],
+    ["Delete Dana Scully", "Delete user", "Delete user", "DELETE /api/admin/users/2"],
+  ])("keeps the %s dialog open while its request runs", async (opener, title, submit, route) => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    await renderUsersRoute(defaultUsers(), { hold: { [route]: held.promise } });
+
+    await user.click(screen.getByRole("button", { name: opener }));
+    const dialog = screen.getByRole("dialog", { name: title });
+    const fill = (label: string | RegExp, value: string) => {
+      const input = within(dialog).queryByLabelText(label);
+      if (input) fireEvent.change(input, { target: { value } });
+    };
+    fill("Name", "New User");
+    fill("Email", "new@example.com");
+    fill("Password", "long enough password");
+    fill("New password", "long enough password");
+    fill("Confirm new password", "long enough password");
+    fill("Type DELETE to confirm", "DELETE");
+    await user.click(within(dialog).getByRole("button", { name: submit }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled(),
+    );
+
+    await user.keyboard("{Escape}");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+
+    held.resolve(jsonResponse(apiFailure("not now"), 409));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 });

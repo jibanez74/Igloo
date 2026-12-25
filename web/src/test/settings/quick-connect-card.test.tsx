@@ -491,4 +491,47 @@ describe("QuickConnectApproveCard", () => {
     await waitFor(() => expect(approve).toHaveFocus());
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
+
+  // Continue hands focus to the code field while the lookup runs, so a typed
+  // key lands in it.
+  it("approves the code whose device it shows, not one typed during the lookup", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    lookupQuickConnectMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderCard();
+
+    const input = screen.getByRole("textbox", { name: "Quick Connect code" });
+    await user.type(input, "XK4T7P");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(input).toHaveFocus();
+    await user.keyboard("{Backspace}2");
+    expect(input).toHaveValue("XK4T7P");
+    await act(async () => answer(apiSuccess(PENDING_DEVICE)));
+
+    expect(await screen.findByText("Living Room TV")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve device" }));
+
+    await waitFor(() => expect(approveQuickConnectMock).toHaveBeenCalledOnce());
+    expect(approveQuickConnectMock).toHaveBeenCalledWith("XK4T7P");
+  });
+
+  it("keeps the device on screen until its approval is answered", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    approveQuickConnectMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderCard();
+
+    await user.type(screen.getByRole("textbox", { name: "Quick Connect code" }), "XK4T7P");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Approve device" }));
+    await waitFor(() => expect(approveQuickConnectMock).toHaveBeenCalledOnce());
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(back).toBeDisabled();
+    await user.click(back);
+    await act(async () => answer({ error: false }));
+
+    expect(
+      await screen.findByRole("heading", { name: /^Waiting for Living Room TV/ }),
+    ).toBeInTheDocument();
+  });
 });

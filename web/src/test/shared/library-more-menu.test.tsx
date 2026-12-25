@@ -1,10 +1,19 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import LibraryMoreMenu, {
+  RefreshLibraryMenuItem,
   RequestMediaMenuItem,
 } from "@/components/shared/LibraryMoreMenu";
 import { renderWithQueryClient } from "../helpers/render";
+
+const refreshLibraryMock = vi.hoisted(() => vi.fn<() => Promise<void>>());
+
+vi.mock("@/lib/library-cache", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/library-cache")>()),
+  refreshLibraryWithToasts: refreshLibraryMock,
+}));
 
 function renderMenu(props: {
   available: boolean;
@@ -127,5 +136,39 @@ describe("RequestMediaMenuItem", () => {
 
     expect(onSelect).not.toHaveBeenCalled();
     expect(item).toBeInTheDocument();
+  });
+});
+
+describe("RefreshLibraryMenuItem", () => {
+  function Menu() {
+    const [open, setOpen] = useState(false);
+    return (
+      <LibraryMoreMenu open={open} onOpenChange={setOpen}>
+        <RefreshLibraryMenuItem library="music" onSettled={() => setOpen(false)} />
+      </LibraryMoreMenu>
+    );
+  }
+
+  it.each([
+    ["closes the menu once the refresh is done", false],
+    ["leaves a reopened menu open when an earlier refresh ends", true],
+  ])("%s", async (_name, reopened) => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    refreshLibraryMock.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderWithQueryClient(<Menu />);
+
+    await user.click(screen.getByRole("button", { name: "More options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Refresh Library" }));
+    if (reopened) {
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "More options" }));
+      await screen.findByRole("menu");
+    }
+    await act(async () => finish());
+
+    if (reopened) expect(screen.getByRole("menu")).toBeInTheDocument();
+    else await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 });

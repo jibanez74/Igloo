@@ -342,4 +342,26 @@ describe("WatchRoomCard", () => {
     });
     expect(screen.getByText("Edit invitees")).toBeInTheDocument();
   });
+
+  it("keeps the invitees dialog open while its save runs", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    updateWatchRoomMembersMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: true })} />);
+
+    await user.click(screen.getByRole("button", { name: /^Edit invitees/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit invitees" });
+    await user.click(await screen.findByRole("checkbox", { name: /Third Viewer/ }));
+    await user.click(screen.getByRole("button", { name: "Save invitees" }));
+    await waitFor(() => expect(updateWatchRoomMembersMock).toHaveBeenCalledOnce());
+
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("data-state", "open");
+
+    answer(apiFailure("not now"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
 });

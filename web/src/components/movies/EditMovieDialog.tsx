@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import type { LibraryMovieDetailsMovieType, UpdateMovieMetadataRequest } from "@/types/movies";
 
@@ -211,9 +212,11 @@ function TmdbTab({ movieId, movie, onOpenChange }: {
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const stampOpening = useOpeningStamp();
 
   async function handleApply(selectedId: number) {
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const res = await identifyMovie(movieId, selectedId);
     // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
@@ -223,7 +226,7 @@ function TmdbTab({ movieId, movie, onOpenChange }: {
     }
 
     showSuccess("Movie identified successfully");
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
   return (
@@ -245,6 +248,7 @@ function ManualTab({ movieId, movie, onOpenChange }: {
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const stampOpening = useOpeningStamp();
   const [saving, setSaving] = useState(false);
   const [form, dispatchForm] = useReducer(
     movieMetadataFormReducer,
@@ -269,6 +273,7 @@ function ManualTab({ movieId, movie, onOpenChange }: {
     }
 
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const res = await updateMovieMetadata(movieId, body);
     // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
@@ -283,7 +288,7 @@ function ManualTab({ movieId, movie, onOpenChange }: {
     }
 
     showUpdated("Movie");
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
   return (

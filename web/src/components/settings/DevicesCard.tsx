@@ -97,19 +97,23 @@ export default function DevicesCard() {
 
   const renameMutation = useSessionMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) => renameDevice(id, name),
-    onSuccess: res => {
+    onSuccess: (res, { id }) => {
       if (res.error) {
         showActionFailed("rename device", res);
         return;
       }
       showSuccess("Device renamed");
-      closeRename();
+      // Cancelled meanwhile, another device's rename can be open.
+      if (deviceToRename?.id === id) closeRename();
       void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
     },
     onError: () => {
       showActionFailed("rename device", "An unexpected error occurred");
     },
   });
+
+  const savingRename =
+    renameMutation.isPending && renameMutation.variables.id === deviceToRename?.id;
 
   const handleRenameSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -199,10 +203,10 @@ export default function DevicesCard() {
                               type="submit"
                               size="sm"
                               variant="accent"
-                              disabled={renameMutation.isPending}
+                              disabled={savingRename}
                             >
-                              {renameMutation.isPending ? <Spinner aria-hidden="true" /> : null}
-                              {renameMutation.isPending ? "Saving..." : "Save"}
+                              {savingRename ? <Spinner aria-hidden="true" /> : null}
+                              {savingRename ? "Saving..." : "Save"}
                             </Button>
                             <Button size="sm" variant="ghost" onClick={closeRename}>Cancel</Button>
                           </div>

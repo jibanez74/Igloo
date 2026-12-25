@@ -237,4 +237,22 @@ describe("PlaylistFormDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Road Trip");
   });
+
+  it("stays open while its save runs", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    apiMocks.createPlaylist.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { onOpenChange } = renderCreateDialog();
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Night Drive{Enter}");
+    await waitFor(() => expect(apiMocks.createPlaylist).toHaveBeenCalledOnce());
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    answer(apiFailure("not now"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });

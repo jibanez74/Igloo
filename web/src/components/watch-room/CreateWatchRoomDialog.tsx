@@ -172,7 +172,7 @@ export default function CreateWatchRoomDialog({
   const createDisabled =
     mutation.isPending || inviteUsersPending || !techLoaded || inviteUsers.length === 0;
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
       <DialogContent
         size="xl"
         className="flex max-h-[90vh] flex-col overflow-hidden"

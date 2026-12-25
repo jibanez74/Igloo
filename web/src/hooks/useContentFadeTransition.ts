@@ -11,7 +11,6 @@ type RunContentFadeTransitionArgs = {
 type PendingContentFadeTransition = { onTransition: () => void | Promise<void> };
 
 export function useContentFadeTransition(transitionMs: number = CONTENT_FADE_TRANSITION_MS) {
-  const [isExiting, setIsExiting] = useState(false);
   const [pendingTransition, setPendingTransition] =
     useState<PendingContentFadeTransition | null>(null);
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
@@ -23,7 +22,6 @@ export function useContentFadeTransition(transitionMs: number = CONTENT_FADE_TRA
     const timeoutId = window.setTimeout(() => {
       if (!isCurrentTransition) return;
 
-      setIsExiting(false);
       setPendingTransition(currentTransition => (
         currentTransition === pendingTransition ? null : currentTransition
       ));
@@ -35,21 +33,14 @@ export function useContentFadeTransition(transitionMs: number = CONTENT_FADE_TRA
     };
   }, [pendingTransition, transitionMs]);
 
-  const clearPendingTransition = () => {
-    setPendingTransition(null);
-    setIsExiting(false);
-  };
-
   const runTransition = ({ onTransition, shouldAnimate = true }: RunContentFadeTransitionArgs) => {
-    clearPendingTransition();
-
     if (!shouldAnimate || prefersReducedMotion) {
+      setPendingTransition(null);
       void onTransition();
       return;
     }
 
-    setIsExiting(true);
     setPendingTransition({ onTransition });
   };
-  return { isExiting, runTransition };
+  return { isExiting: pendingTransition !== null, runTransition };
 }

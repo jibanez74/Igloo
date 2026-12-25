@@ -732,7 +732,11 @@ function AccountSettings() {
           </Button>
         </CardContent>
       </Card>
-      <Dialog open={deleteDialogOpen} onOpenChange={handleDeleteDialogOpenChange}>
+      <Dialog
+        open={deleteDialogOpen}
+        busy={isDeleting}
+        onOpenChange={handleDeleteDialogOpenChange}
+      >
         <DialogContent
           onCloseAutoFocus={event => {
             event.preventDefault();

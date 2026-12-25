@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import type { RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import MusicRequestPicker from "@/components/music/MusicRequestPicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { fixMusicMatch, searchAlbumMatches, searchMusicianMatches } from "@/lib/api";
 import { catalogYear, pluralize } from "@/lib/format";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
@@ -65,20 +66,12 @@ export default function FixMatchDialog({
   const queryClient = useQueryClient();
   const copy = COPY[target.kind];
   const label = target.kind === "album" ? target.title : target.name;
-  // Closing or switching entity lets go, so a late fix saves but leaves the new
-  // opening alone.
-  const pendingFix = useRef<object | null>(null);
-  useEffect(
-    () => () => {
-      pendingFix.current = null;
-    },
-    [open, target.kind, target.id],
-  );
+  // Switching entity lets go of a fix too.
+  const stampOpening = useOpeningStamp(open && `${target.kind}-${target.id}`);
 
   async function applyMatch(provider: MusicMatchProvider, providerId: string) {
     const body = { provider, provider_id: providerId };
-    const request = {};
-    pendingFix.current = request;
+    const isSameOpening = stampOpening();
     const session = sessionStamp();
     const response = await fixMusicMatch(target.kind, target.id, body);
     if (sessionEndedSince(session)) return;
@@ -93,7 +86,7 @@ export default function FixMatchDialog({
       copy.toastTitle,
       `"${label}" now uses the ${MUSIC_MATCH_PROVIDER_NAMES[provider]} match.`,
     );
-    if (pendingFix.current === request) onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
