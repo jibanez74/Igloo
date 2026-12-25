@@ -148,7 +148,11 @@ function MoreMenu() {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <RefreshLibraryMenuItem library="shows" onSettled={() => setMenuOpen(false)} />
+      <RefreshLibraryMenuItem
+        library="shows"
+        menuOpen={menuOpen}
+        onSettled={() => setMenuOpen(false)}
+      />
     </LibraryMoreMenu>
   );
 }

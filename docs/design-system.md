@@ -452,6 +452,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `DialogContent size` | `md` (default), `lg`, `xl`, `2xl` | the `sm:max-w-*` it may grow to; below `sm` every dialog spans the viewport less a margin |
   | `DialogContent elevation` | `raised` (default), `floating` | `floating` (§1.4) for a dialog that opens over media: Resume, Playback Settings |
   | `DialogTitle tone`, `AlertDialogTitle tone` | `default`, `destructive` | `destructive` when the action cannot be undone |
+  | `Dialog busy` | `false` (default), `true` | `true` while the form's request runs and its Cancel is disabled: Escape, the overlay and the close button (disabled too) wait for the answer. Its mutation sets `networkMode: "always"`, or offline it would hold the reader |
 
   The surface is the card (`bg-card`) for every dialog; the title takes the
   page's text color and the description is muted, so neither needs a color
@@ -459,6 +460,11 @@ of its own, as tall as its text: the size for the two link variants).
   gap between its buttons, stacked on a phone and in a row from `sm` up; a
   `gap-*` class on it is a lint error (nine footers once passed
   `gap-2 sm:gap-0`, which left their buttons touching).
+- **A late answer never closes a dialog it was not sent from.** A dialog with
+  a Cancel button is `busy` until its request is answered (`ConfirmDialog`
+  does the same). One without, whose request can be slow (Edit Movie, the
+  media requests, Fix Match), closes at any time, and `useOpeningStamp` keeps
+  its answer from closing a later opening.
 - **A primitive's `className` is for layout**: a margin, padding around an
   icon (`pl-10`), a width, scrolling (`max-h-[85vh] overflow-y-auto`),
   `resize-none`, a font (`font-mono`), a text size. A color or height class

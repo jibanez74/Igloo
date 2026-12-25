@@ -317,4 +317,43 @@ describe("DevicesCard", () => {
     expect(error).toHaveTextContent("Couldn’t load your devices.");
     expect(error).not.toHaveTextContent(/network error/);
   });
+
+  it("leaves another device's rename open when an earlier one is answered", async () => {
+    serveDevices(device(), device({ id: 2, name: "Pixel", platform: "android" }));
+    const finishRename = holdRename();
+    const user = renderCard();
+
+    await user.type(await openRename(user), "Den TV{Enter}");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Rename Pixel" }));
+    const input = screen.getByRole("textbox", { name: "New name for Pixel" });
+    await user.type(input, " 9");
+    // One rename at a time, so an older one cannot land after a newer one.
+    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+
+    finishRename({ error: false });
+    await waitFor(() => expect(showSuccessMock).toHaveBeenCalledWith("Device renamed"));
+
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("Pixel 9");
+    expect(await screen.findByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("keeps a name typed in the same device's reopened rename", async () => {
+    serveDevices(device());
+    const finishRename = holdRename();
+    const user = renderCard();
+
+    await user.type(await openRename(user), "Den TV{Enter}");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const input = await openRename(user);
+    await user.type(input, "Attic TV");
+
+    finishRename({ error: false });
+    await waitFor(() => expect(showSuccessMock).toHaveBeenCalledWith("Device renamed"));
+
+    expect(await screen.findByRole("button", { name: "Save" })).toBeEnabled();
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("Attic TV");
+  });
 });

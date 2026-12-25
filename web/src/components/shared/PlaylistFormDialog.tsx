@@ -61,18 +61,16 @@ export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
   // Remounts the form when the edited playlist changes.
   const formKey = mode === "edit" ? props.playlist.id : "create";
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && (
-        <PlaylistForm
-          key={formKey}
-          kind={kind}
-          mode={mode}
-          playlist={mode === "edit" ? props.playlist : undefined}
-          onOpenChange={onOpenChange}
-          restoreFocusRef={restoreFocusRef}
-        />
-      )}
-    </Dialog>
+    open && (
+      <PlaylistForm
+        key={formKey}
+        kind={kind}
+        mode={mode}
+        playlist={mode === "edit" ? props.playlist : undefined}
+        onOpenChange={onOpenChange}
+        restoreFocusRef={restoreFocusRef}
+      />
+    )
   );
 }
 
@@ -94,6 +92,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
   const [description, setDescription] = useState(() => unwrapString(playlist?.description) ?? "");
 
   const createMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () =>
       api.create({
         name: name.trim(),
@@ -115,6 +114,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
   });
 
   const updateMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () => {
       if (!playlist) throw new Error("Playlist is required for edit mode");
       // PUT replaces every field: leaving the cover out would clear it.
@@ -171,63 +171,65 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
   const descriptionId = `${inputIdPrefix}playlist-description`;
   const descriptionLabelId = `${descriptionId}-label`;
   return (
-    <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
-      <DialogHeader>
-        <DialogTitle>{config.title}</DialogTitle>
-        <DialogDescription>
-          {mode === "create" ? api.createDescription : "Update the playlist details."}
-        </DialogDescription>
-      </DialogHeader>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor={`${inputIdPrefix}playlist-name`}>
-            Name <span className="text-primary">*</span>
-          </Label>
-          <Input
-            id={`${inputIdPrefix}playlist-name`}
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="My Playlist"
-            disabled={mutation.isPending}
-            autoComplete="off"
-            autoFocus
-          />
-        </div>
-        <div className="space-y-2">
-          <Label id={descriptionLabelId} htmlFor={descriptionId}>
-            Description{" "}
-            <span className="text-sm text-muted-foreground">(optional)</span>
-          </Label>
-          <Textarea
-            id={descriptionId}
-            aria-labelledby={descriptionLabelId}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Add a description..."
-            rows={3}
-            className="resize-none"
-            disabled={mutation.isPending}
-          />
-        </div>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={mutation.isPending}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" variant="accent" disabled={mutation.isPending || !name.trim()}>
-            {mutation.isPending ? (
-              <>
-                <Spinner className="mr-2" />
-                {config.pendingText}
-              </>
-            ) : (config.submitText)}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+    <Dialog open busy={mutation.isPending} onOpenChange={onOpenChange}>
+      <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
+        <DialogHeader>
+          <DialogTitle>{config.title}</DialogTitle>
+          <DialogDescription>
+            {mode === "create" ? api.createDescription : "Update the playlist details."}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor={`${inputIdPrefix}playlist-name`}>
+              Name <span className="text-primary">*</span>
+            </Label>
+            <Input
+              id={`${inputIdPrefix}playlist-name`}
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="My Playlist"
+              disabled={mutation.isPending}
+              autoComplete="off"
+              autoFocus
+            />
+          </div>
+          <div className="space-y-2">
+            <Label id={descriptionLabelId} htmlFor={descriptionId}>
+              Description{" "}
+              <span className="text-sm text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id={descriptionId}
+              aria-labelledby={descriptionLabelId}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Add a description..."
+              rows={3}
+              className="resize-none"
+              disabled={mutation.isPending}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={mutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={mutation.isPending || !name.trim()}>
+              {mutation.isPending ? (
+                <>
+                  <Spinner className="mr-2" />
+                  {config.pendingText}
+                </>
+              ) : (config.submitText)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

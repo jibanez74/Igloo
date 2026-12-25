@@ -250,7 +250,11 @@ function MoreMenu() {
   return (
     <>
       <LibraryMoreMenu open={menuOpen} onOpenChange={setMenuOpen} triggerRef={moreOptionsButtonRef}>
-        <RefreshLibraryMenuItem library="music" onSettled={() => setMenuOpen(false)} />
+        <RefreshLibraryMenuItem
+          library="music"
+          menuOpen={menuOpen}
+          onSettled={() => setMenuOpen(false)}
+        />
         <RequestMediaMenuItem
           label="Request Album"
           provider="Album"

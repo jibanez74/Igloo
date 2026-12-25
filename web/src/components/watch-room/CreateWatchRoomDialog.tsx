@@ -116,6 +116,7 @@ export default function CreateWatchRoomDialog({
         : SUBTITLES_NONE_LABEL;
 
   const mutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () =>
       createWatchRoom({
         movie_id: movieId,
@@ -130,14 +131,11 @@ export default function CreateWatchRoomDialog({
         return;
       }
 
-      // A sign-out during this refetch must still stop the toast and
-      // navigation.
+      // A sign-out during this refetch must still stop the toast.
       const session = sessionStamp();
       await queryClient.invalidateQueries({ queryKey: watchRoomsQueryOpts().queryKey });
       if (sessionEndedSince(session)) return;
       showCreated("Watch room", `"${movieTitle}" is ready to watch together.`);
-      handleOpenChange(false);
-      await navigate({ to: "/watch-rooms/$id", params: { id: data.data.room_id } });
     },
     onError: () => {
       showActionFailed("create watch room");
@@ -164,7 +162,15 @@ export default function CreateWatchRoomDialog({
       return;
     }
 
-    mutation.mutate();
+    const session = sessionStamp();
+    mutation.mutate(undefined, {
+      // Per call, so a reader who left the page is not taken to the room.
+      onSuccess: data => {
+        if (data.error || sessionEndedSince(session)) return;
+        handleOpenChange(false);
+        void navigate({ to: "/watch-rooms/$id", params: { id: data.data.room_id } });
+      },
+    });
   };
 
   // getAvailableModes keeps `direct` until technical details resolve, so an
@@ -172,7 +178,7 @@ export default function CreateWatchRoomDialog({
   const createDisabled =
     mutation.isPending || inviteUsersPending || !techLoaded || inviteUsers.length === 0;
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
       <DialogContent
         size="xl"
         className="flex max-h-[90vh] flex-col overflow-hidden"

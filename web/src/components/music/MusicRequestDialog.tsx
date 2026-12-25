@@ -13,6 +13,7 @@ import MusicRequestPicker, {
   type MusicRequestSearch,
 } from "@/components/music/MusicRequestPicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
@@ -69,6 +70,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
 }: MusicRequestDialogProps<T>) {
   const queryClient = useQueryClient();
   const { data: authData } = useQuery(authUserQueryOpts());
+  const stampOpening = useOpeningStamp(open);
   const copy = KIND_COPY[kind];
 
   async function handleConfirm(selectedResult: T) {
@@ -86,6 +88,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
     ].filter(Boolean);
 
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const response = await createNotification({
       title: copy.notificationTitle,
       message: lines.join("\n"),
@@ -104,7 +107,7 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
       copy.toastTitle,
       `"${selectedResult.title}" was sent to the admin notification queue.`,
     );
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

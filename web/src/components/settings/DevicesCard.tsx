@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -95,6 +96,7 @@ export default function DevicesCard() {
     },
   });
 
+  const stampRename = useOpeningStamp(deviceToRename);
   const renameMutation = useSessionMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) => renameDevice(id, name),
     onSuccess: res => {
@@ -103,7 +105,6 @@ export default function DevicesCard() {
         return;
       }
       showSuccess("Device renamed");
-      closeRename();
       void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
     },
     onError: () => {
@@ -121,7 +122,16 @@ export default function DevicesCard() {
       return;
     }
 
-    renameMutation.mutate({ id: deviceToRename.id, name });
+    const isSameForm = stampRename();
+    renameMutation.mutate(
+      { id: deviceToRename.id, name },
+      {
+        // Cancelled meanwhile, another rename can be open.
+        onSuccess: res => {
+          if (!res.error && isSameForm()) closeRename();
+        },
+      },
+    );
   };
 
   const devices = data?.error === false && data.data?.devices ? data.data.devices : [];

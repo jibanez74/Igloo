@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { MonitorSmartphone } from "lucide-react";
 import SettingsCardHeader from "@/components/settings/SettingsCardHeader";
-import { approveQuickConnect, lookupQuickConnect } from "@/lib/api";
+import { apiRequest, approveQuickConnect, lookupQuickConnect } from "@/lib/api";
 import { MOTION_SETTINGS_SURFACE_CLASS } from "@/lib/constants";
 import { devicesQueryOpts } from "@/lib/query-opts";
 import { showSuccess, showActionFailed } from "@/lib/toast-helpers";
@@ -39,7 +39,21 @@ const WAIT_FOR_DEVICE_MS = 30_000;
 const INVALID_CODE_MESSAGE =
   "That code is invalid or has expired. Check the code on your device or request a new one.";
 
-type Step = "enter" | "confirm" | "waiting" | "done";
+type Step =
+  | { name: "enter" }
+  /** The code the device was looked up by, so that is the one approved. */
+  | { name: "confirm"; code: string; device: QuickConnectLookupType }
+  /** `knownDeviceIds` is null until the first poll, if the approval could not read them. */
+  | {
+      name: "waiting";
+      device: QuickConnectLookupType;
+      knownDeviceIds: number[] | null;
+      approvedAt: number;
+    }
+  /** `connectedName` is null when the device did not show up in time. */
+  | { name: "done"; connectedName: string | null };
+
+const ENTER: Step = { name: "enter" };
 
 type ApprovalResult = {
   baselineDeviceIds: number[] | null;
@@ -51,8 +65,7 @@ function getDeviceIds(response: ApiResponseType<DevicesListResponseType>): numbe
   return response.data.devices.map(device => device.id);
 }
 
-function matchesPendingDevice(device: DeviceType, pendingDevice: QuickConnectLookupType | null) {
-  if (!pendingDevice) return false;
+function matchesPendingDevice(device: DeviceType, pendingDevice: QuickConnectLookupType) {
   return (
     device.name === pendingDevice.device_name && device.platform === pendingDevice.platform &&
     device.app_version === pendingDevice.app_version
@@ -64,65 +77,68 @@ export default function QuickConnectApproveCard() {
   const codeId = useId();
   const codeErrorId = `${codeId}-error`;
   const codeDescriptionId = `${codeId}-description`;
-  const [step, setStep] = useState<Step>("enter");
+  const [step, setStep] = useState<Step>(ENTER);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pendingDevice, setPendingDevice] = useState<QuickConnectLookupType | null>(null);
-  const [connectedName, setConnectedName] = useState<string | null>(null);
-
-  // Null until known: the first poll supplies them if the approval could not.
-  const [knownDeviceIds, setKnownDeviceIds] = useState<number[] | null>(null);
 
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const prevStepRef = useRef<Step>("enter");
+  const prevStepRef = useRef<Step["name"]>("enter");
   const enterFormRef = useRef<HTMLFormElement | null>(null);
   const confirmRef = useRef<HTMLDivElement | null>(null);
   useFocusHandoff(enterFormRef, codeInputRef);
   useFocusHandoff(confirmRef, stepHeadingRef, { returns: true });
 
   useEffect(() => {
-    if (prevStepRef.current === step) return;
-    prevStepRef.current = step;
+    if (prevStepRef.current === step.name) return;
+    prevStepRef.current = step.name;
 
-    if (step === "enter") {
+    if (step.name === "enter") {
       codeInputRef.current?.focus();
     } else {
       stepHeadingRef.current?.focus();
     }
-  }, [step]);
+  }, [step.name]);
 
   // A pure in-memory lookup, POST only because the code travels in the body.
   // It changes no server state and no query caches it.
+  // Offline both mutations fail at once: waiting would keep the field and Back
+  // locked.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const lookupMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: (deviceCode: string) => lookupQuickConnect(deviceCode),
-    onSuccess: res => {
+    onSuccess: (res, lookedUpCode) => {
       if (res.error) {
         setError(res.status === 404 ? INVALID_CODE_MESSAGE : apiErrorMessage(res, "Couldn’t check that code."));
         return;
       }
 
       setError(null);
-      setPendingDevice(res.data);
-      setStep("confirm");
+      setStep({ name: "confirm", code: lookedUpCode, device: res.data });
     },
     onError: () => {
       setError("An unexpected error occurred");
     },
   });
 
-  // The mutationFn refreshes [DEVICES_KEY] itself via query(), and the poll
-  // below keeps it current, so there is nothing left to invalidate.
+  // The poll below refetches the device list at once, so there is nothing left
+  // to invalidate.
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
   const approveMutation = useSessionMutation({
-    mutationFn: async (deviceCode: string): Promise<ApprovalResult> => {
+    networkMode: "always",
+    mutationFn: async ({ code: deviceCode }: {
+      code: string;
+      device: QuickConnectLookupType;
+    }): Promise<ApprovalResult> => {
       const session = sessionStamp();
       let baselineDeviceIds: number[] | null;
 
       try {
+        // Not through the query: it would join a refetch that waits for the
+        // connection, and its answer can be older than the list DevicesCard shows.
         baselineDeviceIds = getDeviceIds(
-          await queryClient.query({ ...devicesQueryOpts(), staleTime: 0 }),
+          await apiRequest<DevicesListResponseType>("/api/devices"),
         );
       } catch {
         baselineDeviceIds = null;
@@ -135,12 +151,12 @@ export default function QuickConnectApproveCard() {
       }
       return { baselineDeviceIds, response: await approveQuickConnect(deviceCode) };
     },
-    onSuccess: ({ baselineDeviceIds, response: res }) => {
+    onSuccess: ({ baselineDeviceIds, response: res }, { device }) => {
       if (res.error) {
         // Expired (or raced) between lookup and approval: start over.
         if (res.status === 404) {
           setError(INVALID_CODE_MESSAGE);
-          setStep("enter");
+          setStep(ENTER);
         } else {
           setError(apiErrorMessage(res, "Couldn’t approve that device."));
         }
@@ -149,8 +165,12 @@ export default function QuickConnectApproveCard() {
       }
 
       setError(null);
-      setKnownDeviceIds(baselineDeviceIds);
-      setStep("waiting");
+      setStep({
+        name: "waiting",
+        device,
+        knownDeviceIds: baselineDeviceIds,
+        approvedAt: Date.now(),
+      });
     },
     onError: () => {
       const message = "An unexpected error occurred";
@@ -160,46 +180,49 @@ export default function QuickConnectApproveCard() {
   });
 
   // DevicesCard observes the same key, so its list updates live.
-  const waiting = step === "waiting";
-  const { data: devicesData } = useQuery({
+  const waiting = step.name === "waiting";
+  const { data: devicesData, dataUpdatedAt } = useQuery({
     ...devicesQueryOpts(),
     enabled: waiting,
     staleTime: 0,
     refetchInterval: waiting ? 2000 : false,
   });
-  const polledDevices = waiting && devicesData?.error === false ? devicesData.data.devices : null;
 
-  if (polledDevices && knownDeviceIds === null) {
-    setKnownDeviceIds(polledDevices.map(device => device.id));
-  }
-  const connectedDevice =
-    polledDevices && knownDeviceIds
-      ? polledDevices.find(
-          device =>
-            // One user's own devices: a handful of entries.
-            // react-doctor-disable-next-line react-doctor/js-set-map-lookups
-            !knownDeviceIds.includes(device.id) &&
-            matchesPendingDevice(device, pendingDevice),
-        )
-      : undefined;
-  if (connectedDevice) {
-    setConnectedName(connectedDevice.name);
-    setStep("done");
+  // A list cached before the approval says nothing about what is new since.
+  if (
+    step.name === "waiting" &&
+    devicesData?.error === false &&
+    dataUpdatedAt >= step.approvedAt
+  ) {
+    const { devices } = devicesData.data;
+    const { device: pendingDevice, knownDeviceIds } = step;
+    if (knownDeviceIds === null) {
+      setStep({ ...step, knownDeviceIds: devices.map(device => device.id) });
+    } else {
+      const connectedDevice = devices.find(
+        device =>
+          // One user's own devices: a handful of entries.
+          // react-doctor-disable-next-line react-doctor/js-set-map-lookups
+          !knownDeviceIds.includes(device.id) &&
+          matchesPendingDevice(device, pendingDevice),
+      );
+      if (connectedDevice) setStep({ name: "done", connectedName: connectedDevice.name });
+    }
   }
 
+  const connectedName = step.name === "done" ? step.connectedName : null;
   useEffect(() => {
-    if (step === "done" && connectedName) {
+    if (connectedName) {
       showSuccess("Device connected", `${connectedName} is now signed in.`);
     }
-  }, [step, connectedName]);
+  }, [connectedName]);
 
   // The device can still finish later, so the list is marked stale.
   useEffect(() => {
     if (!waiting) return;
 
     const timeout = window.setTimeout(() => {
-      setConnectedName(null);
-      setStep("done");
+      setStep({ name: "done", connectedName: null });
       void queryClient.invalidateQueries({ queryKey: devicesQueryOpts().queryKey });
     }, WAIT_FOR_DEVICE_MS);
     return () => window.clearTimeout(timeout);
@@ -224,18 +247,14 @@ export default function QuickConnectApproveCard() {
   };
 
   const handleBack = () => {
-    setPendingDevice(null);
     setError(null);
-    setStep("enter");
+    setStep(ENTER);
   };
 
   const handleReset = () => {
     setCode("");
-    setPendingDevice(null);
-    setKnownDeviceIds(null);
-    setConnectedName(null);
     setError(null);
-    setStep("enter");
+    setStep(ENTER);
   };
   return (
     <Card className={MOTION_SETTINGS_SURFACE_CLASS}>
@@ -245,7 +264,7 @@ export default function QuickConnectApproveCard() {
         description="Sign in a TV or mobile app by entering the code it shows you."
       />
       <CardContent className="max-w-2xl">
-        {step === "enter" && (
+        {step.name === "enter" && (
           <form ref={enterFormRef} onSubmit={handleSubmit} className="space-y-2" noValidate>
             <Label htmlFor={codeId} tone="muted">Quick Connect code</Label>
             <FieldHint id={codeDescriptionId}>
@@ -266,6 +285,8 @@ export default function QuickConnectApproveCard() {
                 spellCheck={false}
                 placeholder="e.g. XK4T7P"
                 variant="outline"
+                // Continue hands it focus while the lookup runs.
+                busy={lookupMutation.isPending}
                 className="font-mono tracking-widest uppercase placeholder:tracking-normal placeholder:normal-case sm:max-w-48"
                 aria-invalid={!!error || undefined}
                 aria-describedby={describedBy(codeDescriptionId, error && codeErrorId)}
@@ -283,7 +304,7 @@ export default function QuickConnectApproveCard() {
             {error && <FieldError id={codeErrorId}>{error}</FieldError>}
           </form>
         )}
-        {step === "confirm" && pendingDevice && (
+        {step.name === "confirm" && (
           <div ref={confirmRef} className="space-y-3">
             <h3
               ref={stepHeadingRef}
@@ -295,18 +316,18 @@ export default function QuickConnectApproveCard() {
             <dl className="space-y-1 text-sm">
               <div className="flex gap-2">
                 <dt className="text-muted-foreground">Name</dt>
-                <dd className="font-medium text-foreground">{pendingDevice.device_name}</dd>
+                <dd className="font-medium text-foreground">{step.device.device_name}</dd>
               </div>
-              {pendingDevice.platform && (
+              {step.device.platform && (
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">Platform</dt>
-                  <dd className="text-foreground">{pendingDevice.platform}</dd>
+                  <dd className="text-foreground">{step.device.platform}</dd>
                 </div>
               )}
-              {pendingDevice.app_version && (
+              {step.device.app_version && (
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">App version</dt>
-                  <dd className="text-foreground">{pendingDevice.app_version}</dd>
+                  <dd className="text-foreground">{step.device.app_version}</dd>
                 </div>
               )}
             </dl>
@@ -319,19 +340,25 @@ export default function QuickConnectApproveCard() {
               <Button
                 variant="accent"
                 disabled={approveMutation.isPending}
-                onClick={() => approveMutation.mutate(code)}
+                onClick={() => approveMutation.mutate(step)}
                 className="w-full sm:w-auto"
               >
                 {approveMutation.isPending ? <Spinner aria-hidden="true" /> : null}
                 {approveMutation.isPending ? "Approving..." : "Approve device"}
               </Button>
-              <Button variant="ghost" onClick={handleBack} className="w-full sm:w-auto">
+              {/* An approval on its way cannot be taken back. */}
+              <Button
+                variant="ghost"
+                disabled={approveMutation.isPending}
+                onClick={handleBack}
+                className="w-full sm:w-auto"
+              >
                 Back
               </Button>
             </div>
           </div>
         )}
-        {step === "waiting" && (
+        {step.name === "waiting" && (
           <div role="status" className="space-y-2">
             <h3
               ref={stepHeadingRef}
@@ -339,8 +366,7 @@ export default function QuickConnectApproveCard() {
               className="flex items-center gap-2 text-sm font-medium text-foreground outline-hidden"
             >
               <Spinner tone="primary" aria-hidden="true" />
-              Waiting for {pendingDevice?.device_name ?? "the device"} to
-              finish signing in...
+              Waiting for {step.device.device_name} to finish signing in...
             </h3>
             <FieldHint>
               Approved. The device picks up its sign-in the next time it
@@ -348,7 +374,7 @@ export default function QuickConnectApproveCard() {
             </FieldHint>
           </div>
         )}
-        {step === "done" && (
+        {step.name === "done" && (
           <div role="status" className="space-y-3">
             <h3
               ref={stepHeadingRef}

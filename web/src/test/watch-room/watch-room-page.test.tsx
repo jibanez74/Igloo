@@ -4121,12 +4121,16 @@ describe("WatchRoomPageContent", () => {
         socket.serverClose();
       });
       expect(joinWatchRoomMock).toHaveBeenCalledTimes(1);
+      joinWatchRoomMock.mockReturnValue(new Promise(() => {}));
 
       await answer(apiFailure("failed to delete watch room", 500));
 
       await waitFor(() => {
         expect(joinWatchRoomMock).toHaveBeenCalledTimes(2);
       });
+      expect(
+        screen.getByText("Reconnecting: your changes won't reach the room"),
+      ).toBeInTheDocument();
       expect(navigateMock).not.toHaveBeenCalled();
     });
 

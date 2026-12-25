@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import type { LibraryMovieDetailsMovieType, UpdateMovieMetadataRequest } from "@/types/movies";
 
@@ -155,6 +156,9 @@ export default function EditMovieDialog({
   onOpenChange,
   restoreFocusRef,
 }: Props) {
+  // Here, not in the tabs: changing tabs is still the same opening.
+  const stampOpening = useOpeningStamp(open);
+  const tabProps = { movieId, movie, onOpenChange, stampOpening };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -176,10 +180,10 @@ export default function EditMovieDialog({
             <TabsTrigger value="manual" className="flex-1">Manual</TabsTrigger>
           </TabsList>
           <TabsContent key={`tmdb-${movieId}`} value="tmdb">
-            <TmdbTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
+            <TmdbTab {...tabProps} />
           </TabsContent>
           <TabsContent key={`manual-${movieId}`} value="manual">
-            <ManualTab movieId={movieId} movie={movie} onOpenChange={onOpenChange} />
+            <ManualTab {...tabProps} />
           </TabsContent>
         </Tabs>
         </div>
@@ -204,16 +208,20 @@ async function refreshMovieDetails(
   await router.invalidate({ filter: match => match.routeId === "/_auth/_session/movies/$id/" });
 }
 
-function TmdbTab({ movieId, movie, onOpenChange }: {
+type TabProps = {
   movieId: number;
   movie: LibraryMovieDetailsMovieType;
   onOpenChange: (open: boolean) => void;
-}) {
+  stampOpening: ReturnType<typeof useOpeningStamp>;
+};
+
+function TmdbTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
 
   async function handleApply(selectedId: number) {
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const res = await identifyMovie(movieId, selectedId);
     // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
@@ -223,7 +231,7 @@ function TmdbTab({ movieId, movie, onOpenChange }: {
     }
 
     showSuccess("Movie identified successfully");
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
   return (
@@ -238,11 +246,7 @@ function TmdbTab({ movieId, movie, onOpenChange }: {
   );
 }
 
-function ManualTab({ movieId, movie, onOpenChange }: {
-  movieId: number;
-  movie: LibraryMovieDetailsMovieType;
-  onOpenChange: (open: boolean) => void;
-}) {
+function ManualTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -269,6 +273,7 @@ function ManualTab({ movieId, movie, onOpenChange }: {
     }
 
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const res = await updateMovieMetadata(movieId, body);
     // The next reader's cache and page are not ours.
     if (sessionEndedSince(session)) return;
@@ -283,7 +288,7 @@ function ManualTab({ movieId, movie, onOpenChange }: {
     }
 
     showUpdated("Movie");
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
     await refreshMovieDetails(queryClient, router, movieId);
   }
   return (

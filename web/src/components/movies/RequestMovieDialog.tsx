@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import TmdbMoviePicker from "@/components/movies/TmdbMoviePicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
@@ -31,6 +32,7 @@ export default function RequestMovieDialog({
 }: RequestMovieDialogProps) {
   const queryClient = useQueryClient();
   const { data: authData } = useQuery(authUserQueryOpts());
+  const stampOpening = useOpeningStamp(open);
 
   async function handleConfirm(selectedResult: TmdbSearchResultType) {
     if (authData?.error !== false) {
@@ -49,6 +51,7 @@ export default function RequestMovieDialog({
     ].filter(Boolean);
 
     const session = sessionStamp();
+    const isSameOpening = stampOpening();
     const response = await createNotification({
       title: NOTIFICATION_TITLES.MOVIE_REQUEST,
       message: lines.join("\n"),
@@ -63,7 +66,7 @@ export default function RequestMovieDialog({
 
     // An admin's own bell shows the request without waiting for its poll.
     invalidateNotifications(queryClient);
-    onOpenChange(false);
+    if (isSameOpening()) onOpenChange(false);
     window.setTimeout(() => {
       showCreated(
         "Movie request",

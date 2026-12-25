@@ -786,6 +786,7 @@ export function useWatchRoomConnection({
     const socket = socketRef.current;
     const socketGone = !socket || socket.readyState === WebSocket.CLOSED;
     if (!handled && socketGone && !intentionalCloseRef.current) {
+      setConnectionState("reconnecting");
       setReconnectKey(k => k + 1);
     }
   };

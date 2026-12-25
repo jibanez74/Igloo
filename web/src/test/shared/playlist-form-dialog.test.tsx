@@ -15,6 +15,7 @@ import {
   expectRefetchedBeforeReload,
   recordRefreshOrder,
 } from "../helpers/route-refresh";
+import { goOffline } from "../helpers/offline";
 
 const apiMocks = vi.hoisted(() => ({
   createPlaylist: vi.fn(),
@@ -237,4 +238,55 @@ describe("PlaylistFormDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Road Trip");
   });
+
+  it("stays open while its save runs", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    apiMocks.createPlaylist.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { onOpenChange } = renderCreateDialog();
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Night Drive{Enter}");
+    await waitFor(() => expect(apiMocks.createPlaylist).toHaveBeenCalledOnce());
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    answer(apiFailure("not now"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each(["create", "edit"] as const)(
+    "does not wait for the connection with the %s dialog held open",
+    async mode => {
+      const user = userEvent.setup();
+      apiMocks.createPlaylist.mockResolvedValue(apiFailure("offline"));
+      apiMocks.updatePlaylist.mockResolvedValue(apiFailure("offline"));
+      const onOpenChange = vi.fn();
+      const playlist = {
+        id: 7,
+        name: "Road Trip",
+        description: { String: "", Valid: false },
+        cover_image: { String: "", Valid: false },
+        is_public: false,
+      };
+      renderWithQueryClient(
+        <PlaylistFormDialog
+          kind="music"
+          open
+          onOpenChange={onOpenChange}
+          {...(mode === "edit" ? { mode, playlist } : { mode })}
+        />,
+      );
+
+      goOffline();
+      await user.type(screen.getByRole("textbox", { name: /^Name/ }), " Two{Enter}");
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+      await waitFor(() => expect(toastMocks.showActionFailed).toHaveBeenCalledOnce());
+      await user.keyboard("{Escape}");
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    },
+  );
 });

@@ -28,6 +28,7 @@ import {
   videoStream,
 } from "../helpers/tech-details";
 import { apiFailure, apiSuccess } from "../helpers/api";
+import { goOffline } from "../helpers/offline";
 
 // A browser that takes any HEVC copy, so a room's own refusal is what keeps
 // remux off an HEVC source.
@@ -390,5 +391,52 @@ describe("CreateWatchRoomDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(navigateMock).not.toHaveBeenCalled();
     expect(screen.getByText("Watch together")).toBeInTheDocument();
+  });
+
+  // The room is made either way, and its answer opens it.
+  it("stays open while the room is being created", async () => {
+    const user = userEvent.setup();
+    createWatchRoomMock.mockReturnValue(new Promise(() => {}));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Creating room/ })).toBeDisabled();
+  });
+
+  it("does not open the room for a reader who left the page", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    createWatchRoomMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { unmount } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
+    unmount();
+    await act(async () => answer(apiSuccess<CreateWatchRoomResponseType>({ room_id: 123 })));
+
+    await waitFor(() => expect(showCreatedMock).toHaveBeenCalledOnce());
+    // One task covers whatever follows the toast.
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for the connection with the dialog held open", async () => {
+    const user = userEvent.setup();
+    createWatchRoomMock.mockResolvedValue(apiFailure("offline"));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    goOffline();
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+
+    await waitFor(() => expect(showActionFailedMock).toHaveBeenCalledOnce());
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

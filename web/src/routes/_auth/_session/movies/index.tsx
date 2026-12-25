@@ -231,7 +231,11 @@ function MoreMenu({ onOpenLikedMovies, onOpenMoviePlaylists }: MoreMenuProps) {
           <ListVideo className="mr-2 size-4" aria-hidden="true" />
           Movie playlists
         </DropdownMenuItem>
-        <RefreshLibraryMenuItem library="movies" onSettled={() => setMenuOpen(false)} />
+        <RefreshLibraryMenuItem
+          library="movies"
+          menuOpen={menuOpen}
+          onSettled={() => setMenuOpen(false)}
+        />
         <RequestMediaMenuItem
           label="Request Movie"
           provider="TMDB"

@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, Plus, RefreshCw } from "lucide-react";
+import { useOpeningStamp } from "@/hooks/useOpeningStamp";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,22 +45,32 @@ export default function LibraryMoreMenu({
   );
 }
 
-type RefreshLibraryMenuItemProps = { library: Library; onSettled: () => void };
+type RefreshLibraryMenuItemProps = {
+  library: Library;
+  menuOpen: boolean;
+  onSettled: () => void;
+};
 
-export function RefreshLibraryMenuItem({ library, onSettled }: RefreshLibraryMenuItemProps) {
+export function RefreshLibraryMenuItem({
+  library,
+  menuOpen,
+  onSettled,
+}: RefreshLibraryMenuItemProps) {
   const queryClient = useQueryClient();
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
+  const stampOpening = useOpeningStamp(menuOpen);
 
   const handleRefreshLibrary = async () => {
     if (refreshingLibrary) return;
 
     setRefreshingLibrary(true);
+    const isSameOpening = stampOpening();
     await refreshLibraryWithToasts(queryClient, library);
     // refreshLibraryWithToasts owns the try/catch and never throws, precisely so
     // this reset can be plain sequential code (see its doc comment).
     // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally
     setRefreshingLibrary(false);
-    onSettled();
+    if (isSameOpening()) onSettled();
   };
   return (
     <DropdownMenuItem

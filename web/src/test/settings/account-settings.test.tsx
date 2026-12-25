@@ -966,4 +966,23 @@ describe("Account settings", () => {
       ),
     ).toHaveValue("");
   });
+
+  it("keeps the delete dialog open while the deletion runs", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    await renderAccountRoute(testUser(), { deleteResponse: held.promise });
+
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete account" });
+    await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE{Enter}");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled(),
+    );
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Delete account" })).toBe(dialog);
+
+    held.resolve(jsonResponse(apiFailure("internal server error"), 500));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
 });

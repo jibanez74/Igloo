@@ -76,7 +76,7 @@ function renderDialog() {
 
     return (
       <>
-        <button ref={restoreFocusRef} type="button">
+        <button ref={restoreFocusRef} type="button" onClick={() => setOpen(true)}>
           More options
         </button>
         <RequestMovieDialog
@@ -250,5 +250,27 @@ describe("RequestMovieDialog", () => {
       .toHaveAttribute("href", "/movies/22");
     expect(sendRequestButton).toBeDisabled();
     expect(apiMocks.createNotification).not.toHaveBeenCalled();
+  });
+
+  it("leaves a reopened dialog open when an earlier request lands", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
+    apiMocks.createNotification.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderDialog();
+
+    await user.type(screen.getByLabelText("Title"), "The Matrix");
+    await user.click(screen.getByRole("button", { name: "Search TMDB" }));
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Send Request" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "More options" }));
+    const dialog = await screen.findByRole("dialog");
+    answer(notificationResponse());
+
+    expect(await screen.findByTestId("toast")).toHaveTextContent("The Matrix");
+    expect(screen.getByRole("dialog")).toBe(dialog);
   });
 });

@@ -5,7 +5,29 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
-const Dialog = DialogPrimitive.Root
+const DialogBusyContext = React.createContext(false)
+
+/**
+ * `busy`, with a controlled `open`, while the request of a form with a disabled
+ * Cancel runs: nothing the reader does closes it, so its answer finds the
+ * dialog that sent it. Its mutation needs `networkMode: "always"`: one that
+ * waits for the connection would hold the reader until it is back.
+ */
+function Dialog({
+  busy = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root> & { busy?: boolean }) {
+  const handleOpenChange = (open: boolean) => {
+    if (busy && !open) return
+    onOpenChange?.(open)
+  }
+  return (
+    <DialogBusyContext value={busy}>
+      <DialogPrimitive.Root onOpenChange={handleOpenChange} {...props} />
+    </DialogBusyContext>
+  )
+}
 
 const DialogPortal = DialogPrimitive.Portal
 
@@ -46,6 +68,7 @@ function DialogContent({
   elevation?: keyof typeof DIALOG_ELEVATIONS
   showCloseButton?: boolean
 }) {
+  const busy = React.use(DialogBusyContext)
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -63,8 +86,9 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
+            disabled={busy}
             className={cn(
-              "absolute top-4 right-4 rounded-xs opacity-70 transition-opacity duration-micro hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+              "absolute top-4 right-4 rounded-xs opacity-70 transition-opacity duration-micro hover:opacity-100 disabled:pointer-events-none disabled:opacity-30 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
               FOCUS_VISIBLE_RING_CLASS
             )}
           >
