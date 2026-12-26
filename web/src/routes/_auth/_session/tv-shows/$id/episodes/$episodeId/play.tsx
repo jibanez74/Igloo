@@ -18,7 +18,7 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import type { UpNextItem } from "@/types/playback";
 import { loadStatic } from "@/lib/route-loads";
 
-const PLAY_EPISODE_FALLBACK_HEAD = routeHead("Playing Episode");
+const PLAY_EPISODE_HEAD = routeHead("Playing Episode");
 
 export const Route = createFileRoute("/_auth/_session/tv-shows/$id/episodes/$episodeId/play")({
   staticData: { immersive: true },
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/$id/episodes/$epi
       : { mode: search.mode },
   loader: async ({ context, params, deps }) => {
     const episodeId = parseRouteId(params.episodeId);
-    if (episodeId == null) return { title: null };
+    if (episodeId == null) return;
 
     const search = await loadPlayRoute({
       queryClient: context.queryClient,
@@ -47,23 +47,9 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/$id/episodes/$epi
         replace: true,
       });
     }
-
-    // Cache only: a URL with a mode starts without waiting on the details.
-    const details = context.queryClient.getQueryData(showEpisodeQueryOpts(episodeId).queryKey);
-    return {
-      title:
-        details && !details.error
-          ? episodeTitle(
-              details.data.show.name,
-              details.data.season.season_number,
-              details.data.episode.episode_number,
-              details.data.episode.name,
-            )
-          : null,
-    };
   },
-  head: ({ loaderData }) =>
-    loaderData?.title ? routeHead(`Playing ${loaderData.title}`) : PLAY_EPISODE_FALLBACK_HEAD,
+  // Constant: the player page names the tab itself (VideoPlaybackPage).
+  head: () => PLAY_EPISODE_HEAD,
   pendingComponent: PlaybackRoutePending,
   component: PlayEpisodePage,
 });

@@ -196,9 +196,9 @@ describe("episode play route", () => {
       "/api/tmdb/images/w500/still.jpg",
     );
     expect(router.state.location.pathname).toBe(playPath(EPISODE_ID));
-    // A URL that already names a mode starts without waiting on the episode,
-    // so a cold load titles the tab generically.
-    expect(readDocumentHead().title).toBe("Playing Episode - Igloo");
+    // A URL that already names a mode starts without waiting on the episode;
+    // the tab takes its name once it is here.
+    expect(readDocumentHead().title).toBe("Playing Frost Harbor · S1 E3 · The Thaw - Igloo");
   });
 
   it("canonicalizes a link without a mode into the episode's default settings", async () => {
@@ -726,6 +726,7 @@ describe("episode play route", () => {
     expect(
       screen.getByText(/The episode could not be found/),
     ).toBeInTheDocument();
+    expect(readDocumentHead().title).toBe("Episode not found - Igloo");
     expect(
       screen.getByRole("button", { name: "Back to previous page" }),
     ).toBeInTheDocument();

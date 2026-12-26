@@ -14,7 +14,7 @@ import {
 import { deleteAlbum } from "@/lib/api";
 import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { parseRouteId } from "@/lib/route-id";
-import { listenHead, routeHead } from "@/lib/route-head";
+import { fallbackHead, listenHead, missingHeadData } from "@/lib/route-head";
 import { unwrapString, unwrapInt } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { albumTracksForQueue } from "@/lib/audio-utils";
@@ -68,10 +68,8 @@ const ALBUM_TYPE_LABELS = new Map([["single", "Single"], ["compilation", "Compil
 
 type AlbumHeadData = { title: string; musician: string | null; trackCount: number };
 
-const ALBUM_FALLBACK_HEAD = routeHead("Album");
-
 function albumHead(album: AlbumHeadData | null | undefined) {
-  if (!album) return ALBUM_FALLBACK_HEAD;
+  if (!album) return fallbackHead("Album", album);
 
   const byline = album.musician ? ` by ${album.musician}` : "";
   return listenHead(`${album.title}${byline}`, pluralize(album.trackCount, "track"));
@@ -84,7 +82,8 @@ export const Route = createFileRoute("/_auth/_session/music/album/$id")({
 
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, albumDetailsQueryOpts(albumId));
-    if (res.error || !res.data.album) return { album: null };
+    if (res.error) return { album: missingHeadData(res) };
+    if (!res.data.album) return { album: null };
     return {
       album: {
         title: res.data.album.title,

@@ -15,7 +15,7 @@ import {
 import { showDetailsSearchSchema } from "@/lib/route-search";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels } from "@/lib/crew";
-import { showHead, type MediaHeadData } from "@/lib/route-head";
+import { missingHeadData, showHead, type MediaHeadData } from "@/lib/route-head";
 import { loadOnEntry, loadStatic, warmStatic } from "@/lib/route-loads";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { prepareYouTubeExtrasForDisplay } from "@/lib/format";
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/$id/")({
     }
     const details = await loadStatic(context.queryClient, showDetailsQueryOpts(showId));
 
-    if (details.error) return { show: null };
+    if (details.error) return { show: missingHeadData(details) };
     const detailsShow = details.data?.show;
     const show: MediaHeadData | null = detailsShow
       ? {
@@ -78,9 +78,9 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/$id/")({
     await loadOnEntry(cause, [
       loadStatic(context.queryClient, showSeasonEpisodesQueryOpts(showId, selected)),
     ]);
-    return { show };
+    return { show, season };
   },
-  head: ({ loaderData }) => showHead(loaderData?.show),
+  head: ({ loaderData }) => showHead(loaderData?.show, loaderData?.season),
   pendingComponent: ShowDetailsSkeleton,
   component: ShowDetailsPage,
 });

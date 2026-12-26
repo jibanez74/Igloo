@@ -27,12 +27,10 @@ import { showActionFailed, showRemoved } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import { unwrapString } from "@/lib/nullable";
 import { parseRouteId } from "@/lib/route-id";
-import { routeHead } from "@/lib/route-head";
+import { fallbackHead, missingHeadData, pagedTitle, routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import { moviePlaylistSearchSchema } from "@/lib/route-search";
 import type { MoviePlaylistDetailResponseType } from "@/types/movies";
-
-const MOVIE_PLAYLIST_FALLBACK_HEAD = routeHead("Movie Playlist");
 
 export const Route = createFileRoute("/_auth/_session/movies/playlist/$id")({
   validateSearch: moviePlaylistSearchSchema,
@@ -48,11 +46,13 @@ export const Route = createFileRoute("/_auth/_session/movies/playlist/$id")({
       loadStatic(context.queryClient, moviePlaylistMoviesQueryOpts(id, page, MOVIES_PER_PAGE, sort)),
     ]);
     const details = await detailsLoad;
-    return { playlistName: details.error ? null : (details.data.playlist?.name ?? null) };
+    if (details.error) return { playlistName: missingHeadData(details) };
+    return { playlistName: details.data.playlist?.name ?? null };
   },
-  head: ({ loaderData }) => {
+  head: ({ loaderData, match }) => {
     const name = loaderData?.playlistName;
-    return name ? routeHead(name, `Movie playlist: ${name}`) : MOVIE_PLAYLIST_FALLBACK_HEAD;
+    if (!name) return fallbackHead("Movie Playlist", name);
+    return routeHead(pagedTitle(name, match.search.page), `Movie playlist: ${name}`);
   },
   pendingComponent: MoviePlaylistSkeleton,
   component: MoviePlaylistPage,

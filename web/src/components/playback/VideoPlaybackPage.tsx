@@ -51,6 +51,8 @@ import {
 } from "@/lib/constants";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
+import { capitalize } from "@/lib/format";
+import { documentTitle } from "@/lib/route-head";
 import { cn } from "@/lib/utils";
 import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
@@ -102,6 +104,10 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fullscreen = useVideoFullscreen({ containerRef: frameRef, videoRef });
+  const { media, title, detailsPending, notFound } = props;
+  let tabTitle: string | null = null;
+  if (notFound) tabTitle = `${capitalize(media.kind)} not found`;
+  else if (!detailsPending) tabTitle = `Playing ${title}`;
   return (
     <div
       ref={frameRef}
@@ -111,6 +117,11 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
           "fixed inset-0 z-modal min-h-dvh w-full max-w-none overflow-hidden",
       )}
     >
+      {/* A player's address waits for nothing, so its route cannot know the
+          name, and a new head from the router would run the session guard under
+          a playing video. React puts a newly mounted title first, so the
+          routes keep theirs constant. */}
+      {tabTitle !== null && <title>{documentTitle(tabTitle)}</title>}
       <VideoPlaybackSession
         key={mediaKey(props.media)}
         {...props}

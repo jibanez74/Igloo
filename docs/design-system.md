@@ -750,24 +750,39 @@ of its own, as tall as its text: the size for the two link variants).
   touch-first device gets the hold-and-drag gesture instead), and its
   pick-up announcement names space and escape only when the drag was started
   from the keyboard.
-- **Every route titles the page through its `head`, never in JSX.** The
+- **Every route titles the page through its `head`, never in JSX**, except
+  the two players (below). The
   document title is the first thing a screen reader announces after a
   navigation, and it names the browser tab and history entry. Routes declare
   TanStack Router's `head` option, and `<HeadContent />` in `__root.tsx`
-  renders it through React 19's head hoisting. There are two rules:
+  renders it through React 19's head hoisting. There are three rules:
   - **Build titles and descriptions with `routeHead()`** (`src/lib/route-head.ts`).
-    It produces `<Page> - Igloo` and caps descriptions at 160 characters.
+    It produces `<Page> - Igloo` and puts a description on one line, cut
+    between words at 160 characters.
+  - **One title per view.** A tab, a genre, a liked list, a season or a later
+    page the address names is part of the title ("Action Movies, page 2",
+    "Search: Heat in Albums"), so browser tabs, bookmarks and history entries
+    can be told apart. `pagedTitle()` names a page; the first has no number.
+    Sort order stays out.
   - **Where the values come from:**
     - *Static* values: a module-level constant (`const MOVIES_HEAD = routeHead(…)`)
       returned from `head: () => MOVIES_HEAD`.
     - *Data-driven* values: the loader returns only the few fields the head needs,
       and `head: ({ loaderData }) => …` builds the strings. It must fall back to a
       generic title when `loaderData` is missing, because a head that throws is
-      only logged. Because the loader awaits that query, the route also sets its
-      skeleton as `pendingComponent` (§3.4).
+      only logged. A loader whose item failed to load returns
+      `missingHeadData(response)`, and `fallbackHead()` then says "Movie not
+      found" for a 404 and plain "Movie" for any other failure. Because the
+      loader awaits that query, the route also sets its skeleton as
+      `pendingComponent` (§3.4).
     - *After an edit* that renames what the title shows (a movie identify or
       edit, a playlist rename): await the details refetch, then
       `router.invalidate()` that route, since heads only rerun on a router load.
+    - *The players* are the one exception to building titles in heads: an
+      address with a mode does not wait for the details, so `VideoPlaybackPage`
+      renders a `<title>` once it has them. React puts the title mounted last
+      ahead of the others, so the play routes' own heads stay constant: a
+      changed one would mount again and take the tab back.
 
   The root head supplies the defaults: the title `Igloo` and the app
   description. A child's `title` and same-named `meta`
@@ -777,8 +792,8 @@ of its own, as tall as its text: the size for the two link variants).
   (seen by crawlers that never run JS), `application-name`,
   `apple-mobile-web-app-title`, the generated `theme-color` and the
   manifest/icon links. Don't put
-  `<title>`/`<meta>` in components: a second title or description tag would
-  compete with the route's.
+  `<title>`/`<meta>` in other components: a second title or description tag
+  would compete with the route's.
 
 ---
 
@@ -1005,8 +1020,10 @@ rendered from it by `scripts/generate-theme.ts` between
 (`bun run generate:icons`, `--check`) renders `public/favicon.svg` and
 `public/manifest.webmanifest` as whole files from the tokens, the glyph in
 `src/lib/brand-mark.ts` and `APP_NAME`/`APP_DESCRIPTION` from
-`src/lib/constants.ts` (the root route's head uses the same two), then screenshots the SVG with Playwright's bundled
-Chromium into `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` (glyph
+`src/lib/constants.ts` (the root route's head uses the same two). The
+manifest's `shortcuts` give the installed app's icon a menu with the three
+libraries and search. The script then screenshots the SVG with Playwright's
+bundled Chromium into `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` (glyph
 inside the 80 % safe zone), `apple-touch-icon.png` (180 px, full-bleed) and a
 PNG-in-ICO `favicon.ico` (16 + 32 px). The mark is fixed across themes, like
 every streaming app's tile: the dark `--background` canvas with a faint
@@ -1824,7 +1841,9 @@ is unknown or empty.
   a tab, page, sort, genre, search or season change re-runs the same route's
   loader with `cause: "stay"`. `loadOnEntry` (`src/lib/route-loads.ts`) then
   only starts the queries, so the URL change commits at once and the page's
-  own skeleton covers the wait. Entering or preloading the route still awaits
+  own skeleton covers the wait. One read is waited for: the genre list, when a
+  genre is picked, because the title names it; it is only missing if the cache
+  dropped it since the pick. Entering or preloading the route still awaits
   them, so a fresh page arrives complete. Within a page, each query renders a **skeleton that
   matches the real layout's grid geometry exactly** (same columns, same aspect
   boxes) so content arrival causes no layout shift — see the shared

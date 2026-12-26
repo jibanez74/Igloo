@@ -156,6 +156,13 @@ describe("search route", () => {
     });
   });
 
+  it("adds the kind of result and its page to the title", async () => {
+    await renderSearchRoute("/search/?q=Casino&tab=movies&page=3");
+
+    await screen.findByRole("heading", { name: /Search results for/i });
+    expect(readDocumentHead().title).toBe("Search: Casino in Movies, page 3 - Igloo");
+  });
+
   it("applies section entrance contracts to the results header and stable tabs root", async () => {
     await renderSearchRoute("/search/?q=Casino&tab=all");
 

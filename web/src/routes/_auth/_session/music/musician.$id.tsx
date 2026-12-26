@@ -11,7 +11,7 @@ import {
 import { unwrapString, unwrapInt } from "@/lib/nullable";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { parseRouteId } from "@/lib/route-id";
-import { listenHead, routeHead } from "@/lib/route-head";
+import { fallbackHead, listenHead, missingHeadData } from "@/lib/route-head";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import DetailSkipLinks from "@/components/shared/DetailSkipLinks";
 import AlbumCard from "@/components/music/AlbumCard";
@@ -56,10 +56,8 @@ import { loadStatic } from "@/lib/route-loads";
 
 type MusicianHeadData = { name: string; albumCount: number; trackCount: number };
 
-const MUSICIAN_FALLBACK_HEAD = routeHead("Musician");
-
 function musicianHead(musician: MusicianHeadData | null | undefined) {
-  if (!musician) return MUSICIAN_FALLBACK_HEAD;
+  if (!musician) return fallbackHead("Musician", musician);
   return listenHead(
     musician.name,
     `${pluralize(musician.albumCount, "album")}, ${pluralize(musician.trackCount, "track")}`,
@@ -73,7 +71,8 @@ export const Route = createFileRoute("/_auth/_session/music/musician/$id")({
 
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, musicianDetailsQueryOpts(musicianId));
-    if (res.error || !res.data.musician) return { musician: null };
+    if (res.error) return { musician: missingHeadData(res) };
+    if (!res.data.musician) return { musician: null };
     return {
       musician: {
         name: res.data.musician.name,

@@ -113,6 +113,17 @@ describe("show details route", () => {
     });
   });
 
+  it("adds the season the address names, unless the show has none", async () => {
+    mockShowDetailsFetch();
+    const { unmount } = await renderRoute(`/tv-shows/${SHOW_ID}?season=2`);
+    expect(readDocumentHead().title).toBe("Frost Harbor (2024), Season 2 - Igloo");
+    unmount();
+
+    mockShowDetailsFetch({ detailsBody: { error: false, data: { ...showDetails(), seasons: [] } } });
+    await renderRoute(`/tv-shows/${SHOW_ID}?season=2`);
+    expect(readDocumentHead().title).toBe("Frost Harbor (2024) - Igloo");
+  });
+
   it("defaults to the first season in the returned order, not to specials", async () => {
     mockShowDetailsFetch();
 

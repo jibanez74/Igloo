@@ -71,6 +71,15 @@ export function filterPersonTitles(
     );
 }
 
+type PersonTitlesSearch = { media: string; work: string; library: string; page: number };
+
+/** The filtered titles, and the page to show: one past the end is the last. */
+export function personTitlesPage(filmography: PersonTitle[], search: PersonTitlesSearch) {
+  const filtered = filterPersonTitles(filmography, search.media, search.work, search.library);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PERSON_TITLES_PER_PAGE));
+  return { filtered, totalPages, page: Math.min(search.page, totalPages) };
+}
+
 export function personExternalLinks(
   person: PersonData["person"],
 ): { label: string; href: string }[] {

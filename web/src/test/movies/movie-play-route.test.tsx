@@ -22,6 +22,7 @@ import {
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
+import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { forgetEndedSession } from "@/lib/session";
 import type {
   LibraryMovieDetailsResponse,
@@ -44,7 +45,7 @@ import {
   stubMediaError,
 } from "../helpers/dom";
 import { authUser, nullableFloat64, nullableInt64, nullableString } from "../helpers/fixtures";
-import { renderRoute } from "../helpers/render-route";
+import { readDocumentHead, renderRoute } from "../helpers/render-route";
 import {
   audioStream,
   movieTechnicalDetails,
@@ -937,6 +938,47 @@ describe("movie play route exit during a source swap", () => {
   });
 });
 
+describe("movie play route tab title", () => {
+  beforeEach(() => {
+    stubMediaElement();
+    capabilities.nativeHls = false;
+  });
+
+  // The address names a mode, so the route's head was built without the movie.
+  it("takes the movie's name without asking the router for a new page", async () => {
+    mockMovieApi();
+    const { router } = await renderMovieRoute(DIRECT_900);
+    const loads = vi.fn();
+    onTestFinished(router.subscribe("onBeforeLoad", loads));
+
+    await movieVideo();
+
+    expect(readDocumentHead().title).toBe("Playing Signal Fire - Igloo");
+    // A load would run the session guard, whose failure takes the player down.
+    expect(loads).not.toHaveBeenCalled();
+  });
+
+  it("keeps the name through a failed refetch and a change of mode", async () => {
+    capabilities.nativeHls = true;
+    mockMovieApi();
+    const { queryClient, router } = await renderMovieRoute(DIRECT_900);
+    await movieVideo();
+
+    act(() => {
+      queryClient.setQueryData(
+        libraryMovieDetailsQueryOpts(Number(MOVIE_ID)).queryKey,
+        apiFailure("The server is down."),
+      );
+    });
+    await act(() =>
+      router.navigate({ to: ".", search: { mode: "remux", start: 900 } }),
+    );
+
+    expect(router.state.location.search).toMatchObject({ mode: "remux" });
+    expect(readDocumentHead().title).toBe("Playing Signal Fire - Igloo");
+  });
+});
+
 describe("movie play route play button", () => {
   beforeEach(() => {
     stubMediaElement();
@@ -1039,6 +1081,7 @@ describe("movie play route with a malformed id", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Movie not found",
     );
+    expect(readDocumentHead().title).toBe("Movie not found - Igloo");
     // The zero sentinel reaches no movie endpoint: not the details, the
     // technical details, nor the trailer pre-roll the page opened into.
     const sentinelRequests = fetchMock.mock.calls

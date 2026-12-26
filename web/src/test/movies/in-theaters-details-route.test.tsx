@@ -28,13 +28,13 @@ describe("in-theaters details head", () => {
     });
   });
 
-  it("falls back to a generic title when TMDB answers without a movie", async () => {
+  it("says the movie is not found when TMDB answers without one", async () => {
     mockInTheatersFetch(null);
 
     await renderRoute("/movies/in-theaters/550");
 
     await screen.findByRole("alert");
-    expect(readDocumentHead().title).toBe("Movie - Igloo");
+    expect(readDocumentHead().title).toBe("Movie not found - Igloo");
   });
 });
 

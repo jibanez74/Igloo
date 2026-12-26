@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  albumDetailsQueryOpts,
   movieDetailsQueryOpts,
+  moviePlaylistDetailsQueryOpts,
+  musicianDetailsQueryOpts,
+  personQueryOpts,
   playlistDetailsQueryOpts,
+  showDetailsQueryOpts,
   watchRoomQueryOpts,
 } from "@/lib/query-opts";
 import { Route as MovieDetailsRoute } from "@/routes/_auth/_session/movies/$id/index";
@@ -11,6 +16,7 @@ import { Route as MoviePlaylistRoute } from "@/routes/_auth/_session/movies/play
 import { Route as AlbumRoute } from "@/routes/_auth/_session/music/album.$id";
 import { Route as MusicianRoute } from "@/routes/_auth/_session/music/musician.$id";
 import { Route as MusicPlaylistRoute } from "@/routes/_auth/_session/music/playlist.$id";
+import { Route as PersonRoute } from "@/routes/_auth/_session/people/$id";
 import { Route as TrailerRoute } from "@/routes/_auth/_session/trailer";
 import { Route as ShowDetailsRoute } from "@/routes/_auth/_session/tv-shows/$id/index";
 import { Route as PlayEpisodeRoute } from "@/routes/_auth/_session/tv-shows/$id/episodes/$episodeId/play";
@@ -54,7 +60,7 @@ describe("dynamic route heads", () => {
   it.each(DYNAMIC_ROUTES)(
     "titles the %s route generically without loader data",
     (_name, route, title) => {
-      const head = route.options.head?.({ loaderData: undefined } as never);
+      const head = route.options.head?.({ loaderData: undefined, match: { search: {} } } as never);
 
       expect(head).toEqual({ meta: [{ title }] });
     },
@@ -81,7 +87,7 @@ async function headAfterLoad(
     ...loaderContext,
   });
 
-  return route.options.head?.({ loaderData } as never);
+  return route.options.head?.({ loaderData, match: { search: loaderContext.deps ?? {} } } as never);
 }
 
 describe("route loaders feed their head", () => {
@@ -146,6 +152,27 @@ describe("route loaders feed their head", () => {
           content: "Watch Heat together in a shared synchronized room.",
         },
       ],
+    });
+  });
+
+  // Every item loader tells the two apart, so a dead bookmark says so and a
+  // server that is down does not claim the item is gone.
+  it.each<[string, RouteWithHead, readonly unknown[], Record<string, unknown>, string]>([
+    ["movie playlist", MoviePlaylistRoute, moviePlaylistDetailsQueryOpts(7).queryKey, { params: { id: "7" }, cause: "stay", deps: { page: 1, sort: "asc" } }, "Movie Playlist"],
+    ["music playlist", MusicPlaylistRoute, playlistKey, { params: { id: "7" } }, "Playlist"],
+    ["show", ShowDetailsRoute, showDetailsQueryOpts(7).queryKey, { params: { id: "7" }, deps: {} }, "TV Show"],
+    ["album", AlbumRoute, albumDetailsQueryOpts(7).queryKey, { params: { id: "7" } }, "Album"],
+    ["musician", MusicianRoute, musicianDetailsQueryOpts(7).queryKey, { params: { id: "7" } }, "Musician"],
+    ["person", PersonRoute, personQueryOpts(7).queryKey, { params: { id: "7" } }, "Person"],
+    ["watch room", WatchRoomRoute, watchRoomQueryOpts(7).queryKey, { params: { id: 7 } }, "Watch Room"],
+  ])("says a missing %s is not found, but not one that failed to load", async (_name, route, key, ctx, noun) => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    expect(await headAfterLoad(route, [[key, { ...FAILURE, status: 404 }]], ctx)).toEqual({
+      meta: [{ title: `${noun} not found - Igloo` }],
+    });
+    expect(await headAfterLoad(route, [[key, { ...FAILURE, status: 500 }]], ctx)).toEqual({
+      meta: [{ title: `${noun} - Igloo` }],
     });
   });
 

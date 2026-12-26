@@ -13,7 +13,7 @@ import { pickTmdbCertification } from "@/lib/tmdb-certification";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels, movieHasKeyCrew } from "@/lib/crew";
 import { catalogYear, formatRuntimeMinutes, prepareYouTubeExtrasForDisplay } from "@/lib/format";
-import { movieHead } from "@/lib/route-head";
+import { missingHeadData, movieHead } from "@/lib/route-head";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import DetailSkeleton from "@/components/shared/DetailSkeleton";
 import CastSection from "@/components/shared/CastSection";
@@ -40,7 +40,8 @@ export const Route = createFileRoute("/_auth/_session/movies/in-theaters/$id")({
     if (movieId == null) return { movie: null };
 
     const res = await loadStatic(context.queryClient, movieDetailsQueryOpts(movieId));
-    const movie = res.error ? null : res.data.movie;
+    if (res.error) return { movie: missingHeadData(res) };
+    const { movie } = res.data;
     return {
       movie: movie
         ? {

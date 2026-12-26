@@ -31,17 +31,26 @@ import { nounForCount } from "@/lib/format";
 import { unwrapString } from "@/lib/nullable";
 import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import { moviesSearchSchema, searchPatcher, type MoviesSearchParams } from "@/lib/route-search";
-import { routeHead } from "@/lib/route-head";
+import { genreName, pagedTitle, routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import PageHeader from "@/components/shared/PageHeader";
 
-const MOVIES_HEAD = routeHead(
-  "Movies",
-  "Browse and organize your personal movie collection in your Igloo media library.",
-);
+const MOVIES_DESCRIPTION =
+  "Browse and organize your personal movie collection in your Igloo media library.";
+
+function moviesTitle(search: MoviesSearchParams, genre: string | undefined) {
+  if (search.tab === "genres") {
+    return genre ? pagedTitle(`${genre} Movies`, search.genresPage) : "Movie Genres";
+  }
+  if (search.tab === "playlists") {
+    return search.playlistsView === "liked"
+      ? pagedTitle("Liked Movies", search.playlistsPage)
+      : "Movie Playlists";
+  }
+  return pagedTitle("Movies", search.allPage);
+}
 
 export const Route = createFileRoute("/_auth/_session/movies/")({
-  head: () => MOVIES_HEAD,
   validateSearch: moviesSearchSchema,
   search: { middlewares: [stripSearchParams(MOVIES_INDEX_DEFAULT_SEARCH)] },
   loaderDeps: ({
@@ -83,7 +92,14 @@ export const Route = createFileRoute("/_auth/_session/movies/")({
       );
     }
     await loadOnEntry(cause, promises);
+
+    if (tab !== "genres" || genreId === undefined) return { genre: undefined };
+    // The head names the genre, so its list is waited for on a switch too. It
+    // is only missing there when the cache dropped it since the pick.
+    return { genre: genreName(await loadStatic(queryClient, moviesGenresQueryOpts()), genreId) };
   },
+  head: ({ loaderData, match }) =>
+    routeHead(moviesTitle(match.search, loaderData?.genre), MOVIES_DESCRIPTION),
   component: MoviesPage,
 });
 

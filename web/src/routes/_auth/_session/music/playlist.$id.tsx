@@ -56,7 +56,7 @@ import { invalidatePlaylistContents } from "@/lib/playlist-kinds";
 import { cn, handFocusOn } from "@/lib/utils";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { parseRouteId } from "@/lib/route-id";
-import { listenHead, routeHead } from "@/lib/route-head";
+import { fallbackHead, listenHead, missingHeadData } from "@/lib/route-head";
 import type { PlayableTrackData } from "@/types/audio-player";
 import type { PlaylistDetailResponseType, PlaylistTrackType } from "@/types/music";
 import { loadStatic } from "@/lib/route-loads";
@@ -99,10 +99,8 @@ function whenIdle<TResult extends { isFetching: boolean }>(observer: {
 
 type PlaylistHeadData = { name: string; trackCount: number; duration: number };
 
-const PLAYLIST_FALLBACK_HEAD = routeHead("Playlist");
-
 function playlistHead(playlist: PlaylistHeadData | null | undefined) {
-  if (!playlist) return PLAYLIST_FALLBACK_HEAD;
+  if (!playlist) return fallbackHead("Playlist", playlist);
   return listenHead(
     playlist.name,
     `${pluralize(playlist.trackCount, "track")}, ${formatDuration(playlist.duration)}`,
@@ -119,7 +117,8 @@ export const Route = createFileRoute("/_auth/_session/music/playlist/$id")({
     void context.queryClient.infiniteQuery(playlistTracksInfiniteQueryOpts(id)).catch(noop);
     warmLikedTrackIds(context.queryClient);
     const res = await loadStatic(context.queryClient, playlistDetailsQueryOpts(id));
-    if (res.error || !res.data.playlist) return { playlist: null };
+    if (res.error) return { playlist: missingHeadData(res) };
+    if (!res.data.playlist) return { playlist: null };
     return {
       playlist: {
         name: res.data.playlist.name,

@@ -25,7 +25,7 @@ import {
   TMDB_PROFILE_SIZE,
 } from "@/lib/constants";
 import {
-  filterPersonTitles,
+  personTitlesPage,
   knownForTitles,
   PERSON_TITLES_PER_PAGE,
   personAge,
@@ -33,7 +33,7 @@ import {
   personExternalLinks,
 } from "@/lib/person-profile";
 import { personQueryOpts } from "@/lib/query-opts";
-import { routeHead } from "@/lib/route-head";
+import { fallbackHead, missingHeadData, pagedTitle, routeHead } from "@/lib/route-head";
 import { parseRouteId } from "@/lib/route-id";
 import { personSearchSchema } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
@@ -58,10 +58,16 @@ export const Route = createFileRoute("/_auth/_session/people/$id")({
     const id = parseRouteId(params.id);
     if (id == null) return { person: null };
     const response = await loadStatic(context.queryClient, personQueryOpts(id));
-    return { person: response.error ? null : response.data.person };
+    if (response.error) return { person: missingHeadData(response) };
+    const { person, filmography } = response.data;
+    return { person, filmography };
   },
-  head: ({ loaderData }) =>
-    routeHead(loaderData?.person?.name ?? "Person", loaderData?.person?.biography),
+  head: ({ loaderData, match }) => {
+    const person = loaderData?.person;
+    if (!person) return fallbackHead("Person", person);
+    const { page } = personTitlesPage(loaderData.filmography, match.search);
+    return routeHead(pagedTitle(person.name, page), person.biography);
+  },
   pendingComponent: PersonSkeleton,
   component: PersonPage,
 });
@@ -280,9 +286,7 @@ function PersonContent({ data, onRetry, isFetching }: {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const knownFor = knownForTitles(filmography, person.known_for_department);
-  const filtered = filterPersonTitles(filmography, search.media, search.work, search.library);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PERSON_TITLES_PER_PAGE));
-  const page = Math.min(search.page, totalPages);
+  const { filtered, totalPages, page } = personTitlesPage(filmography, search);
   const visible = filtered.slice(
     (page - 1) * PERSON_TITLES_PER_PAGE,
     page * PERSON_TITLES_PER_PAGE,

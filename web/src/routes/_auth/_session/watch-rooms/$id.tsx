@@ -5,13 +5,11 @@ import { SHELL_CONTENT_PADDING_CLASS } from "@/lib/constants";
 import { preloadHlsLight } from "@/lib/hls-loader";
 import { watchRoomQueryOpts } from "@/lib/query-opts";
 import { parseRouteId } from "@/lib/route-id";
-import { routeHead } from "@/lib/route-head";
+import { fallbackHead, missingHeadData, routeHead } from "@/lib/route-head";
 import { cn } from "@/lib/utils";
 import { WatchRoomPage } from "@/components/watch-room/WatchRoomPage";
 import { WatchRoomLoading, WatchRoomUnavailable } from "@/components/watch-room/WatchRoomStatus";
 import { loadStatic } from "@/lib/route-loads";
-
-const WATCH_ROOM_FALLBACK_HEAD = routeHead("Watch Room");
 
 export const Route = createFileRoute("/_auth/_session/watch-rooms/$id")({
   // A page of cards, not one player surface: RoomFrame restores the padding.
@@ -24,9 +22,10 @@ export const Route = createFileRoute("/_auth/_session/watch-rooms/$id")({
     if (id === null) return { movieTitle: null };
 
     const res = await loadStatic(context.queryClient, watchRoomQueryOpts(id));
-    const playbackMode = res.error ? undefined : res.data.room?.playback_mode;
+    if (res.error) return { movieTitle: missingHeadData(res) };
+    const playbackMode = res.data.room?.playback_mode;
     if (playbackMode && playbackMode !== "direct") preloadHlsLight();
-    return { movieTitle: res.error ? null : res.data.room?.movie_title || null };
+    return { movieTitle: res.data.room?.movie_title || undefined };
   },
   head: ({ loaderData }) => {
     const movieTitle = loaderData?.movieTitle;
@@ -35,7 +34,7 @@ export const Route = createFileRoute("/_auth/_session/watch-rooms/$id")({
           `${movieTitle} Watch Room`,
           `Watch ${movieTitle} together in a shared synchronized room.`,
         )
-      : WATCH_ROOM_FALLBACK_HEAD;
+      : fallbackHead("Watch Room", movieTitle);
   },
   pendingComponent: WatchRoomPending,
   component: WatchRoomRoute,
