@@ -335,7 +335,7 @@ class FakeWebSocket {
     this.close();
   }
 
-  private dispatch(type: string, event: Event | MessageEvent) {
+  dispatch(type: string, event: Event | MessageEvent) {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
     }
@@ -715,6 +715,17 @@ describe("WatchRoomPageContent", () => {
     await waitFor(() => {
       expect(mockVideoController.playCalls).toBe(1);
     });
+  });
+
+  it("keeps the count's place unseen until the socket opens", async () => {
+    FakeWebSocket.autoOpen = false;
+    renderRoomPage(guestRoom());
+
+    const socket = await waitForSocket();
+    expect(screen.getByText(/connected now/)).toHaveClass("invisible");
+
+    act(() => socket.dispatch("open", new Event("open")));
+    expect(screen.getByText(/connected now/)).not.toHaveClass("invisible");
   });
 
   it("updates connected members and announces presence changes", async () => {

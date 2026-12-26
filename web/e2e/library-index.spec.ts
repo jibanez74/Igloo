@@ -384,6 +384,7 @@ for (const kind of [moviesKind(), showsKind()]) {
 
       await expect(page).toHaveURL(new RegExp(`genreId=${GENRE_ID}`));
       await expect(page.getByRole("link", { name: kind.cards.genrePageOne, exact: true })).toBeVisible();
+      await expectNoSkippedHeadingLevel(page);
 
       await nextPage.click();
 

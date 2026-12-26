@@ -1466,8 +1466,9 @@ and the first row of each letter opens with a visually hidden cue ("A
 section", "Other titles section" for `#`) so the start of a letter is
 announced where the sighted reader sees the mark.
 A grid of cards sits under an `h2`, since a card's title is an `h3`: a visible
-one where the page shows a title for it (the picked genre, the liked views),
-else `sr-only` through `LibraryAllTab`'s `heading` ("All movies").
+one where the page shows a title or count for it (the picked genre, the liked
+views, "3 playlists", a search tab's "12 movies"), else `sr-only` through
+`LibraryAllTab`'s `heading` ("All movies").
 Both liked views open their toolbar with the same breadcrumb: "← Playlists"
 (`link-muted`, named "Back to playlists"), a `/`, then the view's `h2` ("Liked
 Tracks" / "Liked Movies", with a filled heart) and its count. Leaving the liked
@@ -2047,7 +2048,8 @@ require the full playback test pass.
   them as `icon-sm` row icons (`ghost-muted` edit, `ghost-destructive` close
   or leave), and all of them are named by what the pill shows ("Close room for
   Arrival"). The "N connected now" chip keeps its place, invisible, while the
-  room connects, so the player does not move. While the room's socket
+  room connects, and a phone gives each chip its own row, so the player does
+  not move. While the room's socket
   reconnects, the header's sync chip takes
   the destructive tint and says changes won't reach the room, and presence
   (the "N connected now" chip and each member's Connected/Away) is hidden,

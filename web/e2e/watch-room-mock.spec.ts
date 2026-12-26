@@ -320,27 +320,30 @@ test.describe("Watch rooms", () => {
     await expectLive(page, 1, WATCH_ROOM_CONNECT_TIMEOUT_MS + 15_000);
   });
 
-  test("the player keeps its place on a phone when the room connects", async () => {
-    const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, []);
-    let connect = () => {};
-    const connecting = new Promise<void>(resolve => {
-      connect = resolve;
-    });
-    await owner.page.routeWebSocket(`**/api/watch-rooms/${roomId}/ws`, async socket => {
-      await connecting;
-      socket.connectToServer();
-    });
-    await owner.page.setViewportSize(VIEWPORTS.phone);
-    await owner.page.goto(`/watch-rooms/${roomId}`);
+  // 414 px: the two chips fit one row once connected, but not while connecting.
+  for (const width of [VIEWPORTS.phone.width, 414, VIEWPORTS.tablet.width]) {
+    test(`the player keeps its place at ${width}px when the room connects`, async () => {
+      const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, []);
+      let connect = () => {};
+      const connecting = new Promise<void>(resolve => {
+        connect = resolve;
+      });
+      await owner.page.routeWebSocket(`**/api/watch-rooms/${roomId}/ws`, async socket => {
+        await connecting;
+        socket.connectToServer();
+      });
+      await owner.page.setViewportSize({ width, height: 844 });
+      await owner.page.goto(`/watch-rooms/${roomId}`);
 
-    const player = owner.page.getByRole("group", { name: "Playback controls" });
-    await expect(owner.page.getByText("Connecting realtime sync...")).toBeVisible();
-    await expect(owner.page.getByText("connected now")).toBeHidden();
-    const before = await player.boundingBox();
-    connect();
-    await expectLive(owner.page, 1);
-    expect((await player.boundingBox())?.y).toBe(before?.y);
-  });
+      const player = owner.page.getByRole("group", { name: "Playback controls" });
+      await expect(owner.page.getByText("Connecting realtime sync...")).toBeVisible();
+      await expect(owner.page.getByText("connected now")).toBeHidden();
+      const before = await player.boundingBox();
+      connect();
+      await expectLive(owner.page, 1);
+      expect((await player.boundingBox())?.y).toBe(before?.y);
+    });
+  }
 
   // The socket cannot say why it was refused, so a reconnect asks to join
   // first, and that request hears the session ended.

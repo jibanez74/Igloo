@@ -614,7 +614,9 @@ function WatchRoomHeader({
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+      {/* One chip a row on a phone, and the count's row reserved while
+          connecting: the player below must not move when the room connects. */}
+      <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center">
         <span
           role="status"
           className={cn(
@@ -626,8 +628,6 @@ function WatchRoomHeader({
         >
           {CONNECTION_STATE_LABELS[connectionState]}
         </span>
-        {/* Reserved while connecting: on a phone it takes a row of its own, and
-            the player would move down. */}
         {connectionState !== "reconnecting" && (
           <span
             className={cn(

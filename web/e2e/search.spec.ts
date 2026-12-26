@@ -2,6 +2,7 @@ import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
 import {
   expectNoHorizontalOverflow,
+  expectNoSkippedHeadingLevel,
   expectPageHasNoHorizontalScroll,
   VIEWPORTS,
 } from "./e2e-layout";
@@ -197,6 +198,7 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
   await expect(page.getByRole("tabpanel", { name: "Movies" })).toBeVisible();
   await expect(page.getByText("1 movie", { exact: true })).toBeVisible();
 
+  await expectNoSkippedHeadingLevel(page);
   await page.getByRole("tab", { name: "Shows" }).click();
   await expect(page).toHaveURL(/tab=shows/);
   await expect(page.getByRole("tabpanel", { name: "Shows" })).toBeVisible();
@@ -204,6 +206,7 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
     page.getByRole("link", { name: "Casino Nights 2001", exact: true }),
   ).toBeVisible();
 
+  await expectNoSkippedHeadingLevel(page);
   await page.getByRole("tab", { name: "Albums" }).click();
   await expect(page).toHaveURL(/tab=albums/);
   await expect(page.getByRole("tabpanel", { name: "Albums" })).toBeVisible();
@@ -213,6 +216,7 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
     }),
   ).toBeVisible();
 
+  await expectNoSkippedHeadingLevel(page);
   await page.getByRole("tab", { name: "Musicians" }).click();
   await expect(page).toHaveURL(/tab=musicians/);
   await expect(page.getByRole("tabpanel", { name: "Musicians" })).toBeVisible();
@@ -222,6 +226,7 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
     }),
   ).toBeVisible();
 
+  await expectNoSkippedHeadingLevel(page);
   await page.getByRole("tab", { name: "Tracks" }).click();
   await expect(page).toHaveURL(/tab=tracks/);
   await expect(page.getByRole("tabpanel", { name: "Tracks" })).toBeVisible();
