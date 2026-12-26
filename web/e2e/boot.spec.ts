@@ -132,6 +132,26 @@ test.describe("production startup", () => {
     expect(playerScripts).toEqual([]);
   });
 
+  // Browsers fetch six files at a time over HTTP/1.1, so a library page that
+  // needs a hundred small scripts keeps its first poster waiting on a slow
+  // line (the "shared" group in vite.config.ts). It took 99 before that group,
+  // and about 26 with it.
+  test("a library page needs few scripts", async ({ page }) => {
+    await loginPageViaApi(page);
+    const scripts: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith(".js")) scripts.push(pathname);
+    });
+
+    // networkidle on purpose: the list is complete only once the page has
+    // stopped loading.
+    await page.goto("/movies", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { level: 1, name: "Movie Library" })).toBeVisible();
+
+    expect(scripts.length, scripts.join("\n")).toBeLessThan(45);
+  });
+
   // The component gallery is a development page (src/routes/gallery.tsx). Its
   // route stays in the build so the route tree is the same in every mode, but
   // it must send a visitor home, here on to the sign-in page, and never render.
