@@ -12,6 +12,14 @@ export const BREAKPOINTS = Object.entries(VIEWPORTS).map(([label, size]) => ({
   size,
 }));
 
+/** Taps the screen where the element sits, whatever is on top there. */
+export async function tapCenter(page: Page, locator: Locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("the element to tap has no box");
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 export async function expectNoHorizontalOverflow(
   locator: Locator,
   label: string,

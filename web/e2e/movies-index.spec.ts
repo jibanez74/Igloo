@@ -1,6 +1,6 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
-import { cardFor, expectNoOverflowingElements, VIEWPORTS } from "./e2e-layout";
+import { cardFor, expectNoOverflowingElements, tapCenter, VIEWPORTS } from "./e2e-layout";
 import { MOVIES_PER_PAGE } from "../src/lib/constants";
 import type {
   CreateMoviePlaylistRequest,
@@ -496,6 +496,31 @@ test.describe("on a touch phone", () => {
     const menuButton = page.getByRole("button", { name: "More actions for Signal Fire" });
     await expect(menuButton).toBeVisible();
     await expect(menuButton.locator("..")).toHaveCSS("opacity", "1");
+  });
+
+  // The play control only shows on hover, so a tap must not land on it unseen.
+  test("a tap in the middle of a poster opens the movie, not the player", async ({ page }) => {
+    await mockMoviesApi(page);
+
+    await page.goto("/movies/playlist/501");
+
+    await tapCenter(page, page.getByRole("link", { name: "Play Signal Fire 2024" }));
+
+    await expect(page).toHaveURL(/\/movies\/101$/);
+  });
+
+  test("the keyboard still reaches and shows a poster's play control", async ({ page }) => {
+    await mockMoviesApi(page);
+
+    await page.goto("/movies/playlist/501");
+
+    const play = page.getByRole("link", { name: "Play Signal Fire 2024" });
+    await expect(play).toHaveCSS("width", "1px");
+    await page.getByRole("link", { name: "Signal Fire 2024", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(play).toBeFocused();
+    await expect(play).toHaveCSS("width", "56px");
+    await expect(play).toHaveCSS("opacity", "1");
   });
 });
 

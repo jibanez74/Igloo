@@ -1,6 +1,6 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
-import { VIEWPORTS, cardFor, expectNoOverflowingElements } from "./e2e-layout";
+import { VIEWPORTS, cardFor, expectNoOverflowingElements, tapCenter } from "./e2e-layout";
 import {
   ALBUMS_PER_PAGE,
   LIKED_TRACKS_PER_PAGE,
@@ -19,6 +19,7 @@ import {
 import { apiReply, mockApi } from "./e2e-mock-api";
 import { libraryMovie } from "./fixtures/movies";
 import {
+  glacierSessions,
   playlist as playlistRow,
   playlistDetail,
   playlistSummary,
@@ -614,4 +615,35 @@ test("Request Album searches MusicBrainz and files the picked album for an admin
   await expect(dialog).toBeHidden();
   await expect(page.getByText('"Parachutes" was sent to the admin notification queue.')).toBeVisible();
   await expect(moreOptions).toBeFocused();
+});
+
+test.describe("on a touch phone", () => {
+  test.use({ viewport: VIEWPORTS.phone, hasTouch: true, isMobile: true });
+
+  test("a tap in the middle of a cover opens the album, and the keyboard still shows its play control", async ({ page }) => {
+    await mockMusicIndexApi(page);
+    await page.route("**/api/music/albums/details/1", route =>
+      fulfillJSON(route, apiResponse({
+        ...glacierSessions,
+        album: { ...glacierSessions.album, id: 1, title: "First Mock Album" },
+      })));
+
+    await page.goto("/music");
+
+    const play = page.getByRole("button", { name: "Play First Mock Album by Aurora Pines" });
+    // Focus on the card's link leaves the control hidden; its own shows it.
+    await page.getByRole("link", { name: "First Mock Album by Aurora Pines" }).focus();
+    await expect(play).toHaveCSS("width", "1px");
+    await page.keyboard.press("Tab");
+    await expect(play).toBeFocused();
+    await expect(play).toHaveCSS("width", "48px");
+    await expect(play).toHaveCSS("opacity", "1");
+    await play.blur();
+    await expect(play).toHaveCSS("width", "1px");
+
+    await tapCenter(page, play);
+
+    await expect(page).toHaveURL(/\/music\/album\/1$/);
+    await expect(page.getByRole("heading", { level: 1, name: "First Mock Album" })).toBeVisible();
+  });
 });

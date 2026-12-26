@@ -112,6 +112,13 @@ describe("TechnicalDetailsDialog", () => {
     expect(body).not.toContainElement(screen.getByRole("button", { name: "Close" }));
   });
 
+  // An id of its own on the title would leave Radix's aria-labelledby dangling.
+  it("is named by its title", () => {
+    renderDialog(116);
+
+    expect(screen.getByRole("dialog", { name: "Technical details" })).toBeInTheDocument();
+  });
+
   it("renders rounded duration when runtime is displayable", () => {
     renderDialog(116);
 

@@ -168,7 +168,6 @@ export default function TechnicalDetailsDialog({ movieId, open, onOpenChange, re
           {/* Focused from script on open, so no ring (§1.7). */}
           <DialogTitle
             ref={titleRef}
-            id="technical-details-dialog-title"
             tabIndex={-1}
             className="outline-hidden"
           >
