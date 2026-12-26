@@ -509,6 +509,12 @@ export const CARD_OVERLAY_REVEAL_CLASS =
   "transition-opacity duration-standard ease-out motion-reduce:transition-none";
 export const CARD_ACTION_REVEAL_CLASS =
   "transition-[background-color,opacity,transform] duration-standard ease-out motion-reduce:scale-100 motion-reduce:transition-colors";
+/**
+ * For a play control that only shows on hover: on a touch screen it leaves the
+ * artwork to the card's link, and shows when the keyboard reaches it. Not
+ * `pointer-events-none`: VoiceOver before Safari 27.3 then presses the link.
+ */
+export const CARD_PLAY_TOUCH_CLASS = "pointer-coarse:not-focus-visible:sr-only";
 export const CARD_FOCUS_WITHIN_RING_CLASS =
   "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background";
 /** Albums are square, so a little wider to stand as tall as the posters. */

@@ -1324,7 +1324,15 @@ The contract:
   its `watchProgress`; `ContinueWatchingEpisodeCard` always resumes. Every card
   in the home Continue Watching row therefore reads "Resume …", whatever its
   kind.
-- Every hover reveal also fires on `group-focus-within` (§1.7).
+- Every hover reveal also fires on `group-focus-within` (§1.7), except the
+  play control on a touch-first device, which waits for its own focus (below).
+- **On a touch-first device (`pointer-coarse:`) a tap goes to the card's
+  link.** The play control would sit unseen in the middle of the artwork and
+  start the film or the album, so `CARD_PLAY_TOUCH_CLASS` (`AlbumCard` too)
+  makes it `sr-only` there until it takes keyboard focus. It stays in the page
+  for a screen reader. Never `pointer-events-none`: in Safari before 27.3
+  VoiceOver then presses the link under it. A finger on a laptop whose main
+  pointer is a trackpad still hits the control.
 - **The `actions` corner is for a control of the card's own**, a menu over
   the movie it shows, and it is the only interactive thing a card may carry
   besides its two links. It renders beside the poster link, never inside it
