@@ -24,6 +24,7 @@ from pathlib import Path
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
+from fontTools.varLib import instancer
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "src" / "assets" / "fonts"
 
@@ -47,6 +48,11 @@ FEATURES = [
     "curs",
     "tnum",
 ]
+
+# The weights the UI uses, from font-normal to font-bold. The lighter and
+# heavier ones the font also draws were 19 KB of the Latin file. Widen this
+# before the UI uses another weight.
+WEIGHTS = (400, 700)
 
 # In priority order: a codepoint goes to the first subset whose ranges hold
 # it. The Latin subset carries everything the UI's own strings use (general
@@ -148,6 +154,7 @@ def write_subset(source, codepoints, path):
     subsetter = subset.Subsetter(options)
     subsetter.populate(unicodes=codepoints)
     subsetter.subset(font)
+    font = instancer.instantiateVariableFont(font, {"wght": WEIGHTS})
     font.flavor = "woff2"
     font.save(path)
 
@@ -171,7 +178,7 @@ def main():
             "@font-face {\n"
             "  font-family: Inter;\n"
             "  font-style: normal;\n"
-            "  font-weight: 100 900;\n"
+            f"  font-weight: {WEIGHTS[0]} {WEIGHTS[1]};\n"
             "  font-display: swap;\n"
             f'  src: url("./{filename}") format("woff2");\n'
             f"  unicode-range: {unicode_range(part)};\n"
