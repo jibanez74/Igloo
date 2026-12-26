@@ -3,6 +3,7 @@ import type { LucideProps } from "lucide-react";
 import DetailBackdrop from "@/components/shared/DetailBackdrop";
 import DetailTitleHeading from "@/components/shared/DetailTitleHeading";
 import DetailGenresList from "@/components/shared/DetailGenresList";
+import { artworkSrcSet } from "@/lib/artwork-srcset";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
 import {
   DETAIL_HERO_CONTENT_CLASS,
@@ -61,6 +62,8 @@ export default function DetailHero({
             {showPoster ? (
               <img
                 src={posterUrl ?? ""}
+                srcSet={artworkSrcSet(posterUrl ?? "")}
+                sizes="8rem"
                 alt={posterAlt}
                 width={500}
                 height={750}

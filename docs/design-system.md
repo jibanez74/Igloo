@@ -168,16 +168,16 @@ Rules:
 - **Font stack**: `Inter, ui-sans-serif, system-ui, -apple-system,
   BlinkMacSystemFont, "Segoe UI", sans-serif`, declared once on `body` in
   `web/src/assets/boot.css` (with antialiasing). **Inter is self-hosted**, no
-  CDN and no npm package: Inter 4.001's variable font (weights 100–900, with
+  CDN and no npm package: Inter 4.001's variable font (weights 400–700, with
   its optical-size axis) split by script into unicode-range subsets,
   `web/src/assets/fonts/inter-{latin,latin-ext,cyrillic,greek,symbols}.woff2`,
   whose `@font-face` rules (`font-display: swap`) are in `fonts/inter.css`,
   which `boot.css` imports. `web/scripts/subset-inter.py` makes all of them
   from the release's `InterVariable.woff2`; regenerate rather than edit.
   A page fetches a subset only once it shows one of its characters, so the
-  UI's own text costs the 64 KB Latin file, where the whole font was 352 KB,
+  UI's own text costs the 46 KB Latin file, where the whole font was 352 KB,
   and a title in another script fetches its own. Vite fingerprints the files,
-  so the server caches them as immutable. Two rules follow:
+  so the server caches them as immutable. Three rules follow:
   - UI strings stay inside the Latin subset: Basic Latin, Latin-1, General
     Punctuation (dashes, curly quotes, `…`, `•`), the arrows `←↑→↓`, `−`,
     `≤`, `≥`, `€` and `™`. Any other character makes every page that shows it
@@ -186,8 +186,12 @@ Rules:
     `tnum` (`tabular-nums`). Turning on another one (`slashed-zero`,
     `font-feature-settings`) needs it added to the script's `FEATURES` and
     the subsets regenerated, or it silently does nothing.
+  - The weights run from `font-normal` to `font-bold`. A lighter or heavier
+    one needs the script's `WEIGHTS` widened first, or it draws as the
+    nearest of the two.
 
-  There is deliberately no `<link rel="preload">` in `index.html`: measured
+  There is deliberately no `<link rel="preload">` for the font in
+  `index.html`: measured
   with the full 352 KB file on a Slow 4G profile, a preload competed with the
   render-blocking CSS and cost ~700 ms of first styled paint for ~170 ms of
   earlier Inter, and the subsets' names are fingerprinted. Do not declare
@@ -1788,10 +1792,12 @@ is unknown or empty.
   fetchPriority="low"`, explicit `width`/`height`, `object-cover`, inside an
   aspect-ratio `bg-muted` box. Card and row artwork adds
   `srcSet={artworkSrcSet(url)}` and `sizes` (`CARD_IMAGE_WIDTHS` on a card, the
-  fixed width in a row;
+  fixed width in a row and for `DetailHero`'s poster;
   `lib/artwork-srcset.ts`), so a small picture takes the smaller copy that
   TMDB, Apple and the Cover Art Archive keep; a source with one size gets no
-  `srcSet`. Only the login backdrop uses
+  `srcSet`. A backdrop gets none on purpose: a hero is taller than a phone is
+  wide, so the picture is drawn far wider than the screen and a smaller copy
+  looks soft. Only the login backdrop uses
   `loading="eager"`/`fetchPriority="high"`. A detail page's own hero art —
   `DetailHero`'s poster, `MusicDetailArt`'s cover or photo — is that page's
   largest above-the-fold image, so it keeps the explicit `width`/`height` but
@@ -1834,7 +1840,9 @@ is unknown or empty.
   page whose data is cached opens offline as before. A read the loader
   starts ahead of knowing that the page needs it (a show's season, beside
   the details that say whether the show has it) goes through `warmStatic`,
-  which never fails the load. Not covered: the player opened with a
+  which never fails the load. So does one a page can show
+  its own loading state for: Home's in-theaters row, the page's last, which
+  may wait for TMDB, and the settings pages' cards. Not covered: the player opened with a
   playback mode in its URL, whose loader warms its reads without waiting
   for them, and any request a page makes outside its loader; those wait in
   the page's own loading state. An **in-page navigation never waits in the loader**:
