@@ -81,6 +81,7 @@ describe("search parameters", () => {
     [-1, undefined],
     [1.5, undefined],
     ["two", undefined],
+    [{ toString: 0 }, undefined],
   ])("reads season %j as %j", (season, expected) => {
     expect(showDetailsSearchSchema.parse({ season }).season).toBe(expected);
   });

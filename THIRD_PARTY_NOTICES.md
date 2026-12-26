@@ -56,6 +56,6 @@ Bundled into the web app that the server embeds and serves. Versions are pinned 
 | radix-ui | MIT |
 | hls.js | Apache-2.0 |
 | lucide-react | ISC |
-| clsx, sonner, tailwind-merge, zod | MIT |
+| clsx, sonner, tailwind-merge | MIT |
 
 These tables list direct runtime dependencies only. Binary releases must also include the full license texts and copyright notices of every component that ships in them.

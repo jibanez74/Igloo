@@ -1797,7 +1797,8 @@ is unknown or empty.
   TMDB, Apple and the Cover Art Archive keep; a source with one size gets no
   `srcSet`. A backdrop gets none on purpose: a hero is taller than a phone is
   wide, so the picture is drawn far wider than the screen and a smaller copy
-  looks soft. Only the login backdrop uses
+  looks soft. The blurred poster that stands in for a missing backdrop takes
+  the hero poster's `srcSet` and `sizes`, so the page fetches one copy. Only the login backdrop uses
   `loading="eager"`/`fetchPriority="high"`. A detail page's own hero art —
   `DetailHero`'s poster, `MusicDetailArt`'s cover or photo — is that page's
   largest above-the-fold image, so it keeps the explicit `width`/`height` but

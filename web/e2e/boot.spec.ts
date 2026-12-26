@@ -5,6 +5,7 @@ import {
   signedOutIssueRules,
 } from "./e2e-browser-issues";
 import { loginPageViaApi } from "./e2e-auth";
+import { MOCK_SHOW_ID } from "./fixtures/shows";
 
 /**
  * Stricter than the shared browser-issue net: any failed request, any error
@@ -162,9 +163,9 @@ test.describe("production startup", () => {
       if (pathname.endsWith(".js") || pathname === "/api/auth/user") requests.push(pathname);
     });
 
-    // networkidle on purpose, as above.
-    await page.goto("/movies", { waitUntil: "networkidle" });
-    await expect(page.getByRole("heading", { level: 1, name: "Movie Library" })).toBeVisible();
+    // A details page: its route has a skeleton of its own, a script apart.
+    await page.goto(`/tv-shows/${MOCK_SHOW_ID}`);
+    await expect(page.locator('[data-slot="detail-hero"]')).toBeVisible();
 
     const scripts = requests.filter(path => path.endsWith(".js"));
     const late = requests.slice(requests.indexOf("/api/auth/user") + 1);

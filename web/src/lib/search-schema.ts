@@ -52,8 +52,14 @@ export function numberParam<D>(check: Check, fallback: D): Field<number | D> {
 /** Also takes the text of a number, as in a link written by hand. */
 export function looseNumberParam<D>(check: Check, fallback: D): Field<number | D> {
   return value => {
-    const number = value === undefined ? NaN : Number(value);
-    return check(number) ? number : fallback;
+    if (value === undefined) return fallback;
+    try {
+      const number = Number(value);
+      return check(number) ? number : fallback;
+    } catch {
+      // The router parses `?season={"toString":0}`, which has no number.
+      return fallback;
+    }
   };
 }
 

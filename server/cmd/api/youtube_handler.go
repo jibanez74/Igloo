@@ -24,7 +24,7 @@ func (app *Application) ProxyYouTubeThumbnail(w http.ResponseWriter, r *http.Req
 	}
 
 	baseURL := cmp.Or(strings.TrimRight(app.YouTubeThumbBaseURL, "/"), youtubeThumbnailBaseURL)
-	app.proxyImage(w, r, app.YouTubeThumbHTTPClient, "YouTube thumbnail", baseURL, key, youtubeThumbnailFileName)
+	app.proxyImage(w, r, app.YouTubeThumbHTTPClient, "YouTube thumbnail", false, baseURL, key, youtubeThumbnailFileName)
 }
 
 func isSafeYouTubeVideoKey(key string) bool {

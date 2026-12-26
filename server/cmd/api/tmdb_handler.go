@@ -100,7 +100,8 @@ func (app *Application) ProxyTmdbImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	app.proxyImage(w, r, app.TmdbImageHTTPClient, "TMDB image", app.tmdbImageBaseURL(), size, file)
+	// TMDB picks the format by Accept: WebP is up to 40% smaller.
+	app.proxyImage(w, r, app.TmdbImageHTTPClient, "TMDB image", true, app.tmdbImageBaseURL(), size, file)
 }
 
 func (app *Application) tmdbImageBaseURL() string {

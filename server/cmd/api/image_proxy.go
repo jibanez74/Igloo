@@ -16,7 +16,7 @@ const missingImageCacheControl = "private, max-age=86400"
 // label names the image in logs and error answers. An upstream failure answers
 // 502. A 404 upstream is no failure: a deleted video or image stays gone, so it
 // answers 404, cached for a day, and logs no error.
-func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label, baseURL string, elem ...string) {
+func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label string, forwardAccept bool, baseURL string, elem ...string) {
 	fail := func(logMessage string, attrs ...any) {
 		app.Logger.Error(logMessage, attrs...)
 		helpers.ErrorJSON(w, errors.New("failed to fetch "+label), http.StatusBadGateway)
@@ -34,11 +34,12 @@ func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 
-	// The TMDB CDN picks the format by Accept: WebP is up to 40% smaller.
-	if accept := r.Header.Get("Accept"); accept != "" {
-		req.Header.Set("Accept", accept)
+	if forwardAccept {
+		w.Header().Add("Vary", "Accept")
+		if accept := r.Header.Get("Accept"); accept != "" {
+			req.Header.Set("Accept", accept)
+		}
 	}
-	w.Header().Add("Vary", "Accept")
 
 	if client == nil {
 		client = &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT}

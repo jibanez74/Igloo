@@ -6,6 +6,7 @@ import (
 	"igloo/cmd/internal/must"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,5 +156,30 @@ func TestIsSafeYouTubeVideoKey(t *testing.T) {
 		if isSafeYouTubeVideoKey(key) {
 			t.Fatalf("isSafeYouTubeVideoKey(%q) = true, want false", key)
 		}
+	}
+}
+
+// The thumbnail has one format, so its cached copy must not depend on Accept.
+func TestProxyYouTubeThumbnail_DoesNotNegotiateTheFormat(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if accept := r.Header.Get("Accept"); accept != "" {
+			t.Errorf("upstream Accept = %q, want none", accept)
+		}
+	}))
+	defer upstream.Close()
+
+	app := setupTestApp(t)
+	app.YouTubeThumbBaseURL = upstream.URL
+	app.YouTubeThumbHTTPClient = upstream.Client()
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/youtube/thumbnails/video", nil)
+	req.Header.Set("Accept", "image/webp,*/*")
+	authenticatedRouter(t, app, viewer.ID).ServeHTTP(w, req)
+
+	must.Status(t, w, http.StatusOK)
+	if vary := w.Header().Values("Vary"); slices.Contains(vary, "Accept") {
+		t.Errorf("Vary = %q, want no Accept", vary)
 	}
 }

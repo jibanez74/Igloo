@@ -31,7 +31,8 @@ export function precompress(): Plugin {
   };
 }
 
-const ROUTE_COMPONENT = /\/src\/routes\/(.+)\.tsx\?tsr-split=component$/;
+// The router waits for both before it shows a page.
+const ROUTE_COMPONENT = /\/src\/routes\/(.+)\.tsx\?tsr-split=(?:component|pendingComponent)$/;
 
 /** `_auth/_session/movies/$id/index` → `^/movies/[^/]+$`. */
 export function routePattern(file: string): string {
@@ -97,7 +98,7 @@ export function preloadRouteScripts(): Plugin {
         const names = files.map(name => name.slice("assets/".length, -".js".length));
         const script =
           `(function(f,r){var p=location.pathname.replace(/\\/+$/,"")||"/",s={};` +
-          `r.forEach(function(x){if(new RegExp(x[0]).test(p))x[1].forEach(function(i){` +
+          `r.forEach(function(x){if(new RegExp(x[0],"i").test(p))x[1].forEach(function(i){` +
           `if(s[i])return;s[i]=1;var l=document.createElement("link");l.rel="preload";` +
           `l.as="script";l.crossOrigin="";l.href="/assets/"+f[i]+".js";document.head.append(l)})})` +
           `})(${JSON.stringify(names)},${JSON.stringify(routes)})`;

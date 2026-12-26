@@ -27,3 +27,6 @@ export function artworkSrcSet(url: string): string | undefined {
  */
 export const CARD_IMAGE_WIDTHS =
   "auto, (min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33.33vw, 50vw";
+
+/** The width `DetailHero` draws its poster at. */
+export const HERO_POSTER_WIDTHS = "(min-width: 40rem) 8rem, 7rem";
