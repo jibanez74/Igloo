@@ -443,10 +443,30 @@ func TestProxyTmdbImage_HTTPRejectsInvalidPath(t *testing.T) {
 	}
 }
 
+func TestProxyTmdbImage_HTTPKeepsAMissingImageAsNotFound(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	app := setupTestApp(t)
+	app.TmdbImageBaseURL = upstream.URL
+	app.TmdbImageHTTPClient = upstream.Client()
+
+	w := httptest.NewRecorder()
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	authenticatedRouter(t, app, viewer.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tmdb/images/w500/missing.jpg", nil))
+
+	must.Status(t, w, http.StatusNotFound)
+	if got := w.Header().Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("cache control = %q, want a day", got)
+	}
+}
+
 func TestProxyTmdbImage_HTTPReturnsErrorForUpstreamFailures(t *testing.T) {
 	t.Run("non-200", func(t *testing.T) {
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "missing", http.StatusNotFound)
+			http.Error(w, "missing", http.StatusInternalServerError)
 		}))
 		defer upstream.Close()
 

@@ -135,6 +135,7 @@ function MusicPage() {
 
   let content = (
     <LibraryAllTab
+      heading="All albums"
       queryOpts={albumsPaginatedQueryOpts(albumsPage, ALBUMS_PER_PAGE)}
       getItems={data => data.albums}
       renderCard={album => <AlbumCard album={album} />}
@@ -150,6 +151,7 @@ function MusicPage() {
   if (tab === "musicians") {
     content = (
       <LibraryAllTab
+        heading="All musicians"
         queryOpts={musiciansPaginatedQueryOpts(musiciansPage, MUSICIANS_PER_PAGE)}
         getItems={data => data.musicians}
         renderCard={musician => <MusicianCard musician={musician} />}

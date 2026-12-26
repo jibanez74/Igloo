@@ -281,7 +281,7 @@ describe("musician details route accessibility", () => {
 
     expect(screen.queryByText(/Spotify popularity|Followers/)).not.toBeInTheDocument();
     const spotifyLink = screen.getByRole("link", {
-      name: "The Band on Spotify (opens in a new tab)",
+      name: "Open on Spotify: The Band (opens in a new tab)",
     });
     expect(spotifyLink).toHaveAttribute(
       "href",
@@ -311,13 +311,13 @@ describe("musician details route accessibility", () => {
 
     await screen.findByRole("heading", { level: 1, name: "The Pictured" });
     const musicBrainzLink = screen.getByRole("link", {
-      name: "The Pictured on MusicBrainz (opens in a new tab)",
+      name: "Open on MusicBrainz: The Pictured (opens in a new tab)",
     });
     expect(musicBrainzLink).toHaveAttribute(
       "href",
       "https://musicbrainz.org/artist/bc710bcf-8815-42cf-bad2-3f1d12246aeb",
     );
-    expect(screen.getByRole("link", { name: "The Pictured on Spotify (opens in a new tab)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open on Spotify: The Pictured (opens in a new tab)" })).toBeInTheDocument();
     const band = document.querySelector('[data-slot="music-detail-band"] img');
     expect(band).toHaveAttribute("src", "https://r2.theaudiodb.com/images/fanart.jpg");
   });

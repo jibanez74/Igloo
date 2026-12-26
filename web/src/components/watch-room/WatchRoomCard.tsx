@@ -93,7 +93,7 @@ export default function WatchRoomCard({ room }: Props) {
                 ref={closeRoomButtonRef}
                 variant="ghost-destructive"
                 size="icon-sm"
-                aria-label={`Close watch room for ${room.movie_title}`}
+                aria-label={`Close room for ${room.movie_title}`}
                 onClick={() => setConfirmOpen(true)}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -104,7 +104,7 @@ export default function WatchRoomCard({ room }: Props) {
               ref={leaveButtonRef}
               variant="ghost-destructive"
               size="icon-sm"
-              aria-label={`Leave watch room for ${room.movie_title}`}
+              aria-label={`Leave room for ${room.movie_title}`}
               onClick={() => setLeaveOpen(true)}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -147,7 +147,7 @@ export default function WatchRoomCard({ room }: Props) {
             to="/watch-rooms/$id"
             params={{ id: room.id }}
             className={buttonVariants()}
-            aria-label={`Join watch room for ${room.movie_title}`}
+            aria-label={`Join room for ${room.movie_title}`}
           >
             Join room
           </Link>

@@ -1360,6 +1360,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "502": {
             "$ref": "#/components/responses/BadGateway"
           },
@@ -1367,7 +1370,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. Any upstream status other than 200, including 404, returns 502. Conditional request headers are not forwarded, so success is always a full 200."
+        "description": "Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any other upstream status than 200 returns 502. Conditional request headers are not forwarded, so success is always a full 200."
       }
     },
     "/api/tmdb/movies/search": {
@@ -1498,6 +1501,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "502": {
             "$ref": "#/components/responses/BadGateway"
           },
@@ -1505,7 +1511,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Fetches the video's hqdefault.jpg from YouTube. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. Any upstream status other than 200, including 404, returns 502. Conditional request headers are not forwarded, so success is always a full 200."
+        "description": "Fetches the video's hqdefault.jpg from YouTube. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any other upstream status than 200 returns 502. Conditional request headers are not forwarded, so success is always a full 200."
       }
     },
     "/api/search": {

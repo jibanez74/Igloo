@@ -358,7 +358,7 @@ describe("album details content", () => {
 
     const spotifyLink = within(
       screen.getByRole("region", { name: "Album Details" }),
-    ).getByRole("link", { name: "Blue Record on Spotify (opens in a new tab)" });
+    ).getByRole("link", { name: "Open on Spotify: Blue Record (opens in a new tab)" });
     expect(spotifyLink).toHaveAttribute(
       "href",
       "https://open.spotify.com/album/spotify-42",
@@ -387,7 +387,7 @@ describe("album details content", () => {
     ).toBeInTheDocument();
     const details = within(screen.getByRole("region", { name: "Album Details" }));
     const appleLink = details.getByRole("link", {
-      name: "Blue Record on Apple Music (opens in a new tab)",
+      name: "Open in Apple Music: Blue Record (opens in a new tab)",
     });
     expect(appleLink).toHaveTextContent("Open in Apple Music");
     expect(appleLink).toHaveAttribute("href", "https://music.apple.com/us/album/1432044881");
@@ -415,14 +415,14 @@ describe("album details content", () => {
     ).toBeInTheDocument();
     const details = within(screen.getByRole("region", { name: "Album Details" }));
     const link = details.getByRole("link", {
-      name: "Blue Record on MusicBrainz (opens in a new tab)",
+      name: "Open on MusicBrainz: Blue Record (opens in a new tab)",
     });
     expect(link).toHaveTextContent("Open on MusicBrainz");
     expect(link).toHaveAttribute("href", "https://musicbrainz.org/release/4bbe0f83-844a-4c02-9d7e-91d006f2c24f");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(details.getByText("MusicBrainz")).toBeInTheDocument();
-    expect(details.getByRole("link", { name: /on Apple Music/ })).toBeInTheDocument();
+    expect(details.getByRole("link", { name: /in Apple Music/ })).toBeInTheDocument();
   });
 
   it("omits the Spotify link, type label and explicit markers for an unmatched album", async () => {
@@ -442,7 +442,7 @@ describe("album details content", () => {
       screen.queryByRole("link", { name: /on Spotify/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /on Apple Music/ }),
+      screen.queryByRole("link", { name: /in Apple Music/ }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /on MusicBrainz/ }),

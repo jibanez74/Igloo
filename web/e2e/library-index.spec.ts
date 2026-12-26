@@ -13,7 +13,12 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
-import { cardFor, expectNoOverflowingElements, VIEWPORTS } from "./e2e-layout";
+import {
+  cardFor,
+  expectNoOverflowingElements,
+  expectNoSkippedHeadingLevel,
+  VIEWPORTS,
+} from "./e2e-layout";
 import { mockApi } from "./e2e-mock-api";
 import {
   fillLibraryPage,
@@ -303,6 +308,7 @@ for (const kind of [moviesKind(), showsKind()]) {
       for (const tab of [...otherTabs, firstTab]) {
         await page.getByRole("tab", { name: tab.name }).click();
         await expectTabShown(page, tab);
+        await expectNoSkippedHeadingLevel(page);
       }
     });
 

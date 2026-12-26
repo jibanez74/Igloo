@@ -153,6 +153,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
         </div>
       </header>
       <LibraryAllTab
+        heading="Movies"
         queryOpts={listQueryOpts}
         getItems={data => data.movies}
         renderCard={movie => (

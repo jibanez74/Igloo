@@ -88,7 +88,7 @@ describe("WatchRoomCard", () => {
     // The media-card surface every card wears (design-system §3.2).
     expect(card).toHaveClass(...CARD_SURFACE_CLASS.split(" "));
     expect(
-      screen.getByRole("link", { name: /^Join watch room for/ }),
+      screen.getByRole("link", { name: /^Join room for/ }),
     ).toHaveAttribute("href", expect.stringContaining("/watch-rooms/"));
     expect(poster).toBeTruthy();
     expect(poster?.className).toContain(CARD_MEDIA_HOVER_CLASS);
@@ -129,13 +129,13 @@ describe("WatchRoomCard", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: /close watch room for moonfall/i }),
+      screen.getByRole("button", { name: /close room for moonfall/i }),
     ).toBeInTheDocument();
 
     rerender(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     expect(
-      screen.queryByRole("button", { name: /close watch room for moonfall/i }),
+      screen.queryByRole("button", { name: /close room for moonfall/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -146,7 +146,7 @@ describe("WatchRoomCard", () => {
     renderWithQueryClient(<WatchRoomCard room={watchRoom()} />);
 
     await user.click(
-      screen.getByRole("button", { name: /close watch room for moonfall/i }),
+      screen.getByRole("button", { name: /close room for moonfall/i }),
     );
 
     expect(screen.getByText("Close watch room?")).toBeInTheDocument();
@@ -189,7 +189,7 @@ describe("WatchRoomCard", () => {
     }));
 
     await user.click(
-      screen.getByRole("button", { name: /close watch room for moonfall/i }),
+      screen.getByRole("button", { name: /close room for moonfall/i }),
     );
     await user.click(screen.getByRole("button", { name: "Close room" }));
 
@@ -219,7 +219,7 @@ describe("WatchRoomCard", () => {
     renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     expect(
-      screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
+      screen.getByRole("button", { name: "Leave room for Moonfall" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /edit invitees for/i }),
@@ -237,7 +237,7 @@ describe("WatchRoomCard", () => {
     );
 
     await user.click(
-      screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
+      screen.getByRole("button", { name: "Leave room for Moonfall" }),
     );
     expect(screen.getByText("Leave watch room?")).toBeInTheDocument();
     expect(screen.getByText(/only room owner can invite you back/i)).toBeInTheDocument();
@@ -266,7 +266,7 @@ describe("WatchRoomCard", () => {
     renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: false })} />);
 
     await user.click(
-      screen.getByRole("button", { name: "Leave watch room for Moonfall" }),
+      screen.getByRole("button", { name: "Leave room for Moonfall" }),
     );
     await user.click(screen.getByRole("button", { name: "Leave room" }));
 
@@ -355,7 +355,7 @@ describe("WatchRoomCard", () => {
     renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: isOwner })} />);
 
     await user.click(
-      screen.getByRole("button", { name: new RegExp(`^${action} watch room for moonfall`, "i") }),
+      screen.getByRole("button", { name: new RegExp(`^${action} room for moonfall`, "i") }),
     );
     const dialog = screen.getByRole("alertdialog");
     await user.click(screen.getByRole("button", { name: label }));

@@ -210,9 +210,9 @@ export default function LibraryGenresTab<
           <LiveAnnouncer message={getAnnouncement()} />
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground">
+              <h2 className="text-sm font-medium text-foreground">
                 {selectedGenreTag ?? "Genre"}
-              </span>
+              </h2>
               <span className="text-sm text-muted-foreground">
                 {total.toLocaleString()} {nounForCount(total, noun)}
               </span>

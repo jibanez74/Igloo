@@ -9,6 +9,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { MOVIE_SEEK_STEP_SEC, WATCH_ROOM_CONNECT_TIMEOUT_MS } from "../src/lib/constants";
 import { gateRoute } from "./e2e-api";
 import { loginViaApi, submitLogin } from "./e2e-auth";
+import { VIEWPORTS } from "./e2e-layout";
 import { readE2EEnv, requireMockApi, type Credentials } from "./e2e-env";
 import { MOCK_MOVIE_ID } from "./fixtures/movies";
 import {
@@ -103,7 +104,7 @@ test.describe("Watch rooms", () => {
     const { page: guestPage, issues: guestIssues } = await guestViewer(browser, guest);
     await guestPage.goto("/");
     const card = guestPage.getByRole("article", { name: `Watch room: ${MOVIE_TITLE}` });
-    await card.getByRole("link", { name: `Join watch room for ${MOVIE_TITLE}` }).click();
+    await card.getByRole("link", { name: `Join room for ${MOVIE_TITLE}` }).click();
     await expectLive(guestPage, 2);
     await expectLive(owner.page, 2);
 
@@ -140,7 +141,7 @@ test.describe("Watch rooms", () => {
       .toBeLessThan(1.5);
 
     // The owner closes the room; the guest is sent home.
-    await owner.page.getByRole("button", { name: `Close watch room for ${MOVIE_TITLE}` }).click();
+    await owner.page.getByRole("button", { name: `Close room for ${MOVIE_TITLE}` }).click();
     await owner.page.getByRole("button", { name: "Close room" }).click();
     await expect(owner.page).toHaveURL(/\/$/);
     await expect(guestPage).toHaveURL(/\/$/);
@@ -194,7 +195,7 @@ test.describe("Watch rooms", () => {
     // the room in it.
     await removedPage.goto("/");
     const removedCard = removedPage.getByRole("article", { name: `Watch room: ${MOVIE_TITLE}` });
-    await removedCard.getByRole("link", { name: `Join watch room for ${MOVIE_TITLE}` }).click();
+    await removedCard.getByRole("link", { name: `Join room for ${MOVIE_TITLE}` }).click();
     await expectLive(owner.page, 2);
     await expectLive(removedPage, 2);
     const roster = owner.page.getByRole("complementary");
@@ -239,25 +240,25 @@ test.describe("Watch rooms", () => {
     // The guest arrives from Home, so its rooms list is cached with the room.
     await guestPage.goto("/");
     const card = guestPage.getByRole("article", { name: `Watch room: ${MOVIE_TITLE}` });
-    await card.getByRole("link", { name: `Join watch room for ${MOVIE_TITLE}` }).click();
+    await card.getByRole("link", { name: `Join room for ${MOVIE_TITLE}` }).click();
     await expectLive(guestPage, 2);
     await expectLive(owner.page, 2);
 
     // Only the owner closes the room; only a guest can leave it.
     await expect(
-      owner.page.getByRole("button", { name: `Close watch room for ${MOVIE_TITLE}` }),
+      owner.page.getByRole("button", { name: `Close room for ${MOVIE_TITLE}` }),
     ).toBeVisible();
     await expect(
-      owner.page.getByRole("button", { name: `Leave watch room for ${MOVIE_TITLE}` }),
+      owner.page.getByRole("button", { name: `Leave room for ${MOVIE_TITLE}` }),
     ).toHaveCount(0);
     await expect(
-      guestPage.getByRole("button", { name: `Close watch room for ${MOVIE_TITLE}` }),
+      guestPage.getByRole("button", { name: `Close room for ${MOVIE_TITLE}` }),
     ).toHaveCount(0);
 
     // Leaving drops the room from that cached list at once, before the
     // list's refetch could.
     const roomsRefetch = await gateRoute(guestPage, ROOMS_LIST);
-    await guestPage.getByRole("button", { name: `Leave watch room for ${MOVIE_TITLE}` }).click();
+    await guestPage.getByRole("button", { name: `Leave room for ${MOVIE_TITLE}` }).click();
     await guestPage.getByRole("button", { name: "Leave room" }).click();
     await expect(guestPage).toHaveURL(url => url.pathname === "/");
     await expect(guestPage.getByText("Left watch room")).toBeVisible();
@@ -317,6 +318,28 @@ test.describe("Watch rooms", () => {
     // The connect timeout plus the next reconnect's backoff, in real time:
     // the handshake itself is real, so page.clock cannot stand in for it.
     await expectLive(page, 1, WATCH_ROOM_CONNECT_TIMEOUT_MS + 15_000);
+  });
+
+  test("the player keeps its place on a phone when the room connects", async () => {
+    const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, []);
+    let connect = () => {};
+    const connecting = new Promise<void>(resolve => {
+      connect = resolve;
+    });
+    await owner.page.routeWebSocket(`**/api/watch-rooms/${roomId}/ws`, async socket => {
+      await connecting;
+      socket.connectToServer();
+    });
+    await owner.page.setViewportSize(VIEWPORTS.phone);
+    await owner.page.goto(`/watch-rooms/${roomId}`);
+
+    const player = owner.page.getByRole("group", { name: "Playback controls" });
+    await expect(owner.page.getByText("Connecting realtime sync...")).toBeVisible();
+    await expect(owner.page.getByText("connected now")).toBeHidden();
+    const before = await player.boundingBox();
+    connect();
+    await expectLive(owner.page, 1);
+    expect((await player.boundingBox())?.y).toBe(before?.y);
   });
 
   // The socket cannot say why it was refused, so a reconnect asks to join

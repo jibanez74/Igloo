@@ -96,6 +96,7 @@ function MoviesPage() {
 
   let content = (
     <LibraryAllTab
+      heading="All movies"
       queryOpts={moviesLibraryQueryOpts(allPage, MOVIES_PER_PAGE, sort)}
       getItems={data => data.movies}
       renderCard={movie => <MovieCard movie={movie} />}

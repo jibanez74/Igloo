@@ -169,6 +169,7 @@ export default function LibraryPlaylistsTab<
           </Button>
         </div>
       </div>
+      <h2 className="sr-only">All playlists</h2>
       {body}
       <PlaylistFormDialog
         kind={kind}

@@ -588,7 +588,7 @@ function WatchRoomHeader({
                 variant="destructive"
                 size="sm"
                 shape="pill"
-                aria-label={`Close watch room for ${room.movie_title}`}
+                aria-label={`Close room for ${room.movie_title}`}
                 onClick={onDelete}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -601,7 +601,7 @@ function WatchRoomHeader({
               variant="outline-destructive"
               size="sm"
               shape="pill"
-              aria-label={`Leave watch room for ${room.movie_title}`}
+              aria-label={`Leave room for ${room.movie_title}`}
               onClick={onLeave}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -626,11 +626,18 @@ function WatchRoomHeader({
         >
           {CONNECTION_STATE_LABELS[connectionState]}
         </span>
-        {connectionState === "live" ? (
-          <span className="rounded-full border border-border bg-background/60 px-3 py-1">
+        {/* Reserved while connecting: on a phone it takes a row of its own, and
+            the player would move down. */}
+        {connectionState !== "reconnecting" && (
+          <span
+            className={cn(
+              "rounded-full border border-border bg-background/60 px-3 py-1",
+              connectionState === "connecting" && "invisible",
+            )}
+          >
             {connectedCount} connected now
           </span>
-        ) : null}
+        )}
       </div>
     </header>
   );

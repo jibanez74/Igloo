@@ -614,7 +614,7 @@ export interface paths {
         };
         /**
          * Proxy a TMDB image
-         * @description Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. Any upstream status other than 200, including 404, returns 502. Conditional request headers are not forwarded, so success is always a full 200.
+         * @description Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any other upstream status than 200 returns 502. Conditional request headers are not forwarded, so success is always a full 200.
          */
         get: operations["proxyTmdbImage"];
         put?: never;
@@ -694,7 +694,7 @@ export interface paths {
         };
         /**
          * Proxy a YouTube video thumbnail
-         * @description Fetches the video's hqdefault.jpg from YouTube. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. Any upstream status other than 200, including 404, returns 502. Conditional request headers are not forwarded, so success is always a full 200.
+         * @description Fetches the video's hqdefault.jpg from YouTube. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any other upstream status than 200 returns 502. Conditional request headers are not forwarded, so success is always a full 200.
          */
         get: operations["proxyYouTubeThumbnail"];
         put?: never;
@@ -8079,6 +8079,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             502: components["responses"]["BadGateway"];
         };
@@ -8158,6 +8159,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             502: components["responses"]["BadGateway"];
         };

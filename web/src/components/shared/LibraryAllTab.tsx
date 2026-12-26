@@ -47,6 +47,8 @@ type LibraryAllTabProps<
   gridClassName?: string;
   skeletonCard?: ReactNode;
   toolbarStartSlot?: ReactNode;
+  /** A hidden `h2` over the grid; leave it out where the page shows one. */
+  heading?: string;
 } & LibrarySortProps;
 
 export default function LibraryAllTab<
@@ -68,6 +70,7 @@ export default function LibraryAllTab<
   gridClassName = LIBRARY_POSTER_GRID_CLASS,
   skeletonCard,
   toolbarStartSlot,
+  heading,
 }: LibraryAllTabProps<TItem, TData, TKey>) {
   const { data, isPending, isError, refetch } = useQuery(queryOpts);
 
@@ -164,7 +167,14 @@ export default function LibraryAllTab<
       </>
     );
   };
-  return <div><LiveAnnouncer message={getAnnouncement()} />{toolbar}{renderBody()}</div>;
+  return (
+    <div>
+      <LiveAnnouncer message={getAnnouncement()} />
+      {toolbar}
+      {heading && <h2 className="sr-only">{heading}</h2>}
+      {renderBody()}
+    </div>
+  );
 }
 
 type LibraryAllTabSkeletonProps = {

@@ -10,8 +10,12 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// label names the image in logs and in the 502 every upstream failure answers
-// with.
+// How long a browser keeps the answer that an image does not exist.
+const missingImageCacheControl = "private, max-age=86400"
+
+// label names the image in logs and in the 502 an upstream failure answers
+// with. A 404 upstream is no failure: a deleted video or image stays gone, so
+// it answers 404, cached for a day, and logs no error.
 func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label, baseURL string, elem ...string) {
 	fail := func(logMessage string, attrs ...any) {
 		app.Logger.Error(logMessage, attrs...)
@@ -40,6 +44,13 @@ func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		app.Logger.Debug(label+" not found upstream", "url", imageURL)
+		w.Header().Set("Cache-Control", missingImageCacheControl)
+		helpers.ErrorJSON(w, errors.New(label+" not found"), http.StatusNotFound)
+		return
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		fail(label+" upstream returned an error", "status", resp.StatusCode, "url", imageURL)

@@ -793,7 +793,7 @@ describe("WatchRoomPageContent", () => {
       screen.getByRole("button", { name: /^Edit invitees for/ }),
     ).toHaveAttribute("data-shape", "pill");
     expect(
-      screen.getByRole("button", { name: /^Close watch room for/ }),
+      screen.getByRole("button", { name: /^Close room for/ }),
     ).toHaveAttribute("data-shape", "pill");
   });
 
@@ -801,14 +801,14 @@ describe("WatchRoomPageContent", () => {
   it("offers an invitee Leave room as an outline removal", () => {
     renderRoomPage(guestRoom());
 
-    const leave = screen.getByRole("button", { name: "Leave watch room for Arrival" });
+    const leave = screen.getByRole("button", { name: "Leave room for Arrival" });
     expect(leave).toHaveAttribute("data-variant", "outline-destructive");
     expect(leave).toHaveAttribute("data-shape", "pill");
     expect(
       screen.queryByRole("button", { name: /^Edit invitees for/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^Close watch room for/ }),
+      screen.queryByRole("button", { name: /^Close room for/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -1370,7 +1370,7 @@ describe("WatchRoomPageContent", () => {
     await waitForJoin();
     await waitForSocket();
 
-    await user.click(screen.getByRole("button", { name: /close watch room for arrival/i }));
+    await user.click(screen.getByRole("button", { name: /close room for arrival/i }));
     await user.click(screen.getByRole("button", { name: "Close room" }));
     pathnameNow = "/movies";
     answer(apiSuccess({ deleted: true }));
@@ -1401,7 +1401,7 @@ describe("WatchRoomPageContent", () => {
     const socket = await waitForSocket();
 
     await user.click(
-      screen.getByRole("button", { name: /close watch room for arrival/i }),
+      screen.getByRole("button", { name: /close room for arrival/i }),
     );
     await user.click(screen.getByRole("button", { name: "Close room" }));
 
@@ -3149,7 +3149,7 @@ describe("WatchRoomPageContent", () => {
       );
       const { socket } = await openRoom(buildRoom({ is_owner: true }));
       await act(async () => {
-        screen.getByRole("button", { name: "Close watch room for Arrival" }).click();
+        screen.getByRole("button", { name: "Close room for Arrival" }).click();
       });
       await act(async () => {
         screen.getByRole("button", { name: "Close room" }).click();
