@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"igloo/cmd/internal/helpers"
 )
@@ -16,7 +17,7 @@ const missingImageCacheControl = "private, max-age=86400"
 // label names the image in logs and error answers. An upstream failure answers
 // 502. A 404 upstream is no failure: a deleted video or image stays gone, so it
 // answers 404, cached for a day, and logs no error.
-func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label, baseURL string, elem ...string) {
+func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label string, forwardAccept bool, baseURL string, elem ...string) {
 	fail := func(logMessage string, attrs ...any) {
 		app.Logger.Error(logMessage, attrs...)
 		helpers.ErrorJSON(w, errors.New("failed to fetch "+label), http.StatusBadGateway)
@@ -32,6 +33,13 @@ func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, clien
 	if err != nil {
 		fail("failed to build "+label+" proxy request", "error", err, "url", imageURL)
 		return
+	}
+
+	if forwardAccept {
+		w.Header().Add("Vary", "Accept")
+		if accept := strings.Join(r.Header.Values("Accept"), ", "); accept != "" {
+			req.Header.Set("Accept", accept)
+		}
 	}
 
 	if client == nil {

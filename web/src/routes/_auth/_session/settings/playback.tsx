@@ -37,12 +37,16 @@ import type {
   UpdatePlaybackSettingsRequest,
 } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
+import { warmStatic } from "@/lib/route-loads";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const PLAYBACK_SETTINGS_HEAD = routeHead("Playback Settings");
 
 export const Route = createFileRoute("/_auth/_session/settings/playback")({
   head: () => PLAYBACK_SETTINGS_HEAD,
+  loader: ({ context }) => {
+    void warmStatic(context.queryClient, playbackSettingsQueryOpts());
+  },
   component: PlaybackSettings,
 });
 

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod/mini";
 import {
   MOVIE_PLAYLIST_DEFAULT_SEARCH,
   MOVIES_INDEX_DEFAULT_SEARCH,
@@ -11,7 +10,9 @@ import {
   moviePlaylistSearchSchema,
   moviesSearchSchema,
   musicSearchSchema,
+  playSearchSchema,
   searchSearchSchema,
+  showDetailsSearchSchema,
   showsSearchSchema,
   trailerSearchSchema,
 } from "@/lib/route-search";
@@ -27,7 +28,7 @@ describe("route search defaults", () => {
     ["search", searchSearchSchema, SEARCH_INDEX_DEFAULT_SEARCH],
     ["movie playlist", moviePlaylistSearchSchema, MOVIE_PLAYLIST_DEFAULT_SEARCH],
   ])("%s: the schema fills in exactly the stripped defaults", (_name, schema, defaults) => {
-    expect(z.parse(schema, {})).toEqual(defaults);
+    expect(schema.parse({})).toEqual(defaults);
   });
 });
 
@@ -41,12 +42,12 @@ describe("trailer search", () => {
     ["videoKey", { videoKey: 12345 }],
     ["returnTo", { returnTo: 123 }],
   ])("drops an invalid %s instead of failing", (field, search) => {
-    expect(z.parse(trailerSearchSchema, search)).toEqual({ [field]: undefined });
+    expect(trailerSearchSchema.parse(search)).toEqual({ [field]: undefined });
   });
 
   it("keeps valid values and still sanitizes the return path", () => {
     expect(
-      z.parse(trailerSearchSchema, {
+      trailerSearchSchema.parse({
         mediaType: "movie",
         tmdbId: "19",
         videoKey: "signal-fire-trailer",
@@ -58,5 +59,36 @@ describe("trailer search", () => {
       videoKey: "signal-fire-trailer",
       returnTo: "/",
     });
+  });
+});
+
+// Links written by hand, and values the router has parsed to another type.
+describe("search parameters", () => {
+  it("falls back on every kind of bad value and drops unknown parameters", () => {
+    expect(
+      moviesSearchSchema.parse({ tab: "tracks", allPage: 0, sort: 1, genresPage: "2", junk: 1 }),
+    ).toEqual(MOVIES_INDEX_DEFAULT_SEARCH);
+  });
+
+  it("keeps good values", () => {
+    const search = { ...MOVIES_INDEX_DEFAULT_SEARCH, tab: "genres", genreId: 3, sort: "desc" };
+    expect(moviesSearchSchema.parse(search)).toEqual(search);
+  });
+
+  it.each([
+    ["0", 0],
+    [2, 2],
+    [-1, undefined],
+    [1.5, undefined],
+    ["two", undefined],
+    [{ toString: 0 }, undefined],
+  ])("reads season %j as %j", (season, expected) => {
+    expect(showDetailsSearchSchema.parse({ season }).season).toBe(expected);
+  });
+
+  it("takes a fractional start, not a negative or endless one", () => {
+    expect(playSearchSchema.parse({ start: "61.5" }).start).toBe(61.5);
+    expect(playSearchSchema.parse({ start: -1 }).start).toBe(0);
+    expect(playSearchSchema.parse({ start: "Infinity" }).start).toBe(0);
   });
 });

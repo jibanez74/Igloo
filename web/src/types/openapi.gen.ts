@@ -614,7 +614,7 @@ export interface paths {
         };
         /**
          * Proxy a TMDB image
-         * @description Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any upstream status other than 200 or 404 returns 502. Conditional request headers are not forwarded, so success is always a full 200.
+         * @description Works whether or not a TMDB key is configured. Content-Type, Cache-Control, ETag, and Last-Modified are copied from the upstream response. A file name containing `..` returns 400. An upstream 404 returns 404 with Cache-Control private, max-age=86400; any upstream status other than 200 or 404 returns 502. The Accept header is forwarded, so a client that accepts WebP gets that smaller file, and the response varies on it. Conditional request headers are not forwarded, so success is always a full 200.
          */
         get: operations["proxyTmdbImage"];
         put?: never;

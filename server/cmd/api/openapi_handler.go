@@ -29,7 +29,7 @@ func (app *Application) ServeOpenAPIDocument(w http.ResponseWriter, r *http.Requ
 	header.Add("Vary", "Accept-Encoding")
 
 	body := openAPIDocumentJSON
-	if acceptsGzip(r) {
+	if acceptsEncoding(r, "gzip") {
 		compressed := openAPIDocumentGzip()
 		if compressed != nil {
 			body = compressed

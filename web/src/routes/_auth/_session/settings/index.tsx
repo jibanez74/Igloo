@@ -49,12 +49,16 @@ import { describedBy } from "@/lib/utils";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
 import type { GeneralSettingsType, UpdateGeneralSettingsRequest } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
+import { warmStatic } from "@/lib/route-loads";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const GENERAL_SETTINGS_HEAD = routeHead("General Settings");
 
 export const Route = createFileRoute("/_auth/_session/settings/")({
   head: () => GENERAL_SETTINGS_HEAD,
+  loader: ({ context }) => {
+    void warmStatic(context.queryClient, generalSettingsQueryOpts());
+  },
   component: GeneralSettings,
 });
 

@@ -5,6 +5,7 @@ import {
   DETAIL_HERO_SCRIM_SIDE_CLASS,
   MEDIA_FALLBACK_SURFACE_CLASS,
 } from "@/lib/constants";
+import { HERO_POSTER_WIDTHS, artworkSrcSet } from "@/lib/artwork-srcset";
 import { cn } from "@/lib/utils";
 
 type DetailBackdropProps = { backdropUrl: string | null; posterUrl?: string | null };
@@ -20,9 +21,12 @@ export default function DetailBackdrop({ backdropUrl, posterUrl = null }: Detail
           {/* So the literal scrims never meet a themed surface (§1.2). */}
           <div className={cn("absolute inset-0", MEDIA_FALLBACK_SURFACE_CLASS)} />
           {showPoster && (
-            // Scaled past the edges so the blur has no visible border.
+            // Scaled past the edges so the blur has no visible border. The
+            // copy the hero's poster takes: one request for both.
             <img
               src={posterUrl ?? undefined}
+              srcSet={artworkSrcSet(posterUrl ?? "")}
+              sizes={HERO_POSTER_WIDTHS}
               alt=""
               onError={onError}
               className="absolute inset-0 size-full scale-110 object-cover blur-2xl"

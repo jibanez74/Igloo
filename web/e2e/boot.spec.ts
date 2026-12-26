@@ -5,6 +5,7 @@ import {
   signedOutIssueRules,
 } from "./e2e-browser-issues";
 import { loginPageViaApi } from "./e2e-auth";
+import { MOCK_SHOW_ID } from "./fixtures/shows";
 
 /**
  * Stricter than the shared browser-issue net: any failed request, any error
@@ -150,6 +151,27 @@ test.describe("production startup", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Movie Library" })).toBeVisible();
 
     expect(scripts.length, scripts.join("\n")).toBeLessThan(45);
+  });
+
+  // The document lists a page's scripts (scripts/vite-plugins.ts), so they
+  // download beside the entry script instead of after the session check.
+  test("fetches a page's scripts before the session check, once each", async ({ page }) => {
+    await loginPageViaApi(page);
+    const requests: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith(".js") || pathname === "/api/auth/user") requests.push(pathname);
+    });
+
+    // A details page: its route has a skeleton of its own, a script apart.
+    await page.goto(`/tv-shows/${MOCK_SHOW_ID}`);
+    await expect(page.locator('[data-slot="detail-hero"]')).toBeVisible();
+
+    const scripts = requests.filter(path => path.endsWith(".js"));
+    const late = requests.slice(requests.indexOf("/api/auth/user") + 1);
+    expect(requests).toContain("/api/auth/user");
+    expect(late.filter(path => path.endsWith(".js"))).toEqual([]);
+    expect(new Set(scripts).size).toBe(scripts.length);
   });
 
   // The component gallery is a development page (src/routes/gallery.tsx). Its

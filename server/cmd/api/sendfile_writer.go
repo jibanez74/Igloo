@@ -24,7 +24,7 @@ func restoreSendfile(next http.Handler) http.Handler {
 			return
 		}
 
-		next.ServeHTTP(&sendfileResponseWriter{ResponseWriter: w, readerFrom: readerFrom, acceptsGzip: acceptsGzip(r)}, r)
+		next.ServeHTTP(&sendfileResponseWriter{ResponseWriter: w, readerFrom: readerFrom, acceptsGzip: acceptsEncoding(r, "gzip")}, r)
 	})
 }
 
