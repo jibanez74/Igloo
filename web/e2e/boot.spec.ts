@@ -43,7 +43,7 @@ function trackStartupIssues(page: Page, { signedOut }: { signedOut: boolean }) {
 
 test.describe("production startup", () => {
   test.skip(process.env.E2E_PRODUCTION !== "1", "Requires built production assets");
-  // Every test here but one starts signed out.
+  // Most tests here start signed out.
   test.use({ browserIssueOptions: signedOutIssueRules });
 
   for (const pathname of ["/", "/login"]) {
@@ -132,10 +132,10 @@ test.describe("production startup", () => {
     expect(playerScripts).toEqual([]);
   });
 
-  // Browsers fetch six files at a time over HTTP/1.1, so a library page that
-  // needs a hundred small scripts keeps its first poster waiting on a slow
-  // line (the "shared" group in vite.config.ts). It took 99 before that group,
-  // and about 26 with it.
+  // Browsers fetch about six files at a time over HTTP/1.1, so a library page
+  // that needs a hundred small scripts keeps its first poster waiting on a
+  // slow line. The "shared" group in vite.config.ts took this count from 98
+  // to 26.
   test("a library page needs few scripts", async ({ page }) => {
     await loginPageViaApi(page);
     const scripts: string[] = [];

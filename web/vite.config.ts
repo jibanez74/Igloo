@@ -61,7 +61,7 @@ export default defineConfig(({ mode }) => {
           //
           // The second gathers what six or more entries (the lazy ones
           // count) import, with its dependencies. Left apart, a library page
-          // needed about 100 small files, fetched six at a time over
+          // needed about 100 small files, fetched about six at a time over
           // HTTP/1.1, before it could ask for its first picture. A lower
           // count adds more to /login; a higher one brings the files back.
           codeSplitting: {
