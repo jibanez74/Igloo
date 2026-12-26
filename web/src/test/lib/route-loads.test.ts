@@ -8,7 +8,7 @@ import {
 import { takeFailedOffline } from "@/lib/failed-offline";
 import { ApiFailureError } from "@/lib/is-api-failure";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
-import { authUserQueryOpts, showDetailsQueryOpts } from "@/lib/query-opts";
+import { authUserQueryOpts, showDetailsQueryOpts, showsGenresQueryOpts } from "@/lib/query-opts";
 import { Route as MoviesRoute } from "@/routes/_auth/_session/movies/index";
 import { Route as MusicRoute } from "@/routes/_auth/_session/music/index";
 import { Route as SearchRoute } from "@/routes/_auth/_session/search/index";
@@ -281,7 +281,7 @@ describe("in-page navigations do not wait for the page's queries", () => {
     [
       "TV shows",
       TvShowsRoute,
-      { allPage: 1, sort: "title", tab: "genres", genreId: undefined, genresPage: 2 },
+      { allPage: 1, sort: "title", tab: "genres", genreId: 3, genresPage: 2 },
     ],
     [
       "music",
@@ -301,6 +301,8 @@ describe("in-page navigations do not wait for the page's queries", () => {
   it.each(INDEX_LOADS)("the %s loader settles at once on stay", async (_name, route, deps) => {
     stubHangingFetch();
     const queryClient = createTestQueryClient();
+    // Where a picked genre's name comes from: on show while it is picked.
+    queryClient.setQueryData(showsGenresQueryOpts().queryKey, apiSuccess({ genres: [] }));
 
     expect(await settles(runLoader(route, { context: { queryClient }, cause: "stay", deps }))).toBe(true);
   });

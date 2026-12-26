@@ -750,7 +750,8 @@ of its own, as tall as its text: the size for the two link variants).
   touch-first device gets the hold-and-drag gesture instead), and its
   pick-up announcement names space and escape only when the drag was started
   from the keyboard.
-- **Every route titles the page through its `head`, never in JSX.** The
+- **Every route titles the page through its `head`, never in JSX**, except
+  the two players (below). The
   document title is the first thing a screen reader announces after a
   navigation, and it names the browser tab and history entry. Routes declare
   TanStack Router's `head` option, and `<HeadContent />` in `__root.tsx`

@@ -13,7 +13,9 @@ function clampDescription(text: string) {
   const cut = line.slice(0, DESCRIPTION_MAX_LENGTH - 1);
   // The character past the cut says whether its last word is whole.
   const lastSpace = line[cut.length] === " " ? cut.length : cut.lastIndexOf(" ");
-  return `${cut.slice(0, lastSpace > 0 ? lastSpace : cut.length).trimEnd()}…`;
+  const clamped = cut.slice(0, lastSpace > 0 ? lastSpace : cut.length).trimEnd();
+  // Without spaces the cut can fall inside a surrogate pair.
+  return `${clamped.replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
 export function documentTitle(title: string) {

@@ -46,6 +46,13 @@ describe("routeHead", () => {
     });
   });
 
+  it("never cuts a character in half", () => {
+    expect(describedAs("𠮷".repeat(85))).toEqual({
+      name: "description",
+      content: `${"𠮷".repeat(79)}…`,
+    });
+  });
+
   it("leaves a description of exactly 160 characters whole", () => {
     expect(describedAs("x".repeat(160))).toEqual({
       name: "description",
