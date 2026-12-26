@@ -1,84 +1,81 @@
 import { personReturnTo } from "@/lib/person-profile";
-import { z } from "zod/mini";
 import { STREAM_MODE_IDS, SUBTITLE_OFF_VALUE } from "@/lib/constants";
 import { getSafeRedirect } from "@/lib/redirect-utils";
+import {
+  choiceParam,
+  isIndex,
+  isPosition,
+  isPositiveInt,
+  looseNumberParam,
+  numberParam,
+  searchSchema,
+  textParam,
+  type SearchOf,
+} from "@/lib/search-schema";
 import type { PlaybackSettings } from "@/types/playback";
 
-const positiveInt = z.number().check(z.int(), z.positive());
-const pageParam = z._default(z.catch(positiveInt, 1), 1);
-const optionalId = z.catch(z.optional(positiveInt), undefined);
-const sortParam = z._default(z.catch(z.enum(["asc", "desc"]), "asc"), "asc");
+const pageParam = numberParam(isPositiveInt, 1);
+const optionalId = numberParam(isPositiveInt, undefined);
+const sortParam = choiceParam(["asc", "desc"], "asc");
+const redirectTarget = (url: string) => getSafeRedirect(url, "/");
+const subtitleIndex = looseNumberParam(isIndex, undefined);
 
-export const loginSearchSchema = z.object({
-  redirect: z.pipe(
-    z._default(z.catch(z.string(), "/"), "/"),
-    z.transform((url: string) => getSafeRedirect(url, "/")),
-  ),
-});
+export const loginSearchSchema = searchSchema({ redirect: textParam("/", redirectTarget) });
 
 // A hand-edited link opens the "No Trailer Available" state, not an error.
-export const trailerSearchSchema = z.object({
-  mediaType: z.catch(z.optional(z.enum(["movie", "tv"])), undefined),
-  tmdbId: z.catch(z.optional(z.coerce.number().check(z.int(), z.positive())), undefined),
-  videoKey: z.catch(z.optional(z.string()), undefined),
-  returnTo: z.catch(
-    z.optional(z.pipe(z.string(), z.transform((url: string) => getSafeRedirect(url, "/")))),
-    undefined,
-  ),
+export const trailerSearchSchema = searchSchema({
+  mediaType: choiceParam(["movie", "tv"], undefined),
+  tmdbId: looseNumberParam(isPositiveInt, undefined),
+  videoKey: textParam(undefined),
+  returnTo: textParam(undefined, redirectTarget),
 });
 
-export const searchSearchSchema = z.object({
-  q: z._default(z.catch(z.string(), ""), ""),
-  tab: z._default(
-    z.catch(z.enum(["all", "movies", "shows", "albums", "musicians", "tracks"]), "all"),
-    "all",
-  ),
+export const searchSearchSchema = searchSchema({
+  q: textParam(""),
+  tab: choiceParam(["all", "movies", "shows", "albums", "musicians", "tracks"], "all"),
   page: pageParam,
 });
 
-export type SearchParams = z.infer<typeof searchSearchSchema>;
+export type SearchParams = SearchOf<typeof searchSearchSchema>;
 
-export const moviesSearchSchema = z.object({
-  tab: z._default(z.catch(z.enum(["all", "genres", "playlists"]), "all"), "all"),
+export const moviesSearchSchema = searchSchema({
+  tab: choiceParam(["all", "genres", "playlists"], "all"),
   allPage: pageParam,
   sort: sortParam,
   genresPage: pageParam,
   genreId: optionalId,
   playlistsPage: pageParam,
-  playlistsView: z.catch(z.optional(z.enum(["liked"])), undefined),
+  playlistsView: choiceParam(["liked"], undefined),
 });
 
-export type MoviesSearchParams = z.infer<typeof moviesSearchSchema>;
+export type MoviesSearchParams = SearchOf<typeof moviesSearchSchema>;
 
-export const moviePlaylistSearchSchema = z.object({ page: pageParam, sort: sortParam });
+export const moviePlaylistSearchSchema = searchSchema({ page: pageParam, sort: sortParam });
 
-export const showsSearchSchema = z.object({
-  tab: z._default(z.catch(z.enum(["all", "genres"]), "all"), "all"),
+export const showsSearchSchema = searchSchema({
+  tab: choiceParam(["all", "genres"], "all"),
   allPage: pageParam,
   sort: sortParam,
   genresPage: pageParam,
   genreId: optionalId,
 });
 
-export type ShowsSearchParams = z.infer<typeof showsSearchSchema>;
+export type ShowsSearchParams = SearchOf<typeof showsSearchSchema>;
 
 // Specials are season zero, so the bound is >= 0.
-export const showDetailsSearchSchema = z.object({
-  season: z.catch(z.optional(z.coerce.number().check(z.int(), z.minimum(0))), undefined),
+export const showDetailsSearchSchema = searchSchema({
+  season: looseNumberParam(isIndex, undefined),
 });
 
-export const musicSearchSchema = z.object({
-  tab: z._default(
-    z.catch(z.enum(["musicians", "albums", "tracks", "playlists"]), "albums"),
-    "albums",
-  ),
+export const musicSearchSchema = searchSchema({
+  tab: choiceParam(["musicians", "albums", "tracks", "playlists"], "albums"),
   albumsPage: pageParam,
   musiciansPage: pageParam,
-  playlistsView: z._default(z.catch(z.enum(["playlists", "liked"]), "playlists"), "playlists"),
+  playlistsView: choiceParam(["playlists", "liked"], "playlists"),
   likedTracksPage: pageParam,
 });
 
-export type MusicSearchParams = z.infer<typeof musicSearchSchema>;
+export type MusicSearchParams = SearchOf<typeof musicSearchSchema>;
 
 type LibrarySearch = {
   "/movies": MoviesSearchParams;
@@ -110,20 +107,16 @@ export function searchPatcher<To extends keyof LibrarySearch>(
     });
 }
 
-export const playSearchSchema = z.object({
-  mode: z.catch(z.optional(z.enum(STREAM_MODE_IDS)), undefined),
-  audio_track: z._default(z.catch(z.coerce.number().check(z.int(), z.minimum(0)), 0), 0),
-  subtitle_track: z.catch(
-    z.optional(
-      z.union([z.literal(SUBTITLE_OFF_VALUE), z.coerce.number().check(z.int(), z.minimum(0))]),
-    ),
-    undefined,
-  ),
-  start: z._default(z.catch(z.coerce.number().check(z.minimum(0)), 0), 0),
-  autoplay: z.catch(z.optional(z.boolean()), undefined),
+export const playSearchSchema = searchSchema({
+  mode: choiceParam(STREAM_MODE_IDS, undefined),
+  audio_track: looseNumberParam(isIndex, 0),
+  subtitle_track: value =>
+    value === SUBTITLE_OFF_VALUE ? SUBTITLE_OFF_VALUE : subtitleIndex(value),
+  start: looseNumberParam(isPosition, 0),
+  autoplay: value => (typeof value === "boolean" ? value : undefined),
 });
 
-export type PlaySearchParams = z.infer<typeof playSearchSchema>;
+export type PlaySearchParams = SearchOf<typeof playSearchSchema>;
 
 export function subtitleTrackFromPlaySearch(
   subtitleTrack: PlaySearchParams["subtitle_track"],
@@ -147,10 +140,10 @@ export function playbackSettingsToPlaySearch(
   };
 }
 
-export const personSearchSchema = z.object({
-  media: z._default(z.catch(z.enum(["all", "movie", "tv"]), "all"), "all"),
-  work: z._default(z.catch(z.enum(["all", "acting", "crew"]), "all"), "all"),
-  library: z._default(z.catch(z.enum(["all", "available", "unavailable"]), "all"), "all"),
-  page: z._default(z.catch(z.number().check(z.int(), z.positive(), z.maximum(Number.MAX_SAFE_INTEGER)), 1), 1),
-  returnTo: z._default(z.catch(z.pipe(z.string(), z.transform((value: string) => personReturnTo(value))), "/"), "/"),
+export const personSearchSchema = searchSchema({
+  media: choiceParam(["all", "movie", "tv"], "all"),
+  work: choiceParam(["all", "acting", "crew"], "all"),
+  library: choiceParam(["all", "available", "unavailable"], "all"),
+  page: pageParam,
+  returnTo: personReturnTo,
 });
