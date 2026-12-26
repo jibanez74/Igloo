@@ -6883,7 +6883,7 @@ export interface components {
         /** @description The provider has no such image. */
         ImageNotFound: {
             headers: {
-                "Cache-Control"?: "private, max-age=86400";
+                "Cache-Control": "private, max-age=86400";
                 [name: string]: unknown;
             };
             content: {

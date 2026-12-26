@@ -153,7 +153,6 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
         </div>
       </header>
       <LibraryAllTab
-        heading="Movies"
         queryOpts={listQueryOpts}
         getItems={data => data.movies}
         renderCard={movie => (
@@ -186,7 +185,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
             replace: true,
           })
         }
-        toolbarStartSlot={<span className="text-sm text-muted-foreground">Playlist movies</span>}
+        toolbarStartSlot={<h2 className="text-sm text-muted-foreground">Playlist movies</h2>}
       />
     </div>
   );

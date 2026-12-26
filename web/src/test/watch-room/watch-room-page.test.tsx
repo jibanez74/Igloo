@@ -3279,7 +3279,7 @@ describe("WatchRoomPageContent", () => {
       expect(
         screen.getByText("Reconnecting: your changes won't reach the room"),
       ).toBeInTheDocument();
-      expect(screen.queryByText("2 connected now")).not.toBeInTheDocument();
+      expect(screen.getByText("2 connected now")).toHaveClass("invisible");
       expect(screen.queryByText("Connected")).not.toBeInTheDocument();
       expect(screen.queryByText("Away")).not.toBeInTheDocument();
     });

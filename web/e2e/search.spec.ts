@@ -183,6 +183,8 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
     page.getByRole("link", { name: "Casino Royale 2006", exact: true }),
   ).toBeVisible();
 
+  await expectNoSkippedHeadingLevel(page);
+
   const tablist = page.getByRole("tablist");
   await expect(tablist).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(6);
@@ -231,6 +233,7 @@ test("search supports keyboard submission, tabs, and responsive layout", async (
   await expect(page).toHaveURL(/tab=tracks/);
   await expect(page.getByRole("tabpanel", { name: "Tracks" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Track results" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "1 track" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Play Casino Theme" })).toBeVisible();
 
   await page.setViewportSize(VIEWPORTS.phone);

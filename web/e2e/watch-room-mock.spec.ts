@@ -322,7 +322,7 @@ test.describe("Watch rooms", () => {
 
   // 414 px: the two chips fit one row once connected, but not while connecting.
   for (const width of [VIEWPORTS.phone.width, 414, VIEWPORTS.tablet.width]) {
-    test(`the player keeps its place at ${width}px when the room connects`, async () => {
+    test(`the player keeps its place at ${width}px as the room connects`, async () => {
       const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, []);
       let connect = () => {};
       const connecting = new Promise<void>(resolve => {
@@ -341,6 +341,16 @@ test.describe("Watch rooms", () => {
       const before = await player.boundingBox();
       connect();
       await expectLive(owner.page, 1);
+      expect((await player.boundingBox())?.y).toBe(before?.y);
+
+      // The reconnecting text is longer, and wraps on a phone.
+      if (width < VIEWPORTS.tablet.width) return;
+      const drop = await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/drop`);
+      expect(drop.ok()).toBe(true);
+      await expect(
+        owner.page.getByText("Reconnecting: your changes won't reach the room"),
+      ).toBeVisible();
+      await expect(owner.page.getByText("connected now")).toBeHidden();
       expect((await player.boundingBox())?.y).toBe(before?.y);
     });
   }

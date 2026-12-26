@@ -13,9 +13,9 @@ import (
 // How long a browser keeps the answer that an image does not exist.
 const missingImageCacheControl = "private, max-age=86400"
 
-// label names the image in logs and in the 502 an upstream failure answers
-// with. A 404 upstream is no failure: a deleted video or image stays gone, so
-// it answers 404, cached for a day, and logs no error.
+// label names the image in logs and error answers. An upstream failure answers
+// 502. A 404 upstream is no failure: a deleted video or image stays gone, so it
+// answers 404, cached for a day, and logs no error.
 func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, client *http.Client, label, baseURL string, elem ...string) {
 	fail := func(logMessage string, attrs ...any) {
 		app.Logger.Error(logMessage, attrs...)

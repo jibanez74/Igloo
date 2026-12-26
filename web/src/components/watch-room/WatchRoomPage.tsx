@@ -614,8 +614,8 @@ function WatchRoomHeader({
           </Button>
         </div>
       </div>
-      {/* One chip a row on a phone, and the count's row reserved while
-          connecting: the player below must not move when the room connects. */}
+      {/* One chip a row on a phone, and the count's place kept while the room
+          is not live: the player below must not move as it connects. */}
       <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center">
         <span
           role="status"
@@ -628,16 +628,14 @@ function WatchRoomHeader({
         >
           {CONNECTION_STATE_LABELS[connectionState]}
         </span>
-        {connectionState !== "reconnecting" && (
-          <span
-            className={cn(
-              "rounded-full border border-border bg-background/60 px-3 py-1",
-              connectionState === "connecting" && "invisible",
-            )}
-          >
-            {connectedCount} connected now
-          </span>
-        )}
+        <span
+          className={cn(
+            "rounded-full border border-border bg-background/60 px-3 py-1",
+            connectionState !== "live" && "invisible",
+          )}
+        >
+          {connectedCount} connected now
+        </span>
       </div>
     </header>
   );

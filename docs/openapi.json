@@ -9892,6 +9892,7 @@
         "description": "The provider has no such image.",
         "headers": {
           "Cache-Control": {
+            "required": true,
             "schema": {
               "type": "string",
               "const": "private, max-age=86400"
