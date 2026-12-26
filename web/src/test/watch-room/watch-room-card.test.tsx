@@ -94,6 +94,8 @@ describe("WatchRoomCard", () => {
     expect(poster?.className).toContain(CARD_MEDIA_HOVER_CLASS);
     // The 2:3 box must not stretch to the card height, which cropped it.
     expect(poster?.parentElement).toHaveClass("aspect-2/3", "self-start");
+    expect(poster).toHaveAttribute("sizes", "64px");
+    expect(poster).toHaveAttribute("srcset", expect.stringContaining("/w342/moonfall.jpg 342w"));
   });
 
   it("shows member avatars from the stored URL, uploaded or external", () => {

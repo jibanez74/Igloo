@@ -23,7 +23,7 @@ export function artworkSrcSet(url: string): string | undefined {
 
 /**
  * `auto` is the width the lazy image is laid out at. The rest is for browsers
- * without it, and follows the library grids.
+ * without it: the widest card of the library and music grids.
  */
 export const CARD_IMAGE_WIDTHS =
-  "auto, (min-width: 1024px) 16.66vw, (min-width: 768px) 25vw, (min-width: 640px) 33.33vw, 50vw";
+  "auto, (min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33.33vw, 50vw";

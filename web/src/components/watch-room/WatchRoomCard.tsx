@@ -7,6 +7,7 @@ import {
   CARD_MEDIA_HOVER_CLASS,
   TMDB_POSTER_SIZE,
 } from "@/lib/constants";
+import { artworkSrcSet } from "@/lib/artwork-srcset";
 import { pluralize } from "@/lib/format";
 import { getMediaImageUrl } from "@/lib/media-image-url";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
@@ -56,6 +57,8 @@ export default function WatchRoomCard({ room }: Props) {
         {posterUrl ? (
           <img
             src={posterUrl}
+            srcSet={artworkSrcSet(posterUrl)}
+            sizes="64px"
             alt=""
             width={64}
             height={96}

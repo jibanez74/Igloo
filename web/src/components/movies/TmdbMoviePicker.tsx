@@ -1,5 +1,6 @@
 import { useId, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Film, Search } from "lucide-react";
+import { artworkSrcSet } from "@/lib/artwork-srcset";
 import BusyButton from "@/components/shared/BusyButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -241,7 +242,13 @@ function TmdbResultCard({
       footer={meta ? <div id={metaId} className="px-2 pb-2 pl-19 text-sm">{meta}</div> : null}
     >
         {posterUrl ? (
-          <img src={posterUrl} alt="" className="h-20 w-14 shrink-0 rounded-sm object-cover" />
+          <img
+            src={posterUrl}
+            srcSet={artworkSrcSet(posterUrl)}
+            sizes="56px"
+            alt=""
+            className="h-20 w-14 shrink-0 rounded-sm object-cover"
+          />
         ) : (
           <div className="flex h-20 w-14 shrink-0 items-center justify-center rounded-sm bg-accent">
             <Film className="size-5 text-muted-foreground" aria-hidden="true" />

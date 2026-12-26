@@ -1,3 +1,4 @@
+import { artworkSrcSet } from "@/lib/artwork-srcset";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, stripSearchParams } from "@tanstack/react-router";
@@ -205,6 +206,8 @@ function FilmographyRow({ title }: { title: PersonTitle }) {
         {showPoster ? (
           <img
             src={url}
+            srcSet={artworkSrcSet(url)}
+            sizes="64px"
             alt=""
             width={100}
             height={150}

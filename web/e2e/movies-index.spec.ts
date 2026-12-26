@@ -492,12 +492,14 @@ test("removing a movie from a playlist page drops its card and updates the count
   await expect(page.getByText("6 movies")).toBeVisible();
 });
 
-for (const { deviceScaleFactor, size } of [
-  { deviceScaleFactor: 1, size: "w342" },
-  { deviceScaleFactor: 3, size: "w500" },
+for (const { width, deviceScaleFactor, size } of [
+  { width: 1440, deviceScaleFactor: 1, size: "w342" },
+  { width: 1440, deviceScaleFactor: 3, size: "w500" },
+  // Small enough only by the card's measured width: 50vw would ask for w500.
+  { width: 375, deviceScaleFactor: 2, size: "w342" },
 ]) {
-  test.describe(`on a ${deviceScaleFactor}x screen`, () => {
-    test.use({ viewport: VIEWPORTS.desktop, deviceScaleFactor });
+  test.describe(`on a ${width}px ${deviceScaleFactor}x screen`, () => {
+    test.use({ viewport: { width, height: 900 }, deviceScaleFactor });
 
     test(`a poster card loads the ${size} copy`, async ({ page }) => {
       await mockMoviesApi(page);

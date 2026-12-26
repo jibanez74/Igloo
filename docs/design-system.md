@@ -1769,8 +1769,9 @@ is unknown or empty.
   Never hit `image.tmdb.org` directly from the client.
 - **Standard `<img>` recipe**: `loading="lazy" decoding="async"
   fetchPriority="low"`, explicit `width`/`height`, `object-cover`, inside an
-  aspect-ratio `bg-muted` box. Card and track row artwork adds
-  `srcSet={artworkSrcSet(url)}` and `sizes` (`CARD_IMAGE_WIDTHS` on a card;
+  aspect-ratio `bg-muted` box. Card and row artwork adds
+  `srcSet={artworkSrcSet(url)}` and `sizes` (`CARD_IMAGE_WIDTHS` on a card, the
+  fixed width in a row;
   `lib/artwork-srcset.ts`), so a small picture takes the smaller copy that
   TMDB, Apple and the Cover Art Archive keep; a source with one size gets no
   `srcSet`. Only the login backdrop uses
