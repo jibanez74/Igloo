@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -461,7 +462,7 @@ func TestProxyTmdbImage_HTTPLetsTheClientPickTheFormat(t *testing.T) {
 		if got := w.Header().Get("Content-Type"); got != want {
 			t.Errorf("Accept %q: content type = %q, want %q", accept, got, want)
 		}
-		if vary := strings.Join(w.Header().Values("Vary"), ", "); !strings.Contains(vary, "Accept") {
+		if vary := w.Header().Values("Vary"); !slices.Contains(vary, "Accept") {
 			t.Errorf("Accept %q: Vary = %q, want Accept in it", accept, vary)
 		}
 	}

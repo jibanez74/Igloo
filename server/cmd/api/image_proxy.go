@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"igloo/cmd/internal/helpers"
 )
@@ -36,7 +37,7 @@ func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, clien
 
 	if forwardAccept {
 		w.Header().Add("Vary", "Accept")
-		if accept := r.Header.Get("Accept"); accept != "" {
+		if accept := strings.Join(r.Header.Values("Accept"), ", "); accept != "" {
 			req.Header.Set("Accept", accept)
 		}
 	}
