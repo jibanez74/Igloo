@@ -359,6 +359,7 @@ describe("in-page navigations do not wait for the page's queries", () => {
         year: 2024,
         overview: "A harbor freezes and a town changes with it.",
       },
+      season: 2,
     });
   });
 

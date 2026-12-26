@@ -78,9 +78,9 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/$id/")({
     await loadOnEntry(cause, [
       loadStatic(context.queryClient, showSeasonEpisodesQueryOpts(showId, selected)),
     ]);
-    return { show };
+    return { show, season };
   },
-  head: ({ loaderData, match }) => showHead(loaderData?.show, match.search.season),
+  head: ({ loaderData }) => showHead(loaderData?.show, loaderData?.season),
   pendingComponent: ShowDetailsSkeleton,
   component: ShowDetailsPage,
 });
