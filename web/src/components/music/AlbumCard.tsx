@@ -7,6 +7,7 @@ import { Music, Play } from "lucide-react";
 import { albumDetailsQueryOpts } from "@/lib/query-opts";
 import { useAudioPlayerActions } from "@/hooks/useAudioPlayerActions";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
+import { artworkSrcSet, CARD_IMAGE_WIDTHS } from "@/lib/artwork-srcset";
 import { Spinner } from "@/components/ui/spinner";
 import {
   CARD_ACTION_REVEAL_CLASS,
@@ -95,13 +96,14 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
           {showCover ? (
             <img
               src={coverUrl}
+              srcSet={artworkSrcSet(coverUrl)}
+              sizes={CARD_IMAGE_WIDTHS}
               alt=""
               width={640}
               height={640}
               loading="lazy"
               decoding="async"
               fetchPriority="low"
-              sizes="(min-width: 1024px) 16.66vw, (min-width: 768px) 25vw, (min-width: 640px) 33.33vw, 50vw"
               className={cn("size-full object-cover", CARD_MEDIA_HOVER_CLASS)}
               onError={onError}
             />

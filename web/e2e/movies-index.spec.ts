@@ -26,6 +26,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { expectedRefusalRules } from "./e2e-browser-issues";
 import { apiReply, mockApi } from "./e2e-mock-api";
 import {
   fillLibraryPage,
@@ -490,6 +491,49 @@ test("removing a movie from a playlist page drops its card and updates the count
   await expect(card).toHaveCount(0);
   await expect(cardFor(page, "Signal Fire 2024")).toBeVisible();
   await expect(page.getByText("6 movies")).toBeVisible();
+});
+
+for (const { width, deviceScaleFactor, size } of [
+  { width: 1440, deviceScaleFactor: 1, size: "w342" },
+  { width: 1440, deviceScaleFactor: 3, size: "w500" },
+  // Small enough only by the card's measured width: 50vw would ask for w500.
+  { width: 375, deviceScaleFactor: 2, size: "w342" },
+]) {
+  test.describe(`on a ${width}px ${deviceScaleFactor}x screen`, () => {
+    test.use({ viewport: { width, height: 900 }, deviceScaleFactor });
+
+    test(`a poster card loads the ${size} copy`, async ({ page }) => {
+      await mockMoviesApi(page);
+
+      await page.goto("/movies/playlist/501");
+
+      const poster = cardFor(page, "Signal Fire 2024").locator("img");
+      await expect(poster).toHaveJSProperty("complete", true);
+      expect(await poster.evaluate((img: HTMLImageElement) => new URL(img.currentSrc).pathname)).toBe(
+        `/api/tmdb/images/${size}/signal-fire.jpg`,
+      );
+    });
+  });
+}
+
+test("a poster whose smaller copy is missing shows the full one", async ({ page, browserIssues }) => {
+  const smallCopy = "/api/tmdb/images/w342/signal-fire.jpg";
+  browserIssues.ignore(expectedRefusalRules({ method: "GET", path: smallCopy, status: 404 }));
+  await mockMoviesApi(page);
+  await page.route(`**${smallCopy}`, route => route.fulfill({ status: 404 }));
+
+  const refused = page.waitForResponse(`**${smallCopy}`);
+  await page.goto("/movies/playlist/501");
+  await refused;
+
+  const poster = cardFor(page, "Signal Fire 2024").locator("img");
+  await expect
+    .poll(() =>
+      poster.evaluate(
+        (img: HTMLImageElement) => img.naturalWidth > 0 && new URL(img.currentSrc).pathname,
+      ),
+    )
+    .toBe("/api/tmdb/images/w500/signal-fire.jpg");
 });
 
 test.describe("on a touch phone", () => {

@@ -147,6 +147,10 @@ describe("RequestMovieDialog", () => {
     });
 
     const resultRadio = await screen.findByRole("radio", { name: /Coherence/i });
+    expect(document.querySelector("[role=dialog] img")).toHaveAttribute(
+      "srcset",
+      expect.stringContaining("/w342/matrix.jpg 342w"),
+    );
     const sendRequestButton = screen.getByRole("button", { name: "Send Request" });
 
     expect(sendRequestButton).toBeDisabled();

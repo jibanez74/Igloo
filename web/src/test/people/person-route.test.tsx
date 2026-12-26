@@ -42,6 +42,14 @@ describe("person route", () => {
     fireEvent.error(portrait);
     expect(screen.getByRole("img", { name: "No photo available for Alex Vega" })).toBeVisible();
   });
+  it("offers the filmography rows the smaller copy of a poster", async () => {
+    mockPerson(personProfile({ filmography: [personTitle(1, { poster_path: "/career.jpg" })] }));
+    await renderRoute("/people/9001");
+    const filmography = await screen.findByRole("region", { name: "Filmography" });
+    const poster = filmography.querySelector("img");
+    expect(poster).toHaveAttribute("sizes", "64px");
+    expect(poster).toHaveAttribute("srcset", expect.stringContaining("/w342/career.jpg 342w"));
+  });
   it("discloses a long biography using the keyboard", async () => {
     const data = personProfile(); data.person.biography = `${"Long biography sentence. ".repeat(40)}\n\nFinal paragraph.`;
     mockPerson(data); await renderRoute("/people/9001");

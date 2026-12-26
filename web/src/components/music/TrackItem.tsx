@@ -1,6 +1,7 @@
 import { Disc3, Volume2, Heart, Pause, Play, GripVertical } from "lucide-react";
 import { formatTrackDuration } from "@/lib/format";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
+import { artworkSrcSet } from "@/lib/artwork-srcset";
 import { useLikeButtonState } from "@/hooks/useTrackLikeToggle";
 import {
   FOCUS_VISIBLE_RING_CLASS,
@@ -57,6 +58,8 @@ function TrackCover({ coverUrl }: { coverUrl: string | null }) {
       {showPoster ? (
         <img
           src={coverUrl ?? ""}
+          srcSet={artworkSrcSet(coverUrl ?? "")}
+          sizes="40px"
           alt=""
           width={40}
           height={40}

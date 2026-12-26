@@ -29,6 +29,7 @@ const (
 	TMDB_ORIGINAL_IMAGE_SIZE = "original"
 	TMDB_BACKDROP_SIZE       = "w1280"
 	TMDB_POSTER_SIZE         = "w500"
+	TMDB_SMALL_POSTER_SIZE   = "w342"
 	TMDB_PROFILE_SIZE        = "w185"
 	TMDB_LOGO_SIZE           = "w92"
 	TMDB_STILL_SIZE          = TMDB_POSTER_SIZE

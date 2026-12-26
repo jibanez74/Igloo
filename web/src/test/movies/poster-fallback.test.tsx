@@ -44,6 +44,11 @@ describe("poster load-error fallback", () => {
     const img = container.querySelector("img");
     expect(img).not.toBeNull();
 
+    // The smaller copy failed: the full one gets its turn first.
+    fireEvent.error(img!);
+    expect(container.querySelector("img")).toBe(img);
+    expect(img).not.toHaveAttribute("srcset");
+
     fireEvent.error(img!);
 
     expect(container.querySelector("img")).toBeNull();
@@ -58,6 +63,7 @@ describe("poster load-error fallback", () => {
     const img = container.querySelector("img");
     expect(img).not.toBeNull();
 
+    fireEvent.error(img!);
     fireEvent.error(img!);
 
     expect(container.querySelector("img")).toBeNull();

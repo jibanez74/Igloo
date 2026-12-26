@@ -345,6 +345,17 @@ describe("TrackItem cover", () => {
     );
   }
 
+  it("offers the row the smaller copy of a cover", () => {
+    const { container } = renderRow({ coverUrl: "https://coverartarchive.org/release/1f/42-500.jpg" });
+
+    const image = cover(container)?.querySelector("img");
+    expect(image).toHaveAttribute("sizes", "40px");
+    expect(image).toHaveAttribute(
+      "srcset",
+      "https://coverartarchive.org/release/1f/42-250.jpg 250w, https://coverartarchive.org/release/1f/42-500.jpg 500w",
+    );
+  });
+
   it("draws the album cover at the start of the row, hidden from assistive tech", () => {
     const { container } = renderRow({ coverUrl: "/api/static/albums/9.jpg" });
 

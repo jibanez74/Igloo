@@ -2,6 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "@tanstack/react-router";
 import { ListMusic, ListVideo } from "lucide-react";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
+import { artworkSrcSet, CARD_IMAGE_WIDTHS } from "@/lib/artwork-srcset";
 import {
   CARD_MEDIA_HOVER_CLASS,
   CARD_SURFACE_CLASS,
@@ -73,6 +74,8 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
                   // Fixed cells: two movies can share a poster path.
                   key={slot}
                   src={url}
+                  srcSet={artworkSrcSet(url)}
+                  sizes={CARD_IMAGE_WIDTHS}
                   alt=""
                   width={320}
                   height={320}
@@ -87,13 +90,14 @@ export default function PlaylistCard({ playlist }: PlaylistCardProps) {
           ) : showArt ? (
             <img
               src={artUrls[0]}
+              srcSet={artworkSrcSet(artUrls[0])}
+              sizes={CARD_IMAGE_WIDTHS}
               alt=""
               width={640}
               height={640}
               loading="lazy"
               decoding="async"
               fetchPriority="low"
-              sizes="(min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33.33vw, 50vw"
               className={cn("size-full object-cover", CARD_MEDIA_HOVER_CLASS)}
               onError={onError}
             />
