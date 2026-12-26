@@ -15,7 +15,7 @@ import { playSearchSchema, type PlaySearchParams } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { loadStatic } from "@/lib/route-loads";
 
-const PLAY_MOVIE_FALLBACK_HEAD = routeHead("Playing Movie");
+const PLAY_MOVIE_HEAD = routeHead("Playing Movie");
 
 export const Route = createFileRoute("/_auth/_session/movies/$id/play")({
   staticData: { immersive: true },
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_auth/_session/movies/$id/play")({
     search.mode === undefined ? { mode: search.mode, start: search.start } : { mode: search.mode },
   loader: async ({ context, params, deps }) => {
     const movieId = parseRouteId(params.id);
-    if (movieId == null) return { title: null };
+    if (movieId == null) return;
 
     const search = await loadPlayRoute({
       queryClient: context.queryClient,
@@ -37,15 +37,9 @@ export const Route = createFileRoute("/_auth/_session/movies/$id/play")({
     if (search) {
       throw redirect({ to: "/movies/$id/play", params: { id: params.id }, search, replace: true });
     }
-
-    // Cache only: a URL with a mode starts without waiting on the details.
-    const details = context.queryClient.getQueryData(
-      libraryMovieDetailsQueryOpts(movieId).queryKey,
-    );
-    return { title: details && !details.error ? (details.data.movie?.title ?? null) : null };
   },
-  head: ({ loaderData }) =>
-    loaderData?.title ? routeHead(`Playing ${loaderData.title}`) : PLAY_MOVIE_FALLBACK_HEAD,
+  // Constant: the player page names the tab itself (VideoPlaybackPage).
+  head: () => PLAY_MOVIE_HEAD,
   pendingComponent: PlaybackRoutePending,
   component: PlayMoviePage,
 });

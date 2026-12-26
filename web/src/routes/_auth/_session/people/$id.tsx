@@ -25,7 +25,7 @@ import {
   TMDB_PROFILE_SIZE,
 } from "@/lib/constants";
 import {
-  filterPersonTitles,
+  personTitlesPage,
   knownForTitles,
   PERSON_TITLES_PER_PAGE,
   personAge,
@@ -59,12 +59,14 @@ export const Route = createFileRoute("/_auth/_session/people/$id")({
     if (id == null) return { person: null };
     const response = await loadStatic(context.queryClient, personQueryOpts(id));
     if (response.error) return { person: missingHeadData(response) };
-    return { person: response.data.person };
+    const { person, filmography } = response.data;
+    return { person, filmography };
   },
   head: ({ loaderData, match }) => {
     const person = loaderData?.person;
     if (!person) return fallbackHead("Person", person);
-    return routeHead(pagedTitle(person.name, match.search.page), person.biography);
+    const { page } = personTitlesPage(loaderData.filmography, match.search);
+    return routeHead(pagedTitle(person.name, page), person.biography);
   },
   pendingComponent: PersonSkeleton,
   component: PersonPage,
@@ -284,9 +286,7 @@ function PersonContent({ data, onRetry, isFetching }: {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const knownFor = knownForTitles(filmography, person.known_for_department);
-  const filtered = filterPersonTitles(filmography, search.media, search.work, search.library);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PERSON_TITLES_PER_PAGE));
-  const page = Math.min(search.page, totalPages);
+  const { filtered, totalPages, page } = personTitlesPage(filmography, search);
   const visible = filtered.slice(
     (page - 1) * PERSON_TITLES_PER_PAGE,
     page * PERSON_TITLES_PER_PAGE,

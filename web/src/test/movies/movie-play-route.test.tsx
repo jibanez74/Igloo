@@ -22,6 +22,7 @@ import {
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
+import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { forgetEndedSession } from "@/lib/session";
 import type {
   LibraryMovieDetailsResponse,
@@ -955,6 +956,26 @@ describe("movie play route tab title", () => {
     expect(readDocumentHead().title).toBe("Playing Signal Fire - Igloo");
     // A load would run the session guard, whose failure takes the player down.
     expect(loads).not.toHaveBeenCalled();
+  });
+
+  it("keeps the name through a failed refetch and a change of mode", async () => {
+    capabilities.nativeHls = true;
+    mockMovieApi();
+    const { queryClient, router } = await renderMovieRoute(DIRECT_900);
+    await movieVideo();
+
+    act(() => {
+      queryClient.setQueryData(
+        libraryMovieDetailsQueryOpts(Number(MOVIE_ID)).queryKey,
+        apiFailure("The server is down."),
+      );
+    });
+    await act(() =>
+      router.navigate({ to: ".", search: { mode: "remux", start: 900 } }),
+    );
+
+    expect(router.state.location.search).toMatchObject({ mode: "remux" });
+    expect(readDocumentHead().title).toBe("Playing Signal Fire - Igloo");
   });
 });
 

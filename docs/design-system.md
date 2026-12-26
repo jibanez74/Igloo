@@ -777,9 +777,11 @@ of its own, as tall as its text: the size for the two link variants).
     - *After an edit* that renames what the title shows (a movie identify or
       edit, a playlist rename): await the details refetch, then
       `router.invalidate()` that route, since heads only rerun on a router load.
-    - *The players* are the one exception to building titles in heads: their
-      loader does not wait for the details, so `VideoPlaybackPage` renders a
-      `<title>` once it has them. React puts it ahead of the route's.
+    - *The players* are the one exception to building titles in heads: an
+      address with a mode does not wait for the details, so `VideoPlaybackPage`
+      renders a `<title>` once it has them. React puts the title mounted last
+      ahead of the others, so the play routes' own heads stay constant: a
+      changed one would mount again and take the tab back.
 
   The root head supplies the defaults: the title `Igloo` and the app
   description. A child's `title` and same-named `meta`
@@ -1838,7 +1840,9 @@ is unknown or empty.
   a tab, page, sort, genre, search or season change re-runs the same route's
   loader with `cause: "stay"`. `loadOnEntry` (`src/lib/route-loads.ts`) then
   only starts the queries, so the URL change commits at once and the page's
-  own skeleton covers the wait. Entering or preloading the route still awaits
+  own skeleton covers the wait. One read is waited for: the genre list, when a
+  genre is picked, because the title names it; it is only missing if the cache
+  dropped it since the pick. Entering or preloading the route still awaits
   them, so a fresh page arrives complete. Within a page, each query renders a **skeleton that
   matches the real layout's grid geometry exactly** (same columns, same aspect
   boxes) so content arrival causes no layout shift — see the shared

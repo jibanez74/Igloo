@@ -117,9 +117,10 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
           "fixed inset-0 z-modal min-h-dvh w-full max-w-none overflow-hidden",
       )}
     >
-      {/* A player's address waits for nothing, so the route's head may not know
-          the name. React puts this title ahead of the route's; a new head from
-          the router would run the session guard under a playing video. */}
+      {/* A player's address waits for nothing, so its route cannot know the
+          name, and a new head from the router would run the session guard under
+          a playing video. React puts a newly mounted title first, so the
+          routes keep theirs constant. */}
       {tabTitle !== null && <title>{documentTitle(tabTitle)}</title>}
       <VideoPlaybackSession
         key={mediaKey(props.media)}
