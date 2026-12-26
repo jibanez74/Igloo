@@ -53,11 +53,17 @@ export default defineConfig(({ mode }) => {
             ]
           : undefined,
         output: {
-          // One group whose name() picks the chunk: what Rolldown turns the
+          // The first group's name() picks the chunk: what Rolldown turns the
           // deprecated manualChunks function into. Only the libraries every
-          // page loads get a stable vendor chunk. Radix and lucide stay with
-          // the chunks that use them: a single chunk for each put all of
-          // Radix and every icon into the entry, /login included.
+          // page loads get a stable vendor chunk. Radix and lucide get none of
+          // their own: that put all of Radix and every icon into the entry,
+          // /login included.
+          //
+          // The second gathers what six or more entries (the lazy ones
+          // count) import, with its dependencies. Left apart, a library page
+          // needed about 100 small files, fetched about six at a time over
+          // HTTP/1.1, before it could ask for its first picture. A lower
+          // count adds more to /login; a higher one brings the files back.
           codeSplitting: {
             groups: [
               {
@@ -79,6 +85,7 @@ export default defineConfig(({ mode }) => {
                   return null;
                 },
               },
+              { name: "shared", minShareCount: 6 },
             ],
           },
         },

@@ -43,7 +43,7 @@ function trackStartupIssues(page: Page, { signedOut }: { signedOut: boolean }) {
 
 test.describe("production startup", () => {
   test.skip(process.env.E2E_PRODUCTION !== "1", "Requires built production assets");
-  // Every test here but one starts signed out.
+  // Most tests here start signed out.
   test.use({ browserIssueOptions: signedOutIssueRules });
 
   for (const pathname of ["/", "/login"]) {
@@ -130,6 +130,26 @@ test.describe("production startup", () => {
       body.includes("Now playing: "),
     );
     expect(playerScripts).toEqual([]);
+  });
+
+  // Browsers fetch about six files at a time over HTTP/1.1, so a library page
+  // that needs a hundred small scripts keeps its first poster waiting on a
+  // slow line. The "shared" group in vite.config.ts took this count from 98
+  // to 26.
+  test("a library page needs few scripts", async ({ page }) => {
+    await loginPageViaApi(page);
+    const scripts: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith(".js")) scripts.push(pathname);
+    });
+
+    // networkidle on purpose: the list is complete only once the page has
+    // stopped loading.
+    await page.goto("/movies", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { level: 1, name: "Movie Library" })).toBeVisible();
+
+    expect(scripts.length, scripts.join("\n")).toBeLessThan(45);
   });
 
   // The component gallery is a development page (src/routes/gallery.tsx). Its
