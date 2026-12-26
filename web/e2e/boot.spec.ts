@@ -152,6 +152,27 @@ test.describe("production startup", () => {
     expect(scripts.length, scripts.join("\n")).toBeLessThan(45);
   });
 
+  // The document lists a page's scripts (scripts/vite-plugins.ts), so they
+  // download beside the entry script instead of after the session check.
+  test("fetches a page's scripts before the session check, once each", async ({ page }) => {
+    await loginPageViaApi(page);
+    const requests: string[] = [];
+    page.on("request", request => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith(".js") || pathname === "/api/auth/user") requests.push(pathname);
+    });
+
+    // networkidle on purpose, as above.
+    await page.goto("/movies", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { level: 1, name: "Movie Library" })).toBeVisible();
+
+    const scripts = requests.filter(path => path.endsWith(".js"));
+    const late = requests.slice(requests.indexOf("/api/auth/user") + 1);
+    expect(requests).toContain("/api/auth/user");
+    expect(late.filter(path => path.endsWith(".js"))).toEqual([]);
+    expect(new Set(scripts).size).toBe(scripts.length);
+  });
+
   // The component gallery is a development page (src/routes/gallery.tsx). Its
   // route stays in the build so the route tree is the same in every mode, but
   // it must send a visitor home, here on to the sign-in page, and never render.

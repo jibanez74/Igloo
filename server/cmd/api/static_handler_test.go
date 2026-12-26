@@ -257,6 +257,47 @@ func TestServeFrontend_GzipsTextAssetsForClientsThatAcceptIt(t *testing.T) {
 	}
 }
 
+func TestServeFrontend_PrefersTheBrotliFileOfTheBuild(t *testing.T) {
+	t.Setenv("VITE_DEV_SERVER", "")
+	const path = "/assets/bundle.abc123.js"
+	bundle := strings.Repeat("console.log('igloo');\n", 200)
+	fsys := testFrontendFS()
+	fsys["webdist"+path] = &fstest.MapFile{Data: []byte(bundle)}
+	fsys["webdist"+path+".br"] = &fstest.MapFile{Data: []byte("brotli bytes")}
+	app := newFrontendTestApp(t, fsys)
+
+	etags := map[string]bool{}
+	for _, tt := range []struct{ accept, encoding, body string }{
+		{"gzip, deflate, br, zstd", "br", "brotli bytes"},
+		{"gzip, br;q=0", "gzip", ""},
+		{"", "", bundle},
+	} {
+		got := serveFrontend(app, http.MethodGet, path, map[string]string{"Accept-Encoding": tt.accept})
+		must.Status(t, got, http.StatusOK)
+		if encoding := got.Header().Get("Content-Encoding"); encoding != tt.encoding {
+			t.Errorf("Accept-Encoding %q: encoding = %q, want %q", tt.accept, encoding, tt.encoding)
+		}
+		if tt.body != "" && got.Body.String() != tt.body {
+			t.Errorf("Accept-Encoding %q: unexpected body", tt.accept)
+		}
+		if length := got.Header().Get("Content-Length"); length != strconv.Itoa(got.Body.Len()) {
+			t.Errorf("Accept-Encoding %q: Content-Length = %s for %d bytes", tt.accept, length, got.Body.Len())
+		}
+		if !strings.Contains(got.Header().Get("Vary"), "Accept-Encoding") {
+			t.Errorf("Accept-Encoding %q: no Vary", tt.accept)
+		}
+		etags[got.Header().Get("ETag")] = true
+	}
+	if len(etags) != 3 {
+		t.Errorf("ETags = %v, want one for each encoding", etags)
+	}
+
+	must.Status(t, serveFrontend(app, http.MethodGet, path+".br", nil), http.StatusOK)
+	if got := serveFrontend(app, http.MethodGet, path+".br", nil).Body.String(); got == "brotli bytes" {
+		t.Error("the .br file is served under its own name")
+	}
+}
+
 func TestAcceptsGzip(t *testing.T) {
 	tests := []struct {
 		acceptEncoding string
@@ -281,9 +322,9 @@ func TestAcceptsGzip(t *testing.T) {
 		if tt.acceptEncoding != "" {
 			request.Header.Set("Accept-Encoding", tt.acceptEncoding)
 		}
-		got := acceptsGzip(request)
+		got := acceptsEncoding(request, "gzip")
 		if got != tt.want {
-			t.Errorf("acceptsGzip(%q) = %v, want %v", tt.acceptEncoding, got, tt.want)
+			t.Errorf("acceptsEncoding(%q) = %v, want %v", tt.acceptEncoding, got, tt.want)
 		}
 	}
 }

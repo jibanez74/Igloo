@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { fileURLToPath, URL } from "node:url";
 import { visualizer } from "rollup-plugin-visualizer";
+import { precompress, preloadRouteScripts } from "./scripts/vite-plugins.ts";
 
 export default defineConfig(({ mode }) => {
   const shouldAnalyze = mode === "analyze";
@@ -164,6 +165,8 @@ export default defineConfig(({ mode }) => {
       // fallback (@rolldown/plugin-babel + reactCompilerPreset) must stay on
       // @babel/core 7; Babel 8 compiled 66 fewer components here.
       react({ compiler: true }),
+      preloadRouteScripts(),
+      precompress(),
     ],
   };
     });

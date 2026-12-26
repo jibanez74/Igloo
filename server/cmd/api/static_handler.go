@@ -110,16 +110,21 @@ func removeVaryToken(header http.Header, token string) {
 }
 
 // One embedded SPA file read and fingerprinted once. gzipped is nil when it would
-// not save enough to be worth a second representation.
+// not save enough to be worth a second representation; brotli is the .br file
+// the web build wrote beside it, nil without one.
 type frontendAsset struct {
 	content     []byte
 	contentType string
 	etag        string
 	gzipped     []byte
 	gzipETag    string
+	brotli      []byte
+	brotliETag  string
 }
 
-// webdist is ~3 MB, cheap to hold in memory.
+const brotliSuffix = ".br"
+
+// webdist is ~4 MB, cheap to hold in memory.
 func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 	assets := make(map[string]*frontendAsset)
 
@@ -127,6 +132,9 @@ func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 	_ = fs.WalkDir(fsys, "webdist", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
+		}
+		if strings.HasSuffix(path, brotliSuffix) {
+			return nil
 		}
 
 		content, err := fs.ReadFile(fsys, path)
@@ -154,6 +162,15 @@ func loadFrontendAssets(fsys fs.FS) map[string]*frontendAsset {
 			if worthIt {
 				asset.gzipped = gzipped
 				asset.gzipETag = `"` + fingerprint + `-gzip"`
+			}
+
+			brotli, err := fs.ReadFile(fsys, path+brotliSuffix)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			if len(brotli) > 0 {
+				asset.brotli = brotli
+				asset.brotliETag = `"` + fingerprint + `-br"`
 			}
 		}
 
@@ -186,12 +203,11 @@ func gzipFrontendAsset(content []byte) ([]byte, error) {
 	return compressed.Bytes(), nil
 }
 
-func acceptsGzip(r *http.Request) bool {
+func acceptsEncoding(r *http.Request, encoding string) bool {
 	for _, header := range r.Header.Values("Accept-Encoding") {
 		for part := range strings.SplitSeq(header, ",") {
 			coding, params, _ := strings.Cut(part, ";")
-			isGzip := strings.EqualFold(strings.TrimSpace(coding), "gzip")
-			if !isGzip {
+			if !strings.EqualFold(strings.TrimSpace(coding), encoding) {
 				continue
 			}
 
@@ -255,13 +271,19 @@ func serveFrontendAsset(w http.ResponseWriter, r *http.Request, asset *frontendA
 
 	content := asset.content
 	etag := asset.etag
-	if asset.gzipped != nil {
-		// Both encodings live at one URL, so a cache has to key on the header.
+	if asset.gzipped != nil || asset.brotli != nil {
+		// Every encoding lives at one URL, so a cache has to key on the header.
 		w.Header().Add("Vary", "Accept-Encoding")
-		if acceptsGzip(r) {
-			content = asset.gzipped
-			etag = asset.gzipETag
-			w.Header().Set("Content-Encoding", "gzip")
+		encoding := ""
+		switch {
+		// Browsers offer it only over HTTPS and on localhost.
+		case asset.brotli != nil && acceptsEncoding(r, "br"):
+			encoding, content, etag = "br", asset.brotli, asset.brotliETag
+		case asset.gzipped != nil && acceptsEncoding(r, "gzip"):
+			encoding, content, etag = "gzip", asset.gzipped, asset.gzipETag
+		}
+		if encoding != "" {
+			w.Header().Set("Content-Encoding", encoding)
 			// ServeContent leaves Content-Length unset once Content-Encoding is set.
 			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 		}
