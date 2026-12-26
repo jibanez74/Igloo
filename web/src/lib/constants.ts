@@ -512,7 +512,8 @@ export const CARD_ACTION_REVEAL_CLASS =
 /**
  * For a play control that only shows on hover: on a touch screen it leaves the
  * artwork to the card's link, and shows when the keyboard reaches it. Not
- * `pointer-events-none`: VoiceOver before Safari 27.3 then presses the link.
+ * `pointer-events-none`: a VoiceOver bug, fixed in Safari 27.3, then presses
+ * the link.
  */
 export const CARD_PLAY_TOUCH_CLASS = "pointer-coarse:not-focus-visible:sr-only";
 export const CARD_FOCUS_WITHIN_RING_CLASS =

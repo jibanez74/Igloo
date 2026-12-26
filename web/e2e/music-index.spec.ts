@@ -637,6 +637,7 @@ test.describe("on a touch phone", () => {
     await page.keyboard.press("Tab");
     await expect(play).toBeFocused();
     await expect(play).toHaveCSS("width", "48px");
+    await expect(play).toHaveCSS("opacity", "1");
     await play.blur();
     await expect(play).toHaveCSS("width", "1px");
 
