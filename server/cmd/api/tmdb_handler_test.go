@@ -432,6 +432,41 @@ func TestProxyTmdbImage_HTTPServesTheSmallPoster(t *testing.T) {
 	}
 }
 
+// TMDB answers WebP, a smaller file, only to a client that accepts it.
+func TestProxyTmdbImage_HTTPLetsTheClientPickTheFormat(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentType := "image/jpeg"
+		if strings.Contains(r.Header.Get("Accept"), "image/webp") {
+			contentType = "image/webp"
+		}
+		w.Header().Set("Content-Type", contentType)
+	}))
+	defer upstream.Close()
+
+	app := setupTestApp(t)
+	app.TmdbImageBaseURL = upstream.URL
+	app.TmdbImageHTTPClient = upstream.Client()
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	router := authenticatedRouter(t, app, viewer.ID)
+
+	for accept, want := range map[string]string{"": "image/jpeg", "image/avif,image/webp,*/*": "image/webp"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/tmdb/images/w1280/backdrop.jpg", nil)
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		router.ServeHTTP(w, req)
+
+		must.Status(t, w, http.StatusOK)
+		if got := w.Header().Get("Content-Type"); got != want {
+			t.Errorf("Accept %q: content type = %q, want %q", accept, got, want)
+		}
+		if vary := strings.Join(w.Header().Values("Vary"), ", "); !strings.Contains(vary, "Accept") {
+			t.Errorf("Accept %q: Vary = %q, want Accept in it", accept, vary)
+		}
+	}
+}
+
 func TestProxyTmdbImage_HTTPRejectsInvalidPath(t *testing.T) {
 	app := setupTestApp(t)
 

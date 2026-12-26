@@ -34,6 +34,12 @@ func (app *Application) proxyImage(w http.ResponseWriter, r *http.Request, clien
 		return
 	}
 
+	// The TMDB CDN picks the format by Accept: WebP is up to 40% smaller.
+	if accept := r.Header.Get("Accept"); accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	w.Header().Add("Vary", "Accept")
+
 	if client == nil {
 		client = &http.Client{Timeout: helpers.PROVIDER_HTTP_TIMEOUT}
 	}
