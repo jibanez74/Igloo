@@ -1289,7 +1289,7 @@ counts; the reader's own playlists wear the Owner badge instead.
 <article class={cn(CARD_SURFACE_CLASS, CARD_FOCUS_WITHIN_RING_CLASS)}>
   <Link aria-label="Uncut Gems 2019" …>       ← whole-card link, full label
     <div class="aspect-2/3 bg-muted">              ← fixed-ratio box (no CLS)
-      <img loading="lazy" decoding="async" fetchPriority="low"
+      <img srcSet sizes loading="lazy" decoding="async" fetchPriority="low"
            width={500} height={750} class="size-full object-cover" … />
       … onError → centered lucide icon on the media-fallback tile (usePosterFallback)
       {playLink && <div class={CARD_OVERLAY_REVEAL_CLASS} … bg-black/30 />}
@@ -1762,15 +1762,18 @@ is unknown or empty.
   `/api/tmdb/images/{size}{path}`. Sizes are the `TMDB_*_SIZE` constants in
   `lib/constants.ts` — `w500` posters, episode stills and genre-tile backdrops, `w1280`
   backdrops, `w185` profiles, `w92` network logos; the proxy accepts only those plus
-  `original`. A value that is already a server URL (`/api/static/...`, a copy
-  the server downloaded while "Download images" is on) comes back unchanged:
-  the copy exists at one size. Music images go through `getMediaImageUrl()`
-  (`lib/media-image-url.ts`). Never hit `image.tmdb.org` directly from the
-  client.
+  `w342` (the small copy of a card's poster) and `original`. A value that is
+  already a server URL (`/api/static/...`, a copy the server downloaded while
+  "Download images" is on) comes back unchanged: the copy exists at one size.
+  Music images go through `getMediaImageUrl()` (`lib/media-image-url.ts`).
+  Never hit `image.tmdb.org` directly from the client.
 - **Standard `<img>` recipe**: `loading="lazy" decoding="async"
   fetchPriority="low"`, explicit `width`/`height`, `object-cover`, inside an
-  aspect-ratio `bg-muted` box. Add responsive `sizes` on dense grids
-  (see `AlbumCard`). Only the login backdrop uses
+  aspect-ratio `bg-muted` box. Card and track row artwork adds
+  `srcSet={artworkSrcSet(url)}` and `sizes` (`CARD_IMAGE_WIDTHS` on a card;
+  `lib/artwork-srcset.ts`), so a small picture takes the smaller copy that
+  TMDB, Apple and the Cover Art Archive keep; a source with one size gets no
+  `srcSet`. Only the login backdrop uses
   `loading="eager"`/`fetchPriority="high"`. A detail page's own hero art —
   `DetailHero`'s poster, `MusicDetailArt`'s cover or photo — is that page's
   largest above-the-fold image, so it keeps the explicit `width`/`height` but

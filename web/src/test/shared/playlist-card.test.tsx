@@ -154,6 +154,10 @@ describe("PlaylistCard", () => {
       "/api/static/movies/3/poster.jpg",
       "/api/tmdb/images/w500/d.jpg",
     ]);
+    expect(container.querySelector("img")).toHaveAttribute(
+      "srcset",
+      "/api/tmdb/images/w342/a.jpg 342w, /api/tmdb/images/w500/a.jpg 500w",
+    );
   });
 
   it("shows the first image alone when fewer than four items have artwork", () => {

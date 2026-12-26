@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import WatchProgressBar from "@/components/shared/WatchProgressBar";
 import { usePosterFallback } from "@/hooks/usePosterFallback";
+import { artworkSrcSet, CARD_IMAGE_WIDTHS } from "@/lib/artwork-srcset";
 import {
   CARD_ACTION_REVEAL_CLASS,
   CARD_FOCUS_WITHIN_RING_CLASS,
@@ -69,6 +70,8 @@ export default function PosterCard({
         {showPoster ? (
           <img
             src={posterUrl}
+            srcSet={artworkSrcSet(posterUrl)}
+            sizes={CARD_IMAGE_WIDTHS}
             alt=""
             width={500}
             height={750}

@@ -7123,7 +7123,7 @@ export interface components {
         /** @description File path below the configured static directory; it may contain slashes, for example avatars/12.png. */
         StaticPath: string;
         /** @description Allowed TMDB image size. */
-        TmdbImageSizePath: "original" | "w1280" | "w500" | "w185" | "w92";
+        TmdbImageSizePath: "original" | "w1280" | "w500" | "w342" | "w185" | "w92";
         /** @description Safe TMDB image file name. */
         TmdbImageFilePath: string;
         /** @description Safe YouTube video key. */

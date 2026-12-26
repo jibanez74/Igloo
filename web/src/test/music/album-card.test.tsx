@@ -20,6 +20,23 @@ vi.mock("@/lib/toast-helpers", async importOriginal => ({
 }));
 
 describe("AlbumCard", () => {
+  it("offers the browser the smaller copy of a cover", () => {
+    const { container } = renderWithQueryClient(
+      <AlbumCard
+        album={simpleAlbum({
+          id: 42,
+          title: "Blue Record",
+          cover: nullableString("https://is1-ssl.mzstatic.com/image/thumb/a/640x640bb.jpg"),
+        })}
+      />,
+    );
+
+    expect(container.querySelector("img")).toHaveAttribute(
+      "srcset",
+      "https://is1-ssl.mzstatic.com/image/thumb/a/320x320bb.jpg 320w, https://is1-ssl.mzstatic.com/image/thumb/a/640x640bb.jpg 640w",
+    );
+  });
+
   it("reports an album that fails to load instead of doing nothing on Play", async () => {
     const user = userEvent.setup();
     const queryClient = createTestQueryClient();

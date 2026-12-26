@@ -48,7 +48,6 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
               loading="lazy"
               decoding="async"
               fetchPriority="low"
-              sizes="128px"
               className={cn("size-full object-cover", CARD_MEDIA_HOVER_CLASS)}
               onError={onError}
             />

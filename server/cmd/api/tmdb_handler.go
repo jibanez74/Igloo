@@ -53,6 +53,7 @@ var supportedTmdbImageSizes = map[string]bool{
 	helpers.TMDB_ORIGINAL_IMAGE_SIZE: true,
 	helpers.TMDB_BACKDROP_SIZE:       true,
 	helpers.TMDB_POSTER_SIZE:         true,
+	helpers.TMDB_SMALL_POSTER_SIZE:   true,
 	helpers.TMDB_PROFILE_SIZE:        true,
 	helpers.TMDB_LOGO_SIZE:           true,
 }

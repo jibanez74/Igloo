@@ -177,7 +177,7 @@ export const YOUTUBE_THUMBNAIL_BASE = "/api/youtube/thumbnails";
 export const TMDB_BACKDROP_SIZE = "w1280";
 export const TMDB_POSTER_SIZE = "w500";
 export const TMDB_PROFILE_SIZE = "w185";
-// The proxy allows only original, w1280, w500, w185 and w92.
+// The proxy allows only original, w1280, w500, w342, w185 and w92.
 export const TMDB_STILL_SIZE = "w500";
 export const TMDB_TILE_BACKDROP_SIZE = "w500";
 export const TMDB_LOGO_SIZE = "w92";

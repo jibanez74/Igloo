@@ -412,6 +412,26 @@ func TestProxyTmdbImage_HTTPSuccessStreamsImage(t *testing.T) {
 	}
 }
 
+func TestProxyTmdbImage_HTTPServesTheSmallPoster(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.URL.Path))
+	}))
+	defer upstream.Close()
+
+	app := setupTestApp(t)
+	app.TmdbImageBaseURL = upstream.URL
+	app.TmdbImageHTTPClient = upstream.Client()
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+
+	w := httptest.NewRecorder()
+	authenticatedRouter(t, app, viewer.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tmdb/images/w342/poster.jpg", nil))
+
+	must.Status(t, w, http.StatusOK)
+	if got := w.Body.String(); got != "/w342/poster.jpg" {
+		t.Fatalf("upstream path = %q, want /w342/poster.jpg", got)
+	}
+}
+
 func TestProxyTmdbImage_HTTPRejectsInvalidPath(t *testing.T) {
 	app := setupTestApp(t)
 

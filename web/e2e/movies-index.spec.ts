@@ -492,6 +492,27 @@ test("removing a movie from a playlist page drops its card and updates the count
   await expect(page.getByText("6 movies")).toBeVisible();
 });
 
+for (const { deviceScaleFactor, size } of [
+  { deviceScaleFactor: 1, size: "w342" },
+  { deviceScaleFactor: 3, size: "w500" },
+]) {
+  test.describe(`on a ${deviceScaleFactor}x screen`, () => {
+    test.use({ viewport: VIEWPORTS.desktop, deviceScaleFactor });
+
+    test(`a poster card loads the ${size} copy`, async ({ page }) => {
+      await mockMoviesApi(page);
+
+      await page.goto("/movies/playlist/501");
+
+      const poster = cardFor(page, "Signal Fire 2024").locator("img");
+      await expect(poster).toHaveJSProperty("complete", true);
+      expect(await poster.evaluate((img: HTMLImageElement) => new URL(img.currentSrc).pathname)).toBe(
+        `/api/tmdb/images/${size}/signal-fire.jpg`,
+      );
+    });
+  });
+}
+
 test.describe("on a touch phone", () => {
   test.use({ viewport: VIEWPORTS.phone, hasTouch: true, isMobile: true });
 
