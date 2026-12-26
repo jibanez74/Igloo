@@ -14,7 +14,7 @@ import { Route as MusicRoute } from "@/routes/_auth/_session/music/index";
 import { Route as SearchRoute } from "@/routes/_auth/_session/search/index";
 import { Route as ShowDetailsRoute } from "@/routes/_auth/_session/tv-shows/$id/index";
 import { Route as TvShowsRoute } from "@/routes/_auth/_session/tv-shows/index";
-import { apiSuccess, deferred, jsonResponse, requestURL } from "../helpers/api";
+import { apiSuccess, deferred, deferredResponse, jsonResponse, requestURL } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { SEASONS, SHOW_ID, showDetails } from "../helpers/show-details";
 
@@ -281,7 +281,7 @@ describe("in-page navigations do not wait for the page's queries", () => {
     [
       "TV shows",
       TvShowsRoute,
-      { allPage: 1, sort: "title", tab: "genres", genreId: 3, genresPage: 2 },
+      { allPage: 1, sort: "title", tab: "genres", genreId: undefined, genresPage: 2 },
     ],
     [
       "music",
@@ -310,6 +310,26 @@ describe("in-page navigations do not wait for the page's queries", () => {
     const queryClient = createTestQueryClient();
 
     expect(await settles(runLoader(route, { context: { queryClient }, cause: "enter", deps }))).toBe(false);
+  });
+
+  // The list the genre was picked from can have left the cache since.
+  it.each([
+    ["movies", MoviesRoute, MOVIES_INDEX_DEFAULT_SEARCH, "/api/movies/genres"],
+    ["TV shows", TvShowsRoute, SHOWS_INDEX_DEFAULT_SEARCH, "/api/shows/genres"],
+  ] as const)("a switch back to a picked genre of %s waits for its name", async (_name, route, search, path) => {
+    const genres = deferredResponse();
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) =>
+      requestURL(input) === path ? genres.promise : new Promise<Response>(() => {}),
+    ));
+    const load = runLoader(route, {
+      context: { queryClient: createTestQueryClient() },
+      cause: "stay",
+      deps: { ...search, tab: "genres", genreId: 10 },
+    });
+
+    expect(await settles(load)).toBe(false);
+    genres.resolve(jsonResponse(apiSuccess({ genres: [{ genre_id: 10, genre_tag: "Action" }] })));
+    await expect(load).resolves.toEqual({ genre: "Action" });
   });
 
   // The show's details stay awaited (its head and the season redirect read

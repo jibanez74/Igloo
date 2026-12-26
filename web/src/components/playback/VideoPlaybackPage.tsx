@@ -51,11 +51,12 @@ import {
 } from "@/lib/constants";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
+import { capitalize } from "@/lib/format";
+import { documentTitle } from "@/lib/route-head";
 import { cn } from "@/lib/utils";
 import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
-import { useLateHead } from "@/hooks/useLateHead";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
 import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
@@ -84,8 +85,6 @@ type VideoPlaybackPageProps = {
   posterUrl: string | null;
   headerIcon: ComponentType<LucideProps>;
   detailsPending: boolean;
-  /** The details came after the route's loader, which left the tab a generic title. */
-  headIsLate: boolean;
   notFound: boolean;
   fallbackDurationSec?: number;
   upNext?: UpNextItem | null;
@@ -105,7 +104,10 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fullscreen = useVideoFullscreen({ containerRef: frameRef, videoRef });
-  useLateHead(props.headIsLate);
+  const { media, title, detailsPending, notFound } = props;
+  let tabTitle: string | null = null;
+  if (notFound) tabTitle = `${capitalize(media.kind)} not found`;
+  else if (!detailsPending) tabTitle = `Playing ${title}`;
   return (
     <div
       ref={frameRef}
@@ -115,6 +117,10 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
           "fixed inset-0 z-modal min-h-dvh w-full max-w-none overflow-hidden",
       )}
     >
+      {/* A player's address waits for nothing, so the route's head may not know
+          the name. React puts this title ahead of the route's; a new head from
+          the router would run the session guard under a playing video. */}
+      {tabTitle !== null && <title>{documentTitle(tabTitle)}</title>}
       <VideoPlaybackSession
         key={mediaKey(props.media)}
         {...props}

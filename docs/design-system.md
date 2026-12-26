@@ -777,8 +777,9 @@ of its own, as tall as its text: the size for the two link variants).
     - *After an edit* that renames what the title shows (a movie identify or
       edit, a playlist rename): await the details refetch, then
       `router.invalidate()` that route, since heads only rerun on a router load.
-    - *After a loader that did not wait* (a player opened from its own address):
-      `useLateHead()` does that once the page has the details.
+    - *The players* are the one exception to building titles in heads: their
+      loader does not wait for the details, so `VideoPlaybackPage` renders a
+      `<title>` once it has them. React puts it ahead of the route's.
 
   The root head supplies the defaults: the title `Igloo` and the app
   description. A child's `title` and same-named `meta`
@@ -788,8 +789,8 @@ of its own, as tall as its text: the size for the two link variants).
   (seen by crawlers that never run JS), `application-name`,
   `apple-mobile-web-app-title`, the generated `theme-color` and the
   manifest/icon links. Don't put
-  `<title>`/`<meta>` in components: a second title or description tag would
-  compete with the route's.
+  `<title>`/`<meta>` in other components: a second title or description tag
+  would compete with the route's.
 
 ---
 

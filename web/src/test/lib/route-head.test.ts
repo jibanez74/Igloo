@@ -75,11 +75,9 @@ describe("genreName", () => {
     data: { genres: [{ genre_id: 10, genre_tag: "Action" }] },
   };
 
-  it("names only a picked genre the loaded list holds", () => {
+  it("names only a genre the loaded list holds", () => {
     expect(genreName(list, 10)).toBe("Action");
     expect(genreName(list, 11)).toBeUndefined();
-    expect(genreName(list, undefined)).toBeUndefined();
-    expect(genreName(undefined, 10)).toBeUndefined();
     expect(genreName({ error: true, message: "failed" }, 10)).toBeUndefined();
   });
 });

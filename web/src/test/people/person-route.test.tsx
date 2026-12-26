@@ -42,6 +42,13 @@ describe("person route", () => {
     fireEvent.error(portrait);
     expect(screen.getByRole("img", { name: "No photo available for Alex Vega" })).toBeVisible();
   });
+  it("names a later page of the filmography in the title", async () => {
+    mockPerson(personProfile({
+      filmography: Array.from({ length: 60 }, (_, i) => personTitle(i + 1)),
+    }));
+    await renderRoute("/people/9001?page=2");
+    expect(readDocumentHead().title).toBe("Alex Vega, page 2 - Igloo");
+  });
   it("offers the filmography rows the smaller copy of a poster", async () => {
     mockPerson(personProfile({ filmography: [personTitle(1, { poster_path: "/career.jpg" })] }));
     await renderRoute("/people/9001");

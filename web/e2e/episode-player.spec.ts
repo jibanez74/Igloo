@@ -151,6 +151,7 @@ test("a finished episode offers the next one and hands off with autoplay", async
       name: "Frost Harbor · S1 E4 · The Long Night",
     }),
   ).toBeVisible();
+  await expect(page).toHaveTitle("Playing Frost Harbor · S1 E4 · The Long Night - Igloo");
   await expect(page.getByRole("region", { name: "Up next" })).toHaveCount(0);
 });
 

@@ -63,7 +63,6 @@ function PlayMoviePage() {
   // A failed background refetch must not turn a playing movie "not found".
   const data = useLastSuccess(detailsQuery.data, movieId);
   const movie = data && !data.error ? data.data?.movie : null;
-  const { title: headTitle } = Route.useLoaderData();
   const notFound = parsedId === null || Boolean(isError || data?.error || (data && !movie));
   return (
     <VideoPlaybackPage
@@ -85,7 +84,6 @@ function PlayMoviePage() {
       }
       headerIcon={Film}
       detailsPending={isPending}
-      headIsLate={headTitle === null && movie != null}
       notFound={notFound}
       fallbackDurationSec={unwrapFloatOrUndefined(movie?.duration)}
     />

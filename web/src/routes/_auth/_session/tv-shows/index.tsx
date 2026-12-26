@@ -56,10 +56,10 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/")({
     }
     await loadOnEntry(cause, promises);
 
-    // The tiles a genre is picked from are its name's source, so on a switch
-    // they are already here.
-    const genres = queryClient.getQueryData(showsGenresQueryOpts().queryKey);
-    return { genre: tab === "genres" ? genreName(genres, genreId) : undefined };
+    if (tab !== "genres" || genreId === undefined) return { genre: undefined };
+    // The head names the genre, so its list is waited for on a switch too. It
+    // is only missing there when the cache dropped it since the pick.
+    return { genre: genreName(await loadStatic(queryClient, showsGenresQueryOpts()), genreId) };
   },
   head: ({ loaderData, match }) =>
     routeHead(showsTitle(match.search, loaderData?.genre), TV_SHOWS_DESCRIPTION),

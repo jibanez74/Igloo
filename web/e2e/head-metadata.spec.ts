@@ -72,6 +72,7 @@ test("applies each route's head over the root defaults", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
   await page.getByRole("button", { name: "Back to previous page" }).click();
   await expect(page).toHaveURL(/\/movies(\?|$)/);
+  await expect(page).toHaveTitle("Movies - Igloo");
 
   // A settings subpage names itself and inherits the layout's description.
   await page.getByRole("link", { name: "Settings" }).click();

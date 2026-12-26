@@ -16,6 +16,10 @@ function clampDescription(text: string) {
   return `${cut.slice(0, lastSpace > 0 ? lastSpace : cut.length).trimEnd()}…`;
 }
 
+export function documentTitle(title: string) {
+  return `${title} - ${APP_NAME}`;
+}
+
 /**
  * Sets the description meta only when there is one, so a route without its
  * own keeps the parent's. Build static heads once at module level.
@@ -24,7 +28,7 @@ export function routeHead(title: string, description?: string | null) {
   const content = clampDescription(description ?? "");
   return {
     meta: [
-      { title: `${title} - ${APP_NAME}` },
+      { title: documentTitle(title) },
       ...(content ? [{ name: "description", content }] : []),
     ],
   };
@@ -37,12 +41,12 @@ export function pagedTitle(title: string, page: number) {
 
 type GenreList = { genres: { genre_id: number; genre_tag: string }[] };
 
-/** The picked genre's name, unless none is picked or the list has not come. */
+/** The picked genre's name, unless the list did not load or lacks it. */
 export function genreName(
-  genres: ApiResponseType<GenreList> | undefined,
-  genreId: number | undefined,
+  genres: ApiResponseType<GenreList>,
+  genreId: number,
 ) {
-  if (genreId === undefined || !genres || genres.error) return undefined;
+  if (genres.error) return undefined;
   return genres.data.genres.find(genre => genre.genre_id === genreId)?.genre_tag;
 }
 
