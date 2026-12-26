@@ -26,6 +26,7 @@ import {
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { expectedRefusalRules } from "./e2e-browser-issues";
 import { apiReply, mockApi } from "./e2e-mock-api";
 import {
   fillLibraryPage,
@@ -514,6 +515,26 @@ for (const { width, deviceScaleFactor, size } of [
     });
   });
 }
+
+test("a poster whose smaller copy is missing shows the full one", async ({ page, browserIssues }) => {
+  const smallCopy = "/api/tmdb/images/w342/signal-fire.jpg";
+  browserIssues.ignore(expectedRefusalRules({ method: "GET", path: smallCopy, status: 404 }));
+  await mockMoviesApi(page);
+  await page.route(`**${smallCopy}`, route => route.fulfill({ status: 404 }));
+
+  const refused = page.waitForResponse(`**${smallCopy}`);
+  await page.goto("/movies/playlist/501");
+  await refused;
+
+  const poster = cardFor(page, "Signal Fire 2024").locator("img");
+  await expect
+    .poll(() =>
+      poster.evaluate(
+        (img: HTMLImageElement) => img.naturalWidth > 0 && new URL(img.currentSrc).pathname,
+      ),
+    )
+    .toBe("/api/tmdb/images/w500/signal-fire.jpg");
+});
 
 test.describe("on a touch phone", () => {
   test.use({ viewport: VIEWPORTS.phone, hasTouch: true, isMobile: true });

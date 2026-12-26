@@ -1781,7 +1781,8 @@ is unknown or empty.
   drops `loading="lazy"`/`fetchPriority="low"`.
 - **Fallbacks, never broken images**: `onError` swaps to a centered muted
   lucide icon (Film / Disc / User) via the `usePosterFallback` hook (tracks
-  the failed URL so a changed URL retries). Verified live on covers with
+  the failed URL so a changed URL retries). With a `srcSet` it first drops
+  that and lets the full copy load. Verified live on covers with
   missing art. Where white over-media text sits on the box (poster cards,
   the detail hero), the icon sits on `MEDIA_FALLBACK_SURFACE_CLASS` (§1.2).
 - **Alt policy**: decorative images (a poster inside a link that already has
