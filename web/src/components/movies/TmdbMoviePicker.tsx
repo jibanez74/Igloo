@@ -1,9 +1,8 @@
 import { useId, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Film, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import BusyButton from "@/components/shared/BusyButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
 import { RadioCard } from "@/components/ui/radio-card";
 import { searchTmdbMovies } from "@/lib/api";
 import { TMDB_POSTER_SIZE } from "@/lib/constants";
@@ -15,11 +14,14 @@ import type { TmdbSearchMoviesRequest, TmdbSearchResultType } from "@/types/movi
 
 type TmdbMoviePickerProps = {
   confirmLabel: string;
+  confirmingLabel: string;
+  /** The pick is on its way to the server and does not change. */
+  confirming: boolean;
   initialTitle: string;
   initialTmdbId?: string;
   initialYear?: string;
   isResultBlocked?: (result: TmdbSearchResultType) => boolean;
-  onConfirm: (result: TmdbSearchResultType) => Promise<void>;
+  onConfirm: (result: TmdbSearchResultType) => void;
   renderResultMeta?: (result: TmdbSearchResultType) => ReactNode;
   showTmdbIdInput?: boolean;
 };
@@ -36,6 +38,8 @@ const selectTitleFromStart = (event: FocusEvent<HTMLInputElement>) => {
 
 export default function TmdbMoviePicker({
   confirmLabel,
+  confirmingLabel,
+  confirming,
   initialTitle,
   initialTmdbId = "",
   initialYear = "",
@@ -51,7 +55,6 @@ export default function TmdbMoviePicker({
   const [results, setResults] = useState<TmdbSearchResultType[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
   const selectedResult = results.find(result => result.tmdb_id === selectedId) ?? null;
   const isSelectedBlocked =
@@ -104,24 +107,9 @@ export default function TmdbMoviePicker({
     }
   }
 
-  async function handleConfirm() {
+  function handleConfirm() {
     if (selectedResult == null || isSelectedBlocked) return;
-
-    setConfirming(true);
-    let caughtError: unknown;
-    let didFail = false;
-
-    try {
-      await onConfirm(selectedResult);
-    } catch (error) {
-      caughtError = error;
-      didFail = true;
-    }
-
-    setConfirming(false);
-    if (didFail) {
-      throw caughtError;
-    }
+    onConfirm(selectedResult);
   }
   return (
     <div className="space-y-4">
@@ -164,10 +152,16 @@ export default function TmdbMoviePicker({
           </div>
         )}
       </div>
-      <Button onClick={handleSearch} disabled={searching || !canSearch} className="w-full">
-        {searching ? <Spinner /> : <Search className="size-4" aria-hidden="true" />}
-        {searching ? "Searching…" : "Search TMDB"}
-      </Button>
+      <BusyButton
+        onClick={handleSearch}
+        busy={searching}
+        busyLabel="Searching…"
+        disabled={confirming || !canSearch}
+        className="w-full"
+      >
+        <Search className="size-4" aria-hidden="true" />
+        Search TMDB
+      </BusyButton>
       {results.length > 0 && (
         <fieldset className="space-y-2">
           <legend id={resultsLabelId} className="sr-only">TMDB movie results</legend>
@@ -183,6 +177,7 @@ export default function TmdbMoviePicker({
                   inputId={getResultInputId(result.tmdb_id)}
                   meta={meta}
                   metaId={meta ? `${pickerId}-tmdb-meta-${result.tmdb_id}` : undefined}
+                  busy={confirming}
                   name={resultsGroupName}
                   onKeyDown={event => handleResultArrowKey(event, index)}
                   onSelect={() => setSelectedId(result.tmdb_id)}
@@ -194,20 +189,22 @@ export default function TmdbMoviePicker({
           </ul>
         </fieldset>
       )}
-      <Button
+      <BusyButton
         onClick={handleConfirm}
-        disabled={selectedResult == null || confirming || isSelectedBlocked}
+        busy={confirming}
+        busyLabel={confirmingLabel}
+        disabled={selectedResult == null || isSelectedBlocked}
         variant="accent"
         className="w-full"
       >
-        {confirming && <Spinner />}
-        {confirming ? `${confirmLabel}…` : confirmLabel}
-      </Button>
+        {confirmLabel}
+      </BusyButton>
     </div>
   );
 }
 
 function TmdbResultCard({
+  busy,
   inputId,
   meta,
   metaId,
@@ -217,6 +214,7 @@ function TmdbResultCard({
   result,
   selected,
 }: {
+  busy: boolean;
   inputId: string;
   meta?: ReactNode;
   metaId?: string;
@@ -236,6 +234,7 @@ function TmdbResultCard({
       id={inputId}
       name={name}
       checked={selected}
+      busy={busy}
       onChange={onSelect}
       onKeyDown={onKeyDown}
       aria-describedby={metaId}

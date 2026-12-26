@@ -211,6 +211,8 @@ function GeneralSettingsForm({ settings }: GeneralSettingsFormProps) {
   const savePending = useIsMutating({ mutationKey: SAVE_GENERAL_SETTINGS_KEY, exact: true }) > 0;
   const updateMutation = useSessionMutation({
     mutationKey: SAVE_GENERAL_SETTINGS_KEY,
+    // Its confirmation waits for the answer, so it never waits for the connection.
+    networkMode: "always",
     mutationFn: updateGeneralSettings,
     onMutate: (nextSettings, _context, session) =>
       writeOptimistically(queryClient, settingsKey, session, previous =>

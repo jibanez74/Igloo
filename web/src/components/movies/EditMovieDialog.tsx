@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type Dispatch, type RefObject } from "react";
+import { useEffect, useReducer, type Dispatch, type RefObject } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { identifyMovie, updateMovieMetadata } from "@/lib/api";
@@ -11,8 +11,7 @@ import { invalidateLibraryQueries } from "@/lib/library-cache";
 import { libraryMovieDetailsQueryOpts } from "@/lib/query-opts";
 import { unwrapInt, unwrapString } from "@/lib/nullable";
 import { showActionFailed, showInfo, showSuccess, showUpdated } from "@/lib/toast-helpers";
-import { Spinner } from "@/components/ui/spinner";
-import { Button } from "@/components/ui/button";
+import BusyButton from "@/components/shared/BusyButton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -27,7 +26,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { useOpeningStamp } from "@/hooks/useOpeningStamp";
-import { sessionEndedSince, sessionStamp } from "@/lib/session";
+import { useSessionMutation } from "@/hooks/useSessionMutation";
 import type { LibraryMovieDetailsMovieType, UpdateMovieMetadataRequest } from "@/types/movies";
 
 type Props = {
@@ -83,7 +82,8 @@ function buildMovieMetadataForm(movie: LibraryMovieDetailsMovieType): MovieMetad
   return {
     title: movie.title,
     year: String(unwrapInt(movie.year) ?? ""),
-    releaseDate: unwrapString(movie.release_date) ?? "",
+    // A date input shows nothing for a value that also has a time.
+    releaseDate: (unwrapString(movie.release_date) ?? "").slice(0, 10),
     overview: unwrapString(movie.overview) ?? "",
     tagLine: unwrapString(movie.tag_line) ?? "",
     certification: unwrapString(movie.certification) ?? "",
@@ -156,11 +156,52 @@ export default function EditMovieDialog({
   onOpenChange,
   restoreFocusRef,
 }: Props) {
-  // Here, not in the tabs: changing tabs is still the same opening.
-  const stampOpening = useOpeningStamp(open);
-  const tabProps = { movieId, movie, onOpenChange, stampOpening };
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  // The page can move to another movie under a running save.
+  const stampOpening = useOpeningStamp(open && movieId);
+
+  const identifyMutation = useSessionMutation({
+    networkMode: "always",
+    mutationFn: ({ id, tmdbId }: { id: number; tmdbId: number }) => identifyMovie(id, tmdbId),
+    onSuccess: (res, { id }) => {
+      if (res.error) {
+        showActionFailed("identify movie", res);
+        return;
+      }
+      showSuccess("Movie identified successfully");
+      void refreshMovieDetails(queryClient, router, id);
+    },
+    onError: () => showActionFailed("identify movie"),
+  });
+
+  const updateMutation = useSessionMutation({
+    networkMode: "always",
+    mutationFn: ({ id, body }: { id: number; body: UpdateMovieMetadataRequest }) =>
+      updateMovieMetadata(id, body),
+    onSuccess: (res, { id }) => {
+      if (res.error) {
+        showActionFailed("update movie", res);
+        return;
+      }
+      showUpdated("Movie");
+      void refreshMovieDetails(queryClient, router, id);
+    },
+    onError: () => showActionFailed("update movie"),
+  });
+
+  const busy = identifyMutation.isPending || updateMutation.isPending;
+
+  const closeWhenDone = () => {
+    const isSameOpening = stampOpening();
+    return {
+      onSuccess: (res: { error: boolean }) => {
+        if (!res.error && isSameOpening()) onOpenChange(false);
+      },
+    };
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
       <DialogContent
         size="2xl"
         className={DIALOG_SCROLL_CONTENT_CLASS}
@@ -176,14 +217,29 @@ export default function EditMovieDialog({
         <div className={DIALOG_SCROLL_BODY_CLASS}>
         <Tabs defaultValue="tmdb">
           <TabsList className="w-full">
-            <TabsTrigger value="tmdb" className="flex-1">Identify with TMDB</TabsTrigger>
-            <TabsTrigger value="manual" className="flex-1">Manual</TabsTrigger>
+            <TabsTrigger value="tmdb" className="flex-1" disabled={busy}>Identify with TMDB</TabsTrigger>
+            <TabsTrigger value="manual" className="flex-1" disabled={busy}>Manual</TabsTrigger>
           </TabsList>
           <TabsContent key={`tmdb-${movieId}`} value="tmdb">
-            <TmdbTab {...tabProps} />
+            <TmdbMoviePicker
+              confirmLabel="Apply Selected"
+              confirmingLabel="Applying…"
+              confirming={identifyMutation.isPending}
+              initialTitle={movie.title}
+              initialYear={String(unwrapInt(movie.year) ?? "")}
+              initialTmdbId={String(unwrapInt(movie.tmdb_id) ?? "")}
+              onConfirm={result =>
+                identifyMutation.mutate({ id: movieId, tmdbId: result.tmdb_id }, closeWhenDone())
+              }
+              showTmdbIdInput
+            />
           </TabsContent>
           <TabsContent key={`manual-${movieId}`} value="manual">
-            <ManualTab {...tabProps} />
+            <ManualTab
+              movie={movie}
+              saving={updateMutation.isPending}
+              onSave={body => updateMutation.mutate({ id: movieId, body }, closeWhenDone())}
+            />
           </TabsContent>
         </Tabs>
         </div>
@@ -208,48 +264,13 @@ async function refreshMovieDetails(
   await router.invalidate({ filter: match => match.routeId === "/_auth/_session/movies/$id/" });
 }
 
-type TabProps = {
-  movieId: number;
+type ManualTabProps = {
   movie: LibraryMovieDetailsMovieType;
-  onOpenChange: (open: boolean) => void;
-  stampOpening: ReturnType<typeof useOpeningStamp>;
+  saving: boolean;
+  onSave: (body: UpdateMovieMetadataRequest) => void;
 };
 
-function TmdbTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
-  const queryClient = useQueryClient();
-  const router = useRouter();
-
-  async function handleApply(selectedId: number) {
-    const session = sessionStamp();
-    const isSameOpening = stampOpening();
-    const res = await identifyMovie(movieId, selectedId);
-    // The next reader's cache and page are not ours.
-    if (sessionEndedSince(session)) return;
-    if (res.error) {
-      showActionFailed("identify movie", res);
-      return;
-    }
-
-    showSuccess("Movie identified successfully");
-    if (isSameOpening()) onOpenChange(false);
-    await refreshMovieDetails(queryClient, router, movieId);
-  }
-  return (
-    <TmdbMoviePicker
-      confirmLabel="Apply Selected"
-      initialTitle={movie.title}
-      initialYear={String(unwrapInt(movie.year) ?? "")}
-      initialTmdbId={String(unwrapInt(movie.tmdb_id) ?? "")}
-      onConfirm={async selectedResult => handleApply(selectedResult.tmdb_id)}
-      showTmdbIdInput
-    />
-  );
-}
-
-function ManualTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  const [saving, setSaving] = useState(false);
+function ManualTab({ movie, saving, onSave }: ManualTabProps) {
   const [form, dispatchForm] = useReducer(
     movieMetadataFormReducer,
     movie,
@@ -261,41 +282,25 @@ function ManualTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
   }, [movie]);
 
   const { draft, baseline } = form;
-  async function handleSave() {
-    setSaving(true);
-
+  function handleSave() {
     const body = buildUpdateMovieMetadataRequest(draft, baseline);
-
     if (Object.keys(body).length === 0) {
       showInfo("No changes to save");
-      setSaving(false);
       return;
     }
-
-    const session = sessionStamp();
-    const isSameOpening = stampOpening();
-    const res = await updateMovieMetadata(movieId, body);
-    // The next reader's cache and page are not ours.
-    if (sessionEndedSince(session)) return;
-    // updateMovieMetadata resolves an envelope and never rejects, so this clears on
-    // both outcomes; `finally` would bail the React Compiler out of the component.
-    // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally
-    setSaving(false);
-
-    if (res.error) {
-      showActionFailed("update movie", res);
-      return;
-    }
-
-    showUpdated("Movie");
-    if (isSameOpening()) onOpenChange(false);
-    await refreshMovieDetails(queryClient, router, movieId);
+    onSave(body);
   }
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         {MANUAL_FIELDS.map(spec => (
-          <ManualField key={spec.id} spec={spec} value={draft[spec.field]} dispatch={dispatchForm} />
+          <ManualField
+            key={spec.id}
+            spec={spec}
+            value={draft[spec.field]}
+            busy={saving}
+            dispatch={dispatchForm}
+          />
         ))}
       </div>
       <FieldGroup label="Overview" htmlFor="manual-overview" labelId={MANUAL_OVERVIEW_LABEL_ID}>
@@ -303,15 +308,21 @@ function ManualTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
           id="manual-overview"
           aria-labelledby={MANUAL_OVERVIEW_LABEL_ID}
           value={draft.overview}
+          busy={saving}
           onChange={(e) => dispatchForm({ type: "field", field: "overview", value: e.target.value })
           }
           rows={4}
         />
       </FieldGroup>
-      <Button onClick={handleSave} disabled={saving} variant="accent" className="w-full">
-        {saving && <Spinner />}
-        {saving ? "Saving…" : "Save Changes"}
-      </Button>
+      <BusyButton
+        onClick={handleSave}
+        busy={saving}
+        busyLabel="Saving…"
+        variant="accent"
+        className="w-full"
+      >
+        Save Changes
+      </BusyButton>
     </div>
   );
 }
@@ -319,13 +330,12 @@ function ManualTab({ movieId, movie, onOpenChange, stampOpening }: TabProps) {
 type ManualFieldProps = {
   spec: (typeof MANUAL_FIELDS)[number];
   value: string;
+  busy: boolean;
   dispatch: Dispatch<MovieMetadataFormAction>;
 };
 
-// Its own component, so typing in one field leaves the others' inputs alone:
-// React writes a re-rendered input's value again, and the date input warns
-// about a timestamp every time.
-function ManualField({ spec, value, dispatch }: ManualFieldProps) {
+// Its own component, so typing in one field leaves the others' inputs alone.
+function ManualField({ spec, value, busy, dispatch }: ManualFieldProps) {
   const { field, label, id, type, placeholder } = spec;
   return (
     <FieldGroup label={label} htmlFor={id}>
@@ -333,6 +343,7 @@ function ManualField({ spec, value, dispatch }: ManualFieldProps) {
         id={id}
         type={type}
         value={value}
+        busy={busy}
         onChange={e => dispatch({ type: "field", field, value: e.target.value })}
         placeholder={placeholder}
       />

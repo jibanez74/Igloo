@@ -1,6 +1,7 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { showEpisodeTmdbCandidatesQueryOpts } from "@/lib/query-opts";
 import ShowSeasonEpisodeList from "@/components/shows/ShowSeasonEpisodeList";
 import { forgetEndedSession } from "@/lib/session";
 import {
@@ -14,12 +15,14 @@ import {
   stubApi,
 } from "../helpers/api";
 import { nullableInt64 } from "../helpers/fixtures";
-import { renderWithQueryClient } from "../helpers/render";
+import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   SHOW_ID,
   episodeTmdbCandidates,
   seasonEpisodes,
 } from "../helpers/show-details";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const toastMocks = vi.hoisted(() => ({
   showActionFailed: vi.fn(),
@@ -47,9 +50,13 @@ function stubShow(routes: Record<string, StubApiRoute> = {}) {
   );
 }
 
-async function openFixMatch(user: ReturnType<typeof userEvent.setup>) {
+async function openFixMatch(
+  user: ReturnType<typeof userEvent.setup>,
+  queryClient = createTestQueryClient(),
+) {
   renderWithQueryClient(
     <ShowSeasonEpisodeList showId={SHOW_ID} seasonNumber={1} isAdmin />,
+    { queryClient },
   );
   return reopenFixMatch(user);
 }
@@ -254,15 +261,19 @@ describe("EpisodeMatchDialog", () => {
     stubShow({ [MATCH]: () => held.promise });
 
     const dialog = await openFixMatch(user);
-    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    const [first, second] = await within(dialog).findAllByRole("radio");
+    await user.click(first);
+    goOffline();
     await user.click(useThisMatch(dialog));
 
-    // The button is disabled while it saves, so the title holds focus.
-    const saving = within(dialog).getByRole("button", { name: /Use This Match…/ });
-    expect(saving).toBeDisabled();
-    expect(
-      within(dialog).getByRole("heading", { name: "Fix Episode Match" }),
-    ).toHaveFocus();
+    await expectDialogHeld(user, dialog, "Saving match…");
+    // Another filter would hide the pick.
+    await user.type(within(dialog).getByLabelText("Title"), "zzz");
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Season")).toHaveAttribute("aria-disabled", "true");
+    await user.click(second);
+    expect(first).toBeChecked();
+    within(dialog).getByRole("button", { name: "Saving match…" }).focus();
 
     held.resolve(
       jsonResponse(apiFailure("TMDB has no such episode for this show"), 400),
@@ -274,10 +285,85 @@ describe("EpisodeMatchDialog", () => {
         expect.objectContaining({ error: true, status: 400 }),
       ),
     );
-    expect(dialog).toBeInTheDocument();
-    expect(useThisMatch(dialog)).toBeEnabled();
-    expect(useThisMatch(dialog)).toHaveFocus();
+    await expectDialogReleased(dialog, "Use This Match");
     expect(toastMocks.showUpdated).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["fails", () => jsonResponse(apiFailure("TMDB is down"), 502)],
+    ["comes back empty", () =>
+      jsonResponse(apiSuccess({ ...episodeTmdbCandidates(), seasons: [] }))],
+  ])("keeps the pick and the focus when a refresh of the list %s during the save", async (_how, answer) => {
+    const user = userEvent.setup();
+    const save = deferredResponse();
+    const refresh = deferredResponse();
+    let refreshes = false;
+    stubShow({
+      [CANDIDATES]: () => {
+        if (!refreshes) return episodeTmdbCandidates();
+        refreshes = false;
+        return refresh.promise;
+      },
+      [MATCH]: () => save.promise,
+    });
+    const queryClient = createTestQueryClient();
+    const dialog = await openFixMatch(user, queryClient);
+    const [first] = await within(dialog).findAllByRole("radio");
+    refreshes = true;
+    void queryClient.invalidateQueries({
+      queryKey: showEpisodeTmdbCandidatesQueryOpts(70102).queryKey,
+    });
+    await user.click(first);
+    await user.click(useThisMatch(dialog));
+    await act(async () => refresh.resolve(answer()));
+
+    await expectDialogHeld(user, dialog, "Saving match…");
+    expect(first).toBeChecked();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    save.resolve(jsonResponse(apiSuccess({})));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  // As when TMDB is down: it refuses the save, and then the list as well.
+  it("keeps the pick, the filter and the focus when the list cannot be read after a refusal", async () => {
+    const user = userEvent.setup();
+    let down = false;
+    const fetchMock = stubShow({
+      [CANDIDATES]: () =>
+        down ? jsonResponse(apiFailure("TMDB is down"), 502) : episodeTmdbCandidates(),
+      [MATCH]: () => {
+        down = true;
+        return jsonResponse(apiFailure("TMDB is down"), 502);
+      },
+    });
+    const dialog = await openFixMatch(user);
+    await user.click((await within(dialog).findAllByRole("radio"))[0]);
+    await user.type(within(dialog).getByLabelText("Title"), "p");
+    await user.click(useThisMatch(dialog));
+
+    await waitFor(() => expect(countFetchRequests(fetchMock, CANDIDATES)).toBe(2));
+    await waitFor(() => expect(useThisMatch(dialog)).toHaveFocus());
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("p");
+    expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
+    expect(useThisMatch(dialog)).toBeEnabled();
+
+    // The list may be out of date: it says so, and can be read again.
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Couldn’t load the TMDB episodes.",
+    );
+    const said = within(dialog).getByRole("alert");
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    // A new alert, or a second failure would pass in silence.
+    await waitFor(() => expect(said).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    const heading = within(dialog).getByRole("heading", { name: "Fix Episode Match" });
+    expect(heading).toHaveFocus();
+
+    down = false;
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(dialog).getAllByRole("radio")[0]).toBeChecked();
+    expect(heading).toHaveFocus();
   });
 
   // A refusal can mean TMDB's list changed under the dialog. The list is read
@@ -410,34 +496,9 @@ describe("EpisodeMatchDialog", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("leaves a reopened dialog open when an earlier save lands", async () => {
-    const user = userEvent.setup();
-    const held = deferredResponse();
-    stubShow({ [MATCH]: () => held.promise });
-
-    let dialog = await openFixMatch(user);
-    await user.click((await within(dialog).findAllByRole("radio"))[0]);
-    await user.click(useThisMatch(dialog));
-
-    // Closed while the save is on its way, and opened again.
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
-      ).not.toBeInTheDocument(),
-    );
-    dialog = await reopenFixMatch(user);
-
-    held.resolve(jsonResponse(apiSuccess({})));
-
-    await waitFor(() => expect(toastMocks.showUpdated).toHaveBeenCalledOnce());
-    await within(dialog).findAllByRole("radio");
-    expect(screen.getByRole("dialog", { name: "Fix Episode Match" })).toBe(dialog);
-  });
-
   // The server applies picks in the order TMDB answers them, so the later
   // pick must not be sent while the earlier one is still on its way.
-  it("sends a pick made from a reopened dialog only after the earlier save lands", async () => {
+  it("sends a pick made after leaving the page and coming back only once the earlier save lands", async () => {
     const user = userEvent.setup();
     const first = deferredResponse();
     const sent: unknown[] = [];
@@ -450,17 +511,13 @@ describe("EpisodeMatchDialog", () => {
       },
     });
 
-    let dialog = await openFixMatch(user);
+    const queryClient = createTestQueryClient();
+    let dialog = await openFixMatch(user, queryClient);
     await user.click((await within(dialog).findAllByRole("radio"))[0]);
     await user.click(useThisMatch(dialog));
-    await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Fix Episode Match" }),
-      ).not.toBeInTheDocument(),
-    );
+    cleanup();
 
-    dialog = await reopenFixMatch(user);
+    dialog = await openFixMatch(user, queryClient);
     await user.click((await within(dialog).findAllByRole("radio"))[1]);
     await user.click(useThisMatch(dialog));
     await act(async () => {
@@ -470,8 +527,8 @@ describe("EpisodeMatchDialog", () => {
       { tmdb_id: 1001, tmdb_season_number: 1, tmdb_episode_number: 1 },
     ]);
     expect(
-      within(dialog).getByRole("button", { name: /Use This Match…/ }),
-    ).toBeDisabled();
+      within(dialog).getByRole("button", { name: "Saving match…" }),
+    ).toHaveAttribute("aria-disabled", "true");
 
     first.resolve(jsonResponse(apiSuccess({})));
 

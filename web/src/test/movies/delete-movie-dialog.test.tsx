@@ -12,10 +12,12 @@ import {
 } from "@/lib/constants";
 import { apiFailure, apiSuccess } from "../helpers/api";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 
 const mocks = vi.hoisted(() => ({
   deleteMovie: vi.fn(),
   navigate: vi.fn(),
+  router: { state: { location: { pathname: "/movies/7" } } },
   showActionFailed: vi.fn(),
   showDeleted: vi.fn(),
 }));
@@ -32,12 +34,14 @@ vi.mock("@/lib/toast-helpers", () => ({
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWith({
     useNavigate: () => mocks.navigate,
+    useRouter: () => mocks.router,
   }),
 );
 
 const MOVIE_ID = 7;
 
 function renderDialog() {
+  const onOpenChange = vi.fn();
   const queryClient = createTestQueryClient();
   // Cached lists that can each hold the movie being deleted.
   const listKeys = [
@@ -57,16 +61,17 @@ function renderDialog() {
       movieId={MOVIE_ID}
       movieTitle="Heat"
       open
-      onOpenChange={vi.fn()}
+      onOpenChange={onOpenChange}
     />,
     { queryClient },
   );
 
-  return { queryClient, listKeys };
+  return { queryClient, listKeys, onOpenChange };
 }
 
 describe("DeleteMovieDialog", () => {
   beforeEach(() => {
+    mocks.router.state.location.pathname = "/movies/7";
     mocks.navigate.mockResolvedValue(undefined);
   });
 
@@ -108,5 +113,43 @@ describe("DeleteMovieDialog", () => {
     for (const key of listKeys) {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     }
+  });
+
+  it("holds the dialog and the file choice while the delete runs", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mocks.deleteMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const user = userEvent.setup();
+    renderDialog();
+    const dialog = screen.getByRole("alertdialog", { name: "Delete Movie" });
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await expectDialogHeld(user, dialog, "Deleting...");
+    const file = screen.getByRole("checkbox", { name: /delete the movie file/ });
+    await user.click(file);
+    expect(file).not.toBeChecked();
+    expect(mocks.deleteMovie).toHaveBeenCalledExactlyOnceWith(MOVIE_ID, false);
+
+    screen.getByRole("button", { name: "Deleting..." }).focus();
+    answer(apiFailure("Movie is playing."));
+    await expectDialogReleased(dialog, "Delete");
+  });
+
+  it("leaves a reader who went elsewhere during the delete where they are", async () => {
+    let answer: (value: unknown) => void = () => {};
+    mocks.deleteMovie.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const user = userEvent.setup();
+    const { queryClient, listKeys, onOpenChange } = renderDialog();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    mocks.router.state.location.pathname = "/movies/8";
+    answer({ error: false });
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(listKeys[0])?.isInvalidated).toBe(true),
+    );
+    expect(mocks.showDeleted).toHaveBeenCalledWith('"Heat"');
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    // Their next page may still be loading, with this one on screen.
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

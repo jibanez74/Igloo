@@ -1,9 +1,8 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Disc3, Music, Search, User } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import BusyButton from "@/components/shared/BusyButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
 import { RadioCard } from "@/components/ui/radio-card";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { pluralize } from "@/lib/format";
@@ -13,7 +12,7 @@ import type { ApiResponseType } from "@/types/api";
 
 /**
  * Deliberately not shared with `TmdbMoviePicker`: it differs in behavior
- * (year/id fields, unselectable library results, rethrowing onConfirm).
+ * (year/id fields, unselectable library results).
  */
 export type MusicRequestKind = "album" | "track" | "musician";
 
@@ -54,11 +53,13 @@ const KIND_COPY = {
 type MusicRequestPickerProps<T extends MusicRequestResult> = {
   kind: MusicRequestKind;
   confirmLabel: string;
-  confirmAction?: string;
+  confirmingLabel: string;
+  /** The pick is on its way to the server and does not change. */
+  confirming: boolean;
   initialTitle: string;
   initialArtist?: string;
   searchFn: (body: MusicRequestSearch) => Promise<ApiResponseType<{ results: T[] }>>;
-  onConfirm: (result: T) => Promise<void>;
+  onConfirm: (result: T) => void;
   getResultId: (result: T) => string;
   getProviderLine: (result: T) => string;
   getTitleSuffix: (result: T) => string;
@@ -70,7 +71,8 @@ type MusicRequestPickerProps<T extends MusicRequestResult> = {
 export default function MusicRequestPicker<T extends MusicRequestResult>({
   kind,
   confirmLabel,
-  confirmAction = "send request",
+  confirmingLabel,
+  confirming,
   initialTitle,
   initialArtist = "",
   searchFn,
@@ -88,7 +90,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
   const [results, setResults] = useState<T[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   // The visible count is no live region; failures are self-announcing toasts.
   const [announcement, setAnnouncement] = useState({ text: "", key: 0 });
 
@@ -150,19 +151,6 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
     setSearching(false);
   }
 
-  async function handleConfirm() {
-    if (selectedResult == null) return;
-
-    setConfirming(true);
-    try {
-      await onConfirm(selectedResult);
-    } catch {
-      showActionFailed(confirmAction, "Unable to complete this action right now.");
-    }
-
-    setConfirming(false);
-  }
-
   // min-w-0 here and on the fieldset, or a long title pushes the dialog past a
   // phone's edge.
   return (
@@ -193,10 +181,16 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </div>
         )}
       </div>
-      <Button onClick={handleSearch} disabled={searching || !canSearch} className="w-full">
-        {searching ? <Spinner /> : <Search className="size-4" aria-hidden="true" />}
-        {searching ? "Searching..." : copy.search}
-      </Button>
+      <BusyButton
+        onClick={handleSearch}
+        busy={searching}
+        busyLabel="Searching..."
+        disabled={confirming || !canSearch}
+        className="w-full"
+      >
+        <Search className="size-4" aria-hidden="true" />
+        {copy.search}
+      </BusyButton>
       {results.length > 0 && (
         <fieldset className="min-w-0 space-y-2">
           <legend id={resultsLabelId} className="sr-only">{copy.legend}</legend>
@@ -210,6 +204,7 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
               return (
                 <ResultCard
                   key={id}
+                  busy={confirming}
                   details={renderDetails?.(result)}
                   fallbackIcon={copy.icon}
                   inputId={getResultInputId(id)}
@@ -229,20 +224,24 @@ export default function MusicRequestPicker<T extends MusicRequestResult>({
           </ul>
         </fieldset>
       )}
-      <Button
-        onClick={handleConfirm}
-        disabled={selectedResult == null || confirming}
+      <BusyButton
+        onClick={() => {
+          if (selectedResult) onConfirm(selectedResult);
+        }}
+        busy={confirming}
+        busyLabel={confirmingLabel}
+        disabled={selectedResult == null}
         variant="accent"
         className="w-full"
       >
-        {confirming && <Spinner />}
-        {confirming ? `${confirmLabel}...` : confirmLabel}
-      </Button>
+        {confirmLabel}
+      </BusyButton>
     </div>
   );
 }
 
 function ResultCard({
+  busy,
   details,
   fallbackIcon: FallbackIcon,
   inputId,
@@ -257,6 +256,7 @@ function ResultCard({
   selected,
   titleSuffix,
 }: {
+  busy: boolean;
   details?: ReactNode;
   fallbackIcon: typeof Disc3;
   inputId: string;
@@ -279,6 +279,7 @@ function ResultCard({
       id={inputId}
       name={name}
       checked={selected}
+      busy={busy}
       onChange={onSelect}
       onKeyDown={onKeyDown}
       aria-describedby={metaId}

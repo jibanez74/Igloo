@@ -2,7 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "rea
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
-import { Button } from "@/components/ui/button";
+import BusyButton from "@/components/shared/BusyButton";
 import {
   Dialog,
   DialogContent,
@@ -69,8 +69,36 @@ export default function EpisodeMatchDialog({
   episodeName,
 }: EpisodeMatchDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const queryClient = useQueryClient();
+
+  const mutation = useSessionMutation({
+    networkMode: "always",
+    // One at a time per episode: the reader can leave the page during a save
+    // and come back, and the server applies picks in the order TMDB answers.
+    scope: { id: `episode-match-${episodeId}` },
+    mutationFn: (candidate: Candidate) =>
+      matchShowEpisode(episodeId, {
+        tmdb_id: candidate.tmdbId,
+        tmdb_season_number: candidate.seasonNumber,
+        tmdb_episode_number: candidate.episodeNumber,
+      }),
+    onError: () => showActionFailed(FAILURE),
+    onSuccess: (response, candidate) => {
+      if (response.error) {
+        showActionFailed(FAILURE, response);
+        // TMDB's list may have changed under the dialog: read it again.
+        void queryClient.invalidateQueries({
+          queryKey: showEpisodeTmdbCandidatesQueryOpts(episodeId).queryKey,
+        });
+        return;
+      }
+      invalidateLibraryQueries(queryClient, "shows");
+      showUpdated("Episode match", `${localCode} now uses “${candidate.name}”.`);
+      onOpenChange(false);
+    },
+  });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         size="2xl"
         className={DIALOG_SCROLL_CONTENT_CLASS}
@@ -100,10 +128,10 @@ export default function EpisodeMatchDialog({
         <div className={DIALOG_SCROLL_BODY_CLASS}>
           <EpisodeMatchPicker
             episodeId={episodeId}
-            localCode={localCode}
             open={open}
             titleRef={titleRef}
-            onMatched={() => onOpenChange(false)}
+            saving={mutation.isPending}
+            onConfirm={mutation.mutate}
           />
         </div>
       </DialogContent>
@@ -113,50 +141,29 @@ export default function EpisodeMatchDialog({
 
 type EpisodeMatchPickerProps = {
   episodeId: number;
-  localCode: string;
   /** False while the dialog fades out after a close. */
   open: boolean;
   titleRef: RefObject<HTMLElement | null>;
-  onMatched: () => void;
+  saving: boolean;
+  onConfirm: (candidate: Candidate) => void;
 };
 
 /** Mounted only while the dialog is open, so each opening starts clean. */
 function EpisodeMatchPicker({
   episodeId,
-  localCode,
   open,
   titleRef,
-  onMatched,
+  saving,
+  onConfirm,
 }: EpisodeMatchPickerProps) {
-  const queryClient = useQueryClient();
-  const { data, isPending, isError, refetch } = useQuery(
+  const { data, dataUpdatedAt, isPending, refetch } = useQuery(
     showEpisodeTmdbCandidatesQueryOpts(episodeId),
   );
-
-  const mutation = useSessionMutation({
-    // One at a time per episode: the dialog can be closed and reopened during
-    // a save, and the server applies picks in the order TMDB answers them.
-    scope: { id: `episode-match-${episodeId}` },
-    mutationFn: (candidate: Candidate) =>
-      matchShowEpisode(episodeId, {
-        tmdb_id: candidate.tmdbId,
-        tmdb_season_number: candidate.seasonNumber,
-        tmdb_episode_number: candidate.episodeNumber,
-      }),
-    onError: () => showActionFailed(FAILURE),
-    onSuccess: (response, candidate) => {
-      if (response.error) {
-        showActionFailed(FAILURE, response);
-        // TMDB's list may have changed under the dialog: read it again.
-        void queryClient.invalidateQueries({
-          queryKey: showEpisodeTmdbCandidatesQueryOpts(episodeId).queryKey,
-        });
-        return;
-      }
-      invalidateLibraryQueries(queryClient, "shows");
-      showUpdated("Episode match", `${localCode} now uses “${candidate.name}”.`);
-    },
-  });
+  // The last list that loaded, held during a save. A later read can fail or
+  // come back empty, and what replaced the list would take the pick, the
+  // filters and the focused button away.
+  const [listed, setListed] = useState<ShowEpisodeTmdbCandidatesDataType | null>(null);
+  if (!saving && data?.error === false && data.data !== listed) setListed(data.data);
 
   if (isPending) {
     return (
@@ -167,30 +174,30 @@ function EpisodeMatchPicker({
     );
   }
 
-  if (isError || data.error) {
-    return (
-      <LoadErrorAlert
-        message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
-        onRetry={() => void refetch()}
-      />
-    );
-  }
   return (
-    <EpisodeMatchList
-      candidates={data.data}
-      open={open}
-      titleRef={titleRef}
-      saving={mutation.isPending}
-      onConfirm={candidate =>
-        // Closes this opening only: a save that lands after the dialog was
-        // closed still applies, but leaves a later opening alone.
-        mutation.mutate(candidate, {
-          onSuccess: response => {
-            if (!response.error) onMatched();
-          },
-        })
-      }
-    />
+    <div className="space-y-4">
+      {data?.error !== false && !saving && (
+        <LoadErrorAlert
+          // A new alert for each failed read, so a screen reader says it again.
+          key={dataUpdatedAt}
+          message={apiErrorMessage(data, "Couldn’t load the TMDB episodes.")}
+          onRetry={() => {
+            // Either answer takes the pressed button away.
+            titleRef.current?.focus();
+            void refetch();
+          }}
+        />
+      )}
+      {listed && (
+        <EpisodeMatchList
+          candidates={listed}
+          open={open}
+          titleRef={titleRef}
+          saving={saving}
+          onConfirm={onConfirm}
+        />
+      )}
+    </div>
   );
 }
 
@@ -211,9 +218,9 @@ function EpisodeMatchList({
 }: EpisodeMatchListProps) {
   const pickerId = useId().replace(/:/g, "");
   const listRef = useRef<HTMLDivElement>(null);
-  // "Use This Match" is disabled while it saves: the title holds focus and
-  // gives it back when a refused save leaves the dialog open. Not while the
-  // dialog fades out after a match: focus is on its way to the row's menu.
+  // A refused save reads the list again, and the pick can be gone from it,
+  // which disables "Use This Match": the title holds focus and gives it back.
+  // Not while the dialog fades out: focus is on its way to the row's menu.
   useFocusHandoff(listRef, titleRef, { returns: open });
   const [title, setTitle] = useState("");
   const [pickedSeason, setPickedSeason] = useState<string | null>(null);
@@ -299,6 +306,8 @@ function EpisodeMatchList({
           <Input
             id={`${pickerId}-title`}
             value={title}
+            // Another filter would hide the pick that is being saved.
+            busy={saving}
             onChange={event => setTitle(event.target.value)}
             className="mt-1"
             autoComplete="off"
@@ -309,6 +318,7 @@ function EpisodeMatchList({
           <NativeSelect
             id={`${pickerId}-season`}
             value={season}
+            busy={saving}
             onChange={event => setPickedSeason(event.target.value)}
             className="mt-1"
           >
@@ -335,6 +345,7 @@ function EpisodeMatchList({
                   id={inputId(candidate)}
                   name={`${pickerId}-episode`}
                   checked={candidate === selected}
+                  busy={saving}
                   onChange={() => setPickedId(candidate.tmdbId)}
                   onKeyDown={event => handleArrowKey(event, index)}
                   aria-describedby={isCurrent ? noteId : undefined}
@@ -365,17 +376,18 @@ function EpisodeMatchList({
           </ul>
         )}
       </fieldset>
-      <Button
+      <BusyButton
         onClick={() => {
           if (selected) onConfirm(selected);
         }}
-        disabled={!selected || saving}
+        busy={saving}
+        busyLabel="Saving match…"
+        disabled={!selected}
         variant="accent"
         className="w-full"
       >
-        {saving && <Spinner />}
-        {saving ? "Use This Match…" : "Use This Match"}
-      </Button>
+        Use This Match
+      </BusyButton>
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { watchRoomInviteUsersQueryOpts } from "@/lib/query-opts";
 import { renderRoute } from "../helpers/render-route";
 import { scanStatuses } from "../helpers/scan-status";
 import { goOffline } from "../helpers/offline";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 
 const showValidationErrorMock = vi.fn();
 const showActionFailedMock = vi.fn();
@@ -511,10 +512,9 @@ describe("Users settings", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("email is already registered")).toBeInTheDocument();
-    expect(showActionFailedMock).toHaveBeenCalledWith(
-      "create user",
-      expect.objectContaining({ status: 409 }),
-    );
+    // Said once, in the dialog.
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("email is already registered");
+    expect(showActionFailedMock).not.toHaveBeenCalled();
     expect(showSuccessMock).not.toHaveBeenCalled();
   });
 
@@ -562,12 +562,12 @@ describe("Users settings", () => {
   // Offline, the request must go out and fail: a dialog that waits for its
   // answer would otherwise hold the reader until the connection is back.
   it.each([
-    ["Add user", "Add user", "Create user", "POST /api/admin/users"],
-    ["Edit Dana Scully", "Edit user", "Save changes", "PATCH /api/admin/users/2"],
-    ["Reset password for Dana Scully", "Reset password", "Reset password", "PUT /api/admin/users/2/password"],
-    ["Delete Dana Scully", "Delete user", "Delete user", "DELETE /api/admin/users/2"],
+    ["Add user", "Add user", "Create user", "Creating...", "POST /api/admin/users"],
+    ["Edit Dana Scully", "Edit user", "Save changes", "Saving...", "PATCH /api/admin/users/2"],
+    ["Reset password for Dana Scully", "Reset password", "Reset password", "Resetting...", "PUT /api/admin/users/2/password"],
+    ["Delete Dana Scully", "Delete user", "Delete user", "Deleting...", "DELETE /api/admin/users/2"],
   ].flatMap(dialog => [["online", ...dialog], ["offline", ...dialog]]),
-  )("%s, keeps the %s dialog open while its request runs", async (connection, opener, title, submit, route) => {
+  )("%s, keeps the %s dialog open while its request runs", async (connection, opener, title, submit, submitting, route) => {
     const user = userEvent.setup();
     const held = deferredResponse();
     await renderUsersRoute(defaultUsers(), { hold: { [route]: held.promise } });
@@ -586,16 +586,22 @@ describe("Users settings", () => {
     fill("Type DELETE to confirm", "DELETE");
     if (connection === "offline") goOffline();
     await user.click(within(dialog).getByRole("button", { name: submit }));
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled(),
-    );
-
-    await user.keyboard("{Escape}");
-    expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+    await expectDialogHeld(user, dialog, submitting);
+    // What is being sent does not change.
+    for (const field of dialog.querySelectorAll("[data-slot=input]")) {
+      expect(field).toHaveAttribute("readonly");
+    }
+    const admin = within(dialog).queryByRole("checkbox");
+    if (admin) {
+      const before = admin.getAttribute("aria-checked");
+      await user.click(admin);
+      expect(admin).toHaveAttribute("aria-checked", before);
+      within(dialog).getByRole("button", { name: submitting }).focus();
+    }
 
     held.resolve(jsonResponse(apiFailure("not now"), 409));
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    await expectDialogReleased(dialog, submit);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });

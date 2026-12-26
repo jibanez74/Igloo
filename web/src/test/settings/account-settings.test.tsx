@@ -14,6 +14,7 @@ import {
   requestURL,
   stubApi,
 } from "../helpers/api";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 import { authUserData } from "../helpers/fixtures";
 import { passwordCases } from "../helpers/password-cases";
 import { renderRoute } from "../helpers/render-route";
@@ -937,7 +938,7 @@ describe("Account settings", () => {
     expect(showSuccessMock).not.toHaveBeenCalled();
   });
 
-  it("stays signed in and closes the dialog when the deletion fails", async () => {
+  it("stays signed in, with the dialog open to try again, when the deletion fails", async () => {
     const user = userEvent.setup();
     const { router } = await renderAccountRoute(testUser(), {
       deleteResponse: jsonResponse(apiFailure("internal error"), 500),
@@ -954,9 +955,11 @@ describe("Account settings", () => {
         expect.objectContaining({ status: 500 }),
       ),
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await expectDialogReleased(dialog, "Delete account");
     expect(router.state.location.pathname).toBe("/settings/account");
     expect(showSuccessMock).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
 
     // Opened again, the confirmation starts empty.
     await user.click(screen.getByRole("button", { name: "Delete account" }));
@@ -967,6 +970,23 @@ describe("Account settings", () => {
     ).toHaveValue("");
   });
 
+  it("does not end the next reader's session with a late deletion", async () => {
+    const user = userEvent.setup();
+    const held = deferredResponse();
+    const { router } = await renderAccountRoute(testUser(), { deleteResponse: held.promise });
+
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete account" });
+    await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE{Enter}");
+    await within(dialog).findByRole("button", { name: "Deleting..." });
+
+    forgetEndedSession();
+    held.resolve(jsonResponse(apiSuccess({})));
+    await within(dialog).findByRole("button", { name: "Delete account" });
+    expect(showSuccessMock).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/settings/account");
+  });
+
   it("keeps the delete dialog open while the deletion runs", async () => {
     const user = userEvent.setup();
     const held = deferredResponse();
@@ -974,15 +994,12 @@ describe("Account settings", () => {
 
     await user.click(screen.getByRole("button", { name: "Delete account" }));
     const dialog = screen.getByRole("dialog", { name: "Delete account" });
-    await user.type(within(dialog).getByLabelText("Type DELETE to confirm"), "DELETE{Enter}");
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled(),
-    );
-
-    await user.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Delete account" })).toBe(dialog);
+    const confirm = within(dialog).getByLabelText("Type DELETE to confirm");
+    await user.type(confirm, "DELETE{Enter}");
+    await expectDialogHeld(user, dialog, "Deleting...", { focus: confirm });
+    expect(confirm).toHaveAttribute("readonly");
 
     held.resolve(jsonResponse(apiFailure("internal server error"), 500));
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await expectDialogReleased(dialog, "Delete account");
   });
 });

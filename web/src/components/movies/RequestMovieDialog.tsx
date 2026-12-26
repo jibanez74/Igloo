@@ -10,8 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import TmdbMoviePicker from "@/components/movies/TmdbMoviePicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
-import { useOpeningStamp } from "@/hooks/useOpeningStamp";
-import { sessionEndedSince, sessionStamp } from "@/lib/session";
+import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
 import { catalogYear } from "@/lib/format";
@@ -32,9 +31,30 @@ export default function RequestMovieDialog({
 }: RequestMovieDialogProps) {
   const queryClient = useQueryClient();
   const { data: authData } = useQuery(authUserQueryOpts());
-  const stampOpening = useOpeningStamp(open);
 
-  async function handleConfirm(selectedResult: TmdbSearchResultType) {
+  const mutation = useSessionMutation({
+    networkMode: "always",
+    mutationFn: ({ message }: { title: string; message: string }) =>
+      createNotification({ title: NOTIFICATION_TITLES.MOVIE_REQUEST, message }),
+    onSuccess: (response, { title }) => {
+      if (response.error) {
+        showActionFailed("send movie request", response);
+        return;
+      }
+
+      // An admin's own bell shows the request without waiting for its poll.
+      invalidateNotifications(queryClient);
+      onOpenChange(false);
+      window.setTimeout(() => {
+        showCreated("Movie request", `"${title}" was sent to the admin notification queue.`);
+      }, 0);
+    },
+    onError: () => {
+      showActionFailed("send movie request");
+    },
+  });
+
+  function handleConfirm(selectedResult: TmdbSearchResultType) {
     if (authData?.error !== false) {
       showActionFailed("send movie request", "Your account details are unavailable right now.");
       return;
@@ -50,32 +70,10 @@ export default function RequestMovieDialog({
       `TMDB URL: https://www.themoviedb.org/movie/${selectedResult.tmdb_id}`,
     ].filter(Boolean);
 
-    const session = sessionStamp();
-    const isSameOpening = stampOpening();
-    const response = await createNotification({
-      title: NOTIFICATION_TITLES.MOVIE_REQUEST,
-      message: lines.join("\n"),
-    });
-    // The next reader's page is not ours to toast on.
-    if (sessionEndedSince(session)) return;
-
-    if (response.error) {
-      showActionFailed("send movie request", response);
-      return;
-    }
-
-    // An admin's own bell shows the request without waiting for its poll.
-    invalidateNotifications(queryClient);
-    if (isSameOpening()) onOpenChange(false);
-    window.setTimeout(() => {
-      showCreated(
-        "Movie request",
-        `"${selectedResult.title}" was sent to the admin notification queue.`,
-      );
-    }, 0);
+    mutation.mutate({ title: selectedResult.title, message: lines.join("\n") });
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         size="2xl"
         className="max-h-[85vh] overflow-y-auto"
@@ -89,6 +87,8 @@ export default function RequestMovieDialog({
         </DialogHeader>
         <TmdbMoviePicker
           confirmLabel="Send Request"
+          confirmingLabel="Sending request…"
+          confirming={mutation.isPending}
           initialTitle=""
           initialYear=""
           isResultBlocked={result => result.already_in_library}
@@ -104,6 +104,8 @@ export default function RequestMovieDialog({
                 <Link
                   to="/movies/$id"
                   params={{ id: String(result.library_movie_id) }}
+                  // It would leave the page, and the dialog, during the request.
+                  disabled={mutation.isPending}
                   className="underline decoration-primary/60 underline-offset-2 hover:text-primary"
                 >
                   Open existing movie

@@ -136,12 +136,11 @@ test("an admin fixes an episode's match from the keyboard", async ({ page }) => 
 
   await expect(dialog).toBeHidden();
   await expect(moreActions).toBeFocused();
-  // The title held focus during the save; the button did not take it back
-  // while the dialog faded out.
+  // The button held focus during the save, so it moved once: to the row's menu.
   const focusMoves = await page.evaluate(
     () => (window as unknown as { focusMoves: string[] }).focusMoves,
   );
-  expect(focusMoves).toEqual(["Fix Episode Match", ""]);
+  expect(focusMoves).toEqual([""]);
   await expect(page.getByRole("article", { name: /2\.\s*The Thaw \(Extended\)/ })).toBeVisible();
   await expect(page.getByText("S1 E2 now uses “The Thaw (Extended)”.")).toBeVisible();
 

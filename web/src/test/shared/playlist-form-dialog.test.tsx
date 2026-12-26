@@ -10,6 +10,7 @@ import {
   PLAYLISTS_KEY,
 } from "@/lib/constants";
 import { apiFailure, apiSuccess } from "../helpers/api";
+import { expectDialogHeld } from "../helpers/held-dialog";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 import {
   expectRefetchedBeforeReload,
@@ -245,10 +246,16 @@ describe("PlaylistFormDialog", () => {
     apiMocks.createPlaylist.mockReturnValue(new Promise(resolve => { answer = resolve; }));
     const { onOpenChange } = renderCreateDialog();
 
-    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Night Drive{Enter}");
-    await waitFor(() => expect(apiMocks.createPlaylist).toHaveBeenCalledOnce());
+    const name = screen.getByRole("textbox", { name: /^Name/ });
+    await user.type(name, "Night Drive{Enter}");
 
-    await user.keyboard("{Escape}");
+    // Enter sent it from the field, which stays put and read-only.
+    await user.type(name, "s{Enter}");
+    expect(name).toHaveValue("Night Drive");
+    expect(name).toHaveAttribute("readonly");
+    expect(screen.getByRole("textbox", { name: /^Description/ })).toHaveAttribute("readonly");
+    await expectDialogHeld(user, screen.getByRole("dialog"), "Creating...", { focus: name });
+    expect(apiMocks.createPlaylist).toHaveBeenCalledOnce();
     expect(onOpenChange).not.toHaveBeenCalled();
 
     answer(apiFailure("not now"));

@@ -14,6 +14,7 @@ import { renderWithQueryClient } from "@/test/helpers/render";
 import { watchRoom } from "@/test/helpers/watch-rooms";
 import { apiFailure, apiSuccess } from "@/test/helpers/api";
 import { goOffline } from "@/test/helpers/offline";
+import { expectDialogHeld, expectDialogReleased } from "@/test/helpers/held-dialog";
 
 const deleteWatchRoomMock = vi.fn();
 const leaveWatchRoomMock = vi.fn();
@@ -344,6 +345,27 @@ describe("WatchRoomCard", () => {
     expect(screen.getByText("Edit invitees")).toBeInTheDocument();
   });
 
+  it.each([
+    ["close", true, "Close room", "Closing room...", deleteWatchRoomMock],
+    ["leave", false, "Leave room", "Leaving room...", leaveWatchRoomMock],
+  ] as const)("holds the %s confirmation while its request runs", async (action, isOwner, label, busyLabel, request) => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    request.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    renderWithQueryClient(<WatchRoomCard room={watchRoom({ is_owner: isOwner })} />);
+
+    await user.click(
+      screen.getByRole("button", { name: new RegExp(`^${action} watch room for moonfall`, "i") }),
+    );
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(screen.getByRole("button", { name: label }));
+    await expectDialogHeld(user, dialog, busyLabel);
+    expect(request).toHaveBeenCalledOnce();
+
+    answer(apiFailure("not now"));
+    await expectDialogReleased(dialog, label);
+  });
+
   it("keeps the invitees dialog open while its save runs", async () => {
     const user = userEvent.setup();
     let answer: (value: unknown) => void = () => {};
@@ -354,14 +376,11 @@ describe("WatchRoomCard", () => {
     const dialog = await screen.findByRole("dialog", { name: "Edit invitees" });
     await user.click(await screen.findByRole("checkbox", { name: /Third Viewer/ }));
     await user.click(screen.getByRole("button", { name: "Save invitees" }));
-    await waitFor(() => expect(updateWatchRoomMembersMock).toHaveBeenCalledOnce());
-
-    await user.keyboard("{Escape}");
-    expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveAttribute("data-state", "open");
+    await expectDialogHeld(user, dialog, "Saving…");
+    expect(updateWatchRoomMembersMock).toHaveBeenCalledOnce();
 
     answer(apiFailure("not now"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await expectDialogReleased(dialog, "Save invitees");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });

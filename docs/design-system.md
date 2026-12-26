@@ -452,7 +452,7 @@ of its own, as tall as its text: the size for the two link variants).
   | `DialogContent size` | `md` (default), `lg`, `xl`, `2xl` | the `sm:max-w-*` it may grow to; below `sm` every dialog spans the viewport less a margin |
   | `DialogContent elevation` | `raised` (default), `floating` | `floating` (§1.4) for a dialog that opens over media: Resume, Playback Settings |
   | `DialogTitle tone`, `AlertDialogTitle tone` | `default`, `destructive` | `destructive` when the action cannot be undone |
-  | `Dialog busy` | `false` (default), `true` | `true` while the form's request runs and its Cancel is disabled: Escape, the overlay and the close button (disabled too) wait for the answer. Its mutation sets `networkMode: "always"`, or offline it would hold the reader |
+  | `Dialog busy` | `false` (default), `true` | `true` while the dialog's request runs: Escape, the overlay and the close button (disabled, as is Cancel) wait for the answer. Its mutation sets `networkMode: "always"`, or offline it would hold the reader |
 
   The surface is the card (`bg-card`) for every dialog; the title takes the
   page's text color and the description is muted, so neither needs a color
@@ -460,11 +460,34 @@ of its own, as tall as its text: the size for the two link variants).
   gap between its buttons, stacked on a phone and in a row from `sm` up; a
   `gap-*` class on it is a lint error (nine footers once passed
   `gap-2 sm:gap-0`, which left their buttons touching).
-- **A late answer never closes a dialog it was not sent from.** A dialog with
-  a Cancel button is `busy` until its request is answered (`ConfirmDialog`
-  does the same). One without, whose request can be slow (Edit Movie, the
-  media requests, Fix Match), closes at any time, and `useOpeningStamp` keeps
-  its answer from closing a later opening.
+- **Every dialog that sends a request behaves the same while it runs**, a
+  confirmation, a form or a picker:
+  - It is `busy`, or `pending` for `ConfirmDialog`: nothing the reader does
+    closes it until the server answers. Its request never waits for the
+    connection (`networkMode: "always"`), so offline it fails at once.
+  - The button that sent it is a `BusyButton`
+    (`components/shared/BusyButton.tsx`). It keeps focus, `aria-disabled`,
+    ignores a second press, and shows a `Spinner` and `busyLabel`, which a
+    live region also announces. The label says what is happening
+    ("Deleting...", "Saving match..."), never the button's own name again.
+    The live region is what Orca speaks: in a page it says nothing when the
+    name of the focused button changes.
+  - What is being sent does not change: fields, checkboxes and radio cards
+    are `busy`, not `disabled`, so Enter in a field keeps its focus too. A
+    form's submit handler returns early. What would take the pick or the form
+    away is disabled: a picker's Search, the Edit Movie tabs, a link to
+    another page.
+  - A refusal leaves it open, with what was typed, to try again, and is said
+    once: a toast, or a `FieldError` in the dialog (the user dialogs), not
+    both. The one exception is a Save bar's confirmation, which closes: the
+    form behind it shows what to fix.
+  - `test/helpers/held-dialog.ts` checks this for each of them, and
+    `e2e/dialog-request.spec.ts` checks focus in a real browser.
+- **A late answer never closes a dialog it was not sent from.** The page can
+  move to another movie, album or artist under a running save, and a menu or
+  an inline form closes at any time: `useOpeningStamp` keeps the answer from
+  closing what is open by then. A delete that leaves its page asks
+  `usePageStamp` first, so a reader who went elsewhere stays there.
 - **A primitive's `className` is for layout**: a margin, padding around an
   icon (`pl-10`), a width, scrolling (`max-h-[85vh] overflow-y-auto`),
   `resize-none`, a font (`font-mono`), a text size. A color or height class
@@ -631,7 +654,8 @@ of its own, as tall as its text: the size for the two link variants).
     back once the button can be pressed again: the step's heading for Quick
     Connect's "Approve device", the library's heading for "Scan … library",
     which stays disabled for as long as its scan runs, the dialog's title for
-    the episode Fix Match dialog's "Use This Match".
+    the episode Fix Match dialog's "Use This Match" when the list read again
+    after a refusal no longer has the pick.
   - The load error card's "Try again" (§3.4) is removed by its own press:
     the loading view takes the card's place while the retry runs. When the
     retry fails, the card that comes back gives its button focus again, if
@@ -649,10 +673,14 @@ of its own, as tall as its text: the size for the two link variants).
   - A text field is `readOnly`, not `disabled`, while the form it sits in
     saves (General, Libraries, Playback): Enter in the field is what
     submitted the form, so the field is what holds focus.
-  - Both show it: `Switch`, `SelectTrigger` and `Input` take `busy`, which
-    sets `aria-disabled` (or `readOnly` on the input) and
-    `BUSY_CONTROL_CLASS` — 70% opacity and a progress cursor, lighter than
-    the disabled dim, so a busy control never reads as unavailable. The
+  - In a dialog the button that sent the request stays focusable instead
+    (`BusyButton`, §1.6): a modal has no better place for focus to wait.
+  - They all show it: `Switch`, `SelectTrigger`, `NativeSelect`, `Checkbox`, `RadioCard`,
+    `Button`, `Input` and `Textarea` take `busy`, which sets `aria-disabled`
+    (or `readOnly` on the text fields) and `BUSY_CONTROL_CLASS` — 70%
+    opacity and a progress cursor, lighter than the disabled dim, so a busy
+    control never reads as unavailable. A `BusyButton` keeps its label at
+    full contrast: its spinner already shows the wait. The
     avatar upload's label uses the same class. A field that is read-only
     for good (not busy) keeps its resting look.
   - A dialog returns focus to what opened it, and when that is gone to the
@@ -684,10 +712,6 @@ of its own, as tall as its text: the size for the two link variants).
   - A server answer that marks a field (a refused password change) focuses
     it only while focus is still in the form that sent the request: a
     reader who moved on keeps their place.
-  - Not covered: a dialog's submit button while its request runs. Focus
-    leaves it for that time, and the dialog's focus scope takes it back as
-    soon as the button's content changes (the next Tab is the dialog's first
-    field).
   - jsdom keeps `document.activeElement` on a disabled control, so a loss
     shows only in a real browser: check a new self-disabling control there.
 - **Labels everywhere**: icon-only buttons get `aria-label`; decorative
@@ -1702,14 +1726,17 @@ and one `RadioCard` list driven by `handleRadioListKey`. A card reads the TMDB
 code, title and air date; the current match is preselected and carries "The
 current match." through `aria-describedby`. The episode count is shown above the
 list and reaches a screen reader through `LiveAnnouncer`. "Use This Match" stays
-disabled until a listed episode is picked, and while it saves: the title holds
-focus for that time and gives it back if the match is refused
-(`useFocusHandoff`, §1.7), but not while the dialog fades out after a match. Saves for one episode run one at a time, so a pick
-made from a reopened dialog lands after the one still on its way. A refused
-match keeps the dialog open, toasts the server's reason and reads TMDB's list
-again; a match closes it, refetches the show queries
+disabled until a listed episode is picked. While it saves, the dialog waits for
+the answer (§1.6) and the filters do too, since another one would hide the pick.
+Saves for one episode run one at a time, so a pick made after leaving the page
+and coming back lands after the one still on its way. A refused match keeps the
+dialog open, toasts the server's reason and reads TMDB's list again; if the pick
+is gone from it, the title holds focus until the button works again
+(`useFocusHandoff`, §1.7). A match closes it, refetches the show queries
 and returns focus to the row's menu button. A list that fails to load is a
-`LoadErrorAlert` with the server's reason and a retry.
+`LoadErrorAlert` with the server's reason and a retry; when an earlier list
+had loaded, the alert goes above it and the pick and the filters stay. Its
+"Try again" hands focus to the title, and a second failure is announced again.
 
 The show hero's `actionsSlot` is `ShowDetailsHeroActions`: one accent button
 that reads the same season query and picks its target for the viewer — "Resume

@@ -18,6 +18,7 @@ import {
 } from "../helpers/api";
 import { createTestQueryClient } from "../helpers/render";
 import { renderRoute } from "../helpers/render-route";
+import { goOffline } from "../helpers/offline";
 import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 
 const showSuccess = vi.hoisted(() => vi.fn());
@@ -146,6 +147,24 @@ describe("general settings: download images", () => {
     await waitFor(() => {
       expect(downloads).toHaveFocus();
     });
+  });
+
+  it("gives the reader the page back when the confirmed save fails offline", async () => {
+    mockGeneralSettings();
+    const user = userEvent.setup();
+    await renderRoute("/settings");
+
+    await user.click(await screen.findByRole("switch", { name: "Download images" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete downloaded images?" });
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(apiFailure("offline"), 503)));
+    goOffline();
+    await user.click(within(dialog).getByRole("button", { name: "Delete images" }));
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save settings" })).toHaveFocus(),
+    );
   });
 
   it("saves other changes without asking", async () => {

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { deleteWatchRoom } from "@/lib/api";
 import { forgetWatchRoom } from "@/lib/query-opts";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
+import { usePageStamp } from "@/hooks/usePageStamp";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
@@ -28,6 +29,7 @@ export default function DeleteWatchRoomDialog({
   restoreFocusRef,
 }: DeleteWatchRoomDialogProps) {
   const queryClient = useQueryClient();
+  const stampPage = usePageStamp();
   const [deleting, setDeleting] = useState(false);
 
   async function handleDelete() {
@@ -35,6 +37,7 @@ export default function DeleteWatchRoomDialog({
     onDeleteStart?.();
     let deleteSucceeded = false;
     const session = sessionStamp();
+    const isSamePage = stampPage();
 
     try {
       const res = await deleteWatchRoom(roomId);
@@ -49,7 +52,7 @@ export default function DeleteWatchRoomDialog({
 
         // The page must leave before the room's cache entry goes.
         try {
-          await forgetWatchRoom(queryClient, roomId, onDeleted);
+          await forgetWatchRoom(queryClient, roomId, isSamePage() ? onDeleted : undefined);
         } catch (error) {
           console.error("DeleteWatchRoomDialog onDeleted failed", error);
           showActionFailed(
@@ -81,6 +84,7 @@ export default function DeleteWatchRoomDialog({
         </>
       }
       confirmLabel="Close room"
+      pendingLabel="Closing room..."
       pending={deleting}
       restoreFocusRef={restoreFocusRef}
       onConfirm={() => void handleDelete()}

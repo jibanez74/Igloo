@@ -39,30 +39,33 @@ function renderPicker(
   results: AlbumSearchResultType[],
   {
     search,
-    onConfirm = async () => {},
+    onConfirm = () => {},
   }: {
     search?: () => Promise<SearchResponse>;
-    onConfirm?: (result: AlbumSearchResultType) => Promise<void>;
+    onConfirm?: (result: AlbumSearchResultType) => void;
   } = {},
 ) {
   const searchFn = vi.fn(
     search ?? (async (): Promise<SearchResponse> => ({ error: false, data: { results } })),
   );
 
-  renderWithQueryClient(
+  const view = (confirming: boolean) => (
     <MusicRequestPicker
       kind={kind}
       confirmLabel="Send Request"
+      confirmingLabel="Sending request..."
+      confirming={confirming}
       initialTitle="Blue"
       searchFn={searchFn}
       onConfirm={onConfirm}
       getResultId={result => result.provider_id}
       getProviderLine={result => `MusicBrainz ID: ${result.provider_id}`}
       getTitleSuffix={result => result.release_date.slice(0, 4)}
-    />,
+    />
   );
+  const { rerender } = renderWithQueryClient(view(false));
 
-  return { searchFn };
+  return { searchFn, setConfirming: (confirming: boolean) => rerender(view(confirming)) };
 }
 
 /** The count in the dialog; the live region repeats it a moment later. */
@@ -178,7 +181,9 @@ describe("MusicRequestPicker", () => {
     expect(screen.queryByText(/results? found/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("button", { name: /Searching\.\.\./ })).toBeDisabled();
+    const searching = screen.getByRole("button", { name: "Searching..." });
+    expect(searching).toHaveAttribute("aria-disabled", "true");
+    expect(searching).toHaveFocus();
 
     search.resolve({ error: false, data: { results: [albumResult()] } });
     expect(await findResultCount("1 result found")).toBeInTheDocument();
@@ -223,20 +228,28 @@ describe("MusicRequestPicker", () => {
     expect(card).not.toHaveTextContent("()");
   });
 
-  it("holds the confirm button while the pick is sent", async () => {
+  it("holds the pick and the search while the pick is sent", async () => {
     const user = userEvent.setup();
-    const sent = deferred<void>();
-    const onConfirm = vi.fn(() => sent.promise);
-    renderPicker("album", [albumResult()], { onConfirm });
+    const onConfirm = vi.fn();
+    const other = albumResult({ provider_id: "group999", title: "Green Record" });
+    const { setConfirming } = renderPicker("album", [albumResult(), other], { onConfirm });
 
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByRole("button", { name: "Send Request" })).toBeDisabled();
-    await user.click(await screen.findByRole("radio", { name: /Blue Record/ }));
+    const pick = await screen.findByRole("radio", { name: /Blue Record/ });
+    await user.click(pick);
     await user.click(screen.getByRole("button", { name: "Send Request" }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(albumResult());
 
-    expect(onConfirm).toHaveBeenCalledWith(albumResult());
-    expect(screen.getByRole("button", { name: /Send Request\.\.\./ })).toBeDisabled();
-    sent.resolve();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send Request" })).toBeEnabled());
+    setConfirming(true);
+    expect(screen.getByRole("button", { name: "Sending request..." })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: /Green Record/ }));
+    pick.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(pick).toBeChecked();
+
+    setConfirming(false);
+    expect(screen.getByRole("button", { name: "Send Request" })).toBeEnabled();
   });
 });

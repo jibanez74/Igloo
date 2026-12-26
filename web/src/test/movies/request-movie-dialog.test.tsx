@@ -6,9 +6,11 @@ import RequestMovieDialog from "@/components/movies/RequestMovieDialog";
 import { AUTH_USER_KEY, NOTIFICATIONS_UNREAD_COUNT_KEY } from "@/lib/constants";
 import type { CreateNotificationResponseType } from "@/types/notifications";
 import type { TmdbSearchResultType } from "@/types/movies";
-import { apiSuccess } from "../helpers/api";
+import { apiFailure, apiSuccess } from "../helpers/api";
 import { authUserData } from "../helpers/fixtures";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
+import { expectDialogHeld } from "../helpers/held-dialog";
+import { goOffline } from "../helpers/offline";
 
 const apiMocks = vi.hoisted(() => ({
   createNotification: vi.fn(),
@@ -252,25 +254,40 @@ describe("RequestMovieDialog", () => {
     expect(apiMocks.createNotification).not.toHaveBeenCalled();
   });
 
-  it("leaves a reopened dialog open when an earlier request lands", async () => {
+  it("holds the dialog and the pick while the request runs, even offline", async () => {
     const user = userEvent.setup();
     let answer: (value: unknown) => void = () => {};
-    apiMocks.searchTmdbMovies.mockResolvedValue(apiSuccess({ results: [tmdbResult()] }));
+    apiMocks.searchTmdbMovies.mockResolvedValue(
+      apiSuccess({ results: [tmdbResult(), tmdbResult({
+        tmdb_id: 604, title: "Reloaded", already_in_library: true, library_movie_id: 22,
+      })] }),
+    );
     apiMocks.createNotification.mockReturnValue(new Promise(resolve => { answer = resolve; }));
-    renderDialog();
+    const { onOpenChange } = renderDialog();
+    const dialog = screen.getByRole("dialog");
 
     await user.type(screen.getByLabelText("Title"), "The Matrix");
     await user.click(screen.getByRole("button", { name: "Search TMDB" }));
-    await user.click(await screen.findByRole("radio"));
+    const [first, second] = await screen.findAllByRole("radio");
+    await user.click(first);
+    goOffline();
     await user.click(screen.getByRole("button", { name: "Send Request" }));
+
+    await expectDialogHeld(user, dialog, "Sending request…");
+    // It would leave the page, and the dialog, during the request.
+    const link = screen.getByRole("link", { name: "Open existing movie" });
+    expect(link).toHaveAttribute("aria-disabled", "true");
+    expect(link).not.toHaveAttribute("href");
+    // A new search would clear the pick.
+    expect(screen.getByRole("button", { name: "Search TMDB" })).toBeDisabled();
+    await user.click(second);
+    expect(first).toBeChecked();
+    expect(apiMocks.createNotification).toHaveBeenCalledOnce();
+
+    answer(apiFailure("offline"));
+    await waitFor(() => expect(toastMocks.showActionFailed).toHaveBeenCalledOnce());
+    expect(dialog).toHaveAttribute("data-state", "open");
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-
-    await user.click(screen.getByRole("button", { name: "More options" }));
-    const dialog = await screen.findByRole("dialog");
-    answer(notificationResponse());
-
-    expect(await screen.findByTestId("toast")).toHaveTextContent("The Matrix");
-    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

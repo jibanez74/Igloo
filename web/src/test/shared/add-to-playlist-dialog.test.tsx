@@ -17,6 +17,7 @@ import type { PlaylistsListResponseType } from "@/types/music";
 import { addMoviesToMoviePlaylist, addTracksToPlaylist } from "@/lib/api";
 import { showActionFailed, showAdded, showInfo } from "@/lib/toast-helpers";
 import { apiFailure, apiSuccess, deferred } from "../helpers/api";
+import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
 import { moviePlaylistSummary } from "../helpers/movies";
 import { playlistSummary } from "../helpers/music";
 import { goOffline } from "../helpers/offline";
@@ -275,5 +276,31 @@ describe("AddToPlaylistDialog", () => {
     expect(showAddedMock).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Add to Playlist" })).toBeInTheDocument();
+  });
+
+  it("holds the dialog while the add runs, even offline", async () => {
+    const user = userEvent.setup();
+    const held = deferred<ReturnType<typeof apiFailure>>();
+    addMoviesToMoviePlaylistMock.mockReturnValue(held.promise);
+    const { onOpenChange } = renderDialog("movie");
+    const dialog = screen.getByRole("dialog", { name: "Add to Playlist" });
+    const row = screen.getByRole("button", { name: /^Solo Picks/ });
+
+    await user.click(row);
+    goOffline();
+    await user.click(screen.getByRole("button", { name: "Add to 1 Playlist" }));
+    await expectDialogHeld(user, dialog, "Adding...");
+    // What is being sent does not change.
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    await user.click(row);
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(addMoviesToMoviePlaylistMock).toHaveBeenCalledOnce();
+
+    screen.getByRole("button", { name: "Adding..." }).focus();
+    held.resolve(apiFailure("offline"));
+    await expectDialogReleased(dialog, "Add to 1 Playlist");
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

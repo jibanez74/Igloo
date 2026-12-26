@@ -49,6 +49,7 @@ import {
   PLAYER_ICON_BUTTON_CLASS,
   UP_NEXT_COUNTDOWN_SEC,
 } from "@/lib/constants";
+import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { cn } from "@/lib/utils";
 import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
@@ -742,7 +743,10 @@ function VideoPlaybackSession({
 
   const handleStartFromBeginning = async () => {
     setResumeActionPending(true);
+    const session = sessionStamp();
     const res = await deleteMediaWatchProgress(media);
+    // The next reader's cache is not ours.
+    if (sessionEndedSince(session)) return;
     // deleteMediaWatchProgress resolves an envelope and never rejects, so this
     // clears on both outcomes; `finally` would bail out the React Compiler.
     // react-doctor-disable-next-line react-doctor/no-loading-flag-reset-outside-finally

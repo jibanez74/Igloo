@@ -29,6 +29,7 @@ import {
 } from "../helpers/tech-details";
 import { apiFailure, apiSuccess } from "../helpers/api";
 import { goOffline } from "../helpers/offline";
+import { expectDialogHeld } from "../helpers/held-dialog";
 
 // A browser that takes any HEVC copy, so a room's own refusal is what keeps
 // remux off an HEVC source.
@@ -55,6 +56,7 @@ vi.mock("@/lib/session", async importOriginal => {
 });
 const getMovieTechnicalDetailsMock = vi.fn();
 const navigateMock = vi.fn();
+const location = { pathname: "/movies/22" };
 const showActionFailedMock = vi.fn();
 const showCreatedMock = vi.fn();
 const showValidationErrorMock = vi.fn();
@@ -62,6 +64,7 @@ const showValidationErrorMock = vi.fn();
 vi.mock("@tanstack/react-router", async () =>
   (await import("../helpers/router-link-mock")).routerWith({
     useNavigate: () => navigateMock,
+    useRouter: () => ({ state: { location } }),
   }),
 );
 
@@ -172,6 +175,7 @@ function renderDialog(
 }
 
 beforeEach(() => {
+  location.pathname = "/movies/22";
   createWatchRoomMock.mockReset();
   getMovieTechnicalDetailsMock.mockReset();
   getMovieTechnicalDetailsMock.mockReturnValue(new Promise(() => {}));
@@ -246,9 +250,9 @@ describe("CreateWatchRoomDialog", () => {
     expect(
       screen.getByRole("button", { name: "Create and join room" }),
     ).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      PLAYBACK_SETTINGS_SUMMARY_LOADING,
-    );
+    expect(
+      screen.getByText(PLAYBACK_SETTINGS_SUMMARY_LOADING, { selector: "[role=status]" }),
+    ).toBeInTheDocument();
     expect(createWatchRoomMock).not.toHaveBeenCalled();
   });
 
@@ -264,7 +268,7 @@ describe("CreateWatchRoomDialog", () => {
     expect(
       screen.getByRole("button", { name: "Create and join room" }),
     ).toBeDisabled();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(PLAYBACK_SETTINGS_SUMMARY_LOADING)).not.toBeInTheDocument();
   });
 
   it("names the direct-play audio language, as the player's badge does", () => {
@@ -399,13 +403,17 @@ describe("CreateWatchRoomDialog", () => {
     createWatchRoomMock.mockReturnValue(new Promise(() => {}));
     const { onOpenChange } = renderDialog();
 
-    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    const dana = await screen.findByRole("checkbox", { name: /Dana Scully/ });
+    await user.click(dana);
     await user.click(screen.getByRole("button", { name: "Create and join room" }));
-    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
 
-    await user.keyboard("{Escape}");
+    await expectDialogHeld(user, screen.getByRole("dialog"), "Creating room…");
+    // Who is invited does not change under the request.
+    await user.click(dana);
+    await user.click(screen.getByRole("button", { name: "Remove Dana Scully from invited users" }));
+    expect(dana).toBeChecked();
+    expect(createWatchRoomMock).toHaveBeenCalledOnce();
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: /Creating room/ })).toBeDisabled();
   });
 
   it("does not open the room for a reader who left the page", async () => {
@@ -423,6 +431,22 @@ describe("CreateWatchRoomDialog", () => {
     await waitFor(() => expect(showCreatedMock).toHaveBeenCalledOnce());
     // One task covers whatever follows the toast.
     await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not open the room for a reader whose next page is still loading", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    createWatchRoomMock.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const { onOpenChange } = renderDialog();
+
+    await user.click(await screen.findByRole("checkbox", { name: /Dana Scully/ }));
+    await user.click(screen.getByRole("button", { name: "Create and join room" }));
+    await waitFor(() => expect(createWatchRoomMock).toHaveBeenCalledOnce());
+    location.pathname = "/movies";
+    await act(async () => answer(apiSuccess<CreateWatchRoomResponseType>({ room_id: 123 })));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false));
     expect(navigateMock).not.toHaveBeenCalled();
   });
 

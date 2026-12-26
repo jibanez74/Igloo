@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { usePageStamp } from "@/hooks/usePageStamp";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { useNavigate } from "@tanstack/react-router";
 import { Pencil, Trash2 } from "lucide-react";
@@ -43,14 +44,18 @@ export default function PlaylistOwnerActions({
   const editButtonRef = useRef<HTMLButtonElement | null>(null);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  const stampPage = usePageStamp();
   const deleteMutation = useSessionMutation({
+    networkMode: "always",
     mutationFn: () => api.remove(playlist.id),
-    onSuccess: async (result) => {
+    onMutate: () => stampPage(),
+    onSuccess: async (result, _variables, isSamePage) => {
       if (result.error) {
         showActionFailed("delete playlist", result);
         return;
       }
       showDeleted("Playlist");
+      setShowDeleteDialog(false);
       // The Playlists tab renders from the cached list on arrival.
       queryClient.setQueryData<PlaylistsListData>([api.listKey], list =>
         withoutPlaylist(list, playlist.id),
@@ -58,7 +63,7 @@ export default function PlaylistOwnerActions({
       void queryClient.invalidateQueries({ queryKey: [api.listKey] });
       // Observed until the page goes; removing them first refetches the deleted
       // one.
-      await navigate(api.index);
+      if (isSamePage()) await navigate(api.index);
       queryClient.removeQueries({ queryKey: [api.detailsKey, playlist.id] });
       queryClient.removeQueries({ queryKey: [api.itemsKey, playlist.id] });
     },
@@ -118,6 +123,7 @@ export default function PlaylistOwnerActions({
           </>
         }
         confirmLabel="Delete"
+        pendingLabel="Deleting..."
         pending={deleteMutation.isPending}
         restoreFocusRef={deleteButtonRef}
         onConfirm={() => deleteMutation.mutate()}

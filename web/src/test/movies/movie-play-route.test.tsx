@@ -22,12 +22,20 @@ import {
   MEDIA_ERR_DECODE,
   MEDIA_ERR_SRC_NOT_SUPPORTED,
 } from "@/lib/constants";
+import { forgetEndedSession } from "@/lib/session";
 import type {
   LibraryMovieDetailsResponse,
   MovieTechnicalDetailsResponse,
 } from "@/types/movies";
 import type { PrerollTrailer } from "@/types/playback";
-import { apiFailure, deferredResponse, jsonResponse, requestURL, stubApi } from "../helpers/api";
+import {
+  apiFailure,
+  apiSuccess,
+  deferredResponse,
+  jsonResponse,
+  requestURL,
+  stubApi,
+} from "../helpers/api";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import {
   fireMediaError,
@@ -234,6 +242,8 @@ const twoTrailers = [
 ];
 
 type MovieApiOptions = {
+  /** The answer to clearing the saved progress. */
+  clearing?: Promise<Response>;
   /** The queue the preroll endpoint answers with; "fail" answers a 500. */
   preroll?: PrerollTrailer[] | "fail";
   progress?: { progress_sec: number; duration_sec: number };
@@ -274,7 +284,7 @@ function mockMovieApi(options: MovieApiOptions = {}) {
       options.preroll === "fail"
         ? jsonResponse(apiFailure("failed to build the trailer queue"), 500)
         : { trailers: options.preroll ?? [] },
-    [`DELETE ${PROGRESS_PATH}`]: { cleared: true },
+    [`DELETE ${PROGRESS_PATH}`]: () => options.clearing ?? { cleared: true },
     [`PUT ${PROGRESS_PATH}`]: { watched: false },
     [`GET ${PROGRESS_PATH}`]: options.progress
       ? {
@@ -626,6 +636,24 @@ describe("movie play route trailer pre-roll", () => {
     expect(region).toHaveTextContent("Trailer 1 of 2");
     expect(document.querySelector("video")).toBeNull();
     expect(requestsTo(fetchMock, PROGRESS_PATH, "DELETE")).toHaveLength(1);
+  });
+
+  it("leaves the next reader's progress alone when the clearing answers late", async () => {
+    const held = deferredResponse();
+    mockMovieApi({
+      progress: { progress_sec: 900, duration_sec: 6000 },
+      clearing: held.promise,
+    });
+    const { queryClient } = await renderMovieRoute(FRESH_SEARCH);
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Start from beginning" }));
+    await screen.findByRole("button", { name: "Clearing progress..." });
+
+    forgetEndedSession();
+    const removed = vi.spyOn(queryClient, "removeQueries");
+    await act(async () => held.resolve(jsonResponse(apiSuccess({ cleared: true }))));
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(removed).not.toHaveBeenCalled();
   });
 });
 

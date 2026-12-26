@@ -13,8 +13,7 @@ import MusicRequestPicker, {
   type MusicRequestSearch,
 } from "@/components/music/MusicRequestPicker";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
-import { useOpeningStamp } from "@/hooks/useOpeningStamp";
-import { sessionEndedSince, sessionStamp } from "@/lib/session";
+import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { createNotification } from "@/lib/api";
 import { NOTIFICATION_TITLES } from "@/lib/constants";
 import { authUserQueryOpts, invalidateNotifications } from "@/lib/query-opts";
@@ -70,10 +69,29 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
 }: MusicRequestDialogProps<T>) {
   const queryClient = useQueryClient();
   const { data: authData } = useQuery(authUserQueryOpts());
-  const stampOpening = useOpeningStamp(open);
   const copy = KIND_COPY[kind];
 
-  async function handleConfirm(selectedResult: T) {
+  const mutation = useSessionMutation({
+    networkMode: "always",
+    mutationFn: ({ message }: { title: string; message: string }) =>
+      createNotification({ title: copy.notificationTitle, message }),
+    onSuccess: (response, { title }) => {
+      if (response.error) {
+        showActionFailed(copy.failureAction, response);
+        return;
+      }
+
+      // An admin's own bell shows it without waiting for its poll.
+      invalidateNotifications(queryClient);
+      showCreated(copy.toastTitle, `"${title}" was sent to the admin notification queue.`);
+      onOpenChange(false);
+    },
+    onError: () => {
+      showActionFailed("send request", "Unable to complete this action right now.");
+    },
+  });
+
+  function handleConfirm(selectedResult: T) {
     if (interceptConfirm?.(selectedResult)) return;
 
     if (authData?.error !== false) {
@@ -87,30 +105,10 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
       ...buildDetailLines(selectedResult),
     ].filter(Boolean);
 
-    const session = sessionStamp();
-    const isSameOpening = stampOpening();
-    const response = await createNotification({
-      title: copy.notificationTitle,
-      message: lines.join("\n"),
-    });
-    // The next reader's page is not ours to toast on.
-    if (sessionEndedSince(session)) return;
-
-    if (response.error) {
-      showActionFailed(copy.failureAction, response);
-      return;
-    }
-
-    // An admin's own bell shows it without waiting for its poll.
-    invalidateNotifications(queryClient);
-    showCreated(
-      copy.toastTitle,
-      `"${selectedResult.title}" was sent to the admin notification queue.`,
-    );
-    if (isSameOpening()) onOpenChange(false);
+    mutation.mutate({ title: selectedResult.title, message: lines.join("\n") });
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={mutation.isPending} onOpenChange={onOpenChange}>
       <DialogContent
         size="2xl"
         className="max-h-[85vh] overflow-y-auto"
@@ -123,6 +121,8 @@ export default function MusicRequestDialog<T extends MusicRequestResult>({
         <MusicRequestPicker
           kind={kind}
           confirmLabel="Send Request"
+          confirmingLabel="Sending request..."
+          confirming={mutation.isPending}
           initialTitle=""
           searchFn={searchFn}
           onConfirm={handleConfirm}

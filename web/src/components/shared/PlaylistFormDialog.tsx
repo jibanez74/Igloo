@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
+import BusyButton from "@/components/shared/BusyButton";
 import { PLAYLIST_KINDS, type EditablePlaylist, type PlaylistKind } from "@/lib/playlist-kinds";
 import { unwrapString, unwrapStringOrUndefined } from "@/lib/nullable";
 import { playlistFieldsError } from "@/lib/form-validation";
@@ -157,6 +157,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
 
   const handleSubmit = (e: React.SubmitEvent) => {
     e.preventDefault();
+    if (mutation.isPending) return;
 
     const fieldsError = playlistFieldsError(name, description);
     if (fieldsError) {
@@ -190,7 +191,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="My Playlist"
-              disabled={mutation.isPending}
+              busy={mutation.isPending}
               autoComplete="off"
               autoFocus
             />
@@ -208,7 +209,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
               placeholder="Add a description..."
               rows={3}
               className="resize-none"
-              disabled={mutation.isPending}
+              busy={mutation.isPending}
             />
           </div>
           <DialogFooter>
@@ -219,14 +220,15 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
             >
               Cancel
             </Button>
-            <Button type="submit" variant="accent" disabled={mutation.isPending || !name.trim()}>
-              {mutation.isPending ? (
-                <>
-                  <Spinner className="mr-2" />
-                  {config.pendingText}
-                </>
-              ) : (config.submitText)}
-            </Button>
+            <BusyButton
+              type="submit"
+              variant="accent"
+              busy={mutation.isPending}
+              busyLabel={config.pendingText}
+              disabled={!name.trim()}
+            >
+              {config.submitText}
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogContent>

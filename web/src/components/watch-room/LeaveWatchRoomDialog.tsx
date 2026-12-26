@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { leaveWatchRoom } from "@/lib/api";
 import { forgetWatchRoom } from "@/lib/query-opts";
 import { showActionFailed, showSuccess } from "@/lib/toast-helpers";
+import { usePageStamp } from "@/hooks/usePageStamp";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
@@ -30,6 +31,7 @@ export default function LeaveWatchRoomDialog({
   restoreFocusRef,
 }: LeaveWatchRoomDialogProps) {
   const queryClient = useQueryClient();
+  const stampPage = usePageStamp();
   const [leaving, setLeaving] = useState(false);
 
   async function handleLeave() {
@@ -37,6 +39,7 @@ export default function LeaveWatchRoomDialog({
     onLeaveStart?.();
     let left = false;
     const session = sessionStamp();
+    const isSamePage = stampPage();
 
     try {
       const res = await leaveWatchRoom(roomId);
@@ -49,7 +52,7 @@ export default function LeaveWatchRoomDialog({
         showSuccess("Left watch room", `"${movieTitle}" is off your list.`);
         left = true;
         try {
-          await forgetWatchRoom(queryClient, roomId, onLeft);
+          await forgetWatchRoom(queryClient, roomId, isSamePage() ? onLeft : undefined);
         } catch (error) {
           console.error("LeaveWatchRoomDialog onLeft failed", error);
         }
@@ -77,6 +80,7 @@ export default function LeaveWatchRoomDialog({
         </>
       }
       confirmLabel="Leave room"
+      pendingLabel="Leaving room..."
       pending={leaving}
       restoreFocusRef={restoreFocusRef}
       onConfirm={() => void handleLeave()}
