@@ -15,7 +15,7 @@ import LatestShows from "@/components/home/LatestShows";
 import MoviesInTheaters from "@/components/home/MoviesInTheaters";
 import WatchRooms from "@/components/watch-room/WatchRooms";
 import { routeHead } from "@/lib/route-head";
-import { loadStatic } from "@/lib/route-loads";
+import { loadStatic, warmStatic } from "@/lib/route-loads";
 
 const HOME_HEAD = routeHead(
   "Home",
@@ -27,13 +27,16 @@ export const Route = createFileRoute("/_auth/_session/")({
   loader: async ({ context }) => {
     const { queryClient } = context;
 
+    // Not waited for: the server may have to ask TMDB, and the row is the
+    // page's last.
+    void warmStatic(queryClient, inTheatersQueryOpts());
+
     await Promise.all([
       loadStatic(queryClient, watchRoomsQueryOpts()),
       loadStatic(queryClient, continueWatchingQueryOpts()),
       loadStatic(queryClient, latestMoviesQueryOpts()),
       loadStatic(queryClient, latestShowsQueryOpts()),
       loadStatic(queryClient, latestAlbumsQueryOpts()),
-      loadStatic(queryClient, inTheatersQueryOpts()),
     ]);
   },
   component: HomePage,

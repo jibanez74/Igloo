@@ -20,6 +20,7 @@ type MockHomeFetchOptions = {
   continueWatching?: unknown[];
   /** The first latest-movies request answers 500; the retry succeeds. */
   latestMoviesFailsFirst?: boolean;
+  inTheaters?: () => Promise<Response>;
 };
 
 const defaultContinueWatchingItems = [
@@ -119,7 +120,7 @@ function mockHomeFetch(options: MockHomeFetchOptions = {}) {
         ],
       },
       "/api/music/albums/latest": { albums: [] },
-      "/api/tmdb/movies/in-theaters": { movies: [] },
+      "/api/tmdb/movies/in-theaters": options.inTheaters ?? { movies: [] },
       "/api/settings/scan": scanStatuses(),
     },
     {
@@ -137,6 +138,17 @@ async function renderHomeRoute(options: MockHomeFetchOptions = {}) {
 
   return renderRoute("/");
 }
+
+describe("home route loading", () => {
+  // The server may have to ask TMDB for it, and the row is the page's last.
+  it("shows the page before the in-theaters list has arrived", async () => {
+    await renderHomeRoute({ inTheaters: () => new Promise(() => {}) });
+
+    expect(await screen.findByRole("region", { name: "Ember Line" })).toBeVisible();
+    const row = screen.getByRole("region", { name: "Now Playing in Theaters" });
+    expect(within(row).getByRole("status", { name: "Loading movies..." })).toBeVisible();
+  });
+});
 
 describe("home route motion", () => {
   it("renders the home route with section-level motion contracts", async () => {

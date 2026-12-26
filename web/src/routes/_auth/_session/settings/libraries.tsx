@@ -45,12 +45,16 @@ import { trimmedOrNull } from "@/lib/nullable";
 import { cn } from "@/lib/utils";
 import type { SettingsType } from "@/types/settings";
 import { routeHead } from "@/lib/route-head";
+import { warmStatic } from "@/lib/route-loads";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 
 const LIBRARIES_SETTINGS_HEAD = routeHead("Library Settings");
 
 export const Route = createFileRoute("/_auth/_session/settings/libraries")({
   head: () => LIBRARIES_SETTINGS_HEAD,
+  loader: ({ context }) => {
+    void warmStatic(context.queryClient, settingsQueryOpts());
+  },
   component: LibrariesSettings,
 });
 
