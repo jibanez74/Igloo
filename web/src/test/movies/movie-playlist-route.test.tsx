@@ -140,7 +140,9 @@ describe("movie playlist route", () => {
     expect(remove).toHaveAttribute("data-variant", "ghost-destructive");
     expect(remove).toHaveAttribute("data-size", "sm");
 
-    expect(screen.getByText("Playlist movies")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Playlist movies" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Sort/ }),
     ).toBeInTheDocument();

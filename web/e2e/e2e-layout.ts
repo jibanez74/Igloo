@@ -20,6 +20,18 @@ export async function tapCenter(page: Page, locator: Locator) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** Every heading is at most one level below the one before it. */
+export async function expectNoSkippedHeadingLevel(page: Page) {
+  const levels = await page
+    .getByRole("heading")
+    .evaluateAll(headings => headings.map(heading => Number(heading.tagName.slice(1))));
+  expect(levels[0], "the first heading").toBe(1);
+  expect(
+    levels.filter((level, index) => index > 0 && level > levels[index - 1] + 1),
+    `skipped levels in ${levels.join(" ")}`,
+  ).toEqual([]);
+}
+
 export async function expectNoHorizontalOverflow(
   locator: Locator,
   label: string,

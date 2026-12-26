@@ -185,7 +185,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
             replace: true,
           })
         }
-        toolbarStartSlot={<span className="text-sm text-muted-foreground">Playlist movies</span>}
+        toolbarStartSlot={<h2 className="text-sm text-muted-foreground">Playlist movies</h2>}
       />
     </div>
   );

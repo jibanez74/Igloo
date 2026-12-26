@@ -71,10 +71,30 @@ func TestProxyYouTubeThumbnail_HTTPRejectsInvalidKey(t *testing.T) {
 	}
 }
 
+func TestProxyYouTubeThumbnail_HTTPKeepsAMissingImageAsNotFound(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	app := setupTestApp(t)
+	app.YouTubeThumbBaseURL = upstream.URL
+	app.YouTubeThumbHTTPClient = upstream.Client()
+
+	w := httptest.NewRecorder()
+	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	authenticatedRouter(t, app, viewer.ID).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/youtube/thumbnails/dQw4w9WgXcQ", nil))
+
+	must.Status(t, w, http.StatusNotFound)
+	if got := w.Header().Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("cache control = %q, want a day", got)
+	}
+}
+
 func TestProxyYouTubeThumbnail_HTTPReturnsErrorForUpstreamFailures(t *testing.T) {
 	t.Run("non-200", func(t *testing.T) {
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "missing", http.StatusNotFound)
+			http.Error(w, "missing", http.StatusInternalServerError)
 		}))
 		defer upstream.Close()
 

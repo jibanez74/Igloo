@@ -335,9 +335,9 @@ function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
     <div>
       <LiveAnnouncer message={announcement} announcementKey={`${q}-${kind}-${currentPage}`} />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm text-muted-foreground">
+        <h2 className="text-sm text-muted-foreground">
           {total.toLocaleString()} {nounForCount(total, noun)}
-        </span>
+        </h2>
         {totalPages > 1 && (
           <span className="text-sm text-muted-foreground">Page {currentPage} of {totalPages}</span>
         )}

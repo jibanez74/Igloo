@@ -1,6 +1,12 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
-import { cardFor, expectNoOverflowingElements, tapCenter, VIEWPORTS } from "./e2e-layout";
+import {
+  cardFor,
+  expectNoOverflowingElements,
+  expectNoSkippedHeadingLevel,
+  tapCenter,
+  VIEWPORTS,
+} from "./e2e-layout";
 import { MOVIES_PER_PAGE } from "../src/lib/constants";
 import type {
   CreateMoviePlaylistRequest,
@@ -468,6 +474,8 @@ test("removing a movie from a playlist page drops its card and updates the count
 
   await expect(page.getByText("7 movies")).toBeVisible();
   const card = cardFor(page, "Quiet Harbor 2022");
+  await expect(card).toBeVisible();
+  await expectNoSkippedHeadingLevel(page);
   const menuButton = card.getByRole("button", { name: "More actions for Quiet Harbor" });
   // The card's menu reveals with the card, like its play control.
   await expect(menuButton.locator("..")).toHaveCSS("opacity", "0");
@@ -578,7 +586,7 @@ test("playlists tab opens liked movies subview with URL-backed pagination", asyn
   await expect(page.getByRole("button", { name: "New playlist" })).toBeVisible();
 });
 
-test("playlists and liked views avoid horizontal overflow on a phone", async ({ page }) => {
+test("playlists and liked views avoid horizontal overflow on a phone and skip no heading level", async ({ page }) => {
   await mockMoviesApi(page);
 
   await page.setViewportSize(VIEWPORTS.phone);
@@ -586,10 +594,12 @@ test("playlists and liked views avoid horizontal overflow on a phone", async ({ 
 
   await expect(page.getByRole("link", { name: "Friday Feature, 7 movies" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 
   await page.getByRole("button", { name: "Liked movies" }).click();
 
   await expect(page.getByRole("link", { name: "Signal Fire 2024", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 });

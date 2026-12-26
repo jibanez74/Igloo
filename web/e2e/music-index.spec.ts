@@ -1,6 +1,12 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
-import { VIEWPORTS, cardFor, expectNoOverflowingElements, tapCenter } from "./e2e-layout";
+import {
+  VIEWPORTS,
+  cardFor,
+  expectNoOverflowingElements,
+  expectNoSkippedHeadingLevel,
+  tapCenter,
+} from "./e2e-layout";
 import {
   ALBUMS_PER_PAGE,
   LIKED_TRACKS_PER_PAGE,
@@ -400,13 +406,14 @@ test("Home sidebar links do not preload in-theaters data from music", async ({ p
   expect(inTheatersRequests).toEqual([]);
 });
 
-test("music tabs avoid horizontal overflow on a phone", async ({ page }) => {
+test("music tabs avoid horizontal overflow on a phone and skip no heading level", async ({ page }) => {
   await mockMusicIndexApi(page);
   await page.setViewportSize(VIEWPORTS.phone);
   await page.goto("/music?tab=albums");
 
   await expect(page.getByRole("link", { name: "First Mock Album by Aurora Pines" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 
   // Three figures do not fit beside the title at 390px: "More options" stays
   // on the title's line, at its end, and the counts take the line under it.
@@ -430,19 +437,23 @@ test("music tabs avoid horizontal overflow on a phone", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Aurora Pines, 2 albums, 18 tracks" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 
   await page.getByRole("tab", { name: "Tracks" }).click();
   await expect(page.getByRole("button", { name: "Add Alabaster to liked" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 
   await page.getByRole("tab", { name: "Playlists" }).click();
   await expect(page.getByRole("link", { name: "Morning Rotation, 3 tracks, 9m 0s" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 
   await page.getByRole("button", { name: "View liked tracks" }).click();
   await expect(page.getByRole("button", { name: "Remove Heartline from liked" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
   await expectNoOverflowingElements(page);
+  await expectNoSkippedHeadingLevel(page);
 });
 
 test("tracks tab opens a track's action menu with playlist, album and artist targets", async ({ page }) => {

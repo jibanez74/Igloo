@@ -136,9 +136,9 @@ export default function LibraryPlaylistsTab<
           </div>
         ) : (
           !loadFailed && (
-            <span className="text-sm text-muted-foreground">
+            <h2 className="text-sm text-muted-foreground">
               {pluralize(playlists.length, "playlist")}
-            </span>
+            </h2>
           )
         )}
         <div className="flex flex-wrap gap-2 sm:ml-auto">

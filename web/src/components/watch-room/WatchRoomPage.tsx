@@ -588,7 +588,7 @@ function WatchRoomHeader({
                 variant="destructive"
                 size="sm"
                 shape="pill"
-                aria-label={`Close watch room for ${room.movie_title}`}
+                aria-label={`Close room for ${room.movie_title}`}
                 onClick={onDelete}
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -601,7 +601,7 @@ function WatchRoomHeader({
               variant="outline-destructive"
               size="sm"
               shape="pill"
-              aria-label={`Leave watch room for ${room.movie_title}`}
+              aria-label={`Leave room for ${room.movie_title}`}
               onClick={onLeave}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -614,7 +614,9 @@ function WatchRoomHeader({
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+      {/* One chip a row on a phone, and the count's place kept while the room
+          is not live: the player below must not move as it connects. */}
+      <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center">
         <span
           role="status"
           className={cn(
@@ -626,11 +628,14 @@ function WatchRoomHeader({
         >
           {CONNECTION_STATE_LABELS[connectionState]}
         </span>
-        {connectionState === "live" ? (
-          <span className="rounded-full border border-border bg-background/60 px-3 py-1">
-            {connectedCount} connected now
-          </span>
-        ) : null}
+        <span
+          className={cn(
+            "rounded-full border border-border bg-background/60 px-3 py-1",
+            connectionState !== "live" && "invisible",
+          )}
+        >
+          {connectedCount} connected now
+        </span>
       </div>
     </header>
   );

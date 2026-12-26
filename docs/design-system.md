@@ -1465,6 +1465,10 @@ owned children must all be list items; each track row keeps its
 and the first row of each letter opens with a visually hidden cue ("A
 section", "Other titles section" for `#`) so the start of a letter is
 announced where the sighted reader sees the mark.
+A grid of cards sits under an `h2`, since a card's title is an `h3`: a visible
+one where the page shows a title or count for it (the picked genre, the liked
+views, "Playlist movies", "3 playlists", a search tab's "12 movies"), else
+`sr-only` through `LibraryAllTab`'s `heading` ("All movies").
 Both liked views open their toolbar with the same breadcrumb: "← Playlists"
 (`link-muted`, named "Back to playlists"), a `/`, then the view's `h2` ("Liked
 Tracks" / "Liked Movies", with a filled heart) and its count. Leaving the liked
@@ -1675,9 +1679,8 @@ side by side. `CatalogLink`
 Apple Music" or "Open on MusicBrainz" with that service's mark in
 `text-foreground`, beside underlined primary text) opens the matched album's
 or artist's page in a new tab and, like the people page's external links,
-carries the destination and new-tab behaviour in its accessible name ("Blue
-Record on Spotify (opens in a new tab)", "Blue Record on Apple Music (opens
-in a new tab)", "Blue Record on MusicBrainz (opens in a new tab)"); the album
+carries the new-tab behaviour in its accessible name, which starts with the
+visible words ("Open on Spotify: Blue Record (opens in a new tab)"); the album
 page keeps each as an "Apple Music", "Spotify" or "MusicBrainz" row in the
 Album Details list, in that order, the musician page in one wrapping row
 under its stat pills, Spotify first. A single or compilation, as the album's type rule reports it
@@ -2043,7 +2046,12 @@ require the full playback test pass.
   invitee's Leave room (`outline-destructive`, a removal outside a
   confirmation), and everyone's Back home (`outline`). A room card repeats
   them as `icon-sm` row icons (`ghost-muted` edit, `ghost-destructive` close
-  or leave). While the room's socket reconnects, the header's sync chip takes
+  or leave), and all of them are named by what the pill shows ("Close room for
+  Arrival"). The "N connected now" chip keeps its place, invisible, while the
+  room is not live, and a phone gives each chip its own row, so the player
+  does not move when the room connects (the longer reconnecting text may
+  still wrap on a phone). While the room's socket
+  reconnects, the header's sync chip takes
   the destructive tint and says changes won't reach the room, and presence
   (the "N connected now" chip and each member's Connected/Away) is hidden,
   since it is stale. A socket still not open 10 s after it was created

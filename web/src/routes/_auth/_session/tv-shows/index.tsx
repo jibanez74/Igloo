@@ -94,6 +94,7 @@ function TvShowsPage() {
       />
     ) : (
       <LibraryAllTab
+        heading="All shows"
         queryOpts={showsLibraryQueryOpts(allPage, SHOWS_PER_PAGE, sort)}
         getItems={data => data.shows}
         renderCard={show => <ShowCard show={show} />}

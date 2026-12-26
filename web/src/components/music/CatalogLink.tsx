@@ -23,19 +23,16 @@ function MusicBrainzGlyph({ className }: { className?: string }) {
 // Only Spotify keeps its brand colour, so no second one enters the palette.
 const CATALOGS = {
   spotify: {
-    service: "Spotify",
     action: "Open on Spotify",
     glyph: SpotifyGlyph,
     glyphClass: SPOTIFY_BRAND_ICON_CLASS,
   },
   appleMusic: {
-    service: "Apple Music",
     action: "Open in Apple Music",
     glyph: AppleMusicGlyph,
     glyphClass: "text-foreground",
   },
   musicBrainz: {
-    service: "MusicBrainz",
     action: "Open on MusicBrainz",
     glyph: MusicBrainzGlyph,
     glyphClass: "text-foreground",
@@ -60,7 +57,7 @@ export default function CatalogLink({ provider, href, name, className }: {
         FOCUS_VISIBLE_RING_CLASS,
         className,
       )}
-      aria-label={`${name} on ${catalog.service} (opens in a new tab)`}
+      aria-label={`${catalog.action}: ${name} (opens in a new tab)`}
     >
       <Glyph className={cn("size-4 shrink-0", catalog.glyphClass)} />
       {catalog.action}

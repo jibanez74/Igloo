@@ -157,7 +157,7 @@ test.describe("Watch room realtime playback", () => {
       ).toBeVisible({ timeout: env.responseTimeoutMs });
 
       await ownerPage
-        .getByRole("button", { name: /close watch room for/i })
+        .getByRole("button", { name: /close room for/i })
         .click();
       await ownerPage.getByRole("button", { name: "Close room" }).click();
 
@@ -213,7 +213,7 @@ test.describe("Watch room realtime playback", () => {
       // The added guest joins, then leaves for good.
       await addedPage.goto(`/watch-rooms/${roomId}`);
       await expectLive(addedPage, 2, env.responseTimeoutMs);
-      await addedPage.getByRole("button", { name: /^Leave watch room for/ }).click();
+      await addedPage.getByRole("button", { name: /^Leave room for/ }).click();
       await addedPage.getByRole("button", { name: "Leave room" }).click();
       await expect(addedPage).toHaveURL(/\/$/, { timeout: env.responseTimeoutMs });
       await expect(ownerPage.getByText("1 connected now")).toBeVisible({

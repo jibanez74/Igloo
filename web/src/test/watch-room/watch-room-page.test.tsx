@@ -335,7 +335,7 @@ class FakeWebSocket {
     this.close();
   }
 
-  private dispatch(type: string, event: Event | MessageEvent) {
+  dispatch(type: string, event: Event | MessageEvent) {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
     }
@@ -717,6 +717,17 @@ describe("WatchRoomPageContent", () => {
     });
   });
 
+  it("keeps the count's place unseen until the socket opens", async () => {
+    FakeWebSocket.autoOpen = false;
+    renderRoomPage(guestRoom());
+
+    const socket = await waitForSocket();
+    expect(screen.getByText(/connected now/)).toHaveClass("invisible");
+
+    act(() => socket.dispatch("open", new Event("open")));
+    expect(screen.getByText(/connected now/)).not.toHaveClass("invisible");
+  });
+
   it("updates connected members and announces presence changes", async () => {
     renderRoomPage(guestRoom());
 
@@ -793,7 +804,7 @@ describe("WatchRoomPageContent", () => {
       screen.getByRole("button", { name: /^Edit invitees for/ }),
     ).toHaveAttribute("data-shape", "pill");
     expect(
-      screen.getByRole("button", { name: /^Close watch room for/ }),
+      screen.getByRole("button", { name: /^Close room for/ }),
     ).toHaveAttribute("data-shape", "pill");
   });
 
@@ -801,14 +812,14 @@ describe("WatchRoomPageContent", () => {
   it("offers an invitee Leave room as an outline removal", () => {
     renderRoomPage(guestRoom());
 
-    const leave = screen.getByRole("button", { name: "Leave watch room for Arrival" });
+    const leave = screen.getByRole("button", { name: "Leave room for Arrival" });
     expect(leave).toHaveAttribute("data-variant", "outline-destructive");
     expect(leave).toHaveAttribute("data-shape", "pill");
     expect(
       screen.queryByRole("button", { name: /^Edit invitees for/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^Close watch room for/ }),
+      screen.queryByRole("button", { name: /^Close room for/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -1370,7 +1381,7 @@ describe("WatchRoomPageContent", () => {
     await waitForJoin();
     await waitForSocket();
 
-    await user.click(screen.getByRole("button", { name: /close watch room for arrival/i }));
+    await user.click(screen.getByRole("button", { name: /close room for arrival/i }));
     await user.click(screen.getByRole("button", { name: "Close room" }));
     pathnameNow = "/movies";
     answer(apiSuccess({ deleted: true }));
@@ -1401,7 +1412,7 @@ describe("WatchRoomPageContent", () => {
     const socket = await waitForSocket();
 
     await user.click(
-      screen.getByRole("button", { name: /close watch room for arrival/i }),
+      screen.getByRole("button", { name: /close room for arrival/i }),
     );
     await user.click(screen.getByRole("button", { name: "Close room" }));
 
@@ -3149,7 +3160,7 @@ describe("WatchRoomPageContent", () => {
       );
       const { socket } = await openRoom(buildRoom({ is_owner: true }));
       await act(async () => {
-        screen.getByRole("button", { name: "Close watch room for Arrival" }).click();
+        screen.getByRole("button", { name: "Close room for Arrival" }).click();
       });
       await act(async () => {
         screen.getByRole("button", { name: "Close room" }).click();
@@ -3268,7 +3279,7 @@ describe("WatchRoomPageContent", () => {
       expect(
         screen.getByText("Reconnecting: your changes won't reach the room"),
       ).toBeInTheDocument();
-      expect(screen.queryByText("2 connected now")).not.toBeInTheDocument();
+      expect(screen.getByText("2 connected now")).toHaveClass("invisible");
       expect(screen.queryByText("Connected")).not.toBeInTheDocument();
       expect(screen.queryByText("Away")).not.toBeInTheDocument();
     });
