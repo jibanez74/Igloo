@@ -21,7 +21,7 @@ import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { catalogYear, formatRuntimeMinutes, prepareYouTubeExtrasForDisplay } from "@/lib/format";
 import { parseRouteId } from "@/lib/route-id";
 import { crewSectionLabels, movieHasKeyCrew } from "@/lib/crew";
-import { movieHead, type MediaHeadData } from "@/lib/route-head";
+import { missingHeadData, movieHead, type MediaHeadData } from "@/lib/route-head";
 import { trimmedOrNull, unwrapFloat, unwrapInt, unwrapString } from "@/lib/nullable";
 import MediaDetailGuard from "@/components/shared/MediaDetailGuard";
 import DetailSkeleton from "@/components/shared/DetailSkeleton";
@@ -68,7 +68,8 @@ export const Route = createFileRoute("/_auth/_session/movies/$id/")({
       loadStatic(context.queryClient, playbackSettingsQueryOpts()),
     ]);
 
-    const movie = details.error ? null : details.data.movie;
+    if (details.error) return { movie: missingHeadData(details) };
+    const { movie } = details.data;
     const headData: MediaHeadData | null = movie
       ? {
           title: movie.title,

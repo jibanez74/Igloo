@@ -33,7 +33,7 @@ import type { PagedSearchTab, SearchCategoryData, SearchTab } from "@/types/sear
 import type { TrackListItemType } from "@/types/music";
 import { searchPatcher, searchSearchSchema } from "@/lib/route-search";
 import { nounForCount, pluralize } from "@/lib/format";
-import { routeHead } from "@/lib/route-head";
+import { pagedTitle, routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
@@ -94,10 +94,16 @@ export const Route = createFileRoute("/_auth/_session/search/")({
     }
   },
   head: ({ match }) => {
-    const trimmed = match.search.q.trim();
-    return trimmed
-      ? routeHead(`Search: ${trimmed}`, `Search results in your Igloo library for "${trimmed}".`)
-      : SEARCH_HEAD;
+    const { q, tab, page } = match.search;
+    const trimmed = q.trim();
+    if (!trimmed) return SEARCH_HEAD;
+
+    const label = RESULT_TABS.find(({ value }) => value === tab)?.label;
+    const title = `Search: ${trimmed}`;
+    return routeHead(
+      label ? pagedTitle(`${title} in ${label}`, page) : title,
+      `Search results in your Igloo library for "${trimmed}".`,
+    );
   },
   component: SearchPage,
 });

@@ -63,19 +63,31 @@ import RequestAlbumDialog from "@/components/music/RequestAlbumDialog";
 import RequestTrackDialog from "@/components/music/RequestTrackDialog";
 import type { TrackListItemType, VirtualItem } from "@/types/music";
 import { musicSearchSchema, searchPatcher, type MusicSearchParams } from "@/lib/route-search";
-import { routeHead } from "@/lib/route-head";
+import { pagedTitle, routeHead } from "@/lib/route-head";
 import { handFocusOn } from "@/lib/utils";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 import SkeletonStatus from "@/components/shared/SkeletonStatus";
 import PageHeader from "@/components/shared/PageHeader";
 
-const MUSIC_HEAD = routeHead(
-  "Music Library",
-  "Browse your collection of musicians, albums, tracks, and playlists in your Igloo media library.",
-);
+const MUSIC_DESCRIPTION =
+  "Browse your collection of musicians, albums, tracks, and playlists in your Igloo media library.";
+
+function musicTitle(search: MusicSearchParams) {
+  switch (search.tab) {
+    case "musicians":
+      return pagedTitle("Musicians", search.musiciansPage);
+    case "tracks":
+      return "Tracks";
+    case "playlists":
+      return search.playlistsView === "liked"
+        ? pagedTitle("Liked Tracks", search.likedTracksPage)
+        : "Music Playlists";
+    case "albums":
+      return pagedTitle("Music Library", search.albumsPage);
+  }
+}
 
 export const Route = createFileRoute("/_auth/_session/music/")({
-  head: () => MUSIC_HEAD,
   validateSearch: musicSearchSchema,
   search: { middlewares: [stripSearchParams(MUSIC_INDEX_DEFAULT_SEARCH)] },
   loaderDeps: ({ search: { tab, albumsPage, musiciansPage, playlistsView, likedTracksPage } }) => ({
@@ -118,6 +130,7 @@ export const Route = createFileRoute("/_auth/_session/music/")({
 
     await loadOnEntry(cause, loads);
   },
+  head: ({ match }) => routeHead(musicTitle(match.search), MUSIC_DESCRIPTION),
   component: MusicPage,
 });
 

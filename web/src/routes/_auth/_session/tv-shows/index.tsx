@@ -17,17 +17,20 @@ import {
   showsStatsQueryOpts,
 } from "@/lib/query-opts";
 import { unwrapString } from "@/lib/nullable";
-import { searchPatcher, showsSearchSchema } from "@/lib/route-search";
-import { routeHead } from "@/lib/route-head";
+import { searchPatcher, showsSearchSchema, type ShowsSearchParams } from "@/lib/route-search";
+import { genreName, pagedTitle, routeHead } from "@/lib/route-head";
 import { loadOnEntry, loadStatic } from "@/lib/route-loads";
 
-const TV_SHOWS_HEAD = routeHead(
-  "TV Shows",
-  "Browse and track your TV show library in your Igloo media center.",
-);
+const TV_SHOWS_DESCRIPTION = "Browse and track your TV show library in your Igloo media center.";
+
+function showsTitle(search: ShowsSearchParams, genre: string | undefined) {
+  if (search.tab === "genres") {
+    return genre ? pagedTitle(`${genre} TV Shows`, search.genresPage) : "TV Show Genres";
+  }
+  return pagedTitle("TV Shows", search.allPage);
+}
 
 export const Route = createFileRoute("/_auth/_session/tv-shows/")({
-  head: () => TV_SHOWS_HEAD,
   validateSearch: showsSearchSchema,
   search: { middlewares: [stripSearchParams(SHOWS_INDEX_DEFAULT_SEARCH)] },
   loaderDeps: ({ search: { allPage, sort, tab, genreId, genresPage } }) => ({
@@ -52,7 +55,14 @@ export const Route = createFileRoute("/_auth/_session/tv-shows/")({
       }
     }
     await loadOnEntry(cause, promises);
+
+    // The tiles a genre is picked from are its name's source, so on a switch
+    // they are already here.
+    const genres = queryClient.getQueryData(showsGenresQueryOpts().queryKey);
+    return { genre: tab === "genres" ? genreName(genres, genreId) : undefined };
   },
+  head: ({ loaderData, match }) =>
+    routeHead(showsTitle(match.search, loaderData?.genre), TV_SHOWS_DESCRIPTION),
   component: TvShowsPage,
 });
 

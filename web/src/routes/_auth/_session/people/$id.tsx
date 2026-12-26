@@ -33,7 +33,7 @@ import {
   personExternalLinks,
 } from "@/lib/person-profile";
 import { personQueryOpts } from "@/lib/query-opts";
-import { routeHead } from "@/lib/route-head";
+import { fallbackHead, missingHeadData, routeHead } from "@/lib/route-head";
 import { parseRouteId } from "@/lib/route-id";
 import { personSearchSchema } from "@/lib/route-search";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
@@ -58,10 +58,13 @@ export const Route = createFileRoute("/_auth/_session/people/$id")({
     const id = parseRouteId(params.id);
     if (id == null) return { person: null };
     const response = await loadStatic(context.queryClient, personQueryOpts(id));
-    return { person: response.error ? null : response.data.person };
+    if (response.error) return { person: missingHeadData(response) };
+    return { person: response.data.person };
   },
-  head: ({ loaderData }) =>
-    routeHead(loaderData?.person?.name ?? "Person", loaderData?.person?.biography),
+  head: ({ loaderData }) => {
+    const person = loaderData?.person;
+    return person ? routeHead(person.name, person.biography) : fallbackHead("Person", person);
+  },
   pendingComponent: PersonSkeleton,
   component: PersonPage,
 });

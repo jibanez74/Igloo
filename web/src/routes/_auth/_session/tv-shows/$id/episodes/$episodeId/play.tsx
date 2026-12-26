@@ -81,6 +81,7 @@ function PlayEpisodePage() {
   // A failed background refetch must not turn a playing episode "not found".
   const data = useLastSuccess(episodeQuery.data, episodeId);
   const payload = data && !data.error ? data.data : null;
+  const { title: headTitle } = Route.useLoaderData();
   const notFound = parsedId === null || Boolean(isError || data?.error);
 
   const seasonNumber = payload?.season.season_number;
@@ -140,6 +141,7 @@ function PlayEpisodePage() {
       }
       headerIcon={Tv}
       detailsPending={isPending}
+      headIsLate={headTitle === null && payload != null}
       notFound={notFound}
       upNext={upNext}
     />

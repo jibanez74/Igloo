@@ -103,6 +103,13 @@ export function renderManifest(): string {
         purpose: "maskable",
       },
     ],
+    // The installed app's icon menu: the sidebar's library links and search.
+    shortcuts: [
+      { name: "Movies", url: "/movies" },
+      { name: "TV Shows", url: "/tv-shows" },
+      { name: "Music", url: "/music" },
+      { name: "Search", url: "/search" },
+    ],
   };
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }

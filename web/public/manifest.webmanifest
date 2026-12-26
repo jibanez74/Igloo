@@ -30,5 +30,23 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Movies",
+      "url": "/movies"
+    },
+    {
+      "name": "TV Shows",
+      "url": "/tv-shows"
+    },
+    {
+      "name": "Music",
+      "url": "/music"
+    },
+    {
+      "name": "Search",
+      "url": "/search"
+    }
   ]
 }

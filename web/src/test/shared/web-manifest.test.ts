@@ -27,6 +27,7 @@ const manifest = JSON.parse(readWebFile("public/manifest.webmanifest")) as {
   start_url: string;
   display: string;
   icons: ManifestIcon[];
+  shortcuts: { name: string; url: string }[];
 };
 const indexHtml = readWebFile("index.html");
 
@@ -53,6 +54,15 @@ describe("web manifest", () => {
   it("offers a maskable icon for adaptive launchers", () => {
     expect(manifest.icons.some(icon => icon.purpose === "maskable")).toBe(true);
   });
+});
+
+describe("web manifest shortcuts", () => {
+  it.each(manifest.shortcuts.map(shortcut => [shortcut.name, shortcut.url]))(
+    "%s opens a page the router has",
+    (_name, url) => {
+      expect(readWebFile("src/routeTree.gen.ts")).toContain(`fullPath: '${url}/'`);
+    },
+  );
 });
 
 describe("index.html head", () => {

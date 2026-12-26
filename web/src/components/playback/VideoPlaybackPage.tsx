@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { playbackSettingsToPlaySearch, type PlaySearchParams } from "@/lib/route-search";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
+import { useLateHead } from "@/hooks/useLateHead";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
 import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
@@ -83,6 +84,8 @@ type VideoPlaybackPageProps = {
   posterUrl: string | null;
   headerIcon: ComponentType<LucideProps>;
   detailsPending: boolean;
+  /** The details came after the route's loader, which left the tab a generic title. */
+  headIsLate: boolean;
   notFound: boolean;
   fallbackDurationSec?: number;
   upNext?: UpNextItem | null;
@@ -102,6 +105,7 @@ export default function VideoPlaybackPage(props: VideoPlaybackPageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fullscreen = useVideoFullscreen({ containerRef: frameRef, videoRef });
+  useLateHead(props.headIsLate);
   return (
     <div
       ref={frameRef}

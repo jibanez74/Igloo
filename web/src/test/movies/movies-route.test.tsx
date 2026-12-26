@@ -23,7 +23,7 @@ import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures"
 import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { goOffline } from "../helpers/offline";
 import { createTestQueryClient } from "../helpers/render";
-import { renderRoute } from "../helpers/render-route";
+import { readDocumentHead, renderRoute } from "../helpers/render-route";
 
 const toastMocks = vi.hoisted(() => ({
   showActionFailed: vi.fn(),
@@ -302,6 +302,24 @@ describe("movies route library refresh", () => {
 });
 
 describe("movies route genres", () => {
+  it("titles the page with the genre as it is picked and cleared", async () => {
+    const user = userEvent.setup();
+    await renderMoviesRoute("/movies/?tab=genres");
+    expect(readDocumentHead().title).toBe("Movie Genres - Igloo");
+
+    await user.click(await screen.findByRole("button", { name: /^Action/ }));
+    await waitFor(() => expect(readDocumentHead().title).toBe("Action Movies - Igloo"));
+
+    await user.click(await screen.findByRole("button", { name: "Clear genre filter" }));
+    await waitFor(() => expect(readDocumentHead().title).toBe("Movie Genres - Igloo"));
+  });
+
+  it("titles a link to a genre with its name", async () => {
+    await renderMoviesRoute("/movies/?tab=genres&genreId=10");
+
+    expect(readDocumentHead().title).toBe("Action Movies - Igloo");
+  });
+
   it("counts the selected genre's movies from the list response", async () => {
     await renderMoviesRoute("/movies/?tab=genres&genreId=10");
 
