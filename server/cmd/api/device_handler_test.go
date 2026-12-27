@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type deviceListResponse struct {
@@ -178,5 +179,46 @@ func TestRenameDevice_CannotRenameOtherUsersDevice(t *testing.T) {
 	must.NoErr(t, err)
 	if unchangedName != "TV" {
 		t.Fatalf("name = %q, want unchanged %q", unchangedName, "TV")
+	}
+}
+
+// A request already looking the device up when it is revoked used to cache it
+// after, so the token went on working until that entry expired.
+func TestForgetDevice_KeepsOutALookupInFlight(t *testing.T) {
+	app := setupSessionTestApp(t)
+	app.InitRouter()
+	user := createTestUser(t, app, "Owner", "owner@example.com", false)
+	token := createTestDevice(t, app, user.ID, "Tablet", "android")
+	tokenHash := hashDeviceToken(token)
+	device, err := app.Queries.GetDeviceByTokenHash(t.Context(), tokenHash)
+	must.NoErr(t, err, "look up device")
+
+	// Holding the only connection keeps the request inside its lookup.
+	conn, err := app.DB.Conn(t.Context())
+	must.NoErr(t, err, "hold the connection")
+	waitsBefore := app.DB.Stats().WaitCount
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		app.Router.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for app.DB.Stats().WaitCount == waitsBefore {
+		if time.Now().After(deadline) {
+			t.Fatal("the request never asked for the device")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	app.forgetDevice(device.ID)
+	err = conn.Close()
+	must.NoErr(t, err, "release the connection")
+	<-served
+
+	_, cached := app.DeviceAuthCache.get(tokenHash)
+	if cached {
+		t.Fatal("a lookup that began before the revoke cached the device after it")
 	}
 }

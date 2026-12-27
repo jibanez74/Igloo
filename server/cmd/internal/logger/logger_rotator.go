@@ -76,7 +76,7 @@ func (w *rotatingWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed {
-				_ = w.buf.Flush()
+				_ = w.flushBuffer()
 			}
 			w.mu.Unlock()
 		}
@@ -98,12 +98,11 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 	}
 
 	n, err := w.buf.Write(p)
-	if err != nil {
-		return n, err
-	}
-
 	w.size += int64(n)
-	return n, nil
+	if err != nil {
+		w.dropBuffer()
+	}
+	return n, err
 }
 
 // A failed step must not leave the writer over a closed file or a sticky bufio
@@ -156,7 +155,25 @@ func (w *rotatingWriter) Flush() error {
 	if w.closed {
 		return fmt.Errorf("log writer is closed")
 	}
-	return w.buf.Flush()
+	return w.flushBuffer()
+}
+
+// Caller holds mu.
+func (w *rotatingWriter) flushBuffer() error {
+	err := w.buf.Flush()
+	if err != nil {
+		w.dropBuffer()
+	}
+	return err
+}
+
+// A bufio.Writer returns its first error for good, so one full disk would end
+// logging until the next start. What it held is dropped, and leaves the size
+// counter, which would otherwise rotate a file that never grew over the only
+// backup. Caller holds mu.
+func (w *rotatingWriter) dropBuffer() {
+	w.size -= int64(w.buf.Buffered())
+	w.buf.Reset(w.file)
 }
 
 func (w *rotatingWriter) Close() error {

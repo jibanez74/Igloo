@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -582,5 +583,18 @@ func TestCancelBlockedMovieRequest(t *testing.T) {
 	case <-stopped:
 	case <-time.After(time.Second):
 		t.Fatal("upstream request remained active")
+	}
+}
+
+// Scans, handlers and the trailer refresh log this error.
+func TestTransportErrorsHideTheAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Close()
+	client := newTestClient(server.URL)
+	client.key = "secret-key"
+
+	err := client.GetTmdbMovieByID(context.Background(), &TmdbMovie{TmdbID: 603})
+	if err == nil || strings.Contains(err.Error(), "secret-key") {
+		t.Fatalf("err = %v, want a transport error without the API key", err)
 	}
 }

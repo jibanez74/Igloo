@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"igloo/cmd/internal/must"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -437,4 +439,71 @@ func BenchmarkRotatingWriterWrite(b *testing.B) {
 
 	err := w.Close()
 	must.NoErr(b, err)
+}
+
+type fullDisk struct{ refused chan struct{} }
+
+func newFullDisk() fullDisk { return fullDisk{refused: make(chan struct{}, 1)} }
+
+func (d fullDisk) Write([]byte) (int, error) {
+	select {
+	case d.refused <- struct{}{}:
+	default:
+	}
+	return 0, syscall.ENOSPC
+}
+
+// A full disk used to end file logging until the next start, even once there
+// was space again.
+func TestRotatingWriter_LogsAgainAfterAFullDisk(t *testing.T) {
+	fail := map[string]func(rw *rotatingWriter) error{
+		"flush": func(rw *rotatingWriter) error {
+			_, err := rw.Write([]byte("lost\n"))
+			if err != nil {
+				return err
+			}
+			return rw.Flush()
+		},
+		"write past the buffer": func(rw *rotatingWriter) error {
+			_, err := rw.Write([]byte(strings.Repeat("x", 8192) + "\n"))
+			return err
+		},
+	}
+	for name, failOnce := range fail {
+		t.Run(name, func(t *testing.T) {
+			rw, path := newTestWriter(t, loggerMaxBytes, "", idleFlushInterval)
+			rw.buf = bufio.NewWriter(newFullDisk())
+			err := failOnce(rw)
+			if !errors.Is(err, syscall.ENOSPC) {
+				t.Fatalf("err = %v, want ENOSPC", err)
+			}
+			must.Eq(t, "size after nothing was written", rw.size, 0)
+
+			_, err = rw.Write([]byte("after\n"))
+			must.NoErr(t, err, "write once there is space")
+			err = rw.Flush()
+			must.NoErr(t, err, "flush once there is space")
+			lines := readLogLines(t, path)
+			if len(lines) != 1 || lines[0] != "after" {
+				t.Errorf("lines = %q, want [after]", lines)
+			}
+		})
+	}
+
+	t.Run("flush tick", func(t *testing.T) {
+		rw, _ := newTestWriter(t, loggerMaxBytes, "", time.Millisecond)
+		disk := newFullDisk()
+		rw.mu.Lock()
+		rw.buf = bufio.NewWriter(disk)
+		_, _ = rw.buf.WriteString("lost\n")
+		rw.mu.Unlock()
+
+		select {
+		case <-disk.refused:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the flush tick never ran")
+		}
+		_, err := rw.Write([]byte("after\n"))
+		must.NoErr(t, err, "first write after the failed tick")
+	})
 }

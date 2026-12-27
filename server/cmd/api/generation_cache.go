@@ -116,6 +116,21 @@ func (c *generationCache[T]) invalidatePrefix(prefix string) {
 	}
 }
 
+// A fill in flight is kept out whether or not anything matched.
+func (c *generationCache[T]) invalidateMatching(match func(T) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.gen++
+	for key := range c.entries.Items() {
+		value, fixedLife, fresh := c.lookup(key)
+		matches := (fresh || fixedLife != nil) && match(value)
+		if matches {
+			c.entries.Delete(key)
+		}
+	}
+}
+
 func (c *generationCache[T]) invalidateAll() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
