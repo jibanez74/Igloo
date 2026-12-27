@@ -11,7 +11,6 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// The plaintext PIN is never included, only whether one is set.
 type userResponse struct {
 	ID        int64   `json:"id"`
 	Name      string  `json:"name"`

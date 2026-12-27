@@ -52,12 +52,9 @@ func TestBeginReadTxKeepsTheConnectionWhenTheRequestIsCanceled(t *testing.T) {
 			must.NoErr(t, err, "query inside the transaction")
 
 			cancel()
-			// A handler is inside SQLite when an abort lands, which leaves
-			// database/sql time to roll the transaction back itself. That
-			// is the rollback that discards the connection.
-			// database/sql does that on a goroutine of its own, so the case
-			// that expects it waits as long as a loaded machine may need;
-			// the loop ends as soon as it has happened.
+			// database/sql rolls back on its own goroutine, and that rollback
+			// discards the connection. The case that expects it waits as long
+			// as a loaded machine may need.
 			wait := 200 * time.Millisecond
 			if !tt.wantKept {
 				wait = 5 * time.Second
@@ -73,7 +70,6 @@ func TestBeginReadTxKeepsTheConnectionWhenTheRequestIsCanceled(t *testing.T) {
 				t.Fatalf("rolled back by the pool = %t, want %t", rolledBackByPool, !tt.wantKept)
 			}
 
-			// The request's own queries stop with it either way.
 			err = tx.QueryRowContext(ctx, "SELECT 1").Scan(&one)
 			if err == nil {
 				t.Error("a query on the canceled request context succeeded")
@@ -90,8 +86,6 @@ func TestBeginReadTxKeepsTheConnectionWhenTheRequestIsCanceled(t *testing.T) {
 	}
 }
 
-// A request that waits for the only connection must stop waiting when its
-// client goes away, as it did when the transaction took the request's context.
 func TestBeginReadTxStopsWaitingForTheConnectionWhenTheRequestIsCanceled(t *testing.T) {
 	app := &Application{Config: RuntimeConfig{DBPath: filepath.Join(t.TempDir(), "test.db")}}
 	setupTestLogger(t, app)

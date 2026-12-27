@@ -149,7 +149,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		// Saved with its old outcomes left, a key would never look them up again.
+		// One transaction with the outcomes deleted below: a key saved without it
+		// would never look them up again.
 		tx, err := app.DB.BeginTx(r.Context(), nil)
 		if err != nil {
 			return database.Setting{}, err
@@ -173,7 +174,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return database.Setting{}, err
 		}
-		// Outcomes recorded under another key are looked up again with the new one.
 		for provider, changed := range map[string]bool{
 			"theaudiodb": current.TheaudiodbKey != updated.TheaudiodbKey,
 			"fanarttv":   current.FanarttvKey != updated.FanarttvKey,
@@ -204,7 +204,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if transcodeRootMoved {
 		app.removeSubtitleTrackCacheRoot(previousTranscodeRoot)
 	}
-	// Copies stop being served when downloads go off or the directory moves.
 	dropsCopies := previous.DownloadImages &&
 		(!updatedSettings.DownloadImages || previous.StaticDir != updatedSettings.StaticDir)
 	if dropsCopies {
@@ -215,8 +214,7 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		app.syncArtwork()
 	}
 	// A new static dir needs album art copied again. A lookup-setting change
-	// stops the running stage, which requests no pass of its own: request one
-	// while MusicBrainz or Spotify is on.
+	// stops the running stage without requesting another pass, so request one.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||

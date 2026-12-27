@@ -36,8 +36,6 @@ func TestUpdateLibrarySettings_UpdatesMediaDirectories(t *testing.T) {
 	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
 
 	must.Status(t, w, http.StatusOK)
-	// The artwork syncer keeps clear of the library roots, so new roots
-	// start a pass.
 	if artwork.count.Load() != 1 {
 		t.Fatalf("artwork passes requested = %d, want 1", artwork.count.Load())
 	}
@@ -109,8 +107,7 @@ func TestUpdateLibrarySettings_RejectsMissingMediaDirectory(t *testing.T) {
 	must.Status(t, w, http.StatusBadRequest)
 }
 
-// Startup rejects a library directory it cannot open, so saving one must too;
-// otherwise it saves with 200 and is blanked at the next restart.
+// A directory startup would reject is blanked at the next restart.
 func TestUpdateLibrarySettings_RejectsUnreadableMediaDirectory(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads any directory")

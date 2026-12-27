@@ -31,8 +31,7 @@ func decodePlaybackResponse(t *testing.T, body []byte) playbackSettingsResponse 
 	return env.Data.Settings
 }
 
-// seedServerPlaybackSettings stores the device and server upload the handlers
-// and the HLS planner read; an uploadMbps of 0 leaves the upload uncapped.
+// An uploadMbps of 0 leaves the upload uncapped.
 func seedServerPlaybackSettings(t *testing.T, app *Application, device string, uploadMbps float64) {
 	t.Helper()
 	settings, err := app.Queries.UpdatePlaybackServerSettings(context.Background(), database.UpdatePlaybackServerSettingsParams{
@@ -120,8 +119,6 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// The PUT echoes the same envelope the GET returns, so the client can seed its
-// cache straight from the response.
 func TestUpdatePlaybackSettings_ReturnsFullSettingsEnvelope(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -233,9 +230,6 @@ func TestUpdatePlaybackSettings_RejectsInvalidHardwareDevice(t *testing.T) {
 	}
 }
 
-// Two admins each send a partial PUT for a different field. The query writes
-// both columns, so without serializing the read-modify-write one request would
-// restore the other's column to the value it read before either wrote.
 func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -298,10 +292,7 @@ func TestUpdatePlaybackSettings_RejectsUnknownFieldsAndNullBody(t *testing.T) {
 	}
 }
 
-// The response reports the device transcodes actually run on, not just the
-// stored one: a stored NVIDIA that the startup probe refused is shown as CPU
-// with the reason, and a usable NVIDIA lifts the 1080p CPU cap. Only an
-// administrator gets FFmpeg's own error, which can name local paths.
+// Only an administrator gets FFmpeg's own error, which can name local paths.
 func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -427,7 +418,6 @@ func TestTrailerPreferences_UpdateRoundTrip(t *testing.T) {
 		t.Fatalf("stored = %+v, want %+v", stored, saved)
 	}
 
-	// A second save replaces the row rather than failing on the primary key.
 	again := serveAs(t, app, user.ID, http.MethodPut, trailerPreferencesPath, `{"enabled":false,"count":1,"source":"library"}`)
 	must.Status(t, again, http.StatusOK)
 	updated := decodeTrailerPreferences(t, again.Body.String())

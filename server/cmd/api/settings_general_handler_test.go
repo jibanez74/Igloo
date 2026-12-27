@@ -86,8 +86,6 @@ func TestUpdateGeneralSettings_UpdatesDatabaseAndApplicationSettings(t *testing.
 	}
 }
 
-// A save requests an artwork pass when it changes one of the two settings a
-// pass reads: the download flag, or the static directory the copies live in.
 func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -133,10 +131,6 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 	}
 }
 
-// A save that changes what the lookup stages read asks the music worker for
-// a pass while a stage is on: MusicBrainz, or Spotify with its credentials.
-// The URL is stored normalized and anything but an http or https address is
-// refused.
 func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -167,14 +161,11 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 		{"turning it on", withoutSpotify(body(true, "https://mirror.example/mb")), "https://mirror.example/mb", true, 2},
 		{"saving the same values", withoutSpotify(body(true, "https://mirror.example/mb/")), "https://mirror.example/mb", true, 2},
 		{"moving to the official service", withoutSpotify(body(true, "https://musicbrainz.org")), "https://musicbrainz.org", true, 3},
-		// Another key asks for a pass: fanart.tv has more to look up.
 		{"a new fanart.tv key", withoutSpotify(withFanartKey(body(true, "https://musicbrainz.org"), "other")), "https://musicbrainz.org", true, 4},
-		// With every stage off, nothing is left to look up.
 		{"turning it off", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 4},
 		{"moving while off", withoutSpotify(body(false, "http://10.0.0.2:5000")), "http://10.0.0.2:5000", false, 4},
 		{"a new key while off", withoutSpotify(withFanartKey(body(false, "http://10.0.0.2:5000"), "")), "http://10.0.0.2:5000", false, 4},
-		// Spotify credentials turn its stages on, and while they are on any
-		// change asks again: it stopped whichever stage was running.
+		// While Spotify is on, any change asks again: it stopped the running stage.
 		{"Spotify credentials", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 5},
 		{"moving while only Spotify is on", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 6},
 		{"removing the credentials", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 6},
@@ -208,8 +199,6 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	}
 }
 
-// A new TheAudioDB or fanart.tv key forgets that provider's outcomes, so the
-// pass it asks for looks everything up again; other providers keep theirs.
 func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -248,8 +237,7 @@ func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) 
 		t.Fatalf("a new TheAudioDB key: status %d, outcomes %v", w.Code, got)
 	}
 
-	// The key and the forgetting commit together: a failed delete saves no
-	// key, so saving it again still forgets the old key's outcomes.
+	// A failed delete must not save the key either.
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_outcome_delete BEFORE DELETE ON music_provider_matches BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	must.NoErr(t, err)
 	body = strings.Replace(generalSettingsBody(staticDir), `"fanarttv_key": "fanart-key"`, `"fanarttv_key": "other-key"`, 1)
@@ -309,8 +297,7 @@ func TestSettingsHandlers_ConformToOpenAPI(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "getGeneralSettings", httptest.NewRequest(http.MethodGet, "/api/settings/general", nil), http.StatusOK)
 
 	staticDir := filepath.Join(t.TempDir(), "static")
-	// The watcher stays off: on, it would walk the libraries saved below as
-	// they arm, and the scan triggers here would find that walk running.
+	// With the watcher on, the scan triggers below would find its walk running.
 	generalReq := newOpenAPIJSONRequest(http.MethodPut, "/api/settings/general", generalSettingsBodyWithWatcher(staticDir, false))
 	serveOpenAPIExchange(t, handler, "updateGeneralSettings", generalReq, http.StatusOK)
 
@@ -330,7 +317,7 @@ func TestSettingsHandlers_ConformToOpenAPI(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "triggerMusicScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/music", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerMovieScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/movies", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerShowScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/shows", nil), http.StatusOK)
-	// The scans just started: the combined report holds running reports.
+	// The contract also covers the report of a running scan.
 	serveOpenAPIExchange(t, handler, "getScanStatus", httptest.NewRequest(http.MethodGet, "/api/settings/scan", nil), http.StatusOK)
 	app.Wait.Wait()
 }
@@ -393,8 +380,6 @@ func TestUpdateGeneralSettings_RejectsNonAdminUser(t *testing.T) {
 	must.Status(t, w, http.StatusForbidden)
 }
 
-// The endpoint replaces the whole configuration, so a field the request leaves
-// out used to read as blank or false and erase the stored value.
 func TestUpdateGeneralSettings_RejectsMissingRequiredFields(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)

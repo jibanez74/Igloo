@@ -9,9 +9,9 @@ import (
 )
 
 type scanLibrary struct {
-	name      string // "movie"
-	directory string // "movies"
-	title     string // "Movie"
+	name      string
+	directory string
+	title     string
 }
 
 var (
@@ -52,7 +52,6 @@ func (app *Application) triggerScan(w http.ResponseWriter, library scanLibrary, 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: library.title + " library scan started"})
 }
 
-// Each Status copies under its scanner's lock; the three are not one snapshot.
 func (app *Application) GetScanStatus(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{
 		"movies": app.MovieScanner.Status(),

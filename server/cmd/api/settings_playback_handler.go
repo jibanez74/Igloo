@@ -110,7 +110,6 @@ func (app *Application) GetPlaybackSettings(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// Fields absent from the body keep their current value.
 func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Request) {
 	var rawFields map[string]json.RawMessage
 	err := helpers.ReadJSON(w, r, &rawFields)
@@ -125,8 +124,6 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	// Validated before the lock; the omitted fields are filled from the row
-	// read under the lock below.
 	var serverUpload *sql.NullFloat64
 	if raw, ok := rawFields["server_upload_mbps"]; ok {
 		var val *float64
@@ -164,9 +161,8 @@ func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Re
 		hardwareDevice = &val
 	}
 
-	// The query writes both columns, so the omitted one is carried over from
-	// the current row. Doing that under the write lock keeps two concurrent
-	// partial updates from restoring each other's stale value.
+	// The query writes both columns. Reading the omitted one under the write
+	// lock keeps concurrent partial updates from restoring each other's value.
 	updated, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		params := database.UpdatePlaybackServerSettingsParams{
 			ServerUploadMbps:           current.ServerUploadMbps,

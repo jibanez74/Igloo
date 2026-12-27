@@ -195,8 +195,6 @@ func isOwnUploadedAvatarName(userID int64, name string) bool {
 	return helpers.IsImageExtension(ext)
 }
 
-// The path comes from a stored value, so only the exact name the upload makes
-// for this user is deleted.
 func (app *Application) deleteUploadedAvatar(userID int64, avatarURL string) {
 	name := uploadedAvatarFileName(avatarURL)
 	if !isOwnUploadedAvatarName(userID, name) {

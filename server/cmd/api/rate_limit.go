@@ -12,8 +12,6 @@ type rateBucket struct {
 	windowStart time.Time
 }
 
-// Fixed-window limiter for auth endpoints; in-memory and per-process, which
-// suits the single-binary deployment.
 type rateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]rateBucket
@@ -24,8 +22,7 @@ func newRateLimiter() *rateLimiter {
 	return &rateLimiter{buckets: make(map[string]rateBucket), now: time.Now}
 }
 
-// A refused attempt gets the time left until the window ends; an allowed one
-// gets zero.
+// The duration is the time left in the window for a refused attempt, else zero.
 func (l *rateLimiter) Allow(key string, limit int, window time.Duration) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -64,8 +61,7 @@ func (l *rateLimiter) evictOverflowLocked() {
 }
 
 func (l *rateLimiter) pruneLocked(now time.Time) {
-	// Buckets older than the longest window used (5 minutes) cannot influence a
-	// decision.
+	// The longest window any caller uses.
 	const maxWindow = 5 * time.Minute
 	for key, bucket := range l.buckets {
 		if now.Sub(bucket.windowStart) >= maxWindow {

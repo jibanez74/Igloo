@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// loginAttempts sends one attempt per X-Forwarded-For value from remoteAddr
-// through clientIPMiddleware into a limiter that admits one attempt per IP,
-// and returns the status codes.
 func loginAttempts(t *testing.T, trustedProxies string, remoteAddr string, forwardedFor ...string) []int {
 	t.Helper()
 
@@ -69,8 +66,7 @@ func TestRateLimiterSeparatesClientsBehindTrustedProxy(t *testing.T) {
 func TestRateLimiterBoundsBucketMap(t *testing.T) {
 	limiter := newRateLimiter()
 
-	// Flood with distinct keys whose windows are all still active; the map
-	// must stay bounded even though pruning alone would keep every bucket.
+	// Every window is still active, so pruning alone would keep every bucket.
 	total := rateLimiterPruneThreshold * 3
 	for i := 0; i < total; i++ {
 		allows(limiter, fmt.Sprintf("auth:198.51.%d.%d", i/256, i%256), 5, time.Minute)
@@ -80,7 +76,7 @@ func TestRateLimiterBoundsBucketMap(t *testing.T) {
 	size := len(limiter.buckets)
 	limiter.mu.Unlock()
 
-	// Allow evicts down to the threshold before inserting the new key.
+	// Allow evicts before it inserts the new key.
 	if size > rateLimiterPruneThreshold+1 {
 		t.Fatalf("buckets = %d, want at most %d", size, rateLimiterPruneThreshold+1)
 	}
@@ -134,7 +130,6 @@ func TestRateLimiter_WindowRollsOver(t *testing.T) {
 		t.Fatal("4th attempt in window should be limited")
 	}
 
-	// A new window admits attempts again.
 	current = current.Add(time.Minute + time.Second)
 	if !allows(limiter, "key", 3, time.Minute) {
 		t.Fatal("attempt after window rollover should be allowed")
@@ -155,7 +150,6 @@ func TestRateLimiter_KeysAreIndependent(t *testing.T) {
 	}
 }
 
-// allows is Allow's verdict alone, for tests that do not read the wait.
 func allows(limiter *rateLimiter, key string, limit int, window time.Duration) bool {
 	allowed, _ := limiter.Allow(key, limit, window)
 	return allowed

@@ -36,7 +36,6 @@ func avatarUploadRequest(t *testing.T, field, filename string, content []byte) *
 	return newOpenAPIRequest(http.MethodPost, "/api/user/avatar/upload", writer.FormDataContentType(), body.Bytes())
 }
 
-// uploadAvatarAs uploads a PNG avatar for userID and returns the file it wrote.
 func uploadAvatarAs(t *testing.T, app *Application, userID int64) string {
 	t.Helper()
 
@@ -89,8 +88,6 @@ func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
 	}
 }
 
-// Uploaded avatars live under the static directory; replacing or clearing one
-// must remove the previous file so the directory does not fill with orphans.
 func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -136,7 +133,6 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 		t.Fatalf("replaced avatar %s was not deleted", pngPath)
 	}
 
-	// The same type still gets a file of its own, and the one it replaces goes.
 	again := upload(t, "three.gif", []byte("GIF89a\x02\x00\x02\x00\x00\x00\x00"))
 	if again == gifPath || !fileExists(again) || fileExists(gifPath) {
 		t.Fatalf("same-type replacement = %s (exists=%v), previous %s (exists=%v)", again, fileExists(again), gifPath, fileExists(gifPath))
@@ -166,8 +162,6 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	}
 }
 
-// When the account cannot be pointed at a new upload, the avatar it has must
-// be untouched and the new file must not linger.
 func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -192,8 +186,6 @@ func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T)
 	}
 }
 
-// Concurrent replacements must each delete the file they replaced, so only
-// the avatar the account ends up pointing at stays on disk.
 func TestUploadUserAvatar_ConcurrentReplacementsLeaveOneFile(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -275,8 +267,6 @@ func TestUpdateUserAvatar_RejectsValuesThatAreNotExternalURLs(t *testing.T) {
 	}
 }
 
-// Whatever avatar value is stored, replacing it, or deleting its user, must
-// only ever remove that user's own upload.
 func TestAvatarDeletion_OnlyRemovesTheOwnersUpload(t *testing.T) {
 	app := setupSessionTestApp(t)
 	ctx := context.Background()

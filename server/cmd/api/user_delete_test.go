@@ -62,14 +62,11 @@ func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
 		t.Fatalf("member row after delete: %v, want sql.ErrNoRows", err)
 	}
 
-	// The same cookie is now anonymous: the session was destroyed with the account.
 	w = httptest.NewRecorder()
 	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/devices/", nil))
 	must.Status(t, w, http.StatusUnauthorized)
 }
 
-// Devices cascade away with their user, so the cached bearer resolution has to
-// go with them; otherwise a deleted user's token keeps authenticating.
 func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.InitRouter()

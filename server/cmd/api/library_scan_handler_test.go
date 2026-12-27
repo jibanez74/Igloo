@@ -9,8 +9,6 @@ import (
 	"igloo/cmd/internal/scanner"
 )
 
-// The trigger endpoints map the scanner's start result to the admin response
-// and sit behind RequireAdmin, for all three libraries alike.
 func TestTriggerScan_MapsStartStatusesAndRequiresAdmin(t *testing.T) {
 	kinds := []struct {
 		name    string
@@ -74,8 +72,6 @@ func TestTriggerScan_QueuesBehindARunOfChanges(t *testing.T) {
 	}
 }
 
-// The combined report is admin-only and needs a session cookie: an admin's
-// device token is refused like an anonymous request.
 func TestScanStatusAuthorization(t *testing.T) {
 	for _, role := range []string{"anonymous", "user", "admin", "admin device"} {
 		t.Run(role, func(t *testing.T) {
@@ -102,9 +98,8 @@ func TestScanStatusAuthorization(t *testing.T) {
 			if response.Code != expected {
 				t.Fatalf("status=%d want=%d body=%s", response.Code, expected, response.Body.String())
 			}
-			// Only the response is checked: the anonymous and device requests
-			// lack the session cookie the contract requires, which is what
-			// their 401 documents.
+			// Requests without the session cookie do not match the contract,
+			// so only the response is checked.
 			assertOpenAPIResponse(t, "getScanStatus", request, response)
 		})
 	}

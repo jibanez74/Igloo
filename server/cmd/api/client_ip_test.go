@@ -8,8 +8,6 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// resolveClientIP runs one request through clientIPMiddleware and returns
-// what clientIP saw, along with RemoteAddr as the handler received it.
 func resolveClientIP(t *testing.T, trustedProxies string, remoteAddr string, headers http.Header) (ip string, seenRemoteAddr string) {
 	t.Helper()
 

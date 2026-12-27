@@ -8,9 +8,6 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// A save writes the database, whose one connection can be busy with a scanner
-// batch. Readers, among them every poster and HLS start, keep the current copy
-// meanwhile rather than waiting on the write.
 func TestWithSettingsWrite_ReadersKeepTheCurrentCopyDuringTheWrite(t *testing.T) {
 	app := setupTestApp(t)
 	before := app.CurrentSettings()

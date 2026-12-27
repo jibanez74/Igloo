@@ -76,13 +76,11 @@ func listDeletedUserRooms(ctx context.Context, qtx *database.Queries, userID int
 	return deletedUserRooms{owned: owned, joined: joined}, nil
 }
 
-// Owned rooms are gone by cascade: members get room_deleted and each room's HLS
-// session is torn down here, since nothing else would stop it before its
-// 30-minute idle expiry. Rooms the user was only invited to announce the new
-// member list. Runs after the delete committed, on the user row read before it.
+// Runs after the delete committed, on the user row read before it. Owned rooms
+// are gone by cascade, and nothing else would stop their HLS sessions before the
+// 30-minute idle expiry.
 func (app *Application) cleanupDeletedUser(ctx context.Context, user database.User, rooms deletedUserRooms) {
-	// Committed: a client hanging up must not cancel the member-list read the
-	// announcements need.
+	// A client hanging up must not cancel the member-list read below.
 	ctx = context.WithoutCancel(ctx)
 	app.invalidateDeletedWatchRooms(rooms.owned)
 	for _, roomID := range rooms.owned {

@@ -9,11 +9,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-// With no trusted proxies the client is the TCP peer and forwarded headers are
-// ignored, since any client can send them. With trusted proxies, a request from
-// one names its client in X-Forwarded-For: the right-most entry that is not
-// itself trusted. RemoteAddr is never rewritten, so the request log keeps the
-// real peer.
+// Without trusted proxies, forwarded headers are ignored: any client can send
+// them. A trusted proxy names the client in X-Forwarded-For, the right-most
+// entry that is not itself trusted. RemoteAddr is never rewritten, so the
+// request log keeps the real peer.
 func clientIPMiddleware(trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
 	if len(trustedProxies) == 0 {
 		return middleware.ClientIPFromRemoteAddr
@@ -48,8 +47,7 @@ func remoteAddrIP(remoteAddr string) string {
 	return host
 }
 
-// Forwarded headers are believed only from a listed proxy: any client can send
-// them. Like chi's own check, it ignores an IPv6 zone, which no prefix contains.
+// Like chi's own check, it ignores an IPv6 zone, which no prefix contains.
 func fromTrustedProxy(r *http.Request, trustedProxies []netip.Prefix) bool {
 	peer, err := netip.ParseAddr(remoteAddrIP(r.RemoteAddr))
 	if err != nil {
