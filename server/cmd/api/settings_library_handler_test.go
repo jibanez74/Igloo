@@ -107,7 +107,6 @@ func TestUpdateLibrarySettings_RejectsMissingMediaDirectory(t *testing.T) {
 	must.Status(t, w, http.StatusBadRequest)
 }
 
-// A directory startup would reject is blanked at the next restart.
 func TestUpdateLibrarySettings_RejectsUnreadableMediaDirectory(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads any directory")

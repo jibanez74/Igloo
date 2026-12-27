@@ -12,7 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Track listings page differently; see track_handler.go.
+// Page sizes of the library listings; track listings page differently, see
+// track_handler.go.
 const (
 	libraryDefaultPerPage = 24
 	libraryMaxPerPage     = 48

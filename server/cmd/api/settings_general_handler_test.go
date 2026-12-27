@@ -165,7 +165,7 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 		{"turning it off", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 4},
 		{"moving while off", withoutSpotify(body(false, "http://10.0.0.2:5000")), "http://10.0.0.2:5000", false, 4},
 		{"a new key while off", withoutSpotify(withFanartKey(body(false, "http://10.0.0.2:5000"), "")), "http://10.0.0.2:5000", false, 4},
-		// While Spotify is on, any change asks again: it stopped the running stage.
+		// While Spotify is on, any lookup-setting change asks again: it stopped the running stage.
 		{"Spotify credentials", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 5},
 		{"moving while only Spotify is on", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 6},
 		{"removing the credentials", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 6},

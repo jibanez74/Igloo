@@ -73,7 +73,8 @@ func (app *Application) UpdateLibrarySettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 	app.syncWatcher()
-	// The artwork syncer skips folders inside the library roots, which may have changed.
+	// The artwork syncer skips managed folders that overlap a library root, and
+	// the roots may have changed.
 	app.syncArtwork()
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
