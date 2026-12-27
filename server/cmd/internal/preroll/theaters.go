@@ -1,6 +1,7 @@
 package preroll
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -112,6 +113,7 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 	}
 
 	results := make([]*Trailer, len(movies))
+	lookupErrs := make([]error, len(movies))
 	permits := make(chan struct{}, theatersConcurrency)
 	var wait sync.WaitGroup
 	for index, listed := range movies {
@@ -121,7 +123,7 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 		permits <- struct{}{}
 		wait.Go(func() {
 			defer func() { <-permits }()
-			results[index] = p.resolveMovie(ctx, listed.TmdbID, listed.Title)
+			results[index], lookupErrs[index] = p.resolveMovie(ctx, listed.TmdbID, listed.Title)
 		})
 	}
 	wait.Wait()
@@ -132,26 +134,27 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 			trailers = append(trailers, *trailer)
 		}
 	}
-	ctxErr := ctx.Err()
-	if ctxErr != nil && len(trailers) == 0 {
-		return nil, ctxErr
+	// The list may come from TMDB's cache during an outage. Finding nothing
+	// because lookups failed must not replace the trailers found before.
+	if len(trailers) == 0 {
+		return nil, cmp.Or(lookupErrs...)
 	}
 	return trailers, nil
 }
 
-func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle string) *Trailer {
+func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle string) (*Trailer, error) {
 	movie := tmdb.TmdbMovie{TmdbID: tmdbID}
 	err := p.source.GetTmdbMovieByID(ctx, &movie)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			p.logger.Debug("in-theaters trailer lookup failed", "tmdb_id", tmdbID, "error", err)
 		}
-		return nil
+		return nil, err
 	}
 
 	key, found := BestYouTubeTrailerKey(movie.Videos.Results)
 	if !found {
-		return nil
+		return nil, nil
 	}
 	title := strings.TrimSpace(movie.Title)
 	if title == "" {
@@ -162,7 +165,7 @@ func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle
 		YouTubeKey: key,
 		Source:     SourceTheaters,
 		TmdbID:     int64(tmdbID),
-	}
+	}, nil
 }
 
 func BestYouTubeTrailerKey(videos []tmdb.TmdbVideoResult) (string, bool) {

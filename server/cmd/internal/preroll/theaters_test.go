@@ -228,3 +228,34 @@ func TestTheatersPoolNilIsEmpty(t *testing.T) {
 		t.Fatalf("nil source = %+v, want nil", got)
 	}
 }
+
+// The list can come from TMDB's cache while TMDB is down, so only the detail
+// lookups fail.
+func TestTheatersPoolKeepsItsTrailersWhenEveryLookupFails(t *testing.T) {
+	source := &fakeSource{
+		movies:  []*tmdb.TmdbMovie{{TmdbID: 1, Title: "One"}},
+		details: map[int]tmdb.TmdbMovie{1: movieWithVideos(1, "One", video("one", "YouTube", "Trailer", true))},
+	}
+	pool := newPool(source)
+	now := time.Now()
+	pool.now = func() time.Time { return now }
+	first := pool.Trailers(context.Background())
+	if len(first) != 1 {
+		t.Fatalf("trailers = %+v, want one", first)
+	}
+
+	source.details = nil
+	now = now.Add(theatersSuccessTTL + time.Second)
+	during := pool.Trailers(context.Background())
+	if len(during) != 1 || source.listCalls != 2 {
+		t.Fatalf("trailers after a failed refresh = %+v (list calls %d), want the old one", during, source.listCalls)
+	}
+
+	// An answer that no movie has a trailer is not a failure.
+	source.details = map[int]tmdb.TmdbMovie{1: movieWithVideos(1, "One")}
+	now = now.Add(theatersFailureTTL + time.Second)
+	after := pool.Trailers(context.Background())
+	if len(after) != 0 {
+		t.Fatalf("trailers = %+v, want none", after)
+	}
+}
