@@ -184,7 +184,6 @@ func TestGetPlaylistTracks_PagesShowAnEditBetweenThem(t *testing.T) {
 	must.Eq(t, "total after a library deletion", afterDelete.Total, int64(2))
 }
 
-// Rows read outside the revision's snapshot would pass for the wrong revision.
 func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
@@ -245,9 +244,7 @@ func TestGetPlaylistTracks_RowsMatchTheirRevision(t *testing.T) {
 	}
 }
 
-// The web client aborts page reads all the time, and a transaction on the
-// request's context would cost the server its only connection each time. The
-// temporary view stands in front of the table and never ends, so every abort
+// The temporary view stands in front of the table and never ends, so every abort
 // lands inside the transaction; it is gone when its connection is.
 func TestGetPlaylistTracks_AbortedReadKeepsTheConnection(t *testing.T) {
 	app := setupTestApp(t)

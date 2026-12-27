@@ -143,8 +143,8 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// trackCursor is a place in the alphabetical list: right after this track,
-// which may be gone by the next request.
+// Points right after a track by its title and id, since the track may be gone by
+// the next request.
 type trackCursor struct {
 	title string
 	id    int64
@@ -178,9 +178,9 @@ func parseTrackCursor(value string) (trackCursor, bool) {
 // refuse one over 8 KB.
 const maxCursorTitleBytes = 1024
 
-// endOnShortTitle leaves the tracks after the last title that fits a cursor to
-// the next page. Cutting the title instead could skip or repeat tracks. A page
-// without a title that fits stays whole, so that every page moves on.
+// Leaves the tracks after the last title that fits a cursor to the next page:
+// cutting the title instead could skip or repeat tracks. A page without a title
+// that fits stays whole, so that every page moves on.
 func endOnShortTitle(tracks []database.GetTracksAlphabeticalRow) []database.GetTracksAlphabeticalRow {
 	for end := len(tracks); end > 0; end-- {
 		if len(tracks[end-1].Title) <= maxCursorTitleBytes {
@@ -313,20 +313,4 @@ func (app *Application) GetShuffleTracks(w http.ResponseWriter, r *http.Request)
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"tracks": tracks}})
-}
-
-func (app *Application) GetMusicStats(w http.ResponseWriter, r *http.Request) {
-	counts, err := app.Queries.GetMusicLibraryCounts(r.Context())
-	if err != nil {
-		app.serverError(w, err, "failed to get music library counts", "failed to fetch music stats")
-		return
-	}
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Data: map[string]any{
-			"total_albums":    counts.AlbumsCount,
-			"total_tracks":    counts.TracksCount,
-			"total_musicians": counts.MusiciansCount,
-		},
-	})
 }

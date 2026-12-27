@@ -15,10 +15,9 @@ import (
 	"igloo/cmd/internal/spotify"
 )
 
-// Fix match: an admin searches MusicBrainz (and Spotify with credentials) for
-// an album's or artist's match, applies one, resets to the automatic match, or
-// refreshes. The music scanner does the writing (scanner/music/fixmatch.go) so
-// the background worker stays the catalog's one writer.
+// The music scanner does the writing for these handlers
+// (scanner/music/fixmatch.go) so the background worker stays the catalog's one
+// writer.
 
 const (
 	providerIDMaxLength = 64
@@ -353,7 +352,6 @@ func (app *Application) RefreshMusician(w http.ResponseWriter, r *http.Request) 
 	app.runMusicMatchAction(w, r, "musician", "Musician refresh queued", app.MusicMatches.RefreshMusician)
 }
 
-// runMusicMatchAction answers the reset and refresh routes, which take only the id.
 func (app *Application) runMusicMatchAction(w http.ResponseWriter, r *http.Request, kind, done string, action func(context.Context, int64) error) {
 	id, ok := parseIDParam(w, r, "id", "invalid "+kind+" id")
 	if !ok {

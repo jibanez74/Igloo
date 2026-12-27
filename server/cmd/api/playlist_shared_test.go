@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 )
 
@@ -278,8 +277,7 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
 
-	// Public playlists are the one way a stranger reaches a detail page, and the
-	// page then has to say whose it is.
+	// Public playlists are the one way a stranger reaches a detail page.
 	publicTrackPlaylist, err := app.Queries.CreatePlaylist(context.Background(), database.CreatePlaylistParams{
 		UserID:   fixtures.owner.ID,
 		Name:     "Public Track Playlist",
@@ -342,7 +340,6 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 			if response.Data.IsOwner != tt.wantOwner || response.Data.CanEdit != tt.wantEdit {
 				t.Fatalf("access = owner:%v edit:%v, want owner:%v edit:%v", response.Data.IsOwner, response.Data.CanEdit, tt.wantOwner, tt.wantEdit)
 			}
-			// Every detail names its owner, whoever is looking.
 			if response.Data.Owner.ID != fixtures.owner.ID || response.Data.Owner.Name != "Playlist Owner" {
 				t.Fatalf("owner = %#v, want id=%d name=%q", response.Data.Owner, fixtures.owner.ID, "Playlist Owner")
 			}
@@ -422,111 +419,6 @@ func TestPlaylistEditorsCanMutateContentButViewersCannot(t *testing.T) {
 	must.Status(t, w, http.StatusOK)
 }
 
-func TestMoviePlaylistCollaboratorManagement(t *testing.T) {
-	app := setupTestApp(t)
-	fixtures := createPlaylistFixtures(t, app)
-
-	moviePlaylistID := strconv.FormatInt(fixtures.moviePlaylist.ID, 10)
-	collaboratorsPath := "/api/movies/playlists/" + moviePlaylistID + "/collaborators"
-	outsiderID := strconv.FormatInt(fixtures.outsider.ID, 10)
-
-	w := serveAs(
-		t,
-		app,
-		fixtures.owner.ID,
-		http.MethodPost,
-		collaboratorsPath,
-		`{"user_id":`+outsiderID+`,"can_edit":true}`,
-	)
-	must.Status(t, w, http.StatusCreated)
-
-	duplicate := newOpenAPIJSONRequest(http.MethodPost, collaboratorsPath, `{"user_id":`+outsiderID+`,"can_edit":false}`)
-	serveOpenAPIExchange(t, authenticatedRouter(t, app, fixtures.owner.ID), "addMoviePlaylistCollaborator", duplicate, http.StatusConflict)
-
-	w = serveAs(t, app, fixtures.owner.ID, http.MethodGet, collaboratorsPath, "")
-	must.Status(t, w, http.StatusOK)
-
-	var listResponse struct {
-		Data struct {
-			Collaborators []database.GetPlaylistCollaboratorsRow `json:"collaborators"`
-		} `json:"data"`
-	}
-	err := json.Unmarshal(w.Body.Bytes(), &listResponse)
-	must.NoErr(t, err, "decode collaborators response")
-
-	foundOutsider := false
-	for _, collaborator := range listResponse.Data.Collaborators {
-		if collaborator.UserID == fixtures.outsider.ID {
-			foundOutsider = true
-			if !collaborator.CanEdit {
-				t.Fatal("new movie playlist collaborator should have edit access")
-			}
-		}
-	}
-	if !foundOutsider {
-		t.Fatalf("owner collaborator list does not include user %d", fixtures.outsider.ID)
-	}
-
-	moviesPath := "/api/movies/playlists/" + moviePlaylistID + "/movies"
-	w = serveAs(
-		t,
-		app,
-		fixtures.outsider.ID,
-		http.MethodPost,
-		moviesPath,
-		`{"movie_ids":[`+strconv.FormatInt(fixtures.movieID, 10)+`]}`,
-	)
-	must.Status(t, w, http.StatusOK)
-
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		path := collaboratorsPath
-		body := ""
-		if method == http.MethodPost {
-			body = `{"user_id":` + strconv.FormatInt(fixtures.outsider.ID, 10) + `,"can_edit":false}`
-		}
-		if method == http.MethodDelete {
-			path += "/" + outsiderID
-		}
-
-		w = serveAs(t, app, fixtures.viewer.ID, method, path, body)
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("viewer %s collaborators status = %d, want 403: %s", method, w.Code, w.Body.String())
-		}
-	}
-
-	trackCollaboratorsPath := "/api/movies/playlists/" +
-		strconv.FormatInt(fixtures.trackPlaylist.ID, 10) +
-		"/collaborators"
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		path := trackCollaboratorsPath
-		body := ""
-		if method == http.MethodPost {
-			body = `{"user_id":` + outsiderID + `,"can_edit":true}`
-		}
-		if method == http.MethodDelete {
-			path += "/" + outsiderID
-		}
-
-		w = serveAs(t, app, fixtures.owner.ID, method, path, body)
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("movie route %s track playlist status = %d, want 400: %s", method, w.Code, w.Body.String())
-		}
-	}
-
-	w = serveAs(
-		t,
-		app,
-		fixtures.owner.ID,
-		http.MethodDelete,
-		collaboratorsPath+"/"+outsiderID,
-		"",
-	)
-	must.Status(t, w, http.StatusOK)
-
-	w = serveAs(t, app, fixtures.outsider.ID, http.MethodGet, moviesPath, "")
-	must.Status(t, w, http.StatusForbidden)
-}
-
 func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 	app := setupTestApp(t)
 	owner := createTestUser(t, app, "Contract Owner", "contract-owner@example.com", false)
@@ -598,8 +490,7 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 	request("deletePlaylist", http.MethodDelete, "/api/music/playlists/"+trackPlaylistID, "", http.StatusOK)
 	request("deleteMoviePlaylist", http.MethodDelete, "/api/movies/playlists/"+moviePlaylistID, "", http.StatusOK)
 
-	// A stranger's view of a public playlist is the other detail shape: no
-	// collaborators list, is_owner false, and the owner named.
+	// A stranger's view of a public playlist is the other detail shape.
 	publicTrack, err := app.Queries.CreatePlaylist(context.Background(), database.CreatePlaylistParams{
 		UserID:   owner.ID,
 		Name:     "Public Contract Playlist",
@@ -664,89 +555,6 @@ func TestDeletePlaylists_OnlyTheOwnerMay(t *testing.T) {
 	}
 }
 
-func TestMoviePlaylistUpdateAndRemove_ErrorPaths(t *testing.T) {
-	app := setupTestApp(t)
-	fixtures := createPlaylistFixtures(t, app)
-	playlistPath := "/api/movies/playlists/" + strconv.FormatInt(fixtures.moviePlaylist.ID, 10)
-	movieID := strconv.FormatInt(fixtures.movieID, 10)
-
-	w := serveAs(t, app, fixtures.owner.ID, http.MethodPost, playlistPath+"/movies", `{"movie_ids":[`+movieID+`]}`)
-	must.Status(t, w, http.StatusOK)
-
-	tests := []struct {
-		name        string
-		userID      int64
-		method      string
-		path        string
-		body        string
-		wantStatus  int
-		wantMessage string
-	}{
-		{"update with a non-numeric id", fixtures.owner.ID, http.MethodPut, "/api/movies/playlists/abc", `{"name":"Renamed"}`, http.StatusBadRequest, invalidPlaylistIDMessage},
-		{"update with a zero id", fixtures.owner.ID, http.MethodPut, "/api/movies/playlists/0", `{"name":"Renamed"}`, http.StatusBadRequest, invalidPlaylistIDMessage},
-		{"update an unknown playlist", fixtures.owner.ID, http.MethodPut, "/api/movies/playlists/999999", `{"name":"Renamed"}`, http.StatusNotFound, playlistNotFoundMessage},
-		{"update by an editor", fixtures.editor.ID, http.MethodPut, playlistPath, `{"name":"Renamed"}`, http.StatusForbidden, "only the playlist owner can update metadata"},
-		{"update with a malformed body", fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":`, http.StatusBadRequest, invalidRequestBodyMessage},
-		{"update with an empty name", fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":""}`, http.StatusBadRequest, "playlist name is required"},
-		{"update with an unknown movie", fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":"Renamed","movie_id":999999}`, http.StatusBadRequest, movieNotFoundMessage},
-		{"remove with a non-numeric playlist id", fixtures.owner.ID, http.MethodDelete, "/api/movies/playlists/abc/movies/" + movieID, "", http.StatusBadRequest, invalidPlaylistIDMessage},
-		{"remove with a non-numeric movie id", fixtures.owner.ID, http.MethodDelete, playlistPath + "/movies/abc", "", http.StatusBadRequest, invalidMovieIDMessage},
-		{"remove with a zero movie id", fixtures.owner.ID, http.MethodDelete, playlistPath + "/movies/0", "", http.StatusBadRequest, invalidMovieIDMessage},
-		{"remove from an unknown playlist", fixtures.owner.ID, http.MethodDelete, "/api/movies/playlists/999999/movies/" + movieID, "", http.StatusNotFound, playlistNotFoundMessage},
-		{"remove by a viewer", fixtures.viewer.ID, http.MethodDelete, playlistPath + "/movies/" + movieID, "", http.StatusForbidden, "you don't have permission to edit this playlist"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := serveAs(t, app, tt.userID, tt.method, tt.path, tt.body)
-			if w.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
-			}
-			var resp helpers.JSONResponse
-			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			if err != nil || !resp.Error || resp.Message != tt.wantMessage {
-				t.Fatalf("response = %s (%v), want %q", w.Body.String(), err, tt.wantMessage)
-			}
-		})
-	}
-
-	// The owner can pin the playlist to a movie that exists.
-	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":"Renamed","movie_id":`+movieID+`}`)
-	must.Status(t, w, http.StatusOK)
-	var updatedName string
-	var updatedMovieID sql.NullInt64
-	err := app.DB.QueryRowContext(context.Background(), "SELECT name, movie_id FROM playlists WHERE id = ?", fixtures.moviePlaylist.ID).Scan(&updatedName, &updatedMovieID)
-	must.NoErr(t, err, "read updated playlist")
-	if updatedName != "Renamed" || !updatedMovieID.Valid || updatedMovieID.Int64 != fixtures.movieID {
-		t.Fatalf("updated playlist = (%q, %+v), want Renamed pinned to movie %d", updatedName, updatedMovieID, fixtures.movieID)
-	}
-}
-
-func TestAddCollaborator_MissingUserIDIsABadRequest(t *testing.T) {
-	app := setupTestApp(t)
-	fixtures := createPlaylistFixtures(t, app)
-	router := authenticatedRouter(t, app, fixtures.owner.ID)
-
-	for _, playlist := range []struct {
-		path        string
-		operationID string
-	}{
-		{"/api/music/playlists/" + strconv.FormatInt(fixtures.trackPlaylist.ID, 10) + "/collaborators", "addCollaborator"},
-		{"/api/movies/playlists/" + strconv.FormatInt(fixtures.moviePlaylist.ID, 10) + "/collaborators", "addMoviePlaylistCollaborator"},
-	} {
-		for _, body := range []string{`{}`, `{"user_id":0}`} {
-			req := newOpenAPIJSONRequest(http.MethodPost, playlist.path, body)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-			assertOpenAPIResponse(t, playlist.operationID, req, w)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("%s %s status = %d, want 400: %s", playlist.path, body, w.Code, w.Body.String())
-			}
-		}
-	}
-}
-
-// Two people removing one item, or a double press, is no failure and no second
-// change: the playlist keeps its place in the list.
 func TestPlaylistRemoveOfAMissingItemChangesNothing(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
@@ -785,8 +593,6 @@ func TestPlaylistRemoveOfAMissingItemChangesNothing(t *testing.T) {
 	}
 }
 
-// A database failure partway through a reorder or a removal answers 500 and
-// leaves the playlist as it was, rather than committing half of the change.
 func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)

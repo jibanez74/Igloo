@@ -18,7 +18,6 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// listedMovieTitles returns the titles a movie list route serves, in order.
 func listedMovieTitles(t *testing.T, handler http.Handler, target string) []string {
 	t.Helper()
 
@@ -45,9 +44,8 @@ func listedMovieTitles(t *testing.T, handler http.Handler, target string) []stri
 	return titles
 }
 
-// Every movie list accepts ?sort=desc, which runs a separate query whose rows
-// are mapped back onto the ascending row type; the mapping must keep the rows
-// intact and the order reversed.
+// Descending rows come from a separate query and are mapped onto the ascending
+// row type.
 func TestMovieLists_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	app := setupSessionTestApp(t)
 	ctx := context.Background()
@@ -92,10 +90,7 @@ func TestMovieLists_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	}
 }
 
-// A bulk scan adds many movies within one second of created_at; the latest
-// row breaks those ties by id so the newest insert still comes first.
-// The home billboard features the newest movie when nothing is in progress,
-// so the latest row carries each movie's backdrop and overview.
+// The home billboard shows both when nothing is in progress.
 func TestGetLatestMovies_CarriesBackdropAndOverview(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Viewer", "latest-billboard@example.com", false)
@@ -203,9 +198,7 @@ func streamTestHandler(t *testing.T, app *Application) http.Handler {
 func TestStreamMovieDerivesContentTypeFromContainer(t *testing.T) {
 	app := setupTestApp(t)
 
-	// A pre-fix row scanned on a host without /etc/mime.types stored
-	// application/octet-stream; the handler must still answer from the
-	// pinned container map.
+	// The pinned container map wins over the stored type.
 	movie := seedStreamTestMovie(t, app, "mkv", "application/octet-stream", []byte("matroska"))
 	handler := streamTestHandler(t, app)
 
@@ -269,8 +262,7 @@ func TestStreamMovieServesRanges(t *testing.T) {
 	}
 }
 
-// TestMediaResponsesConformToOpenAPI proves an ETag is present and honoured;
-// this pins the format the validator is derived from.
+// Pins the format; TestMediaResponsesConformToOpenAPI proves the ETag is honoured.
 func TestStreamMovieETagFormat(t *testing.T) {
 	app := setupTestApp(t)
 

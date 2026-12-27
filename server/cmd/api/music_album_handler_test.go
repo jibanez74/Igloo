@@ -55,13 +55,11 @@ func TestAlbumHandlers_RejectBadIDsUnknownRowsAndNonAdmins(t *testing.T) {
 		})
 	}
 
-	// None of the rejections touched the existing album.
 	_, err := app.Queries.GetAlbumByID(t.Context(), albumID)
 	must.NoErr(t, err, "kept album lookup")
 }
 
-// setProviderAlbumType stores a provider's album type the way a match does:
-// as the album's fallback, which the type rule then copies onto the album.
+// Stored as the album's fallback, which the type rule copies onto the album.
 func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumType string) {
 	t.Helper()
 	ctx := context.Background()
@@ -71,9 +69,6 @@ func setProviderAlbumType(t *testing.T, app *Application, albumID int64, albumTy
 	must.NoErr(t, err, "reconcile album type")
 }
 
-// spotify_url is derived from the stored id, and album_type is the album's
-// stored type (its provider's here, unless its tracks' compilation flag
-// decides); both are null for an unmatched album without the flag.
 func TestGetAlbumDetails_DerivesCatalogURLsAndReportsAlbumType(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)

@@ -14,8 +14,7 @@ type moviePlaylistSummary struct {
 	database.GetMoviePlaylistsWithCollaboratorAccessRow
 	Artwork []string    `json:"artwork"`
 	Owner   userSummary `json:"owner"`
-	// The always-nil shadows keep the row's owner_name and owner_avatar out of
-	// the JSON: a shallower field of the same name hides the embedded one.
+	// Always-nil shadows keep owner_name and owner_avatar out of the JSON.
 	OwnerName   *struct{} `json:"owner_name,omitempty"`
 	OwnerAvatar *struct{} `json:"owner_avatar,omitempty"`
 }
@@ -341,4 +340,8 @@ func (app *Application) RemoveMovieFromMoviePlaylist(w http.ResponseWriter, r *h
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Movie removed from playlist"})
+}
+
+func (app *Application) DeleteMoviePlaylist(w http.ResponseWriter, r *http.Request) {
+	app.deletePlaylist(w, r, playlistContentTypeMovie)
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // Page sizes of the library listings; track listings page differently, see
-// track_handler.go.
+// music_track_handler.go.
 const (
 	libraryDefaultPerPage = 24
 	libraryMaxPerPage     = 48

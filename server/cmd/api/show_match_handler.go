@@ -46,8 +46,7 @@ type showEpisodeTmdbCandidatesData struct {
 	Seasons []episodeMatchSeason `json:"seasons"`
 }
 
-// episodeMatchContext answers the request itself when the episode is unknown
-// or its show has no TMDB identity to list episodes from.
+// Answers the request itself when it returns false.
 func (app *Application) episodeMatchContext(ctx context.Context, w http.ResponseWriter, q *database.Queries, media mediaRef) (database.GetShowEpisodeMatchContextRow, bool) {
 	row, err := q.GetShowEpisodeMatchContext(ctx, media.ID)
 	if err != nil {

@@ -79,7 +79,6 @@ func TestGetShowEpisodeTmdbCandidates_ConformsToOpenAPI(t *testing.T) {
 		t.Fatalf("seasons = %s\nwant      %s", got, wanted)
 	}
 
-	// An unmatched episode answers without coordinates.
 	req = httptest.NewRequest(http.MethodGet, episodeMatchPath(fixture.Episode2, "/tmdb-candidates"), nil)
 	w = serveOpenAPIExchange(t, router, "getShowEpisodeTmdbCandidates", req, http.StatusOK)
 	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &body))
@@ -228,8 +227,6 @@ func TestMatchShowEpisode_AppliesThePickedEpisode(t *testing.T) {
 	}
 }
 
-// Both halves of a two-parter the files split can take the one episode TMDB
-// lists, and each keeps its part marker, as in a scan.
 func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	app := setupTestApp(t)
 	ctx := context.Background()
@@ -268,7 +265,6 @@ func TestMatchShowEpisode_KeepsTheFilesPartMarker(t *testing.T) {
 	}
 }
 
-// changingTmdb changes the library while TMDB answers.
 type changingTmdb struct {
 	*stubTmdbClient
 	during func()

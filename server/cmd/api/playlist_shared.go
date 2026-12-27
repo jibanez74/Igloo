@@ -122,12 +122,10 @@ func (app *Application) authorizePlaylist(
 	return playlist, permission, true
 }
 
-// ON CONFLICT DO NOTHING replaces a membership pre-check, so no affected row
-// means already present. A failed insert of an id that is missing is skipped as
-// unknown; any other failure aborts the batch. Probing existence rather than
-// matching driver error text keeps a playlist or user deleted mid-request an
-// error; SQLite aborts only the failed statement, so the probe can share the
-// transaction.
+// ON CONFLICT DO NOTHING, so no affected row means already present. After a
+// failed insert, probing existence rather than matching driver error text keeps a
+// playlist or user deleted mid-request an error; SQLite aborts only the failed
+// statement, so the probe can share the transaction.
 func (app *Application) addToPlaylist(
 	ctx context.Context,
 	playlistID int64,
@@ -173,8 +171,7 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 }
 
 // One transaction so a failed timestamp never answers 500 for an item that is
-// already gone. An item that was not there, such as one a collaborator has just
-// removed, is no failure and no change.
+// already gone.
 func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) (int64, error)) error {
 	return app.inTx(ctx, func(qtx *database.Queries) error {
 		removed, err := remove(qtx)
@@ -186,4 +183,31 @@ func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64
 		}
 		return qtx.UpdatePlaylistTimestamp(ctx, playlistID)
 	})
+}
+
+func (app *Application) deletePlaylist(w http.ResponseWriter, r *http.Request, contentType string) {
+	userID := app.userIDFromRequest(r)
+
+	playlistId, ok := parseIDParam(w, r, "id", invalidPlaylistIDMessage)
+	if !ok {
+		return
+	}
+
+	playlist, _, ok := app.authorizePlaylist(w, r, playlistId, userID, contentType, PermissionOwner, "only the playlist owner can delete it", deletePlaylistMessage)
+	if !ok {
+		return
+	}
+
+	err := app.Queries.DeletePlaylist(r.Context(), database.DeletePlaylistParams{
+		ID:     playlistId,
+		UserID: userID,
+	})
+	if err != nil {
+		app.serverError(w, err, "failed to delete playlist", deletePlaylistMessage)
+		return
+	}
+
+	app.Logger.Info("playlist deleted", "id", playlistId, "name", playlist.Name)
+
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Playlist deleted successfully"})
 }
