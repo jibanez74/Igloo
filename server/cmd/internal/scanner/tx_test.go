@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -38,7 +39,9 @@ func TestTxRunnerReportsBeginFailure(t *testing.T) {
 // Shutdown can cancel a unit of work while it runs: nothing of it is kept, and
 // the single connection is free for the next one.
 func TestTxRunnerCanceledDuringTheWorkCommitsNothing(t *testing.T) {
-	db, queries := scannertest.OpenDB(t, ":memory:?_foreign_keys=on")
+	// A file: database/sql may close the connection of a canceled transaction,
+	// and an in-memory database goes with it.
+	db, queries := scannertest.OpenDB(t, filepath.Join(t.TempDir(), "test.db")+"?_foreign_keys=on")
 	runner := TxRunner{DB: db, Mu: &sync.Mutex{}, Queries: queries}
 	ctx, cancel := context.WithCancel(context.Background())
 	committed := false
