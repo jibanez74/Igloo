@@ -893,9 +893,9 @@ func (r *hlsSessionRegistry) shutdownContext() context.Context {
 // shutdown: segment and manifest requests long-poll (up to 2 min / 45 s) and
 // only a stopped session answers them. The cache is emptied under both
 // publisher locks, so a creation racing shutdown is either in this snapshot or
-// refused. Returns how many sessions it stopped, all of them with their FFmpeg
-// gone, and a channel that closes once their output is removed, which can be
-// gigabytes and holds nothing up.
+// refused. Returns once every FFmpeg is gone, or was given up on after four
+// seconds: how many sessions it stopped, and a channel that closes once their
+// output is removed, which can be gigabytes and holds nothing up.
 func (r *hlsSessionRegistry) shutdown() (int, <-chan struct{}) {
 	r.admissionMu.Lock()
 	r.beginShutdown()

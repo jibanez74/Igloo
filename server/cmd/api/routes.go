@@ -125,18 +125,16 @@ func (app *Application) registerNotificationRoutes(r chi.Router) {
 func (app *Application) registerTMDBRoutes(r chi.Router) {
 	r.With(app.EndAtShutdown).Get("/people/{id}", app.GetPerson)
 	r.Route("/tmdb", func(r chi.Router) {
-		r.Use(app.EndAtShutdown)
 		r.Get("/status", app.GetTmdbStatus)
 		r.Get("/images/{size}/{file}", app.ProxyTmdbImage)
-		r.Post("/movies/search", app.SearchTmdbMovies)
-		r.Get("/movies/in-theaters", app.GetMoviesInTheaters)
-		r.Get("/movies/{id}", app.GetMovieByTmdbID)
+		r.With(app.EndAtShutdown).Post("/movies/search", app.SearchTmdbMovies)
+		r.With(app.EndAtShutdown).Get("/movies/in-theaters", app.GetMoviesInTheaters)
+		r.With(app.EndAtShutdown).Get("/movies/{id}", app.GetMovieByTmdbID)
 	})
 }
 
 func (app *Application) registerYouTubeRoutes(r chi.Router) {
 	r.Route("/youtube", func(r chi.Router) {
-		r.Use(app.EndAtShutdown)
 		r.Get("/thumbnails/{key}", app.ProxyYouTubeThumbnail)
 	})
 }

@@ -284,7 +284,17 @@ func serveTestApp(t *testing.T, app *Application, handler http.Handler) *running
 		}
 		return closeLogger()
 	}
-	go func() { server.served <- app.serveUntilShutdown() }()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		server.served <- app.serveUntilShutdown()
+	}()
+	// A test that failed before it stopped the server must not leave it to
+	// catch the next test's signal.
+	t.Cleanup(func() {
+		_ = app.Server.Close()
+		<-stopped
+	})
 	select {
 	case server.addr = <-listening:
 	case <-time.After(5 * time.Second):
@@ -607,6 +617,7 @@ func TestShutdown_IsBounded(t *testing.T) {
 			t.Fatalf("shutdown took %s, want the limit of %s", elapsed, shutdownWorkLimit)
 		}
 		must.Eq(t, "skipped close logged", logs.WarnCount("background work did not stop in time; exiting without closing the database", ""), 1)
+		must.Eq(t, "false warnings about HLS output", logs.WarnCount("HLS output was not removed in time; the next start removes it", ""), 0)
 	})
 }
 

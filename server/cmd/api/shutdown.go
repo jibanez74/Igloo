@@ -79,7 +79,12 @@ func (app *Application) shutdown() {
 	select {
 	case <-hlsRemoved:
 	case <-limit.Done():
-		app.Logger.Warn("HLS output was not removed in time; the next start removes it", "limit", shutdownWorkLimit)
+		// The limit may have run out on something else above.
+		select {
+		case <-hlsRemoved:
+		default:
+			app.Logger.Warn("HLS output was not removed in time; the next start removes it", "limit", shutdownWorkLimit)
+		}
 	}
 
 	app.cleanupMediaBinaries()
