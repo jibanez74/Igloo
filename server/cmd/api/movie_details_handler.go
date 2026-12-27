@@ -7,12 +7,6 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// Shared with the playback routes, so both word these conditions the same way.
-var (
-	movieNotFoundMessage  = mediaKindMovie.notFoundMessage()
-	invalidMovieIDMessage = invalidMediaIDMessage(mediaKindMovie)
-)
-
 const (
 	getMovieLogMessage = "failed to get movie"
 	fetchMovieMessage  = "failed to fetch movie from server"

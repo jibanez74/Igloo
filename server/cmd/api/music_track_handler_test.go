@@ -646,6 +646,7 @@ const (
 		"data\x04\x00\x00\x00\x02\x01\x04\x03"
 )
 
+// TestMediaResponsesConformToOpenAPI covers the delivery of the WAV form.
 func TestStreamTrackFormat(t *testing.T) {
 	app := setupTestApp(t)
 	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
@@ -683,6 +684,7 @@ func TestStreamTrackFormat(t *testing.T) {
 	must.Status(t, unknown, http.StatusBadRequest)
 }
 
+// TestMediaResponsesConformToOpenAPI covers the file delivery.
 func TestStreamTrack_MissingTrackReturnsNotFound(t *testing.T) {
 	app := setupTestApp(t)
 	listener := createTestUser(t, app, "Listener", "listener@example.com", false)

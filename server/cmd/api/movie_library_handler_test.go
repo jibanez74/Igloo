@@ -90,6 +90,7 @@ func TestMovieLists_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	}
 }
 
+// The home billboard shows both when nothing is in progress.
 func TestGetLatestMovies_CarriesBackdropAndOverview(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Viewer", "latest-billboard@example.com", false)
@@ -261,6 +262,7 @@ func TestStreamMovieServesRanges(t *testing.T) {
 	}
 }
 
+// Pins the format; TestMediaResponsesConformToOpenAPI proves the ETag is honoured.
 func TestStreamMovieETagFormat(t *testing.T) {
 	app := setupTestApp(t)
 

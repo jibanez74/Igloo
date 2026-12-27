@@ -23,6 +23,12 @@ const (
 	fetchTechnicalDetailsMessage = "failed to fetch technical details"
 )
 
+// Shared with the playback routes, so both word these conditions the same way.
+var (
+	movieNotFoundMessage  = mediaKindMovie.notFoundMessage()
+	invalidMovieIDMessage = invalidMediaIDMessage(mediaKindMovie)
+)
+
 // Retry-After is whole seconds rounded up so a client that waits exactly that
 // long lands in the next window, never below one.
 func tooManyAttempts(w http.ResponseWriter, retryAfter time.Duration) {

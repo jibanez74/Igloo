@@ -143,6 +143,8 @@ func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Points right after a track by its title and id, since the track may be gone by
+// the next request.
 type trackCursor struct {
 	title string
 	id    int64

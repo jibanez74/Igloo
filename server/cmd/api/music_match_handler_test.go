@@ -152,6 +152,7 @@ func TestFixAlbumMatch_HTTP(t *testing.T) {
 	}
 }
 
+// Runs on the real scanner, not the stub.
 func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 	app := setupTestApp(t)
 	router := adminRouter(t, app)
