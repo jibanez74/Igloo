@@ -63,6 +63,11 @@ func walkLibraryDirs(
 			}
 			mount = known && parent != device
 		}
-		return visit(path, info, mount)
+		err = visit(path, info, mount)
+		if err != nil {
+			return err
+		}
+		// WalkDir reads the directory next.
+		return ctx.Err()
 	})
 }

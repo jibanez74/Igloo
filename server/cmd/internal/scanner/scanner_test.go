@@ -394,3 +394,30 @@ func TestLauncherStartsNothingOnceItsContextEnds(t *testing.T) {
 	must.Eq(t, "status after the end", result.Status, StartAlreadyRunning)
 	must.Eq(t, "scans run after the end", ran, 0)
 }
+
+// finish reads the queued scan's directory without the lock, so the server can
+// begin to stop during that read.
+func TestLauncherDropsAQueuedScanCanceledWhileItReadsItsDirectory(t *testing.T) {
+	var scans sync.WaitGroup
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	launcher := Launcher{Wait: &scans, Context: func() context.Context { return ctx }}
+	library := sql.NullString{String: "/library", Valid: true}
+	release := make(chan struct{})
+	begun, reads := 0, 0
+	begin := func(ScanScope) { begun++ }
+
+	launcher.Start(fixedDirectory(library), &Changes{Paths: []string{"a.mkv"}}, begin, func(string, *Changes) { <-release })
+	result := launcher.Start(func() sql.NullString {
+		reads++
+		if reads == 2 {
+			cancel()
+		}
+		return library
+	}, nil, begin, func(string, *Changes) {})
+	must.Eq(t, "library scan status", result.Status, StartQueued)
+	close(release)
+	scans.Wait()
+	must.Eq(t, "directory reads", reads, 2)
+	must.Eq(t, "scans begun", begun, 1)
+}

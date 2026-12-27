@@ -223,7 +223,7 @@ func (l *Launcher) finish() {
 	next := l.queued
 	l.queued = nil
 	l.changes = false
-	if next == nil || l.stopping() {
+	if next == nil {
 		l.running = false
 		l.mu.Unlock()
 		return
@@ -235,7 +235,7 @@ func (l *Launcher) finish() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	unset := !configured.Valid || configured.String == ""
-	if unset {
+	if unset || l.stopping() {
 		l.running = false
 		return
 	}

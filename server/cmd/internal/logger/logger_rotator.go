@@ -91,6 +91,13 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 		return 0, fmt.Errorf("log writer is closed")
 	}
 
+	if w.file == nil {
+		err := w.reopen()
+		if err != nil {
+			return 0, fmt.Errorf("failed to reopen log file: %w", err)
+		}
+	}
+
 	if w.size > 0 && w.size+int64(len(p)) > w.maxBytes {
 		if err := w.rotate(); err != nil {
 			return 0, fmt.Errorf("failed to rotate log file: %w", err)
@@ -137,15 +144,21 @@ func (w *rotatingWriter) rotate() error {
 }
 
 func (w *rotatingWriter) reopenAfterFailedRotate(rotateErr error) error {
+	return errors.Join(rotateErr, w.reopen())
+}
+
+// A failure leaves file nil, and the next write tries again. Caller holds mu.
+func (w *rotatingWriter) reopen() error {
+	w.file = nil
 	f, err := openLogFile(w.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return errors.Join(rotateErr, err)
+		return err
 	}
 
 	w.file = f
 	w.buf = bufio.NewWriter(f)
 	w.size = 0
-	return rotateErr
+	return nil
 }
 
 func (w *rotatingWriter) Flush() error {
@@ -160,6 +173,9 @@ func (w *rotatingWriter) Flush() error {
 
 // Caller holds mu.
 func (w *rotatingWriter) flushBuffer() error {
+	if w.file == nil {
+		return nil
+	}
 	err := w.buf.Flush()
 	if err != nil {
 		w.dropBuffer()
@@ -185,8 +201,11 @@ func (w *rotatingWriter) Close() error {
 	}
 	w.closed = true
 
-	flushErr := w.buf.Flush()
-	closeErr := w.file.Close()
+	var flushErr, closeErr error
+	if w.file != nil {
+		flushErr = w.buf.Flush()
+		closeErr = w.file.Close()
+	}
 	w.mu.Unlock()
 
 	close(w.stop)
