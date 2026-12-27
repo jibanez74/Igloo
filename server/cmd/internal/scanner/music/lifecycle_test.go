@@ -156,16 +156,13 @@ func TestStartRejectsUnconfiguredDirectories(t *testing.T) {
 	}
 }
 
-func TestStartReleasesGuardAndTracksShutdown(t *testing.T) {
+func TestStartReleasesGuard(t *testing.T) {
 	s := setupMusicScanner(t)
 	directory := t.TempDir()
 	s.CurrentMusicDirectory = func() sql.NullString {
 		return sql.NullString{String: directory, Valid: true}
 	}
 	s.launcher.Wait = &sync.WaitGroup{}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	s.ScanContext = ctx
 
 	for i := 0; i < 2; i++ {
 		result := s.Start()
@@ -211,6 +208,10 @@ func TestStartCapturesDirectoryAndUsesInstanceGuard(t *testing.T) {
 		t.Fatalf("independent scanner start: %+v", result)
 	}
 	scannertest.WaitForGroup(t, second.launcher.Wait, 5*time.Second, "music scan")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	second.ScanContext = ctx
+	must.Eq(t, "status after shutdown", second.Start().Status, scanner.StartAlreadyRunning)
 	count := scannertest.CountRows(t, second.tx.DB, "SELECT count(*) FROM tracks")
 	if count != 1 {
 		t.Fatalf("independent scanner wrote %d tracks", count)

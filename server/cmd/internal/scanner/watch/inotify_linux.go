@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // IN_DONT_FOLLOW keeps directory symlinks unwatched, as the scanner walk does;
@@ -15,6 +16,11 @@ import (
 const watchMask = syscall.IN_CREATE | syscall.IN_DELETE | syscall.IN_MOVED_FROM | syscall.IN_MOVED_TO |
 	syscall.IN_MODIFY | syscall.IN_CLOSE_WRITE | syscall.IN_ATTRIB | syscall.IN_DELETE_SELF | syscall.IN_MOVE_SELF |
 	syscall.IN_ONLYDIR | syscall.IN_DONT_FOLLOW | syscall.IN_EXCL_UNLINK
+
+// Closing takes microseconds unless a watch call hangs.
+const notifierCloseWait = time.Second
+
+var errNotifierBusy = errors.New("a watch on the library is still being added")
 
 const readBuffer = 256 * (syscall.SizeofInotifyEvent + syscall.NAME_MAX + 1)
 
@@ -84,11 +90,20 @@ func (n *inotify) err() error {
 	return n.readErr
 }
 
+// file.Close waits for calls on the descriptor. An inotify_add_watch on a share that
+// does not answer never returns, and must stop neither the session nor shutdown.
+// The descriptor takes no new calls from here on, and is freed if that one ends.
 func (n *inotify) close() error {
 	var err error
 	n.closeErr.Do(func() {
 		close(n.done)
-		err = n.file.Close()
+		closed := make(chan error, 1)
+		go func() { closed <- n.file.Close() }()
+		select {
+		case err = <-closed:
+		case <-time.After(notifierCloseWait):
+			err = errNotifierBusy
+		}
 	})
 	return err
 }

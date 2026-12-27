@@ -34,6 +34,10 @@ func (s *Scanner) applyMoves(ctx context.Context, scan *showScanContext, report 
 	destinations := make(map[string][]string)
 	var folders []string
 	for _, file := range files {
+		// Finding where a file came from stats it, which a share makes slow.
+		if ctx.Err() != nil {
+			return
+		}
 		_, cataloged := scan.index[file.Path]
 		if cataloged {
 			continue
@@ -118,7 +122,7 @@ func (s *Scanner) moveShow(ctx context.Context, reconciliation *scanner.Reconcil
 		return nil
 	}, nil)
 	unmoved := errors.Is(err, sql.ErrNoRows) || errors.Is(err, errShowRenamedAway)
-	if unmoved {
+	if unmoved || ctx.Err() != nil {
 		return false
 	}
 	if err != nil {

@@ -54,6 +54,7 @@ type pollReport struct {
 // FileQuietPeriod, since a poll cannot see a writer close them. Rewriting a
 // file in place changes no directory, so only a library scan picks it up.
 type poller struct {
+	ctx            context.Context
 	library        *library
 	generation     int
 	root           string
@@ -113,14 +114,14 @@ type pollTiming struct {
 
 var defaultPollTiming = pollTiming{interval: pollInterval, settle: pollSettleInterval, recheck: recheckInterval, quiet: scanner.FileQuietPeriod, holdCap: pollHoldCap}
 
-func (p *poller) run(ctx context.Context, out chan<- pollReport) {
+func (p *poller) run(out chan<- pollReport) {
 	p.offline = true
 	delay := time.Duration(0)
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-p.ctx.Done():
 			return
 		case <-p.resettleSignal:
 			p.drainResettling()
@@ -134,7 +135,7 @@ func (p *poller) run(ctx context.Context, out chan<- pollReport) {
 			report.library, report.generation = p.library, p.generation
 			select {
 			case out <- report:
-			case <-ctx.Done():
+			case <-p.ctx.Done():
 				return
 			}
 		}
@@ -190,6 +191,9 @@ func (p *poller) poll() pollReport {
 	}
 	slices.Sort(paths) // Forget removed parents before visiting their children.
 	for _, path := range paths {
+		if p.ctx.Err() != nil {
+			return pollReport{}
+		}
 		lost := p.diff(path)
 		if lost {
 			return p.goOffline()
@@ -267,7 +271,7 @@ func (p *poller) goOffline() pollReport {
 // An unlistable directory is recorded as unread so later polls retry it
 // rather than taking its empty snapshot as complete.
 func (p *poller) snapshot(directory string, files *[]string) error {
-	return walkLibraryDirs(p.root, directory, p.allow, p.extensions, files, func(path string, info os.FileInfo, mount bool) error {
+	return walkLibraryDirs(p.ctx, p.root, directory, p.allow, p.extensions, files, func(path string, info os.FileInfo, mount bool) error {
 		if mount {
 			p.layout.mounts[path] = true
 		}
@@ -392,6 +396,9 @@ func (p *poller) forget(directory string) {
 func (p *poller) settle() bool {
 	now := p.now()
 	for path, last := range p.settling {
+		if p.ctx.Err() != nil {
+			return false
+		}
 		info, err := os.Stat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(p.settling, path)

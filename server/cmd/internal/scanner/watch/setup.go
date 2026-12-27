@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -30,8 +31,8 @@ type setupResult struct {
 // state, so a setup can run it off the session goroutine. Each watch is added
 // to watches as it is made, so the caller holds them even after a failure or
 // a panic.
-func collectWatches(n notifier, log logger.LoggerInterface, name, root, directory string, allow func(root, path string) bool, extensions map[string]bool, files *[]string, mounts map[string]bool, watches *[]setupWatch) error {
-	return walkLibraryDirs(root, directory, allow, extensions, files, func(path string, _ os.FileInfo, mount bool) error {
+func collectWatches(ctx context.Context, n notifier, log logger.LoggerInterface, name, root, directory string, allow func(root, path string) bool, extensions map[string]bool, files *[]string, mounts map[string]bool, watches *[]setupWatch) error {
+	return walkLibraryDirs(ctx, root, directory, allow, extensions, files, func(path string, _ os.FileInfo, mount bool) error {
 		if mount {
 			fsName, err := networkFilesystem(path)
 			if err == nil && fsName != "" {
@@ -70,7 +71,10 @@ func (s *session) startSetup(lib *library) {
 	n, log, name, root := s.notifier, s.deps.Logger, lib.Name, lib.resolved
 	allow, extensions, mountPoints := lib.AllowDirectory, lib.Extensions, s.mountPoints
 	go func() {
-		result.layout, result.watches, result.err = guardedSetUp(n, log, name, root, allow, extensions, mountPoints)
+		result.layout, result.watches, result.err = guardedSetUp(s.ctx, n, log, name, root, allow, extensions, mountPoints)
+		if s.ctx.Err() != nil {
+			return
+		}
 		select {
 		case s.setups <- result:
 		case <-s.ctx.Done():
@@ -80,18 +84,18 @@ func (s *session) startSetup(lib *library) {
 
 // A panic is an error, so the library goes offline instead of arming forever,
 // and the watches made before it are released with the failed setup's.
-func guardedSetUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (recorded layout, watches []setupWatch, err error) {
+func guardedSetUp(ctx context.Context, n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error)) (recorded layout, watches []setupWatch, err error) {
 	defer scanner.RecoverPanic(log, "library watcher setup of "+name, func() { err = errSetUpPanicked })
-	recorded, err = setUp(n, log, name, root, allow, extensions, mountPoints, &watches)
+	recorded, err = setUp(ctx, n, log, name, root, allow, extensions, mountPoints, &watches)
 	return recorded, watches, err
 }
 
-func setUp(n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error), watches *[]setupWatch) (layout, error) {
+func setUp(ctx context.Context, n notifier, log logger.LoggerInterface, name, root string, allow func(root, path string) bool, extensions map[string]bool, mountPoints func() ([]string, error), watches *[]setupWatch) (layout, error) {
 	recorded, err := recordRoot(root, mountPoints)
 	if err != nil {
 		return recorded, err
 	}
-	err = collectWatches(n, log, name, root, root, allow, extensions, nil, recorded.mounts, watches)
+	err = collectWatches(ctx, n, log, name, root, root, allow, extensions, nil, recorded.mounts, watches)
 	recorded.noteWalkedMounts()
 	return recorded, err
 }

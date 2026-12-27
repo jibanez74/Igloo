@@ -102,6 +102,7 @@ func New(deps Dependencies) *Scanner {
 		mountPoints:      scanner.MountPoints,
 		lookupRetryDelay: lookupRetryDelay,
 	}
-	s.lookups = &lookups{ctx: func() context.Context { return s.ScanContext }, wait: deps.Wait, run: s.runLookups}
+	s.launcher.Context = func() context.Context { return s.ScanContext }
+	s.lookups = &lookups{ctx: s.launcher.Context, wait: deps.Wait, run: s.runLookups}
 	return s
 }

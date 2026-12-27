@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -27,19 +26,28 @@ func (e *TokenError) Error() string {
 	return fmt.Sprintf("spotify token request failed: status %d: %s", e.StatusCode, e.Reason)
 }
 
-// The mutex is held across a fetch, so concurrent callers share one refresh.
+// turn is held across a fetch, so concurrent callers share one refresh. It is a
+// channel rather than a mutex so a caller whose context ends stops waiting.
 type tokenSource struct {
 	clientID     string
 	clientSecret string
 
-	mu          sync.Mutex
+	turn        chan struct{}
 	accessToken string
 	expiry      time.Time
 }
 
+func newTokenSource(clientID, clientSecret string) *tokenSource {
+	return &tokenSource{clientID: clientID, clientSecret: clientSecret, turn: make(chan struct{}, 1)}
+}
+
 func (t *tokenSource) token(ctx context.Context, httpClient *http.Client) (string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	select {
+	case t.turn <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-t.turn }()
 
 	fresh := t.accessToken != "" && time.Now().Add(spotifyTokenExpiryMargin).Before(t.expiry)
 	if fresh {

@@ -31,7 +31,7 @@ func armPollFixture(t *testing.T, root string) *pollFixture {
 	resolved, err := resolveRoot(root)
 	must.NoErr(t, err)
 	f := &pollFixture{now: time.Now()}
-	f.p = &poller{root: resolved, configuredRoot: root, resolve: resolveRoot, extensions: map[string]bool{"mkv": true}, timing: defaultPollTiming,
+	f.p = &poller{ctx: t.Context(), root: resolved, configuredRoot: root, resolve: resolveRoot, extensions: map[string]bool{"mkv": true}, timing: defaultPollTiming,
 		now: func() time.Time { return f.now }, layout: layout{root: resolved}, offline: true}
 	report := f.p.poll()
 	if !report.online {
@@ -183,7 +183,7 @@ func TestPollSessionRetriesCompleteRenameBatch(t *testing.T) {
 		}
 		return scanner.StartResult{Status: scanner.StartStarted}
 	}
-	s := &session{deps: Dependencies{Now: f.p.now, Logger: &scannertest.Logger{}}, timing: defaultTiming, libraries: []*library{lib}}
+	s := &session{ctx: t.Context(), deps: Dependencies{Now: f.p.now, Logger: &scannertest.Logger{}}, timing: defaultTiming, libraries: []*library{lib}}
 	poll := func(advance time.Duration) {
 		f.now = f.now.Add(advance)
 		report := f.p.poll()

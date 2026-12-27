@@ -16,8 +16,8 @@ type lookupStage[T, R any] struct {
 	settings LookupSettings
 	items    []T
 	id       func(T) int64
-	// Runs once for all the items a stage leaves, so a pause waits for one query.
-	// Nil when the items are albums: their ids are the albums to retry.
+	// Runs once for all the items a stage leaves. Nil when the items are
+	// albums: their ids are the albums to retry.
 	albums func(ctx context.Context, items []T) ([]int64, error)
 	// Returns only a provider's errors: each feeds the breaker and the outcome.
 	look     func(ctx context.Context, item T) (R, error)
@@ -29,7 +29,8 @@ type lookupStage[T, R any] struct {
 // An item the provider keeps refusing is skipped and waits for the retry pass
 // with the items an outage stopped the stage before. A settings save that
 // changes the lookups asks for a pass of its own, so it stops the stage with
-// nothing left over.
+// nothing left over. So does a pause or shutdown, after which runLookups hands
+// the whole request back.
 func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage[T, R]) error {
 	if len(stage.items) == 0 {
 		return nil
@@ -52,15 +53,14 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 			left = append(left, rowIDs(items, stage.id)...)
 			return
 		}
-		// The retry is queued even when a pause cancelled ctx.
-		albums, err := stage.albums(context.WithoutCancel(ctx), items)
+		albums, err := stage.albums(ctx, items)
 		if err != nil {
 			s.Logger.Debug("failed to list the albums to retry lookups with", "stage", stage.label, "items", len(items), "error", err)
 		}
 		left = append(left, albums...)
 	}
 	defer func() {
-		if len(left) > 0 {
+		if len(left) > 0 && ctx.Err() == nil {
 			s.retryLookupsLater(left)
 		}
 		if stage.art && changed > 0 {
@@ -80,7 +80,6 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 
 	for i, item := range stage.items {
 		if ctx.Err() != nil {
-			leave(stage.items[i:]...)
 			return ctx.Err()
 		}
 		if s.LookupSettings() != stage.settings {
@@ -89,7 +88,6 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		}
 		found, lookupErr := stage.look(ctx, item)
 		if ctx.Err() != nil {
-			leave(stage.items[i:]...)
 			return ctx.Err()
 		}
 		// A save that changed the settings during the lookup asked for a

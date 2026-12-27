@@ -61,7 +61,13 @@ type library struct {
 	poller     *poller
 	stopPoll   context.CancelFunc
 	probing    atomic.Bool
+	following  atomic.Bool // a symlinked file's target is being checked
 	armAgain   bool
+}
+
+type targetProbe struct {
+	info os.FileInfo
+	err  error
 }
 
 type rootProbe struct {
@@ -363,7 +369,7 @@ func (s *session) rearmChanged() {
 func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	var files []string
 	var watches []setupWatch
-	err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
+	err := collectWatches(s.ctx, s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
 	s.register(lib, watches)
 	return files, err
 }
@@ -499,7 +505,7 @@ func (s *session) startPoll(lib *library) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	lib.stopPoll = cancel
 	p := &poller{
-		library: lib, generation: lib.generation, root: lib.resolved, configuredRoot: lib.root, resolve: s.resolve, mountPoints: s.mountPoints, allow: lib.AllowDirectory,
+		ctx: ctx, library: lib, generation: lib.generation, root: lib.resolved, configuredRoot: lib.root, resolve: s.resolve, mountPoints: s.mountPoints, allow: lib.AllowDirectory,
 		extensions: lib.Extensions, timing: s.polling, now: s.deps.Now, layout: layout{root: lib.resolved},
 		resettleSignal: make(chan struct{}, 1),
 	}
@@ -516,7 +522,7 @@ func (s *session) startPoll(lib *library) {
 			case <-ctx.Done():
 			}
 		})
-		p.run(ctx, polls)
+		p.run(polls)
 	}()
 }
 
@@ -599,6 +605,9 @@ func (s *session) apply(lib *library, event rawEvent, path string) {
 		switch {
 		case event.op&(opCreate|opMovedTo) != 0:
 			files, err := s.watchTree(lib, path)
+			if s.ctx.Err() != nil {
+				return
+			}
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				s.fallBackToPolling(lib, err)
 				return
@@ -708,7 +717,24 @@ func (s *session) inspector(lib *library) inspectFunc {
 		return func(string) (time.Time, bool) { return time.Time{}, true }
 	}
 	return func(rel string) (time.Time, bool) {
-		info, err := os.Stat(filepath.Join(lib.resolved, rel))
+		if s.ctx.Err() != nil {
+			return time.Time{}, true // dispatch drops the batch
+		}
+		path := filepath.Join(lib.resolved, rel)
+		info, err := os.Lstat(path)
+		isLink := err == nil && info.Mode()&fs.ModeSymlink != 0
+		if isLink {
+			// The target can be on a share that does not answer, and this runs on
+			// the session goroutine. Without an answer the link's own times
+			// count; the scanner defers a target that is still changing.
+			target, answered := bounded(s.ctx, s.deps.Logger, &lib.following, s.timing.probe, func() targetProbe {
+				info, err := os.Stat(path)
+				return targetProbe{info: info, err: err}
+			})
+			if answered {
+				info, err = target.info, target.err
+			}
+		}
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return time.Time{}, false
 		}
@@ -727,6 +753,9 @@ func (s *session) dispatch(now time.Time) {
 		checkDue := lib.mode == modeInotify && !now.Before(lib.checkAt)
 		if checkDue {
 			s.checkLayout(lib)
+		}
+		if s.ctx.Err() != nil {
+			return
 		}
 		if lib.offline || lib.mode == modeIdle {
 			continue
@@ -749,6 +778,9 @@ func (s *session) dispatch(now time.Time) {
 			continue
 		}
 		items := lib.pending.take(now, s.inspector(lib))
+		if s.ctx.Err() != nil {
+			return
+		}
 		if len(items) == 0 {
 			continue
 		}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -310,5 +311,36 @@ func TestRequest_AFullRequestDuringAPassWinsOverChanges(t *testing.T) {
 				t.Fatalf("passes by scope = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Shutdown waits for the running pass, so neither a request that pass holds
+// nor a later one may start another.
+func TestSyncerStartsNoPassOnceItsContextEnds(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.deps.Context = ctx
+	entered, release := make(chan struct{}), make(chan struct{})
+	var passes atomic.Int32
+	h.deps.Enabled = func() bool {
+		if passes.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return false
+	}
+	h.restart()
+	h.syncer.Request()
+	<-entered
+	h.syncer.Request()
+	cancel()
+	close(release)
+	h.deps.Wait.Wait()
+	started := passes.Load()
+	h.syncer.Request()
+	h.deps.Wait.Wait()
+	if started != 1 || passes.Load() != 1 {
+		t.Fatalf("%d passes, then %d after a later request; want 1", started, passes.Load())
 	}
 }

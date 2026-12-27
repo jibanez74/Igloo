@@ -89,6 +89,9 @@ type Launcher struct {
 	// Finished runs after every run, before a queued scan starts; scoped marks
 	// a watcher run.
 	Finished func(scoped bool)
+	// Once this context ends no run starts, queued ones included, and Finished
+	// is not called. It is read at each use, as the scanners read theirs.
+	Context func() context.Context
 
 	mu      sync.Mutex
 	running bool
@@ -121,6 +124,11 @@ func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begi
 	scoped := changes.Scoped()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.stopping() {
+		// As refused: the watcher keeps its changes.
+		result.Status = StartAlreadyRunning
+		return result
+	}
 	if l.running {
 		queueable := !scoped && l.changes
 		if !queueable {
@@ -139,6 +147,10 @@ func (l *Launcher) Start(directory func() sql.NullString, changes *Changes, begi
 		result.Status = StartAlreadyRunning
 	}
 	return result
+}
+
+func (l *Launcher) stopping() bool {
+	return l.Context != nil && l.Context().Err() != nil
 }
 
 func (l *Launcher) queue(request *launchRequest) {
@@ -174,7 +186,7 @@ func (l *Launcher) launch(request *launchRequest, directory string) bool {
 	l.Wait.Go(func() {
 		defer l.finish()
 		l.guard(func() { request.run(directory, request.changes) })
-		if l.Finished != nil {
+		if l.Finished != nil && !l.stopping() {
 			l.guard(func() { l.Finished(scoped) })
 		}
 	})
@@ -223,7 +235,7 @@ func (l *Launcher) finish() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	unset := !configured.Valid || configured.String == ""
-	if unset {
+	if unset || l.stopping() {
 		l.running = false
 		return
 	}
