@@ -76,7 +76,7 @@ func (w *rotatingWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed {
-				_ = w.buf.Flush()
+				_ = w.flushBuffer()
 			}
 			w.mu.Unlock()
 		}
@@ -99,6 +99,7 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 
 	n, err := w.buf.Write(p)
 	if err != nil {
+		w.buf.Reset(w.file)
 		return n, err
 	}
 
@@ -156,7 +157,18 @@ func (w *rotatingWriter) Flush() error {
 	if w.closed {
 		return fmt.Errorf("log writer is closed")
 	}
-	return w.buf.Flush()
+	return w.flushBuffer()
+}
+
+// A bufio.Writer returns its first error for good, so one full disk would end
+// logging until the next start. What it held is dropped and later lines get
+// through once there is space. Caller holds mu.
+func (w *rotatingWriter) flushBuffer() error {
+	err := w.buf.Flush()
+	if err != nil {
+		w.buf.Reset(w.file)
+	}
+	return err
 }
 
 func (w *rotatingWriter) Close() error {
