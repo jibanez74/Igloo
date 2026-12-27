@@ -139,6 +139,8 @@ func (w *rotatingWriter) rotate() error {
 func (w *rotatingWriter) reopenAfterFailedRotate(rotateErr error) error {
 	f, err := openLogFile(w.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
+		// The next write tries again.
+		w.size = w.maxBytes
 		return errors.Join(rotateErr, err)
 	}
 

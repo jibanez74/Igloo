@@ -18,6 +18,8 @@ type countingStore struct {
 	deletes int
 	// Runs once a Find has read its row, before it returns.
 	afterFind func()
+	// Runs before a Commit or Delete changes the row.
+	beforeWrite func()
 }
 
 func newCountingStore() *countingStore {
@@ -34,14 +36,22 @@ func (s *countingStore) Find(token string) ([]byte, bool, error) {
 }
 
 func (s *countingStore) Commit(token string, b []byte, expiry time.Time) error {
+	s.runBeforeWrite()
 	s.data[token] = b
 	return nil
 }
 
 func (s *countingStore) Delete(token string) error {
 	s.deletes++
+	s.runBeforeWrite()
 	delete(s.data, token)
 	return nil
+}
+
+func (s *countingStore) runBeforeWrite() {
+	if s.beforeWrite != nil {
+		s.beforeWrite()
+	}
 }
 
 func TestCachedSessionStoreServesRepeatedFindsFromMemory(t *testing.T) {
@@ -142,7 +152,7 @@ func TestCachedSessionStoreDoesNotCacheAReadThatRacedAWrite(t *testing.T) {
 		},
 	}
 	for name, tc := range writes {
-		t.Run(name, func(t *testing.T) {
+		t.Run(name+" after the read", func(t *testing.T) {
 			backing := newCountingStore()
 			backing.data["token"] = []byte("old")
 			store := newCachedSessionStore(backing)
@@ -154,6 +164,23 @@ func TestCachedSessionStoreDoesNotCacheAReadThatRacedAWrite(t *testing.T) {
 
 			_, _, err := store.Find("token")
 			must.NoErr(t, err, "racing find")
+			data, found, err := store.Find("token")
+			must.NoErr(t, err, "find after the write")
+			if string(data) != tc.want || found != (tc.want != "") {
+				t.Fatalf("find after the write = (%q, %t), want %q", data, found, tc.want)
+			}
+		})
+		t.Run(name+" around the read", func(t *testing.T) {
+			backing := newCountingStore()
+			backing.data["token"] = []byte("old")
+			store := newCachedSessionStore(backing)
+			backing.beforeWrite = func() {
+				_, _, err := store.Find("token")
+				must.NoErr(t, err, "racing find")
+			}
+
+			err := tc.write(store)
+			must.NoErr(t, err, name)
 			data, found, err := store.Find("token")
 			must.NoErr(t, err, "find after the write")
 			if string(data) != tc.want || found != (tc.want != "") {

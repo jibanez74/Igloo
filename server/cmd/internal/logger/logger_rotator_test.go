@@ -507,3 +507,32 @@ func TestRotatingWriter_LogsAgainAfterAFullDisk(t *testing.T) {
 		must.NoErr(t, err, "first write after the failed tick")
 	})
 }
+
+// A rotation that can neither create the new file nor reopen the old one, as
+// on a full disk, leaves a closed file behind. Lines too small to reach the
+// next rotation must still get a file again.
+func TestRotatingWriter_ReopensAfterARotationThatLeftNoFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs")
+	must.NoErr(t, os.Mkdir(dir, 0o755))
+	path := filepath.Join(dir, "igloo.log")
+	rw, err := newRotatingWriter(path, 100, idleFlushInterval)
+	must.NoErr(t, err)
+	t.Cleanup(func() { _ = rw.Close() })
+	_, err = rw.Write([]byte(strings.Repeat("x", 60) + "\n"))
+	must.NoErr(t, err)
+	must.NoErr(t, os.RemoveAll(dir))
+	_, err = rw.Write([]byte(strings.Repeat("y", 60) + "\n"))
+	if err == nil {
+		t.Fatal("a rotation into a missing directory succeeded")
+	}
+
+	must.NoErr(t, os.Mkdir(dir, 0o755))
+	for range 2 {
+		_, _ = rw.Write([]byte("after\n"))
+		_ = rw.Flush()
+	}
+	lines := readLogLines(t, path)
+	if len(lines) != 1 || lines[0] != "after" {
+		t.Errorf("lines = %q, want [after]", lines)
+	}
+}
