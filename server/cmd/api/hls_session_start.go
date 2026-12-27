@@ -146,7 +146,9 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		ConvertBT601:     decision.ConvertBT601,
 	}
 
-	runCtx, cancel := context.WithCancel(context.Background())
+	// Shutdown ends the run even while the registry does not hold the session:
+	// not published yet, or expired and waiting for its cleanup.
+	runCtx, cancel := context.WithCancel(app.HLS.shutdownContext())
 	session := &HLSSession{
 		Media:                 params.Source.Ref,
 		FileID:                params.Source.FileID,
@@ -274,7 +276,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		releaseTranscode()
 
 		session.ExitMu.Lock()
-		expectedStop := session.ExpectedStop
+		expectedStop := session.ExpectedStop || app.HLS.shuttingDown()
+		session.ExpectedStop = expectedStop
 		session.Exited = true
 		session.ExitErr = exitErr
 		session.ExitMu.Unlock()

@@ -27,7 +27,18 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app.Server = &http.Server{
+	app.Server = app.newServer()
+
+	log.Printf("server listening on port %d", app.Config.Port)
+
+	err = app.serveUntilShutdown()
+	if err != nil {
+		os.Exit(1)
+	}
+}
+
+func (app *Application) newServer() *http.Server {
+	return &http.Server{
 		Addr:    fmt.Sprintf(":%d", app.Config.Port),
 		Handler: app.Router,
 		// No WriteTimeout: it would cut off long direct-play and HLS responses.
@@ -36,13 +47,6 @@ func main() {
 		// helpers.ReadJSON.
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
-	}
-
-	log.Printf("server listening on port %d", app.Config.Port)
-
-	err = app.serveUntilShutdown()
-	if err != nil {
-		os.Exit(1)
 	}
 }
 

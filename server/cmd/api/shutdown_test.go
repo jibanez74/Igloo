@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
@@ -263,32 +264,33 @@ type runningServer struct {
 }
 
 // serveTestApp runs app the way main does, with handler, and returns once it
-// accepts connections.
+// listens.
 func serveTestApp(t *testing.T, app *Application, handler http.Handler) *runningServer {
 	t.Helper()
-	reserved, err := net.Listen("tcp", "127.0.0.1:0")
-	must.NoErr(t, err, "reserve a port")
-	server := &runningServer{app: app, addr: reserved.Addr().String(), served: make(chan error, 1)}
-	must.NoErr(t, reserved.Close())
-	app.Server = &http.Server{Addr: server.addr, Handler: handler}
+	server := &runningServer{app: app, served: make(chan error, 1)}
+	listening := make(chan string, 1)
+	app.Server = app.newServer()
+	app.Server.Handler = handler
+	app.Server.Addr = "127.0.0.1:0"
+	app.Server.BaseContext = func(listener net.Listener) context.Context {
+		listening <- listener.Addr().String()
+		return context.Background()
+	}
+	closeLogger := app.LoggerCloser
 	app.LoggerCloser = func() error {
 		server.loggerClosed.Store(true)
-		return nil
+		if closeLogger == nil {
+			return nil
+		}
+		return closeLogger()
 	}
 	go func() { server.served <- app.serveUntilShutdown() }()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		conn, err := net.DialTimeout("tcp", server.addr, 100*time.Millisecond)
-		if err == nil {
-			// Accepted and closed again, so it holds up no shutdown.
-			_ = conn.Close()
-			return server
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the server never listened")
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case server.addr = <-listening:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server never listened")
 	}
+	return server
 }
 
 // stop sends the signal a service manager does. The process is this one, which
@@ -400,6 +402,27 @@ func TestShutdown_StopsFFmpegAndRemovesItsOutput(t *testing.T) {
 	}
 }
 
+// A session the registry does not hold, as one that is starting or has just
+// expired, is not among those shutdown stops.
+func TestHLSShutdown_EndsARunTheRegistryDoesNotHold(t *testing.T) {
+	app := setupTestApp(t)
+	plan := hlsRunPlan(transcodeFixture)
+	plan.RunBinary = fakebin.Write(t, "ffmpeg", "exec sleep 30")
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{plan}}
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
+	session, _, err := app.GetOrCreateHLSSession(t.Context(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
+	must.NoErr(t, err)
+	app.HLS.sessions.OnEvicted(nil)
+	app.HLS.sessions.Flush()
+
+	stopped, _ := app.HLS.shutdown()
+
+	must.Eq(t, "sessions the registry stopped", stopped, 0)
+	must.Eq(t, "run ended", waitForHLSSessionExit(session, 5*time.Second), true)
+	must.Eq(t, "counted as a stop, not a failure", session.stopped(), true)
+	cleanupHLSSession(session)
+}
+
 // A segment request long-polls for up to two minutes. Shutdown used to run
 // the HTTP server's graceful shutdown first, which waited on that request for
 // its whole budget before any HLS session was stopped, so every restart with a
@@ -489,16 +512,17 @@ func TestShutdown_IsBounded(t *testing.T) {
 		t.Helper()
 		logs := &scannertest.Logger{}
 		app.Logger = logs
-		server := httptest.NewUnstartedServer(handler)
-		app.Server = server.Config
+		app.Server = app.newServer()
+		app.Server.Handler = handler
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		must.NoErr(t, err)
 		closed := false
 		app.LoggerCloser = func() error {
 			closed = true
 			return nil
 		}
-		server.Config.ConnState = nil
-		go func() { _ = server.Config.Serve(server.Listener) }()
-		before(server.Listener.Addr().String())
+		go func() { _ = app.Server.Serve(listener) }()
+		before(listener.Addr().String())
 		started := time.Now()
 		app.shutdown()
 		must.Eq(t, "logger closed", closed, true)
@@ -547,8 +571,8 @@ func TestShutdown_IsBounded(t *testing.T) {
 		}
 	})
 
-	// Browsers open connections ahead of use. net/http waits five seconds for
-	// their first request, and the grace period must outlast that.
+	// Browsers open connections ahead of use. The server closes them after
+	// ReadHeaderTimeout, and the grace period must outlast that.
 	t.Run("a connection that was never used", func(t *testing.T) {
 		t.Parallel()
 		app := setupTestApp(t)
@@ -565,7 +589,7 @@ func TestShutdown_IsBounded(t *testing.T) {
 	})
 
 	// A share that does not answer can hold a scan in the kernel, in the middle
-	// of a transaction. Closing the database would wait for it.
+	// of a transaction, and with it the only database connection.
 	t.Run("work that is stuck with the database", func(t *testing.T) {
 		t.Parallel()
 		app := setupTestApp(t)

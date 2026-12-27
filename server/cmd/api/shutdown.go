@@ -14,7 +14,7 @@ import (
 
 const (
 	// Bounds in-flight requests after HLS is stopped; API requests take
-	// milliseconds. Above the five seconds net/http gives a connection a
+	// milliseconds. Above ReadHeaderTimeout, which closes a connection that a
 	// browser opened ahead of use and never sent a request on.
 	shutdownGracePeriod = 6 * time.Second
 	// Bounds background work once its context has ended. Only work stuck in the
@@ -38,13 +38,13 @@ func (app *Application) serveUntilShutdown() error {
 	var err error
 	select {
 	case <-quit:
+		// A second signal ends the process at once.
+		signal.Stop(quit)
 		app.Logger.Info("shutting down server...")
 	case err = <-served:
 		app.Logger.Error("server failed to start", "error", err)
+		signal.Stop(quit)
 	}
-
-	// A second signal ends the process at once.
-	signal.Stop(quit)
 	app.shutdown()
 	return err
 }
@@ -60,8 +60,8 @@ func (app *Application) shutdown() {
 	}
 	app.stopHTTPServer()
 
-	// The database closes only after the last work that uses it. When that work
-	// is stuck, closing would wait for it too; SQLite recovers on the next start.
+	// The database closes only after the last work that uses it. Stuck work can
+	// hold its one connection for ever; SQLite recovers on the next start.
 	limit, cancel := context.WithTimeout(context.Background(), shutdownWorkLimit)
 	defer cancel()
 	workDone := make(chan struct{})
