@@ -206,7 +206,7 @@ The normalized codec/ceiling pair participates in the personal session key and e
 
 ## Session lifecycle
 
-[`hls_session.go`](../server/cmd/api/hls_session.go) owns HLS processes and output directories independently of the manifest request. A personal cache key includes authenticated owner, media kind/ID, requested profile, audio ordinal/mode, declared video codecs, playback UUID, and effective normalized start. Concurrent identical creations share work only within that owner. If the initiating request is canceled, a live follower retries creation under its own context, with a bounded attempt count in the [settings table](#operational-settings-and-budgets).
+[`hls_session.go`](../server/cmd/api/hls_session.go), with `hls_session_plan.go` and `hls_session_start.go`, owns HLS processes and output directories independently of the manifest request. A personal cache key includes authenticated owner, media kind/ID, requested profile, audio ordinal/mode, declared video codecs, playback UUID, and effective normalized start. Concurrent identical creations share work only within that owner. If the initiating request is canceled, a live follower retries creation under its own context, with a bounded attempt count in the [settings table](#operational-settings-and-budgets).
 
 Admission reserves a personal slot before starting FFmpeg; cached and in-flight sessions both count, including remux. At the cap, the owner's cached personal sessions are evicted in LRU order. If reservations occupy every slot, admission returns the capacity response described under [HTTP responses](#http-responses). A successful creation exchanges its reservation for a cache entry; failure releases it. Rooms and other owners are never personal-cap eviction candidates.
 
@@ -549,8 +549,8 @@ These tests provide complementary evidence:
 | --- | --- |
 | Binary extraction/resolution and probes | `mediabin_test.go`, `binary_externalbin_test.go` (shared FFmpeg/ffprobe lifecycle), `capabilities_test.go`, `capabilities_externalbin_test.go` (probes end with a killed server) |
 | Probed metadata and scanner persistence | `ffprobe_metadata_test.go`, scanner stream/fingerprint/probe integration tests |
-| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `stream_file_test.go`, `movie_library_handler_test.go`, `watch_room_media_handler_test.go` |
-| HLS keys, admission, eviction, shutdown, HTTP | API `hls_session_test.go`, `hls_registry_test.go`, `hls_limiter_test.go`, `shutdown_test.go`, `hls_handler_test.go` |
+| Direct/range/conditional serving | API `openapi_media_contract_test.go`, `playback_stream_file_test.go`, `playback_stream_handler_test.go`, `watch_room_media_handler_test.go` |
+| HLS keys, admission, eviction, shutdown, HTTP | API `hls_session_test.go`, `hls_session_plan_test.go`, `hls_session_start_test.go`, `hls_registry_test.go`, `hls_limiter_test.go`, `shutdown_test.go`, `hls_handler_test.go`, `hls_playlist_test.go`, `hls_asset_test.go` |
 | Remux safety | FFmpeg `remux_validator_test.go`; box reader `isobmff_test.go`; API `hls_remux_safety_test.go` |
 | Profiles, audio, hardware arguments, real CPU output | Helpers profile tests; API `hls_decision_test.go`; FFmpeg `ffmpeg_hls_test.go`, `ffmpeg_hls_externalbin_test.go` |
 | Seeking and playlists | API `hls_actual_start_test.go`, `hls_playlist_test.go`; FFmpeg `ffmpeg_seek_landing*_test.go`, segment-count tests |

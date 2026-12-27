@@ -115,34 +115,6 @@ func (app *Application) GetTrackByID(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"track": track}})
 }
 
-func (app *Application) StreamTrack(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseIDParam(w, r, "id", invalidTrackIDMessage)
-	if !ok {
-		return
-	}
-
-	format := r.URL.Query().Get("format")
-	if format != "" && format != "wav" {
-		helpers.ErrorJSON(w, errors.New("invalid format"), http.StatusBadRequest)
-		return
-	}
-
-	track, err := app.trackStreamFile(r.Context(), id)
-	if err != nil {
-		app.lookupFailed(w, err, trackNotFoundMessage, "failed to get track for streaming", "failed to fetch track from server", "id", id)
-		return
-	}
-
-	if format == "wav" {
-		err = serveAIFFAsWAV(w, r, track.Path, track.Name)
-	} else {
-		err = serveMediaFile(w, r, track.Path, track.Name, track.ContentType)
-	}
-	if err != nil {
-		app.logStreamFailure(err, "failed to stream track file", "path", track.Path, "id", id)
-	}
-}
-
 // Points right after a track by its title and id, since the track may be gone by
 // the next request.
 type trackCursor struct {

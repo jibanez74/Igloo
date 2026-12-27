@@ -1,12 +1,424 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
+
+func TestSessionPlaylistDurationSec(t *testing.T) {
+	tests := []struct {
+		name    string
+		session *HLSSession
+		want    float64
+	}{
+		{
+			name:    "nil session",
+			session: nil,
+			want:    0,
+		},
+		{
+			name: "full session keeps total duration",
+			session: &HLSSession{
+				DurationSec: 7200,
+				StartSec:    0,
+			},
+			want: 7200,
+		},
+		{
+			name: "rebased session uses remaining duration",
+			session: &HLSSession{
+				DurationSec: 7200,
+				StartSec:    6591,
+			},
+			want: 609,
+		},
+		{
+			name: "start beyond duration clamps to zero",
+			session: &HLSSession{
+				DurationSec: 10,
+				StartSec:    20,
+			},
+			want: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := sessionPlaylistDurationSec(tt.session)
+			must.Eq(t, "sessionPlaylistDurationSec()", got, tt.want)
+		})
+	}
+}
+
+func TestBuildHLSPlaylistBody(t *testing.T) {
+	t.Run("synthesizes a transcode playlist and rewrites its URLs", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 12, CopyVideo: false, TempDir: t.TempDir()}
+		seedReadyInitSegment(t, session.TempDir)
+		generated, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=0")
+		must.NoErr(t, err, "unexpected error")
+		if !strings.Contains(generated, "segment_0.m4s?audio_track=0") {
+			t.Fatalf("generated playlist did not include rewritten segment URL: %s", generated)
+		}
+
+		session.FinalPlaylist = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\nsegment_0.m4s\n"
+		finalized, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?audio_track=1")
+		must.NoErr(t, err, "unexpected error")
+		if !strings.Contains(finalized, "/api/hls/init.mp4?audio_track=1") {
+			t.Fatalf("final playlist did not rewrite init URL: %s", finalized)
+		}
+		if !strings.Contains(finalized, "/api/hls/segment_0.m4s?audio_track=1") {
+			t.Fatalf("final playlist did not rewrite segment URL: %s", finalized)
+		}
+	})
+
+	// A copy-video session's segments split on source keyframes, so the playlist
+	// has to come from FFmpeg. Synthesizing one advertises durations FFmpeg never
+	// produced and segments that will never exist (audit H1/H2).
+	t.Run("copy-video serves FFmpeg's own playlist", func(t *testing.T) {
+		tempDir := t.TempDir()
+		livePlaylist := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n" +
+			"#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
+			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXTINF:6.006000,\nsegment_1.m4s\n"
+
+		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(livePlaylist), 0o644)
+		must.NoErr(t, writeErr, "failed to seed playlist")
+
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
+		must.NoErr(t, err, "unexpected error")
+
+		if !strings.Contains(playlist, "#EXTINF:8.466792,") {
+			t.Fatalf("real segment duration was not preserved: %s", playlist)
+		}
+		if strings.Contains(playlist, "#EXTINF:4.000000,") {
+			t.Fatalf("playlist still contains synthesized 4s durations: %s", playlist)
+		}
+		if strings.Count(playlist, ".m4s?start=0") != 2 {
+			t.Fatalf("expected exactly the two real segments, got: %s", playlist)
+		}
+		if strings.Contains(playlist, "#EXT-X-ENDLIST") {
+			t.Fatalf("a still-encoding session must not be advertised as complete: %s", playlist)
+		}
+		if !strings.HasPrefix(playlist, "#EXTM3U\n"+hlsStartAtBeginningTag+"\n") {
+			t.Fatalf("a live playlist must start players at its first segment: %s", playlist)
+		}
+	})
+
+	// Without a published playlist the request must not fall back to a synthesized
+	// one; it retries instead.
+	t.Run("copy-video without a playlist yet is retryable", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := buildHLSPlaylistBody(ctx, session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected the abandoned request to stop waiting, got %v", err)
+		}
+	})
+
+	// A copy-video session that exits cleanly without output must 404 rather than
+	// hand back a playlist describing segments that do not exist.
+	t.Run("copy-video that exited without a playlist reports an empty session", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+		session.Exited = true
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionEmpty) {
+			t.Fatalf("expected an empty-session error, got %v", err)
+		}
+	})
+
+	// onExit publishes FinalPlaylist before it marks the session exited, so a
+	// session that finishes mid-request still serves its real playlist.
+	t.Run("copy-video prefers a published final playlist", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+		session.FinalPlaylist = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
+			"#EXTINF:8.466792,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
+		must.NoErr(t, err, "unexpected error")
+		if !strings.Contains(playlist, "/api/hls/init.mp4?start=0") {
+			t.Fatalf("final playlist did not rewrite init URL: %s", playlist)
+		}
+		// A VOD playlist already starts at its beginning.
+		if strings.Contains(playlist, "#EXT-X-START") {
+			t.Fatalf("a final playlist needs no start tag: %s", playlist)
+		}
+		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
+			t.Fatalf("final playlist did not rewrite segment URL: %s", playlist)
+		}
+	})
+
+	// The exit queues for the lock behind the first of the build's two reads.
+	// Taking it back once makes the mutex starve, which serves waiters in turn.
+	t.Run("a session that finishes between the two reads is served", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+		session.ExitMu.Lock()
+
+		built := make(chan error, 1)
+		go func() {
+			_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+			built <- err
+		}()
+		time.Sleep(20 * time.Millisecond)
+		go func() {
+			session.ExitMu.Lock()
+			session.FinalPlaylist = "#EXTM3U\n#EXTINF:4,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
+			session.Exited = true
+			session.ExitMu.Unlock()
+		}()
+		time.Sleep(20 * time.Millisecond)
+		session.ExitMu.Unlock()
+		session.ExitMu.Lock()
+		time.Sleep(20 * time.Millisecond)
+		session.ExitMu.Unlock()
+
+		err := <-built
+		must.NoErr(t, err, "the stream that finished")
+	})
+
+	t.Run("copy-video that exited with an error reports a failed session", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
+		session.Exited = true
+		session.ExitErr = errors.New("ffmpeg exited 1")
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionFailed) {
+			t.Fatalf("expected a failed-session error, got %v", err)
+		}
+	})
+
+	// A stop kills FFmpeg before it may have written playlist.m3u8; that is a
+	// lost session, which clients rebase on, not a failed one.
+	t.Run("a stopped session reports a lost session", func(t *testing.T) {
+		for _, copyVideo := range []bool{true, false} {
+			session := &HLSSession{DurationSec: 600, CopyVideo: copyVideo, TempDir: t.TempDir()}
+			session.Exited = true
+			session.ExitErr = errors.New("signal: killed")
+			session.ExpectedStop = true
+
+			_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+			if !errors.Is(err, errHLSSessionNotFound) {
+				t.Fatalf("copy video %v: expected a session-not-found error, got %v", copyVideo, err)
+			}
+		}
+	})
+
+	// The live playlist file outlives the process that was appending to it. It
+	// has no ENDLIST, so serving it to a dead session leaves the client
+	// reloading a playlist that will never grow while playback sits stalled
+	// with no error reported.
+	t.Run("copy-video that died does not serve its unterminated live playlist", func(t *testing.T) {
+		tempDir := t.TempDir()
+		live := "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
+			"#EXTINF:4.000000,\nsegment_0.m4s\n"
+		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(live), 0o644)
+		must.NoErr(t, writeErr, "failed to write live playlist")
+
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
+		session.Exited = true
+		session.ExitErr = errors.New("ffmpeg exited 1")
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionFailed) {
+			t.Fatalf("expected a failed-session error, got %v", err)
+		}
+	})
+
+	// Synthesizing describes output FFmpeg has not produced yet, which is only
+	// true while it is still running. A dead transcode used to be handed back a
+	// complete playlist, so the client discovered the failure only by waiting
+	// out every segment request in turn.
+	t.Run("transcode that exited with an error reports a failed session", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+		session.Exited = true
+		session.ExitErr = errors.New("ffmpeg exited 1")
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionFailed) {
+			t.Fatalf("expected a failed-session error, got %v", err)
+		}
+	})
+
+	t.Run("transcode that exited without a playlist reports an empty session", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+		session.Exited = true
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionEmpty) {
+			t.Fatalf("expected an empty-session error, got %v", err)
+		}
+	})
+
+	t.Run("running transcode still gets a synthesized playlist", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+		seedReadyInitSegment(t, session.TempDir)
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
+		must.NoErr(t, err, "unexpected error")
+		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
+			t.Fatalf("synthesized playlist missing segment URL: %s", playlist)
+		}
+	})
+
+	// A synthesized playlist only describes real output once FFmpeg has
+	// started producing it. Answering before the init segment exists handed a
+	// transcode whose encoder died during startup a complete playlist followed
+	// by 500s on init.mp4, which no client recovers from.
+	t.Run("transcode without an init segment yet is retryable", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := buildHLSPlaylistBody(ctx, session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected the abandoned request to stop waiting, got %v", err)
+		}
+	})
+
+	t.Run("transcode that dies during startup reports a failed session", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			session.ExitMu.Lock()
+			session.Exited = true
+			session.ExitErr = errors.New("ffmpeg exited 1")
+			session.ExitMu.Unlock()
+		}()
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionFailed) {
+			t.Fatalf("expected a failed-session error, got %v", err)
+		}
+	})
+
+	t.Run("transcode serves the playlist as soon as the init segment is ready", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
+
+		seeded := make(chan error, 1)
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			seeded <- writeReadyInitSegment(session.TempDir)
+		}()
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
+		must.NoErr(t, err, "unexpected error")
+		seedErr := <-seeded
+		must.NoErr(t, seedErr)
+		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
+			t.Fatalf("late playlist was not served: %s", playlist)
+		}
+	})
+
+	// The session's frame rate sizes the playlist: a 40.005 s transcode at
+	// 24 fps ends on its 960th frame, so FFmpeg writes ten segments, not the
+	// eleven that ceil(duration / 4) would list.
+	t.Run("transcode playlist stops at the last video frame", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 40.005, SourceFrameRate: 24, TempDir: t.TempDir()}
+		seedReadyInitSegment(t, session.TempDir)
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		must.NoErr(t, err, "unexpected error")
+		if got := strings.Count(playlist, "#EXTINF:"); got != 10 {
+			t.Fatalf("segment count = %d, want 10:\n%s", got, playlist)
+		}
+		if strings.Contains(playlist, "segment_10.m4s") {
+			t.Fatalf("playlist lists a segment FFmpeg never writes:\n%s", playlist)
+		}
+	})
+
+	t.Run("copy-video serves the playlist as soon as FFmpeg publishes it", func(t *testing.T) {
+		tempDir := t.TempDir()
+		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: tempDir}
+
+		published := make(chan error, 1)
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			livePlaylist := "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
+				"#EXTINF:8.466792,\nsegment_0.m4s\n"
+			published <- os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(livePlaylist), 0o644)
+		}()
+
+		playlist, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "?start=0")
+		must.NoErr(t, err, "unexpected error")
+		publishErr := <-published
+		must.NoErr(t, publishErr, "publish live playlist")
+		if !strings.Contains(playlist, "/api/hls/segment_0.m4s?start=0") {
+			t.Fatalf("late playlist was not served: %s", playlist)
+		}
+	})
+
+	// A session that seeks past the end of a stream exits cleanly having written
+	// one empty segment, which FFmpeg declares as `#EXTINF:0.000000` under an
+	// invalid `#EXT-X-TARGETDURATION:0`. Serving that would be a valid-looking
+	// manifest for unplayable media.
+	t.Run("copy-video rejects a degenerate zero-duration playlist", func(t *testing.T) {
+		tempDir := t.TempDir()
+		degenerate := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:0\n" +
+			"#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
+			"#EXTINF:0.000000,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
+
+		writeErr := os.WriteFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME), []byte(degenerate), 0o644)
+		must.NoErr(t, writeErr, "failed to seed playlist")
+
+		session := &HLSSession{DurationSec: 30, CopyVideo: true, TempDir: tempDir}
+		session.Exited = true
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionEmpty) {
+			t.Fatalf("expected an empty session to be reported as producing nothing, got %v", err)
+		}
+	})
+
+	// The same past-the-end exit exists for transcodes: onExit publishes whatever
+	// FFmpeg wrote, so a finalized playlist can still describe nothing playable.
+	t.Run("transcode rejects a degenerate zero-duration final playlist", func(t *testing.T) {
+		session := &HLSSession{DurationSec: 30, CopyVideo: false, TempDir: t.TempDir()}
+		session.FinalPlaylist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:0\n" +
+			"#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:0.000000,\nsegment_0.m4s\n#EXT-X-ENDLIST\n"
+		session.Exited = true
+
+		_, err := buildHLSPlaylistBody(t.Context(), session, session.DurationSec, "/api/hls/", "")
+		if !errors.Is(err, errHLSSessionEmpty) {
+			t.Fatalf("expected an unplayable final playlist to be reported as empty, got %v", err)
+		}
+	})
+}
+
+func TestHasPlayableSegment(t *testing.T) {
+	cases := []struct {
+		name     string
+		playlist string
+		want     bool
+	}{
+		{"real segment", "#EXTINF:8.466792,\nsegment_0.m4s\n", true},
+		{"zero duration only", "#EXTINF:0.000000,\nsegment_0.m4s\n", false},
+		{"no segments", "#EXTM3U\n#EXT-X-TARGETDURATION:4\n", false},
+		{"zero then real", "#EXTINF:0.000000,\nseg0\n#EXTINF:4.000000,\nseg1\n", true},
+		{"malformed duration", "#EXTINF:abc,\nsegment_0.m4s\n", false},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := hasPlayableSegment(testCase.playlist)
+			must.Eq(t, "hasPlayableSegment", got, testCase.want)
+		})
+	}
+}
 
 func TestBuildHLSAssetQuerySuffix(t *testing.T) {
 	// Legacy requests must keep producing exactly the same asset URLs: no
