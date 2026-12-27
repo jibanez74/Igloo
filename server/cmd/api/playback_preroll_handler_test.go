@@ -184,7 +184,7 @@ func TestGetMoviePreroll_TheatersFirstThenLibrary(t *testing.T) {
 	createTrailerMovie(t, app, "Library only", 0, "library-only")
 	stub := theaterStub(10, 20, 30)
 	app.Tmdb = stub
-	app.PrerollTheaters = preroll.NewTheatersPool(stub, app.Logger)
+	app.PrerollTheaters = preroll.NewTheatersPool(app.ScanContext, stub, app.Logger)
 	savePrerollPrefs(t, app, user.ID, true, 4, preroll.SourceBoth)
 
 	resp := serveAs(t, app, user.ID, http.MethodGet, prerollPath(playing), "")
@@ -212,7 +212,7 @@ func TestGetMoviePreroll_LibraryPreferenceTopsUpFromTheaters(t *testing.T) {
 	createTrailerMovie(t, app, "Other", 20, "other")
 	stub := theaterStub(10, 30, 40)
 	app.Tmdb = stub
-	app.PrerollTheaters = preroll.NewTheatersPool(stub, app.Logger)
+	app.PrerollTheaters = preroll.NewTheatersPool(app.ScanContext, stub, app.Logger)
 	savePrerollPrefs(t, app, user.ID, true, 3, preroll.SourceLibrary)
 
 	resp := serveAs(t, app, user.ID, http.MethodGet, prerollPath(playing), "")
@@ -239,7 +239,7 @@ func TestGetMoviePreroll_FilledLibraryPreferenceSkipsTheaters(t *testing.T) {
 	stub := theaterStub(40, 50)
 	source := &countingTheaterSource{TheaterSource: stub}
 	app.Tmdb = stub
-	app.PrerollTheaters = preroll.NewTheatersPool(source, app.Logger)
+	app.PrerollTheaters = preroll.NewTheatersPool(app.ScanContext, source, app.Logger)
 	savePrerollPrefs(t, app, user.ID, true, 2, preroll.SourceLibrary)
 
 	resp := serveAs(t, app, user.ID, http.MethodGet, prerollPath(playing), "")

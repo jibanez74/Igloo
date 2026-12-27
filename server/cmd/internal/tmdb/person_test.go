@@ -43,7 +43,7 @@ func TestPersonDetailsCache(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled cache lookup: %v", err)
 	}
-	client.ClearCache()
+	client.movieCache.Flush()
 	_, err = client.GetPersonDetails(context.Background(), 7)
 	if err != nil || calls.Load() != 2 {
 		t.Fatalf("clear: %v calls=%d", err, calls.Load())

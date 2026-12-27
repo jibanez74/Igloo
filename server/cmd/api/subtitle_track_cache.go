@@ -198,13 +198,12 @@ func removeStaleSubtitleTrackCopies(dir string, streamIndex int64, keep string, 
 	}
 }
 
-// Must be called from the request goroutine so app.Wait counts the waiter before
-// shutdown waits.
 func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, ref subtitleTrackRef) {
-	if app.HLS.shuttingDown() {
+	if !app.HLS.addWorkUnlessShuttingDown() {
 		return
 	}
-	app.Wait.Go(func() {
+	go func() {
+		defer app.Wait.Done()
 		timer := time.NewTimer(subtitleTrackCacheGate)
 		defer timer.Stop()
 		select {
@@ -213,7 +212,7 @@ func (app *Application) scheduleSubtitleTrackCache(streamCtx context.Context, re
 			return
 		}
 		app.cacheSubtitleTrack(ref)
-	})
+	}()
 }
 
 func (app *Application) cacheSubtitleTrack(ref subtitleTrackRef) {

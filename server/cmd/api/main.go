@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -28,8 +27,6 @@ func main() {
 		log.Fatal(err)
 	}
 
-	startLibraryWork(app)
-
 	app.Server = &http.Server{
 		Addr:    fmt.Sprintf(":%d", app.Config.Port),
 		Handler: app.Router,
@@ -41,38 +38,21 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	deviceExpiryCtx, cancelDeviceExpiry := context.WithCancel(context.Background())
-	app.DeviceExpiryCancel = cancelDeviceExpiry
-	app.Wait.Go(func() {
-		app.runDeviceExpirySweeper(deviceExpiryCtx)
-	})
-
-	// ScanContext: every way out of the process cancels it before app.Wait.Wait.
-	app.Wait.Go(func() {
-		app.runSubtitleTrackCacheSweeper(app.ScanContext)
-	})
-	app.Wait.Go(func() {
-		app.recheckFFmpeg(app.ScanContext)
-	})
-
-	startupSweepCtx, cancelStartupSweep := context.WithTimeout(deviceExpiryCtx, deviceExpirySweepTimeout)
-	app.sweepStaleDevices(startupSweepCtx)
-	cancelStartupSweep()
-
 	log.Printf("server listening on port %d", app.Config.Port)
 
 	err = app.serveUntilShutdown()
 	if err != nil {
-		// InitApp already extracted the binaries and opened the database and
-		// logger, so a serve failure (e.g. port in use) must run cleanup, not
-		// exit bare.
-		app.Logger.Error("server failed to start", "error", err)
-		app.DeviceExpiryCancel()
-		app.ScanCancel()
-		app.Wait.Wait()
-		app.cleanupStartupResources()
 		os.Exit(1)
 	}
+}
+
+// All of it ends with ScanContext and is counted in app.Wait. Nothing here may
+// block: a signal is only seen once it returns.
+func (app *Application) startBackgroundWork() {
+	startLibraryWork(app)
+	app.Wait.Go(func() { app.runDeviceExpirySweeper(app.ScanContext) })
+	app.Wait.Go(func() { app.runSubtitleTrackCacheSweeper(app.ScanContext) })
+	app.Wait.Go(func() { app.recheckFFmpeg(app.ScanContext) })
 }
 
 // With the watcher on, each library is walked once as soon as its watches are

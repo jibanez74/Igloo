@@ -232,7 +232,7 @@ func TestWatchRoomHub_ShutdownClosesConnectionsAndClearsSessions(t *testing.T) {
 	_ = readUntilEventType(t, ownerConn, "room_snapshot")
 	_ = readUntilEventType(t, guestConn, "room_snapshot")
 
-	// ListenForShutdown waits for open sockets through this wait group.
+	// Shutdown waits for open sockets through this wait group.
 	waitReleased := make(chan struct{})
 	go func() {
 		app.Wait.Wait()
@@ -245,7 +245,7 @@ func TestWatchRoomHub_ShutdownClosesConnectionsAndClearsSessions(t *testing.T) {
 	}
 
 	app.WatchRoomHub.Shutdown()
-	// ListenForShutdown and the test harness both shut the hub down, so a
+	// Shutdown and the test harness both shut the hub down, so a
 	// second call must be a no-op rather than a panic.
 	app.WatchRoomHub.Shutdown()
 

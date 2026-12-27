@@ -683,7 +683,7 @@ func TestWatchRoomWebSocketClosesOnceShutdownBegins(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	server := setupWatchRoomWSTestServer(t, app)
 
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 	defer conn.Close()
 

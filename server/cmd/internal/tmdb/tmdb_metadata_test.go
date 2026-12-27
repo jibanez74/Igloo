@@ -182,7 +182,7 @@ func TestGetTmdbMovieByID_RespectsCanceledContext(t *testing.T) {
 	}
 }
 
-func TestGetTmdbMovieByID_UsesCacheAndClearCache(t *testing.T) {
+func TestGetTmdbMovieByID_UsesCache(t *testing.T) {
 	var attempts atomic.Int32
 	var capture queryCapture
 	client := newServerClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -204,12 +204,12 @@ func TestGetTmdbMovieByID_UsesCacheAndClearCache(t *testing.T) {
 		t.Fatalf("cached title = %q, want %q", second.Title, first.Title)
 	}
 
-	client.ClearCache()
+	client.movieCache.Flush()
 	third := &TmdbMovie{TmdbID: 603}
 	err = client.GetTmdbMovieByID(context.Background(), third)
-	must.NoErr(t, err, "post-clear GetTmdbMovieByID")
+	must.NoErr(t, err, "GetTmdbMovieByID with an empty cache")
 	if attempts.Load() != 2 {
-		t.Fatalf("expected cache clear to force HTTP, got %d attempts", attempts.Load())
+		t.Fatalf("expected an empty cache to force HTTP, got %d attempts", attempts.Load())
 	}
 
 	for i, query := range capture.all() {
@@ -435,11 +435,11 @@ func TestGetMoviesInTheaters_ServesCachedCopies(t *testing.T) {
 		t.Fatalf("request count = %d, want 1", len(capture.all()))
 	}
 
-	client.ClearCache()
+	client.inTheaters.Flush()
 	_, err = client.GetMoviesInTheaters(context.Background())
-	must.NoErr(t, err, "call after ClearCache")
+	must.NoErr(t, err, "call after the cache was emptied")
 	if len(capture.all()) != 2 {
-		t.Fatalf("request count after ClearCache = %d, want 2", len(capture.all()))
+		t.Fatalf("request count with an empty cache = %d, want 2", len(capture.all()))
 	}
 }
 

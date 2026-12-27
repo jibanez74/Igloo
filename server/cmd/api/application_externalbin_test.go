@@ -49,5 +49,6 @@ func TestInitAppHelperProcess(t *testing.T) {
 	app, err := InitApp()
 	must.NoErr(t, err, "InitApp")
 	app.ScanCancel()
-	app.cleanupStartupResources()
+	app.closeDatabase()
+	app.closeLogger()
 }

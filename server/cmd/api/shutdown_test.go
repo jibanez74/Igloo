@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,15 +11,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
-	tmdbapi "igloo/cmd/internal/tmdb"
-
-	"github.com/gorilla/websocket"
+	"igloo/cmd/internal/scanner"
+	moviescanner "igloo/cmd/internal/scanner/movie"
+	"igloo/cmd/internal/scanner/scannertest"
 )
 
 // exitOnCancel stands in for FFmpeg exiting when its session is stopped,
@@ -35,13 +37,13 @@ func exitOnCancel(session *HLSSession) {
 
 // Once shutdown has begun, a session that started would have its FFmpeg run
 // past the process; the refusal is the retryable 503 a restart deserves.
-func TestStopHLSSessions_RefusesNewSessionsWithRetryableError(t *testing.T) {
+func TestHLSShutdown_RefusesNewSessionsWithRetryableError(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
 	app.FFmpeg = fake
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 
 	_, _, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testPlaybackSessionID}, 100)
 	if !errors.Is(err, errHLSShuttingDown) {
@@ -62,7 +64,7 @@ func TestStopHLSSessions_RefusesNewSessionsWithRetryableError(t *testing.T) {
 // A segment request long-polls for up to hlsSegmentWait. Shutdown used to stop
 // sessions only after the HTTP server's graceful shutdown, which waited on
 // exactly these requests for its whole 30 s budget.
-func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
+func TestHLSShutdown_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	app := setupTestApp(t)
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
@@ -76,7 +78,7 @@ func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond)
 
-	app.stopHLSSessions()
+	_, removed := app.HLS.shutdown()
 
 	select {
 	case recorder := <-answered:
@@ -87,6 +89,7 @@ func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the waiting segment request was not answered when shutdown stopped its session")
 	}
+	<-removed
 	_, statErr := os.Stat(session.TempDir)
 	if !os.IsNotExist(statErr) {
 		t.Fatalf("session temp dir survived shutdown: %v", statErr)
@@ -98,7 +101,7 @@ func TestStopHLSSessions_AnswersAWaitingSegmentAsALostSession(t *testing.T) {
 
 // A creation already past its checks when shutdown empties the cache must not
 // publish afterwards: nothing would ever stop it.
-func TestStopHLSSessions_RefusesACreationThatFinishesAfterIt(t *testing.T) {
+func TestHLSShutdown_RefusesACreationThatFinishesAfterIt(t *testing.T) {
 	app := setupTestApp(t)
 	started := make(chan struct{}, 1)
 	proceed := make(chan struct{})
@@ -124,7 +127,7 @@ func TestStopHLSSessions_RefusesACreationThatFinishesAfterIt(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the creation never reached FFmpeg")
 	}
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 	close(proceed)
 
 	var created createResult
@@ -153,7 +156,7 @@ func TestStopHLSSessions_RefusesACreationThatFinishesAfterIt(t *testing.T) {
 
 // A start parked on a full pool waits up to hlsTranscodeAcquireWait, and the
 // permit it waits for would go to a session the shutdown is stopping.
-func TestStopHLSSessions_ReleasesAStartParkedOnAFullPool(t *testing.T) {
+func TestHLSShutdown_ReleasesAStartParkedOnAFullPool(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
 	withTestHLSTranscodeAcquireWait(t, 30*time.Second)
@@ -172,7 +175,7 @@ func TestStopHLSSessions_ReleasesAStartParkedOnAFullPool(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 
 	select {
 	case err := <-resultCh:
@@ -184,11 +187,11 @@ func TestStopHLSSessions_ReleasesAStartParkedOnAFullPool(t *testing.T) {
 	}
 }
 
-func TestStopHLSSessions_RefusesRoomPublication(t *testing.T) {
+func TestHLSShutdown_RefusesRoomPublication(t *testing.T) {
 	app := setupTestApp(t)
 	session := &HLSSession{IsRoom: true, TempDir: t.TempDir()}
 
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 
 	err := app.HLS.storeRoom(7, session)
 	if !errors.Is(err, errHLSShuttingDown) {
@@ -205,13 +208,13 @@ func TestStopHLSSessions_RefusesRoomPublication(t *testing.T) {
 // A session whose TTL ran out moments before shutdown is still in the cache
 // until the janitor's next sweep, but Items no longer lists it and Flush drops
 // it without OnEvicted, so its FFmpeg used to outlive the teardown.
-func TestStopHLSSessions_StopsASessionThatExpiredBeforeTheSweep(t *testing.T) {
+func TestHLSShutdown_StopsASessionThatExpiredBeforeTheSweep(t *testing.T) {
 	app := setupTestApp(t)
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	app.HLS.sessions.Set("expired", session, time.Millisecond)
 	time.Sleep(5 * time.Millisecond)
 
-	app.stopHLSSessions()
+	app.HLS.shutdown()
 	app.Wait.Wait()
 
 	if !session.stopped() {
@@ -223,485 +226,437 @@ func TestStopHLSSessions_StopsASessionThatExpiredBeforeTheSweep(t *testing.T) {
 	}
 }
 
-const (
-	listenForShutdownHelperEnv           = "GO_WANT_LISTEN_FOR_SHUTDOWN_HELPER"
-	listenForShutdownHLSProcessHelperEnv = "GO_WANT_LISTEN_FOR_SHUTDOWN_HLS_PROCESS_HELPER"
-	listenForShutdownLoggerMarkerEnv     = "IGLOO_LISTEN_FOR_SHUTDOWN_LOGGER_MARKER"
-	listenForShutdownSocketMarkerEnv     = "IGLOO_LISTEN_FOR_SHUTDOWN_SOCKET_MARKER"
-	listenForShutdownHLSMarkerEnv        = "IGLOO_LISTEN_FOR_SHUTDOWN_HLS_MARKER"
-	listenForShutdownCacheMarkerEnv      = "IGLOO_LISTEN_FOR_SHUTDOWN_CACHE_MARKER"
-)
+// A test that starts one must stop it, as a server stops its FFmpeg.
+const standInFFmpegEnv = "GO_WANT_STAND_IN_FFMPEG"
 
-type shutdownTestTmdb struct {
-	cleared bool
-}
-
-func (t *shutdownTestTmdb) GetTmdbMovieByID(_ context.Context, _ *tmdbapi.TmdbMovie) error {
-	return nil
-}
-
-func (t *shutdownTestTmdb) SearchMoviesByTitleAndYear(_ context.Context, _ string, _ ...int) ([]tmdbapi.TmdbMovie, error) {
-	return nil, nil
-}
-
-func (t *shutdownTestTmdb) GetMoviesInTheaters(_ context.Context) ([]*tmdbapi.TmdbMovie, error) {
-	return nil, nil
-}
-
-func (t *shutdownTestTmdb) ClearCache() {
-	t.cleared = true
-}
-
-var _ tmdbapi.TmdbInterface = (*shutdownTestTmdb)(nil)
-
-func TestListenForShutdown_CleansUpCachesWebSocketsLoggerAndHLSSessions(t *testing.T) {
-	if os.Getenv(listenForShutdownHelperEnv) == "1" {
-		runListenForShutdownHelper(t)
-		return
-	}
-
-	tempDir := t.TempDir()
-	loggerMarker := filepath.Join(tempDir, "logger-closed.txt")
-	socketMarker := filepath.Join(tempDir, "socket-closed.txt")
-	hlsMarker := filepath.Join(tempDir, "hls-cleanup.txt")
-	cacheMarker := filepath.Join(tempDir, "cache-cleanup.txt")
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_CleansUpCachesWebSocketsLoggerAndHLSSessions$")
-	cmd.Env = append(
-		os.Environ(),
-		listenForShutdownHelperEnv+"=1",
-		listenForShutdownLoggerMarkerEnv+"="+loggerMarker,
-		listenForShutdownSocketMarkerEnv+"="+socketMarker,
-		listenForShutdownHLSMarkerEnv+"="+hlsMarker,
-		listenForShutdownCacheMarkerEnv+"="+cacheMarker,
-	)
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("helper process failed: %v\noutput:\n%s", err, string(output))
-	}
-
-	loggerData, err := os.ReadFile(loggerMarker)
-	must.NoErr(t, err, "read logger marker")
-	if strings.TrimSpace(string(loggerData)) != "closed" {
-		t.Fatalf("expected logger marker to be %q, got %q", "closed", strings.TrimSpace(string(loggerData)))
-	}
-
-	socketData, err := os.ReadFile(socketMarker)
-	must.NoErr(t, err, "read socket marker")
-
-	socketResult := strings.TrimSpace(string(socketData))
-	if socketResult == "" {
-		t.Fatal("expected socket marker to contain a close result")
-	}
-	if strings.Contains(strings.ToLower(socketResult), "timeout") {
-		t.Fatalf("expected websocket to close during shutdown, got timeout marker %q", socketResult)
-	}
-
-	hlsData, err := os.ReadFile(hlsMarker)
-	must.NoErr(t, err, "read HLS marker")
-
-	hlsResult := strings.TrimSpace(string(hlsData))
-	if !strings.Contains(hlsResult, "temp_dir_removed=true") {
-		t.Fatalf("expected HLS cleanup marker to confirm temp dir removal, got %q", hlsResult)
-	}
-	if !strings.Contains(hlsResult, "process_exited=true") {
-		t.Fatalf("expected HLS cleanup marker to confirm process exit, got %q", hlsResult)
-	}
-
-	cacheData, err := os.ReadFile(cacheMarker)
-	must.NoErr(t, err, "read cache marker")
-
-	cacheResult := strings.TrimSpace(string(cacheData))
-	for _, expected := range []string{
-		"hls_cache_empty=true",
-		"subtitle_cache_empty=true",
-		"room_tombstone_empty=true",
-		"tmdb_cache_cleared=true",
-	} {
-		if !strings.Contains(cacheResult, expected) {
-			t.Fatalf("expected cache marker to contain %q, got %q", expected, cacheResult)
-		}
-	}
-}
-
-func runListenForShutdownHelper(t *testing.T) {
-	t.Helper()
-
-	loggerMarker := os.Getenv(listenForShutdownLoggerMarkerEnv)
-	socketMarker := os.Getenv(listenForShutdownSocketMarkerEnv)
-	hlsMarker := os.Getenv(listenForShutdownHLSMarkerEnv)
-	cacheMarker := os.Getenv(listenForShutdownCacheMarkerEnv)
-	if loggerMarker == "" || socketMarker == "" || hlsMarker == "" || cacheMarker == "" {
-		t.Fatal("missing shutdown helper marker paths")
-	}
-
-	app := setupTestApp(t)
-	deviceExpiryCtx, cancelDeviceExpiry := context.WithCancel(context.Background())
-	app.DeviceExpiryCancel = cancelDeviceExpiry
-	app.Wait.Go(func() {
-		app.runDeviceExpirySweeper(deviceExpiryCtx)
-	})
-	app.SubtitleVTTCache.entries.SetDefault("shutdown-test-subtitle", []byte("subtitle"))
-	app.HLS.tombstones.SetDefault("room:shutdown-test", struct{}{})
-
-	tmdbClient := &shutdownTestTmdb{}
-	app.Tmdb = tmdbClient
-
-	session, err := attachShutdownTestHLSSession(t, app)
-	must.NoErr(t, err, "attach shutdown HLS session")
-	app.LoggerCloser = func() error {
-		loggerErr := os.WriteFile(loggerMarker, []byte("closed\n"), 0o644)
-		hlsErr := writeShutdownHLSMarker(hlsMarker, session)
-		cacheErr := writeShutdownCacheMarker(cacheMarker, app)
-		if loggerErr != nil {
-			return loggerErr
-		}
-		if hlsErr != nil {
-			return hlsErr
-		}
-		if cacheErr != nil {
-			return cacheErr
-		}
-		return nil
-	}
-
-	err = attachShutdownTestWatchRoomClient(app, socketMarker)
-	must.NoErr(t, err, "attach shutdown websocket client")
-
-	// The signal must not land before the process has subscribed to it, or
-	// the default action ends the helper. serveUntilShutdown subscribes before
-	// ListenAndServe binds, so a listener that accepts connections is the
-	// readiness signal.
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	must.NoErr(t, err, "reserve port")
-	serverAddr := probe.Addr().String()
-	err = probe.Close()
-	must.NoErr(t, err, "release reserved port")
-	app.Server = &http.Server{
-		Addr:    serverAddr,
-		Handler: http.NewServeMux(),
-	}
-
-	process, err := os.FindProcess(os.Getpid())
-	must.NoErr(t, err, "find process")
-
-	go func() {
-		waitForListener(serverAddr, 5*time.Second)
-		_ = process.Signal(syscall.SIGTERM)
-	}()
-
-	// The helper ends the way main does: by returning once serveUntilShutdown
-	// does. The success path takes ~2s (graceful-wait timeout before the hung
-	// HLS child is killed) plus ~1s of race-runtime latency under -race, so
-	// the deadline needs generous headroom.
-	served := make(chan error, 1)
-	go func() {
-		served <- app.serveUntilShutdown()
-	}()
-
-	select {
-	case err = <-served:
-		must.NoErr(t, err, "serveUntilShutdown")
-	case <-time.After(10 * time.Second):
-		t.Fatal("serveUntilShutdown did not return after SIGTERM")
-	}
-
-	// Cleanup must have finished before the return, not merely started: main
-	// used to return as soon as the listener closed, and the parent then read
-	// markers a still-running goroutine never got to write.
-	_, statErr := os.Stat(loggerMarker)
-	must.NoErr(t, statErr, "serveUntilShutdown returned before cleanup finished")
-}
-
-// waitForListener returns once addr accepts a TCP connection, or after timeout.
-func waitForListener(addr string, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestListenForShutdown_HLSProcessHelper(t *testing.T) {
-	if os.Getenv(listenForShutdownHLSProcessHelperEnv) != "1" {
+func TestStandInFFmpegProcess(t *testing.T) {
+	if os.Getenv(standInFFmpegEnv) != "1" {
 		t.Skip("helper process only")
 	}
-
 	time.Sleep(30 * time.Second)
 }
 
-func attachShutdownTestWatchRoomClient(app *Application, socketMarker string) error {
-	upgrader := websocket.Upgrader{}
-	serverConnCh := make(chan *websocket.Conn, 1)
-	serverErrCh := make(chan error, 1)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			serverErrCh <- err
-			return
-		}
-		serverConnCh <- conn
-	}))
-
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	clientConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if err != nil {
-		server.Close()
-		return err
-	}
-
-	var serverConn *websocket.Conn
-	select {
-	case serverConn = <-serverConnCh:
-	case err = <-serverErrCh:
-		server.Close()
-		_ = clientConn.Close()
-		return err
-	case <-time.After(2 * time.Second):
-		server.Close()
-		_ = clientConn.Close()
-		return syscall.ETIMEDOUT
-	}
-
-	client := newWatchRoomClient(serverConn, 999, userSummary{
-		ID: 777,
-	})
-	go client.writePump()
-
-	app.WatchRoomHub.mu.Lock()
-	session := app.WatchRoomHub.getOrCreateSession(client.roomID)
-	session.clients[client] = true
-	session.connectedIDs[client.user.ID] = true
-	app.WatchRoomHub.mu.Unlock()
-
-	app.Wait.Go(func() {
-		defer server.Close()
-		defer clientConn.Close()
-
-		err := clientConn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if err != nil {
-			_ = os.WriteFile(socketMarker, []byte("set-deadline-error: "+err.Error()+"\n"), 0o644)
-			return
-		}
-
-		_, _, err = clientConn.ReadMessage()
-		if err == nil {
-			_ = os.WriteFile(socketMarker, []byte("unexpected-message\n"), 0o644)
-			return
-		}
-
-		_ = os.WriteFile(socketMarker, []byte(err.Error()+"\n"), 0o644)
-	})
-
-	return nil
-}
-
-func attachShutdownTestHLSSession(t *testing.T, app *Application) (*HLSSession, error) {
+// startStandInFFmpeg returns a session whose process runs until it is stopped.
+func startStandInFFmpeg(t *testing.T) *HLSSession {
 	t.Helper()
-
-	tempDir, err := os.MkdirTemp("", "listen-for-shutdown-hls-*")
-	if err != nil {
-		return nil, err
-	}
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_HLSProcessHelper$")
-	cmd.Env = append(os.Environ(), listenForShutdownHLSProcessHelperEnv+"=1")
-
-	err = cmd.Start()
-	if err != nil {
-		_ = os.RemoveAll(tempDir)
-		return nil, err
-	}
-
-	session := &HLSSession{
-		TempDir: tempDir,
-		Cmd:     cmd,
-	}
-
-	app.HLS.sessions.SetDefault("shutdown-test-hls", session)
-	app.Wait.Go(func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStandInFFmpegProcess$")
+	cmd.Env = append(os.Environ(), standInFFmpegEnv+"=1")
+	must.NoErr(t, cmd.Start(), "start stand-in FFmpeg")
+	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir(), Cmd: cmd, Cancel: cancel}
+	go func() {
 		waitErr := cmd.Wait()
-
 		session.ExitMu.Lock()
-		session.Exited = true
-		session.ExitErr = waitErr
+		session.Exited, session.ExitErr = true, waitErr
 		session.ExitMu.Unlock()
+	}()
+	return session
+}
+
+type runningServer struct {
+	app  *Application
+	addr string
+	// Receives what serveUntilShutdown returned.
+	served       chan error
+	loggerClosed atomic.Bool
+}
+
+// serveTestApp runs app the way main does, with handler, and returns once it
+// accepts connections.
+func serveTestApp(t *testing.T, app *Application, handler http.Handler) *runningServer {
+	t.Helper()
+	reserved, err := net.Listen("tcp", "127.0.0.1:0")
+	must.NoErr(t, err, "reserve a port")
+	server := &runningServer{app: app, addr: reserved.Addr().String(), served: make(chan error, 1)}
+	must.NoErr(t, reserved.Close())
+	app.Server = &http.Server{Addr: server.addr, Handler: handler}
+	app.LoggerCloser = func() error {
+		server.loggerClosed.Store(true)
+		return nil
+	}
+	go func() { server.served <- app.serveUntilShutdown() }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", server.addr, 100*time.Millisecond)
+		if err == nil {
+			// Accepted and closed again, so it holds up no shutdown.
+			_ = conn.Close()
+			return server
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server never listened")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// stop sends the signal a service manager does. The process is this one, which
+// is safe because serveUntilShutdown subscribed before it listened.
+func (s *runningServer) stop(t *testing.T) time.Duration {
+	t.Helper()
+	started := time.Now()
+	must.NoErr(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	return s.waitStopped(t, started)
+}
+
+func (s *runningServer) waitStopped(t *testing.T, started time.Time) time.Duration {
+	t.Helper()
+	select {
+	case err := <-s.served:
+		must.NoErr(t, err, "serveUntilShutdown")
+	case <-time.After(shutdownGracePeriod + shutdownWorkLimit + 10*time.Second):
+		t.Fatal("the server never stopped")
+	}
+	elapsed := time.Since(started)
+	must.Eq(t, "logger closed", s.loggerClosed.Load(), true)
+	return elapsed
+}
+
+func databaseClosed(app *Application) bool {
+	err := app.DB.Ping()
+	return err != nil && strings.Contains(err.Error(), "database is closed")
+}
+
+// Work that ends with the background context still writes to the database and
+// the log, so both must outlast it.
+func TestShutdown_ClosesTheDatabaseAndLoggerAfterTheLastWork(t *testing.T) {
+	app := setupTestApp(t)
+	server := serveTestApp(t, app, http.NewServeMux())
+	var pingErr error
+	ended, loggerWasClosed := false, false
+	app.Wait.Go(func() {
+		<-app.ScanContext.Done()
+		time.Sleep(100 * time.Millisecond)
+		pingErr = app.DB.Ping()
+		loggerWasClosed = server.loggerClosed.Load()
+		ended = true
 	})
 
-	return session, nil
-}
+	elapsed := server.stop(t)
 
-func writeShutdownHLSMarker(markerPath string, session *HLSSession) error {
-	if session == nil {
-		return os.WriteFile(markerPath, []byte("temp_dir_removed=false process_exited=false missing_session=true\n"), 0o644)
+	must.Eq(t, "background work ended", ended, true)
+	must.NoErr(t, pingErr, "database while the work ended")
+	must.Eq(t, "logger closed while the work ended", loggerWasClosed, false)
+	must.Eq(t, "database closed", databaseClosed(app), true)
+	if elapsed > 2*time.Second {
+		t.Fatalf("shutdown took %s with nothing to wait for", elapsed)
 	}
+}
 
-	_, statErr := os.Stat(session.TempDir)
-	tempDirRemoved := os.IsNotExist(statErr)
+type canceledProbe struct {
+	ffprobe.FfprobeInterface
+	entered chan struct{}
+}
 
-	session.ExitMu.Lock()
-	processExited := session.Exited
-	exitErr := session.ExitErr
-	session.ExitMu.Unlock()
+func (p canceledProbe) GetMetadata(ctx context.Context, _ string) (*ffprobe.FfprobeResult, error) {
+	p.entered <- struct{}{}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
 
-	if exitErr != nil && !isExpectedShutdownProcessExit(exitErr) {
-		processExited = false
+func TestShutdown_InterruptsARunningScan(t *testing.T) {
+	app := setupTestApp(t)
+	root := t.TempDir()
+	scannertest.WriteFile(t, filepath.Join(root, "Film (2020).mkv"), "film")
+	probe := canceledProbe{entered: make(chan struct{}, 1)}
+	app.MovieScanner = moviescanner.New(moviescanner.Dependencies{
+		DB: app.DB, Queries: app.Queries, Logger: app.Logger, Ffprobe: probe,
+		ScanContext: app.ScanContext, Wait: app.Wait, ScannerDBMu: &app.ScannerDBMu, Now: scannertest.SettledNow,
+		CurrentMoviesDirectory: func() sql.NullString { return helpers.NullString(root) },
+	})
+	settings := *app.CurrentSettings()
+	settings.EnableWatcher = false // the startup scans run instead
+	app.SetSettings(&settings)
+	server := serveTestApp(t, app, http.NewServeMux())
+	scannertest.WaitForSignal(t, probe.entered, 5*time.Second, "the startup scan probing a file")
+
+	elapsed := server.stop(t)
+
+	must.Eq(t, "scan state", app.MovieScanner.Status().State, scanner.StateCanceled)
+	if elapsed > 2*time.Second {
+		t.Fatalf("shutdown took %s during a scan", elapsed)
 	}
-
-	content := fmt.Sprintf(
-		"temp_dir_removed=%t process_exited=%t\n",
-		tempDirRemoved,
-		processExited,
-	)
-
-	return os.WriteFile(markerPath, []byte(content), 0o644)
 }
 
-func writeShutdownCacheMarker(markerPath string, app *Application) error {
-	tmdbCleared := false
-	if tmdbClient, ok := app.Tmdb.(*shutdownTestTmdb); ok {
-		tmdbCleared = tmdbClient.cleared
+func TestShutdown_StopsFFmpegAndRemovesItsOutput(t *testing.T) {
+	app := setupTestApp(t)
+	server := serveTestApp(t, app, http.NewServeMux())
+	session := startStandInFFmpeg(t)
+	// So many files that exiting before they are deleted would leave some.
+	for i := range 20_000 {
+		must.NoErr(t, os.WriteFile(filepath.Join(session.TempDir, hlsSegmentFilename(i)), nil, 0o600))
 	}
+	app.HLS.sessions.Set("shutdown", session, hlsPersonalSessionTTL)
 
-	content := fmt.Sprintf(
-		"hls_cache_empty=%t subtitle_cache_empty=%t room_tombstone_empty=%t tmdb_cache_cleared=%t\n",
-		cacheIsEmpty(app.HLS.sessions),
-		cacheIsEmpty(app.SubtitleVTTCache.entries),
-		cacheIsEmpty(app.HLS.tombstones),
-		tmdbCleared,
-	)
+	elapsed := server.stop(t)
 
-	return os.WriteFile(markerPath, []byte(content), 0o644)
-}
-
-func cacheIsEmpty(c interface{ ItemCount() int }) bool {
-	return c.ItemCount() == 0
-}
-
-func isExpectedShutdownProcessExit(err error) bool {
-	if err == nil {
-		return true
+	exited, _ := session.exitStatus()
+	must.Eq(t, "FFmpeg exited", exited, true)
+	_, err := os.Stat(session.TempDir)
+	must.Eq(t, "output removed", os.IsNotExist(err), true)
+	if elapsed > 2*time.Second {
+		t.Fatalf("shutdown took %s with one HLS session", elapsed)
 	}
-
-	exitErr, isExitError := errors.AsType[*exec.ExitError](err)
-	if isExitError {
-		waitStatus, ok := exitErr.Sys().(syscall.WaitStatus)
-		if ok && waitStatus.Signaled() {
-			return true
-		}
-	}
-
-	return strings.Contains(strings.ToLower(err.Error()), "killed")
 }
-
-func (*shutdownTestTmdb) SearchShowsByTitleAndYear(context.Context, string, ...int) ([]tmdbapi.TVShow, error) {
-	return nil, tmdbapi.ErrNoShowsFound
-}
-func (*shutdownTestTmdb) GetShowDetails(context.Context, int) (*tmdbapi.TVShow, error) {
-	return nil, tmdbapi.ErrNoShowsFound
-}
-func (*shutdownTestTmdb) GetSeasonDetails(context.Context, int, int) (*tmdbapi.TVSeason, error) {
-	return nil, tmdbapi.ErrNoShowsFound
-}
-
-func (*shutdownTestTmdb) GetPersonDetails(_ context.Context, _ int) (*tmdbapi.Person, error) {
-	return nil, nil
-}
-
-const listenForShutdownLongPollHelperEnv = "GO_WANT_LISTEN_FOR_SHUTDOWN_LONG_POLL_HELPER"
 
 // A segment request long-polls for up to two minutes. Shutdown used to run
 // the HTTP server's graceful shutdown first, which waited on that request for
-// its whole 30 s budget before any HLS session was stopped, so every restart
-// with a viewer mid-segment took half a minute.
-func TestListenForShutdown_AnswersHLSLongPollsBeforeTheGracePeriod(t *testing.T) {
-	if os.Getenv(listenForShutdownLongPollHelperEnv) == "1" {
-		runListenForShutdownLongPollHelper(t)
-		return
-	}
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_AnswersHLSLongPollsBeforeTheGracePeriod$", "-test.v")
-	cmd.Env = append(os.Environ(), listenForShutdownLongPollHelperEnv+"=1")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("helper process failed: %v\noutput:\n%s", err, string(output))
-	}
-}
-
-func runListenForShutdownLongPollHelper(t *testing.T) {
-	t.Helper()
-
+// its whole budget before any HLS session was stopped, so every restart with a
+// viewer mid-segment took half a minute.
+func TestShutdown_AnswersHLSLongPollsBeforeTheGracePeriod(t *testing.T) {
 	app := setupTestApp(t)
-	app.DeviceExpiryCancel = func() {}
-
 	session := &HLSSession{Media: movieRef(1), TempDir: t.TempDir()}
 	exitOnCancel(session)
 	app.HLS.sessions.Set("long-poll", session, hlsPersonalSessionTTL)
-
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	must.NoErr(t, err, "reserve port")
-	serverAddr := probe.Addr().String()
-	err = probe.Close()
-	must.NoErr(t, err, "release reserved port")
 	inFlight := make(chan struct{})
-	app.Server = &http.Server{
-		Addr: serverAddr,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			close(inFlight)
-			serveReadyHLSSegment(w, r, session, hlsSegmentFilename(3))
-		}),
-	}
-
-	served := make(chan error, 1)
-	go func() {
-		served <- app.serveUntilShutdown()
-	}()
-	waitForListener(serverAddr, 5*time.Second)
-
+	server := serveTestApp(t, app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(inFlight)
+		serveReadyHLSSegment(w, r, session, hlsSegmentFilename(3))
+	}))
 	status := make(chan int, 1)
 	go func() {
-		response, getErr := http.Get("http://" + serverAddr + "/segment")
-		if getErr != nil {
+		response, err := http.Get("http://" + server.addr + "/segment")
+		if err != nil {
 			status <- -1
 			return
 		}
 		_ = response.Body.Close()
 		status <- response.StatusCode
 	}()
-	select {
-	case <-inFlight:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the segment request never reached the server")
-	}
+	scannertest.WaitForSignal(t, inFlight, 5*time.Second, "the segment request")
 
-	process, err := os.FindProcess(os.Getpid())
-	must.NoErr(t, err, "find process")
-	startedShutdown := time.Now()
-	err = process.Signal(syscall.SIGTERM)
-	must.NoErr(t, err, "signal shutdown")
+	elapsed := server.stop(t)
 
-	select {
-	case code := <-status:
-		if code != http.StatusNotFound {
-			t.Fatalf("long-polled segment answered %d, want the 404 clients rebase on", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the long-polled segment was not answered during shutdown")
+	code := <-status
+	if code != http.StatusNotFound {
+		t.Fatalf("long-polled segment answered %d, want the 404 clients rebase on", code)
 	}
-	select {
-	case err = <-served:
-		must.NoErr(t, err, "serveUntilShutdown")
-	case <-time.After(shutdownGracePeriod):
-		t.Fatal("shutdown waited out the grace period on an HLS long-poll")
-	}
-	elapsed := time.Since(startedShutdown)
-	if elapsed > 5*time.Second {
+	if elapsed > 2*time.Second {
 		t.Fatalf("shutdown took %s with an HLS long-poll in flight", elapsed)
+	}
+}
+
+// The socket's goroutine is counted in app.Wait and reads until the peer
+// closes, so an open room would hold up the exit.
+func TestShutdown_ClosesOpenWatchRooms(t *testing.T) {
+	app := setupTestApp(t)
+	app.InitSession()
+	app.InitRouter()
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	server := serveTestApp(t, app, app.Router)
+	conn, _ := dialWatchRoomSocket(t, app, "http://"+server.addr, room.ID, ownerID)
+	defer conn.Close()
+	readUntilEventType(t, conn, "room_snapshot")
+
+	elapsed := server.stop(t)
+
+	must.NoErr(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	var err error
+	for err == nil {
+		_, _, err = conn.ReadMessage()
+	}
+	netErr, ok := errors.AsType[net.Error](err)
+	if ok && netErr.Timeout() {
+		t.Fatal("the room's socket stayed open")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("shutdown took %s with a watch room open", elapsed)
+	}
+}
+
+// A provider search has a budget of its own, longer than the grace period.
+func TestEndAtShutdown_EndsTheRequestWithTheBackgroundWork(t *testing.T) {
+	app := setupTestApp(t)
+	entered, ended := make(chan struct{}), make(chan struct{})
+	handler := app.EndAtShutdown(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+		close(ended)
+	}))
+	go handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/search", nil))
+	<-entered
+	app.ScanCancel()
+	scannertest.WaitForSignal(t, ended, 5*time.Second, "the request to end")
+}
+
+// One app per case, stopped at the same time: each case waits out a limit of
+// several seconds.
+func TestShutdown_IsBounded(t *testing.T) {
+	stopAlone := func(t *testing.T, app *Application, handler http.Handler, before func(addr string)) (time.Duration, *scannertest.Logger) {
+		t.Helper()
+		logs := &scannertest.Logger{}
+		app.Logger = logs
+		server := httptest.NewUnstartedServer(handler)
+		app.Server = server.Config
+		closed := false
+		app.LoggerCloser = func() error {
+			closed = true
+			return nil
+		}
+		server.Config.ConnState = nil
+		go func() { _ = server.Config.Serve(server.Listener) }()
+		before(server.Listener.Addr().String())
+		started := time.Now()
+		app.shutdown()
+		must.Eq(t, "logger closed", closed, true)
+		return time.Since(started), logs
+	}
+
+	t.Run("a direct play its client paused", func(t *testing.T) {
+		t.Parallel()
+		app := setupTestApp(t)
+		var response *http.Response
+		elapsed, logs := stopAlone(t, app, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			block := make([]byte, 1<<20)
+			for {
+				_, err := w.Write(block)
+				if err != nil {
+					return
+				}
+			}
+		}), func(addr string) {
+			var err error
+			response, err = http.Get("http://" + addr + "/film")
+			must.NoErr(t, err, "start the direct play")
+		})
+		defer response.Body.Close()
+
+		if elapsed < shutdownGracePeriod || elapsed > shutdownGracePeriod+3*time.Second {
+			t.Fatalf("shutdown took %s, want the grace period of %s", elapsed, shutdownGracePeriod)
+		}
+		must.Eq(t, "grace period logged", logs.WarnCount("closing connections still open after the shutdown grace period", ""), 1)
+		must.Eq(t, "database closed", databaseClosed(app), true)
+		drained := make(chan error, 1)
+		go func() {
+			buffer := make([]byte, 1<<20)
+			for {
+				_, err := response.Body.Read(buffer)
+				if err != nil {
+					drained <- err
+					return
+				}
+			}
+		}()
+		select {
+		case <-drained:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the direct play's connection was left open")
+		}
+	})
+
+	// Browsers open connections ahead of use. net/http waits five seconds for
+	// their first request, and the grace period must outlast that.
+	t.Run("a connection that was never used", func(t *testing.T) {
+		t.Parallel()
+		app := setupTestApp(t)
+		var conn net.Conn
+		_, logs := stopAlone(t, app, http.NewServeMux(), func(addr string) {
+			var err error
+			conn, err = net.Dial("tcp", addr)
+			must.NoErr(t, err, "open a connection")
+			// Accepted only once the server has seen it.
+			time.Sleep(100 * time.Millisecond)
+		})
+		defer conn.Close()
+		must.Eq(t, "grace periods run out", logs.WarnCount("closing connections still open after the shutdown grace period", ""), 0)
+	})
+
+	// A share that does not answer can hold a scan in the kernel, in the middle
+	// of a transaction. Closing the database would wait for it.
+	t.Run("work that is stuck with the database", func(t *testing.T) {
+		t.Parallel()
+		app := setupTestApp(t)
+		tx, err := app.DB.Begin()
+		must.NoErr(t, err)
+		release := make(chan struct{})
+		app.Wait.Go(func() {
+			<-release
+			_ = tx.Rollback()
+		})
+		// Before the harness waits for app.Wait.
+		t.Cleanup(func() { close(release) })
+		elapsed, logs := stopAlone(t, app, http.NewServeMux(), func(string) {})
+		if elapsed < shutdownWorkLimit || elapsed > shutdownWorkLimit+2*time.Second {
+			t.Fatalf("shutdown took %s, want the limit of %s", elapsed, shutdownWorkLimit)
+		}
+		must.Eq(t, "skipped close logged", logs.WarnCount("background work did not stop in time; exiting without closing the database", ""), 1)
+	})
+}
+
+// The failed listener takes the same way out as a signal.
+func TestServeUntilShutdown_CleansUpWhenThePortIsTaken(t *testing.T) {
+	app := setupTestApp(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	must.NoErr(t, err)
+	defer taken.Close()
+	app.Server = &http.Server{Addr: taken.Addr().String()}
+	loggerClosed := false
+	app.LoggerCloser = func() error {
+		loggerClosed = true
+		return nil
+	}
+
+	err = app.serveUntilShutdown()
+
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("serveUntilShutdown = %v, want the address in use", err)
+	}
+	must.Eq(t, "background work canceled", app.ScanContext.Err() != nil, true)
+	must.Eq(t, "database closed", databaseClosed(app), true)
+	must.Eq(t, "logger closed", loggerClosed, true)
+}
+
+type signalingArtwork struct{ artworkRequests }
+
+func (*signalingArtwork) Request() {
+	_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+}
+
+// A signal that arrives while the libraries are starting must not take the
+// default action, which would end the process without any cleanup.
+func TestServeUntilShutdown_HandlesASignalDuringStartup(t *testing.T) {
+	app := setupTestApp(t)
+	app.Artwork = &signalingArtwork{}
+	app.Server = &http.Server{Addr: "127.0.0.1:0"}
+	served := make(chan error, 1)
+	go func() { served <- app.serveUntilShutdown() }()
+	select {
+	case err := <-served:
+		must.NoErr(t, err, "serveUntilShutdown")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the early signal was lost")
+	}
+	must.Eq(t, "database closed", databaseClosed(app), true)
+}
+
+const secondSignalHelperEnv = "GO_WANT_SECOND_SIGNAL_HELPER"
+
+// Someone who presses Ctrl-C again does not want to wait for the limits. In a
+// process of its own, since the second signal ends it.
+func TestServeUntilShutdown_ASecondSignalEndsTheProcess(t *testing.T) {
+	if os.Getenv(secondSignalHelperEnv) == "1" {
+		app := setupTestApp(t)
+		app.Wait.Go(func() {
+			<-app.ScanContext.Done()
+			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			select {}
+		})
+		serveTestApp(t, app, http.NewServeMux()).stop(t)
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestServeUntilShutdown_ASecondSignalEndsTheProcess$")
+	cmd.Env = append(os.Environ(), secondSignalHelperEnv+"=1")
+	started := time.Now()
+	output, err := cmd.CombinedOutput()
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exitErr.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatalf("the process ended with %v, want SIGTERM\n%s", err, output)
+	}
+	elapsed := time.Since(started)
+	if elapsed > shutdownWorkLimit {
+		t.Fatalf("the second signal took %s", elapsed)
 	}
 }

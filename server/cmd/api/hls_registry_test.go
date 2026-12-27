@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -599,7 +598,8 @@ func TestHLSRegistryShutdown_ExpiresDuringEviction(t *testing.T) {
 		r.sessions.Set("expired", expired, time.Second)
 		r.sessions.Set("active", active, 2*time.Second)
 		time.Sleep(1500 * time.Millisecond)
-		stopped := r.shutdown()
+		stopped, removed := r.shutdown()
+		<-removed
 		must.Eq(t, "live sessions stopped", stopped, 1)
 		drained := make(chan struct{})
 		go func() {
@@ -656,7 +656,8 @@ func TestHLSRegistryShutdown_RefusesInFlightCreation(t *testing.T) {
 			result := make(chan error, 1)
 			go func() { result <- tc.create(r, start) }()
 			<-entered
-			must.Eq(t, "sessions stopped", r.shutdown(), 0)
+			stopped, _ := r.shutdown()
+			must.Eq(t, "sessions stopped", stopped, 0)
 			close(release)
 
 			err := waitForHLSSessionCleanupResult(t, result)
@@ -1247,23 +1248,13 @@ func TestHLSRegistryReservePersonal_UpdatesCapacityBeforeBlockingTeardown(t *tes
 func TestHLSRegistryRetireDisplaced_StopsInLineAndDeletesInTheBackground(t *testing.T) {
 	r := newTestHLSRegistry(t)
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestListenForShutdown_HLSProcessHelper$")
-	cmd.Env = append(os.Environ(), listenForShutdownHLSProcessHelperEnv+"=1")
-	err := cmd.Start()
-	must.NoErr(t, err, "start stand-in FFmpeg")
-	session := &HLSSession{TempDir: t.TempDir(), Cmd: cmd}
+	session := startStandInFFmpeg(t)
 	var cancels atomic.Int32
+	cancel := session.Cancel
 	session.Cancel = func() {
 		cancels.Add(1)
-		_ = cmd.Process.Kill()
+		cancel()
 	}
-	go func() {
-		waitErr := cmd.Wait()
-		session.ExitMu.Lock()
-		session.Exited = true
-		session.ExitErr = waitErr
-		session.ExitMu.Unlock()
-	}()
 
 	r.retireDisplaced([]*HLSSession{session, nil})
 
@@ -1272,7 +1263,7 @@ func TestHLSRegistryRetireDisplaced_StopsInLineAndDeletesInTheBackground(t *test
 		t.Fatalf("retire returned with exited=%v stopped=%v, want a stopped and exited FFmpeg", exited, session.stopped())
 	}
 	r.wait.Wait()
-	_, err = os.Stat(session.TempDir)
+	_, err := os.Stat(session.TempDir)
 	if !os.IsNotExist(err) {
 		t.Fatalf("superseded session temp dir still exists after the background teardown: %v", err)
 	}

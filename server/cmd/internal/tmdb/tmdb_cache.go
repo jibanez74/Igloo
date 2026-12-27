@@ -42,8 +42,3 @@ func (t *tmdbClient) cacheSet(key string, value any, ttl time.Duration) {
 	}
 	t.movieCache.Set(key, value, ttl)
 }
-
-func (t *tmdbClient) ClearCache() {
-	t.movieCache.Flush()
-	t.inTheaters.Flush()
-}

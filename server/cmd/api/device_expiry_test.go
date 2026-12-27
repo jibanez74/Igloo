@@ -94,22 +94,38 @@ func TestSweepStaleDevices_RemovesOnlyStaleRows(t *testing.T) {
 	}
 }
 
-// ListenForShutdown cancels the sweeper's context and then waits on the
-// application wait group, so the loop has to return promptly.
-func TestRunDeviceExpirySweeper_StopsWhenCancelled(t *testing.T) {
-	app := setupTestApp(t)
+// The first sweep comes at once, not an interval later. Shutdown then ends the
+// context and waits for the sweeper, so it has to return promptly.
+func TestRunDeviceExpirySweeper_SweepsFirstAndStopsWhenCanceled(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Owner", "owner@example.com", false)
+	token := createTestDevice(t, app, user.ID, "Old TV", "android_tv")
+	setDeviceLastUsedForTest(t, app, token, "2020-01-01 00:00:00")
 	ctx, cancel := context.WithCancel(context.Background())
-
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		app.runDeviceExpirySweeper(ctx)
 		close(done)
 	}()
 
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := app.Queries.GetDeviceByTokenHash(t.Context(), hashDeviceToken(token))
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		must.NoErr(t, err)
+		if time.Now().After(deadline) {
+			t.Fatal("the stale device was not swept at the start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("device expiry sweeper did not stop after its context was cancelled")
+		t.Fatal("device expiry sweeper did not stop after its context was canceled")
 	}
 }

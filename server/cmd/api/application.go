@@ -89,10 +89,10 @@ type Application struct {
 	WatchRoomAuthCache     *watchRoomAuthCache
 	StreamFileCache        *generationCache[streamFile]
 	MovieStreamsCache      *generationCache[movieStreams]
-	DeviceExpiryCancel     context.CancelFunc
-	ScanCancel             context.CancelFunc
-	ScanContext            context.Context
-	MovieScanner           interface {
+	// Ends when shutdown begins. All background work runs on it, not only scans.
+	ScanContext  context.Context
+	ScanCancel   context.CancelFunc
+	MovieScanner interface {
 		Start() scanner.StartResult
 		StartChanges(scanner.Changes) scanner.StartResult
 		Status() movie.Status
@@ -172,7 +172,9 @@ func InitApp() (initializedApp *Application, err error) {
 	}
 	defer func() {
 		if err != nil {
-			app.cleanupStartupResources()
+			app.cleanupMediaBinaries()
+			app.closeDatabase()
+			app.closeLogger()
 		}
 	}()
 
@@ -257,8 +259,8 @@ func InitApp() (initializedApp *Application, err error) {
 
 	app.SpotifyFor = (&spotifyClients{}).get
 
-	app.initRuntimeCaches()
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
+	app.initRuntimeCaches()
 	app.initArtwork()
 
 	app.initScanners(itunes.New())
@@ -598,7 +600,7 @@ func (app *Application) initRuntimeCaches() {
 	app.SubtitleTrackExtractSlot = make(chan struct{}, 1)
 	app.SubtitleTrackSmallExtractSlot = make(chan struct{}, 1)
 	// Captures app.Tmdb, so the TMDB step must run first; nil gives an empty pool.
-	app.PrerollTheaters = preroll.NewTheatersPool(app.Tmdb, app.Logger)
+	app.PrerollTheaters = preroll.NewTheatersPool(app.ScanContext, app.Tmdb, app.Logger)
 
 	app.QuickConnect = NewQuickConnectBroker()
 	app.AuthLimiter = newRateLimiter()

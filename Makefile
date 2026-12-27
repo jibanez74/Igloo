@@ -48,7 +48,7 @@ MEDIA_BIN_DIR := $(DIST_DIR)/media-bin
 
 .DEFAULT_GOAL := dev
 
-.PHONY: dev dev-profile build start stop clean help check test test-server test-music-race lint-server test-tmdb-integration test-spotify-integration test-itunes-integration test-web test-visual test-visual-docker test-visual-docker-update lint-web build-web test-openapi lint-openapi generate-openapi check-openapi preview-openapi
+.PHONY: dev dev-profile build start stop clean help check test test-server test-music-race test-shutdown-race lint-server test-tmdb-integration test-spotify-integration test-itunes-integration test-web test-visual test-visual-docker test-visual-docker-update lint-web build-web test-openapi lint-openapi generate-openapi check-openapi preview-openapi
 .PHONY: check-go-tools check-web-tools check-media-tools check-dev-tools check-build-tools check-server-test-tools check-platform media-payloads media-bin compress-media-payloads generate check-generate prepare-webdist-placeholder prepare-openapi-embed prepare-web
 
 dev: check-dev-tools generate prepare-webdist-placeholder prepare-openapi-embed
@@ -107,14 +107,13 @@ stop:
 	if kill -0 "$$pid" 2>/dev/null; then \
 		echo "Stopping $(BINARY_NAME) with PID $$pid..."; \
 		kill -TERM "$$pid"; \
-		for _ in 1 2 3 4 5 6 7 8 9 10; do \
-			if ! kill -0 "$$pid" 2>/dev/null; then \
-				break; \
-			fi; \
-			sleep 1; \
+		waited=0; \
+		while [ "$$waited" -lt 125 ] && kill -0 "$$pid" 2>/dev/null; do \
+			sleep 0.2; \
+			waited=$$((waited + 1)); \
 		done; \
 		if kill -0 "$$pid" 2>/dev/null; then \
-			echo "$(BINARY_NAME) did not stop after 10 seconds."; \
+			echo "$(BINARY_NAME) did not stop after 25 seconds."; \
 			exit 1; \
 		fi; \
 	else \
@@ -145,6 +144,7 @@ help:
 	@echo "  make test          Run backend and web unit tests"
 	@echo "  make test-server   Run backend tests with required build tags"
 	@echo "  make test-music-race Run music scanner, Spotify and iTunes tests with the race detector"
+	@echo "  make test-shutdown-race Run the server shutdown tests with the race detector"
 	@echo "  make lint-server   Run go vet and the dead-code reachability checks"
 	@echo "  make test-tmdb-integration Run live TMDB API tests (requires TMDB_API_KEY)"
 	@echo "  make test-spotify-integration Run live Spotify API tests (requires SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET)"
@@ -170,6 +170,9 @@ test-server: check-server-test-tools prepare-webdist-placeholder prepare-openapi
 
 test-music-race: check-server-test-tools
 	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go test -race -count=1 -tags "$(TEST_TAGS)" ./cmd/internal/scanner/music ./cmd/internal/spotify ./cmd/internal/itunes
+
+test-shutdown-race: check-server-test-tools prepare-webdist-placeholder prepare-openapi-embed
+	@cd $(SERVER_DIR) && env CGO_ENABLED=1 go test -race -count=1 -tags "$(TEST_TAGS)" -run Shutdown ./cmd/api
 
 # go vet plus a whole-program reachability check. deadcode roots at the tests as
 # well as main, so the baseline is empty and needs no allowlist; the trade-off is

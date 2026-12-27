@@ -25,6 +25,7 @@ type TheaterSource interface {
 }
 
 type TheatersPool struct {
+	ctx    context.Context // ends refreshes at shutdown
 	source TheaterSource
 	logger logger.LoggerInterface
 	now    func() time.Time
@@ -35,8 +36,8 @@ type TheatersPool struct {
 	refreshing chan struct{}
 }
 
-func NewTheatersPool(source TheaterSource, log logger.LoggerInterface) *TheatersPool {
-	return &TheatersPool{source: source, logger: log, now: time.Now}
+func NewTheatersPool(ctx context.Context, source TheaterSource, log logger.LoggerInterface) *TheatersPool {
+	return &TheatersPool{ctx: ctx, source: source, logger: log, now: time.Now}
 }
 
 // A refresh runs detached, on its own timeout, so it caches even when the
@@ -73,18 +74,8 @@ func (p *TheatersPool) Trailers(ctx context.Context) []Trailer {
 	}
 }
 
-func (p *TheatersPool) Reset() {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	p.trailers = nil
-	p.expiresAt = time.Time{}
-	p.mu.Unlock()
-}
-
 func (p *TheatersPool) refresh(done chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), theatersRefreshTimeout)
+	ctx, cancel := context.WithTimeout(p.ctx, theatersRefreshTimeout)
 	defer cancel()
 
 	trailers, err := p.resolve(ctx)
@@ -92,7 +83,9 @@ func (p *TheatersPool) refresh(done chan struct{}) {
 	p.mu.Lock()
 	ttl := theatersSuccessTTL
 	if err != nil {
-		p.logger.Warn("failed to resolve in-theaters trailers", "error", err)
+		if p.ctx.Err() == nil {
+			p.logger.Warn("failed to resolve in-theaters trailers", "error", err)
+		}
 		ttl = theatersFailureTTL
 	} else {
 		p.trailers = trailers
