@@ -80,12 +80,7 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 		req.Header.Set("Accept", "application/json")
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
-			// The URL may carry an API key, which logs must not show.
-			var urlErr *url.Error
-			if errors.As(err, &urlErr) {
-				err = urlErr.Err
-			}
-			return fmt.Errorf("%s: %w", name, err)
+			return fmt.Errorf("%s: %w", name, HideURL(err))
 		}
 		if refused(resp.StatusCode) {
 			// A missing or unreadable header reads as 0, the shortest wait.
@@ -103,6 +98,16 @@ func (c *Client) GetJSON(ctx context.Context, pacer *Pacer, name, endpoint strin
 		closeBody(resp)
 		return err
 	}
+}
+
+// HideURL drops the request URL net/http puts in a transport error: it may
+// carry an API key, which logs must not show.
+func HideURL(err error) error {
+	urlErr, isURLError := errors.AsType[*url.Error](err)
+	if isURLError {
+		return urlErr.Err
+	}
+	return err
 }
 
 func closeBody(resp *http.Response) {
