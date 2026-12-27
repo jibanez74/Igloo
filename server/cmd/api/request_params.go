@@ -12,6 +12,13 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// Page size of every paginated library listing. Track listings page
+// differently; see track_handler.go.
+const (
+	libraryDefaultPerPage = 24
+	libraryMaxPerPage     = 48
+)
+
 func parseIDParam(w http.ResponseWriter, r *http.Request, name, message string) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
 	if err != nil || id <= 0 {

@@ -42,7 +42,7 @@ function formStatus(page: Page, text: string) {
     .getByText(text, { exact: true });
 }
 
-// Answers the scan triggers as the server does (settings_handler.go
+// Answers the scan triggers as the server does (library_scan_handler.go
 // triggerScan), so the page's own wording is what the test reads.
 const SCAN_ANSWERS: Record<string, { status: number; message: string }[]> = {
   // Already running, then started.
