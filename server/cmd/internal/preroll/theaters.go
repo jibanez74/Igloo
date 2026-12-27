@@ -3,6 +3,7 @@ package preroll
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -112,16 +113,19 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 	}
 
 	results := make([]*Trailer, len(movies))
+	lookupErrs := make([]error, len(movies))
+	asked := 0
 	permits := make(chan struct{}, theatersConcurrency)
 	var wait sync.WaitGroup
 	for index, listed := range movies {
 		if listed == nil || listed.TmdbID == 0 {
 			continue
 		}
+		asked++
 		permits <- struct{}{}
 		wait.Go(func() {
 			defer func() { <-permits }()
-			results[index] = p.resolveMovie(ctx, listed.TmdbID, listed.Title)
+			results[index], lookupErrs[index] = p.resolveMovie(ctx, listed.TmdbID, listed.Title)
 		})
 	}
 	wait.Wait()
@@ -132,26 +136,35 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 			trailers = append(trailers, *trailer)
 		}
 	}
+	if len(trailers) > 0 {
+		return trailers, nil
+	}
 	ctxErr := ctx.Err()
-	if ctxErr != nil && len(trailers) == 0 {
+	if ctxErr != nil {
 		return nil, ctxErr
+	}
+	// The list may come from TMDB's cache during an outage. Finding nothing
+	// because every lookup failed must not replace the trailers found before.
+	failed := slices.DeleteFunc(lookupErrs, func(err error) bool { return err == nil })
+	if asked > 0 && len(failed) == asked {
+		return nil, failed[0]
 	}
 	return trailers, nil
 }
 
-func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle string) *Trailer {
+func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle string) (*Trailer, error) {
 	movie := tmdb.TmdbMovie{TmdbID: tmdbID}
 	err := p.source.GetTmdbMovieByID(ctx, &movie)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			p.logger.Debug("in-theaters trailer lookup failed", "tmdb_id", tmdbID, "error", err)
 		}
-		return nil
+		return nil, err
 	}
 
 	key, found := BestYouTubeTrailerKey(movie.Videos.Results)
 	if !found {
-		return nil
+		return nil, nil
 	}
 	title := strings.TrimSpace(movie.Title)
 	if title == "" {
@@ -162,7 +175,7 @@ func (p *TheatersPool) resolveMovie(ctx context.Context, tmdbID int, listedTitle
 		YouTubeKey: key,
 		Source:     SourceTheaters,
 		TmdbID:     int64(tmdbID),
-	}
+	}, nil
 }
 
 func BestYouTubeTrailerKey(videos []tmdb.TmdbVideoResult) (string, bool) {

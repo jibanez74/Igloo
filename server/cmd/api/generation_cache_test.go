@@ -427,3 +427,29 @@ func TestGenerationCacheResolveHitSkipsGenerationMutex(t *testing.T) {
 		t.Error("a hit on a fixed-TTL cache renewed the entry")
 	}
 }
+
+func TestGenerationCacheInvalidateMatching(t *testing.T) {
+	c := newGenerationCache[int](time.Minute, time.Minute)
+	fill := func(value int) func() (int, error) {
+		return func() (int, error) { return value, nil }
+	}
+	for key, value := range map[string]int{"odd": 1, "even": 2} {
+		_, err := c.resolve(key, fill(value))
+		must.NoErr(t, err, "fill "+key)
+	}
+
+	// The value a fill is about to publish cannot be matched yet, so every fill
+	// in flight is kept out.
+	_, err := c.resolve("racing", func() (int, error) {
+		c.invalidateMatching(func(value int) bool { return value%2 == 1 })
+		return 3, nil
+	})
+	must.NoErr(t, err, "racing fill")
+
+	for key, want := range map[string]bool{"odd": false, "even": true, "racing": false} {
+		_, cached := c.get(key)
+		if cached != want {
+			t.Errorf("%s cached = %t, want %t", key, cached, want)
+		}
+	}
+}

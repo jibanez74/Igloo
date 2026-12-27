@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/providerhttp"
 )
 
 var ErrNoMoviesFound = errors.New("no movies found with the given query")
@@ -288,7 +289,7 @@ func (t *tmdbClient) getJSON(ctx context.Context, requestURL string) ([]byte, in
 
 		lastAttempt := attempt == maxAttempts-1
 		if err != nil && lastAttempt {
-			return nil, 0, err
+			return nil, 0, providerhttp.HideURL(err)
 		}
 		if err == nil && (lastAttempt || !retryableTmdbStatus(resp.StatusCode)) {
 			return bodyBytes, resp.StatusCode, nil

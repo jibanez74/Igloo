@@ -76,7 +76,7 @@ func (w *rotatingWriter) flushLoop() {
 		case <-ticker.C:
 			w.mu.Lock()
 			if !w.closed {
-				_ = w.buf.Flush()
+				_ = w.flushBuffer()
 			}
 			w.mu.Unlock()
 		}
@@ -91,6 +91,13 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 		return 0, fmt.Errorf("log writer is closed")
 	}
 
+	if w.file == nil {
+		err := w.reopen()
+		if err != nil {
+			return 0, fmt.Errorf("failed to reopen log file: %w", err)
+		}
+	}
+
 	if w.size > 0 && w.size+int64(len(p)) > w.maxBytes {
 		if err := w.rotate(); err != nil {
 			return 0, fmt.Errorf("failed to rotate log file: %w", err)
@@ -98,12 +105,11 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 	}
 
 	n, err := w.buf.Write(p)
-	if err != nil {
-		return n, err
-	}
-
 	w.size += int64(n)
-	return n, nil
+	if err != nil {
+		w.dropBuffer()
+	}
+	return n, err
 }
 
 // A failed step must not leave the writer over a closed file or a sticky bufio
@@ -138,15 +144,21 @@ func (w *rotatingWriter) rotate() error {
 }
 
 func (w *rotatingWriter) reopenAfterFailedRotate(rotateErr error) error {
+	return errors.Join(rotateErr, w.reopen())
+}
+
+// A failure leaves file nil, and the next write tries again. Caller holds mu.
+func (w *rotatingWriter) reopen() error {
+	w.file = nil
 	f, err := openLogFile(w.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return errors.Join(rotateErr, err)
+		return err
 	}
 
 	w.file = f
 	w.buf = bufio.NewWriter(f)
 	w.size = 0
-	return rotateErr
+	return nil
 }
 
 func (w *rotatingWriter) Flush() error {
@@ -156,7 +168,28 @@ func (w *rotatingWriter) Flush() error {
 	if w.closed {
 		return fmt.Errorf("log writer is closed")
 	}
-	return w.buf.Flush()
+	return w.flushBuffer()
+}
+
+// Caller holds mu.
+func (w *rotatingWriter) flushBuffer() error {
+	if w.file == nil {
+		return nil
+	}
+	err := w.buf.Flush()
+	if err != nil {
+		w.dropBuffer()
+	}
+	return err
+}
+
+// A bufio.Writer returns its first error for good, so one full disk would end
+// logging until the next start. What it held is dropped, and leaves the size
+// counter, which would otherwise rotate a file that never grew over the only
+// backup. Caller holds mu.
+func (w *rotatingWriter) dropBuffer() {
+	w.size -= int64(w.buf.Buffered())
+	w.buf.Reset(w.file)
 }
 
 func (w *rotatingWriter) Close() error {
@@ -168,8 +201,11 @@ func (w *rotatingWriter) Close() error {
 	}
 	w.closed = true
 
-	flushErr := w.buf.Flush()
-	closeErr := w.file.Close()
+	var flushErr, closeErr error
+	if w.file != nil {
+		flushErr = w.buf.Flush()
+		closeErr = w.file.Close()
+	}
 	w.mu.Unlock()
 
 	close(w.stop)
