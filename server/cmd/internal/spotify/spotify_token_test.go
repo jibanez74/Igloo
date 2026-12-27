@@ -85,6 +85,7 @@ func TestTokenWaitEndsWithTheCaller(t *testing.T) {
 		_, err := sc.tokens.token(ctx, sc.httpClient)
 		second <- err
 	}()
+	time.Sleep(20 * time.Millisecond) // so it is waiting for its turn
 	cancel()
 	select {
 	case err := <-second:

@@ -717,6 +717,9 @@ func (s *session) inspector(lib *library) inspectFunc {
 		return func(string) (time.Time, bool) { return time.Time{}, true }
 	}
 	return func(rel string) (time.Time, bool) {
+		if s.ctx.Err() != nil {
+			return time.Time{}, true // dispatch drops the batch
+		}
 		path := filepath.Join(lib.resolved, rel)
 		info, err := os.Lstat(path)
 		isLink := err == nil && info.Mode()&fs.ModeSymlink != 0
