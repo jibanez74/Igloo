@@ -46,44 +46,40 @@ func (app *Application) DeviceTokenAuth(next http.Handler) http.Handler {
 
 		tokenHash := hashDeviceToken(token)
 
-		cached, hit := app.DeviceAuthCache.Get(tokenHash)
-		if hit {
-			auth, ok := cached.(*deviceAuth)
-			if ok {
-				app.touchDeviceLastUsed(r.Context(), auth.DeviceID)
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceAuthKey, auth)))
-				return
-			}
+		auth, err := app.DeviceAuthCache.resolve(tokenHash, func() (*deviceAuth, error) {
+			return app.lookUpDevice(r.Context(), tokenHash)
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
+			return
 		}
-
-		device, err := app.Queries.GetDeviceByTokenHash(r.Context(), tokenHash)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
-				return
-			}
-
 			app.serverError(w, err, "failed to look up device token", internalServerErrorMessage)
 			return
 		}
 
-		if device.LastUsedAt < deviceInactivityCutoff(time.Now()) {
-			err = app.Queries.DeleteDevice(r.Context(), device.ID)
-			if err != nil {
-				app.Logger.Error("failed to delete stale device", "error", err, "device_id", device.ID)
-			}
-			app.forgetDevice(device.ID)
-			helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
-			return
-		}
-
-		app.touchDeviceLastUsed(r.Context(), device.ID)
-
-		auth := &deviceAuth{UserID: device.UserID, DeviceID: device.ID}
-		app.DeviceAuthCache.SetDefault(tokenHash, auth)
-
+		app.touchDeviceLastUsed(r.Context(), auth.DeviceID)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceAuthKey, auth)))
 	})
+}
+
+// A device unused past the inactivity limit is deleted and reads as unknown
+// (sql.ErrNoRows).
+func (app *Application) lookUpDevice(ctx context.Context, tokenHash string) (*deviceAuth, error) {
+	device, err := app.Queries.GetDeviceByTokenHash(ctx, tokenHash)
+	if err != nil {
+		return nil, err
+	}
+
+	if device.LastUsedAt < deviceInactivityCutoff(time.Now()) {
+		err = app.Queries.DeleteDevice(ctx, device.ID)
+		if err != nil {
+			app.Logger.Error("failed to delete stale device", "error", err, "device_id", device.ID)
+		}
+		app.forgetDevice(device.ID)
+		return nil, sql.ErrNoRows
+	}
+	return &deviceAuth{UserID: device.UserID, DeviceID: device.ID}, nil
 }
 
 // WEB_CLIENT_HEADERS in web/src/lib/constants.ts sends it.
@@ -245,18 +241,9 @@ func (app *Application) touchDeviceLastUsed(ctx context.Context, deviceID int64)
 
 // The cache is keyed by token hash, which no revocation path carries, so
 // entries are found by what they resolved to.
-func (app *Application) forgetDeviceAuth(match func(*deviceAuth) bool) {
-	for key, item := range app.DeviceAuthCache.Items() {
-		auth, ok := item.Object.(*deviceAuth)
-		if ok && match(auth) {
-			app.DeviceAuthCache.Delete(key)
-		}
-	}
-}
-
 func (app *Application) forgetDevice(deviceID int64) {
 	app.DeviceLastSeen.Delete(strconv.FormatInt(deviceID, 10))
-	app.forgetDeviceAuth(func(auth *deviceAuth) bool {
+	app.DeviceAuthCache.invalidateMatching(func(auth *deviceAuth) bool {
 		return auth.DeviceID == deviceID
 	})
 	app.WatchRoomHub.disconnectDevice(deviceID)
@@ -265,7 +252,7 @@ func (app *Application) forgetDevice(deviceID int64) {
 // Deleting the user cascades its device rows away, so without this a token
 // could keep authenticating until its cache entry expired.
 func (app *Application) forgetUserDevices(userID int64) {
-	app.forgetDeviceAuth(func(auth *deviceAuth) bool {
+	app.DeviceAuthCache.invalidateMatching(func(auth *deviceAuth) bool {
 		return auth.UserID == userID
 	})
 	app.WatchRoomHub.disconnectUserDevices(userID)

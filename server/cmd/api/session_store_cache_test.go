@@ -16,6 +16,8 @@ type countingStore struct {
 	data    map[string][]byte
 	finds   int
 	deletes int
+	// Runs once a Find has read its row, before it returns.
+	afterFind func()
 }
 
 func newCountingStore() *countingStore {
@@ -25,6 +27,9 @@ func newCountingStore() *countingStore {
 func (s *countingStore) Find(token string) ([]byte, bool, error) {
 	s.finds++
 	data, found := s.data[token]
+	if s.afterFind != nil {
+		s.afterFind()
+	}
 	return data, found, nil
 }
 
@@ -83,20 +88,20 @@ func TestCachedSessionStoreDoesNotCacheMissingSessions(t *testing.T) {
 	}
 }
 
-func TestCachedSessionStoreCommitIsVisibleWithoutAStoreRead(t *testing.T) {
+func TestCachedSessionStoreCommitReplacesTheCachedSession(t *testing.T) {
 	backing := newCountingStore()
+	backing.data["token"] = []byte("old")
 	store := newCachedSessionStore(backing)
+	_, _, err := store.Find("token")
+	must.NoErr(t, err, "warm find")
 
-	err := store.Commit("token", []byte("fresh"), time.Now().Add(time.Hour))
+	err = store.Commit("token", []byte("fresh"), time.Now().Add(time.Hour))
 	must.NoErr(t, err, "commit")
 
 	data, found, err := store.Find("token")
 	must.NoErr(t, err, "find")
 	if !found || !bytes.Equal(data, []byte("fresh")) {
 		t.Fatalf("find returned (%q, %t), want the committed data", data, found)
-	}
-	if backing.finds != 0 {
-		t.Errorf("store reads = %d, want 0", backing.finds)
 	}
 }
 
@@ -134,6 +139,43 @@ func TestCachedSessionStoreDeleteInvalidatesImmediately(t *testing.T) {
 	}
 	if backing.deletes != 1 {
 		t.Errorf("store deletes = %d, want 1", backing.deletes)
+	}
+}
+
+// A request that read the row just before a logout or a new version must not
+// put it back in the cache after.
+func TestCachedSessionStoreDoesNotCacheAReadThatRacedAWrite(t *testing.T) {
+	writes := map[string]struct {
+		write func(store *cachedSessionStore) error
+		want  string
+	}{
+		"delete": {write: func(store *cachedSessionStore) error { return store.Delete("token") }},
+		"commit": {
+			write: func(store *cachedSessionStore) error {
+				return store.Commit("token", []byte("new"), time.Now().Add(time.Hour))
+			},
+			want: "new",
+		},
+	}
+	for name, tc := range writes {
+		t.Run(name, func(t *testing.T) {
+			backing := newCountingStore()
+			backing.data["token"] = []byte("old")
+			store := newCachedSessionStore(backing)
+			backing.afterFind = func() {
+				backing.afterFind = nil
+				err := tc.write(store)
+				must.NoErr(t, err, name)
+			}
+
+			_, _, err := store.Find("token")
+			must.NoErr(t, err, "racing find")
+			data, found, err := store.Find("token")
+			must.NoErr(t, err, "find after the write")
+			if string(data) != tc.want || found != (tc.want != "") {
+				t.Fatalf("find after the write = (%q, %t), want %q", data, found, tc.want)
+			}
+		})
 	}
 }
 
