@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -15,8 +14,6 @@ import (
 
 	"igloo/cmd/internal/aiff"
 	"igloo/cmd/internal/helpers"
-
-	"github.com/go-chi/chi/v5"
 )
 
 const (
@@ -73,35 +70,6 @@ func (app *Application) episodeStreamFile(ctx context.Context, episodeID int64) 
 			ContentType: videoContentType(file.Container, file.MimeType),
 		}, nil
 	})
-}
-
-func (app *Application) serveStreamFile(w http.ResponseWriter, r *http.Request, kind mediaKind) {
-	media, err := parseMediaID(chi.URLParam(r, "id"), kind)
-	if err != nil {
-		helpers.ErrorJSON(w, err, http.StatusBadRequest)
-		return
-	}
-
-	streamFileFor := app.movieStreamFile
-	if media.Kind == mediaKindEpisode {
-		streamFileFor = app.episodeStreamFile
-	}
-	file, err := streamFileFor(r.Context(), media.ID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			helpers.ErrorJSON(w, errors.New(media.notFoundMessage()), http.StatusNotFound)
-			return
-		}
-
-		app.serverError(w, err, "failed to resolve media for streaming", "failed to fetch media from server",
-			"media", media.String())
-		return
-	}
-
-	err = serveMediaFile(w, r, file.Path, file.Name, file.ContentType)
-	if err != nil {
-		app.logStreamFailure(err, "failed to stream media file", "path", file.Path, "media", media.String())
-	}
 }
 
 // A missing file (404) or audio with no WAV form (415) says something about the

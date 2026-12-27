@@ -42,3 +42,26 @@ func normalizeChaptersStartTimes(
 	}
 	return normalized
 }
+
+func (app *Application) logNormalizedChapterStartTimes(
+	movie database.Movie,
+	original []database.Chapter,
+	normalized []database.Chapter,
+) {
+	count := min(len(original), len(normalized))
+	for i := 0; i < count; i++ {
+		if original[i].StartTime == normalized[i].StartTime {
+			continue
+		}
+
+		app.Logger.Debug(
+			"normalized chapter start time",
+			"movie_id", movie.ID,
+			"movie_title", movie.Title,
+			"chapter_id", normalized[i].ID,
+			"chapter_index", i,
+			"original_start_time", original[i].StartTime,
+			"normalized_start_time", normalized[i].StartTime,
+		)
+	}
+}

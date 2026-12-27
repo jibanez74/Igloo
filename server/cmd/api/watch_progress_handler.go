@@ -1,17 +1,13 @@
 package main
 
 import (
-	"cmp"
-	"context"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 
-	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 
 	"github.com/go-chi/chi/v5"
@@ -49,82 +45,6 @@ type watchProgressResponse struct {
 	UpdatedAt   *string  `json:"updated_at"`
 }
 
-// The movie and episode progress rows have the same fields; the movie row type
-// stands for both.
-type watchProgressRow = database.GetMovieWatchProgressRow
-
-// SaveSessionID and SaveSequence let the store reject a stale write.
-type watchProgressWrite struct {
-	UserID        int64
-	MediaID       int64
-	ProgressSec   float64
-	DurationSec   float64
-	SaveSessionID string
-	SaveSequence  int64
-}
-
-// Movies and episodes keep separate tables behind the same handler logic.
-type watchProgressStore interface {
-	exists(ctx context.Context, id int64) (bool, error)
-	get(ctx context.Context, userID int64, id int64) (watchProgressRow, error)
-	upsert(ctx context.Context, write watchProgressWrite) error
-	remove(ctx context.Context, userID int64, id int64) error
-	markWatched(ctx context.Context, userID int64, id int64) error
-	markWatchedFromProgress(ctx context.Context, write watchProgressWrite) error
-	markUnwatched(ctx context.Context, userID int64, id int64) error
-}
-
-type movieWatchProgressStore struct {
-	q *database.Queries
-}
-
-func (s movieWatchProgressStore) exists(ctx context.Context, id int64) (bool, error) {
-	return s.q.MovieExists(ctx, id)
-}
-
-func (s movieWatchProgressStore) get(ctx context.Context, userID int64, id int64) (watchProgressRow, error) {
-	return s.q.GetMovieWatchProgress(ctx, database.GetMovieWatchProgressParams{UserID: userID, MovieID: id})
-}
-
-func (s movieWatchProgressStore) upsert(ctx context.Context, write watchProgressWrite) error {
-	return s.q.UpsertMovieWatchProgress(ctx, database.UpsertMovieWatchProgressParams{
-		UserID:        write.UserID,
-		MovieID:       write.MediaID,
-		ProgressSec:   write.ProgressSec,
-		DurationSec:   write.DurationSec,
-		SaveSessionID: write.SaveSessionID,
-		SaveSequence:  write.SaveSequence,
-	})
-}
-
-func (s movieWatchProgressStore) remove(ctx context.Context, userID int64, id int64) error {
-	return s.q.DeleteMovieWatchProgress(ctx, database.DeleteMovieWatchProgressParams{UserID: userID, MovieID: id})
-}
-
-func (s movieWatchProgressStore) markWatched(ctx context.Context, userID int64, id int64) error {
-	return s.q.MarkMovieWatched(ctx, database.MarkMovieWatchedParams{UserID: userID, MovieID: id})
-}
-
-func (s movieWatchProgressStore) markWatchedFromProgress(ctx context.Context, write watchProgressWrite) error {
-	return s.q.MarkMovieWatchedFromProgress(ctx, database.MarkMovieWatchedFromProgressParams{
-		UserID:        write.UserID,
-		MovieID:       write.MediaID,
-		SaveSessionID: write.SaveSessionID,
-		SaveSequence:  write.SaveSequence,
-	})
-}
-
-func (s movieWatchProgressStore) markUnwatched(ctx context.Context, userID int64, id int64) error {
-	return s.q.MarkMovieUnwatched(ctx, database.MarkMovieUnwatchedParams{UserID: userID, MovieID: id})
-}
-
-func (app *Application) watchProgressStoreFor(kind mediaKind) watchProgressStore {
-	if kind == mediaKindEpisode {
-		return showEpisodeWatchProgressStore{q: app.Queries}
-	}
-	return movieWatchProgressStore{q: app.Queries}
-}
-
 // The media foreign key rejects an unknown row, so writes skip an existence
 // pre-check and only a failure probes it, to tell 404 from 500. Delete cannot trip
 // a foreign key, so it keeps its pre-check.
@@ -149,6 +69,10 @@ func watchProgressToResponse(row watchProgressRow) watchProgressResponse {
 
 func (app *Application) GetMovieWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.getWatchProgress(w, r, mediaKindMovie)
+}
+
+func (app *Application) GetEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
+	app.getWatchProgress(w, r, mediaKindEpisode)
 }
 
 func (app *Application) getWatchProgress(w http.ResponseWriter, r *http.Request, kind mediaKind) {
@@ -188,114 +112,12 @@ func (app *Application) getWatchProgress(w http.ResponseWriter, r *http.Request,
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: watchProgressResponse{}})
 }
 
-// Also the limit of each half's query, so the three caps cannot drift apart.
-const continueWatchingLimit = 12
-
-// Episode fields are pointers so a movie omits them, as the contract's oneOf expects.
-type continueWatchingItem struct {
-	Kind          string         `json:"kind"`
-	ID            int64          `json:"id"`
-	Title         string         `json:"title"`
-	PosterPath    sql.NullString `json:"poster_path"`
-	BackdropPath  sql.NullString `json:"backdrop_path"`
-	Overview      sql.NullString `json:"overview"`
-	Year          sql.NullInt64  `json:"year"`
-	ProgressSec   float64        `json:"progress_sec"`
-	DurationSec   float64        `json:"duration_sec"`
-	ShowID        *int64         `json:"show_id,omitempty"`
-	SeasonNumber  *int64         `json:"season_number,omitempty"`
-	EpisodeNumber *int64         `json:"episode_number,omitempty"`
-	EpisodeName   *string        `json:"episode_name,omitempty"`
-
-	updatedAt string
-}
-
-// The show's overview when the episode has none (TMDB often lacks one).
-func episodeOrShowOverview(episode, show sql.NullString) sql.NullString {
-	if episode.Valid && strings.TrimSpace(episode.String) != "" {
-		return episode
-	}
-	return show
-}
-
-func (app *Application) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
-	userID := app.userIDFromRequest(r)
-
-	movies, err := app.Queries.GetContinueWatchingMovies(r.Context(), database.GetContinueWatchingMoviesParams{
-		UserID: userID,
-		Limit:  continueWatchingLimit,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to get continue watching movies", "failed to fetch continue watching", "user_id", userID)
-		return
-	}
-
-	episodes, err := app.Queries.GetContinueWatchingEpisodes(r.Context(), database.GetContinueWatchingEpisodesParams{
-		UserID: userID,
-		Limit:  continueWatchingLimit,
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to get continue watching episodes", "failed to fetch continue watching",
-			"user_id", userID)
-		return
-	}
-
-	items := make([]continueWatchingItem, 0, len(movies)+len(episodes))
-
-	for _, movie := range movies {
-		items = append(items, continueWatchingItem{
-			Kind:         string(mediaKindMovie),
-			ID:           movie.ID,
-			Title:        movie.Title,
-			PosterPath:   movie.PosterPath,
-			BackdropPath: movie.BackdropPath,
-			Overview:     movie.Overview,
-			Year:         movie.Year,
-			ProgressSec:  movie.ProgressSec,
-			DurationSec:  movie.DurationSec,
-			updatedAt:    movie.UpdatedAt,
-		})
-	}
-
-	for _, episode := range episodes {
-		items = append(items, continueWatchingItem{
-			Kind:          string(mediaKindEpisode),
-			ID:            episode.ID,
-			Title:         episode.ShowName,
-			PosterPath:    episode.ShowPosterPath,
-			BackdropPath:  episode.ShowBackdropPath,
-			Overview:      episodeOrShowOverview(episode.EpisodeOverview, episode.ShowOverview),
-			Year:          episode.ShowPremiereYear,
-			ProgressSec:   episode.ProgressSec,
-			DurationSec:   episode.DurationSec,
-			ShowID:        &episode.ShowID,
-			SeasonNumber:  &episode.SeasonNumber,
-			EpisodeNumber: &episode.EpisodeNumber,
-			EpisodeName:   &episode.Name,
-			updatedAt:     episode.UpdatedAt,
-		})
-	}
-
-	// updated_at is "YYYY-MM-DD HH:MM:SS" text, so the strings compare as
-	// instants; at second resolution, ties break on kind then id so the row
-	// does not reshuffle between refetches.
-	slices.SortStableFunc(items, func(a, b continueWatchingItem) int {
-		if order := cmp.Compare(b.updatedAt, a.updatedAt); order != 0 {
-			return order
-		}
-		if order := cmp.Compare(a.Kind, b.Kind); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
-
-	items = items[:min(len(items), continueWatchingLimit)]
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"items": items}})
-}
-
 func (app *Application) UpdateMovieWatchProgress(w http.ResponseWriter, r *http.Request) {
 	app.updateWatchProgress(w, r, mediaKindMovie)
+}
+
+func (app *Application) UpdateEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
+	app.updateWatchProgress(w, r, mediaKindEpisode)
 }
 
 func (app *Application) updateWatchProgress(w http.ResponseWriter, r *http.Request, kind mediaKind) {
@@ -386,6 +208,10 @@ func (app *Application) DeleteMovieWatchProgress(w http.ResponseWriter, r *http.
 	app.deleteWatchProgress(w, r, mediaKindMovie)
 }
 
+func (app *Application) DeleteEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
+	app.deleteWatchProgress(w, r, mediaKindEpisode)
+}
+
 func (app *Application) deleteWatchProgress(w http.ResponseWriter, r *http.Request, kind mediaKind) {
 	userID := app.userIDFromRequest(r)
 
@@ -419,6 +245,10 @@ func (app *Application) deleteWatchProgress(w http.ResponseWriter, r *http.Reque
 
 func (app *Application) SetMovieWatched(w http.ResponseWriter, r *http.Request) {
 	app.setWatched(w, r, mediaKindMovie)
+}
+
+func (app *Application) SetEpisodeWatched(w http.ResponseWriter, r *http.Request) {
+	app.setWatched(w, r, mediaKindEpisode)
 }
 
 func (app *Application) setWatched(w http.ResponseWriter, r *http.Request, kind mediaKind) {

@@ -257,7 +257,3 @@ func (app *Application) GetLatestMovies(w http.ResponseWriter, r *http.Request) 
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"movies": movies}})
 }
-
-func (app *Application) StreamMovie(w http.ResponseWriter, r *http.Request) {
-	app.serveStreamFile(w, r, mediaKindMovie)
-}

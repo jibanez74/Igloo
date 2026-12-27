@@ -8,9 +8,8 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// ffprobe frequently omits a per-stream bit_rate for Matroska, and those are
-// exactly the sources that fail the remux gate, so the container average has
-// to stand in or bitrate-aware fallback selection would never fire for them.
+// ffprobe often omits per-stream bit_rate for Matroska, exactly the sources that
+// fail the remux gate, so the container average has to stand in.
 func TestSourceVideoBitRate(t *testing.T) {
 	tests := []struct {
 		name  string

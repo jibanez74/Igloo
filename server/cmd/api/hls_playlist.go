@@ -1,14 +1,200 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"igloo/cmd/internal/ffmpeg"
 	"igloo/cmd/internal/helpers"
 )
+
+// Transcode sessions pin keyframes to the segment cadence, so a playlist
+// synthesized from the duration is exact. Copy-video sessions split only on
+// source keyframes, so their playlist is read back from FFmpeg and the request
+// waits for the first segment.
+//
+// Neither is answered before FFmpeg produced something: a synthesized playlist
+// for an encoder that died at startup would lead the client to an unrecoverable
+// 500 on init.mp4.
+func buildHLSPlaylistBody(
+	ctx context.Context,
+	session *HLSSession,
+	durationSec float64,
+	baseURL string,
+	querySuffix string,
+) (string, error) {
+	if session == nil {
+		return "", errHLSSessionNotFound
+	}
+
+	// On the cold-start and post-seek path, so poll as tightly as the segment handler.
+	ticker := time.NewTicker(hlsSegmentPoll)
+	defer ticker.Stop()
+
+	deadline := time.Now().Add(hlsLivePlaylistWait)
+	for {
+		// onExit publishes FinalPlaylist before marking the session exited, so
+		// reading the exit first closes the race with a session finishing here.
+		exited, exitErr := session.exitStatus()
+		finalPlaylist := session.currentFinalPlaylist()
+		if finalPlaylist != "" {
+			if !hasPlayableSegment(finalPlaylist) {
+				return "", errHLSSessionEmpty
+			}
+			return rewritePlaylistURLs(finalPlaylist, baseURL, querySuffix), nil
+		}
+
+		// Checked before the live file, which outlives its process: an exit
+		// here means nothing is publishable, and the live EVENT playlist would
+		// be reloaded forever.
+		if exited {
+			// A stop Igloo asked for is a lost session, not a failed one:
+			// clients rebase on a 404, but only retry a manifest 500.
+			if session.stopped() {
+				return "", errHLSSessionNotFound
+			}
+			if exitErr != nil {
+				return "", fmt.Errorf("%w: %v", errHLSSessionFailed, exitErr)
+			}
+			return "", errHLSSessionEmpty
+		}
+
+		if session.CopyVideo {
+			livePlaylist, readErr := readLiveHLSPlaylist(session.TempDir)
+			if readErr == nil {
+				return rewriteLivePlaylist(livePlaylist, baseURL, querySuffix), nil
+			}
+		} else {
+			initReady := segmentReady(session, helpers.HLS_INIT_FILENAME)
+			if initReady {
+				return generateVODPlaylist(durationSec, session.SourceFrameRate, baseURL, querySuffix, session.IndependentSegments), nil
+			}
+		}
+
+		if !time.Now().Before(deadline) {
+			return "", errHLSPlaylistNotReady
+		}
+
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// FFmpeg renames the playlist into place, so a read is never torn. A seek past
+// the end exits cleanly with one empty `#EXTINF:0.000000` segment under
+// `#EXT-X-TARGETDURATION:0`; that is rejected as nothing produced.
+func readLiveHLSPlaylist(tempDir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(tempDir, helpers.HLS_PLAYLIST_FILENAME))
+	if err != nil {
+		return "", err
+	}
+
+	playlist := string(raw)
+	if !hasPlayableSegment(playlist) {
+		return "", errHLSPlaylistNotReady
+	}
+	return playlist, nil
+}
+
+func hasPlayableSegment(playlist string) bool {
+	for line := range strings.SplitSeq(playlist, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "#EXTINF:") {
+			continue
+		}
+
+		value := strings.TrimPrefix(trimmed, "#EXTINF:")
+		value = strings.TrimSuffix(strings.TrimSpace(value), ",")
+
+		duration, parseErr := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if parseErr == nil && duration > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// awaitPlayPosition waits until a copy-video session's output reaches where its
+// client starts to play, and returns the playlist of that moment. A player
+// cannot seek past the end of a live playlist: it started there, seconds early.
+// Only a session that is starting is waited for: a player that plays already
+// needs what there is.
+func awaitPlayPosition(
+	ctx context.Context,
+	session *HLSSession,
+	playlist string,
+	playOffsetSec float64,
+	baseURL string,
+	querySuffix string,
+) (string, error) {
+	deadline := session.StartedAt.Add(hlsLivePlaylistWait)
+	ticker := time.NewTicker(hlsSegmentPoll)
+	defer ticker.Stop()
+
+	for {
+		// First, since a live playlist would be reloaded after its FFmpeg is gone.
+		if session.stopped() {
+			return "", errHLSSessionNotFound
+		}
+		exited, _ := session.exitStatus()
+		if exited {
+			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+		}
+		waitedOut := !time.Now().Before(deadline)
+		if waitedOut || reachesPlayPosition(session, playlist, playOffsetSec) {
+			return playlist, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+		}
+		livePlaylist, err := readLiveHLSPlaylist(session.TempDir)
+		if err == nil {
+			playlist = rewriteLivePlaylist(livePlaylist, baseURL, querySuffix)
+		}
+	}
+}
+
+// Past the position, the player needs media until it reloads the playlist, up
+// to a target duration later.
+func reachesPlayPosition(session *HLSSession, playlist string, playOffsetSec float64) bool {
+	if session.measuringActualStart() {
+		return false
+	}
+
+	landedSec := session.actualStartSec()
+	if landedSec < 0 {
+		landedSec = session.StartSec
+	}
+	output := parseHLSPublishedOutput(playlist)
+	return output.totalSec >= session.StartSec-landedSec+playOffsetSec+output.longestSec
+}
+
+func sessionPlaylistDurationSec(session *HLSSession) float64 {
+	if session == nil {
+		return 0
+	}
+
+	if session.StartSec <= 0 {
+		return session.DurationSec
+	}
+	remaining := session.DurationSec - session.StartSec
+	if remaining > 0 {
+		return remaining
+	}
+	return 0
+}
 
 type hlsAssetQueryParams struct {
 	AudioTrack *int

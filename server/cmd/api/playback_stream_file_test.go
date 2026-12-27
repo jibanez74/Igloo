@@ -108,8 +108,7 @@ func TestTrackStreamFileServesFromCacheUntilEvicted(t *testing.T) {
 	}
 }
 
-// Deleting a movie must drop its resolved file the same way it drops cached
-// subtitles, so a re-added movie at the same id cannot serve the old path.
+// Otherwise a movie re-added at the same id would serve the old path.
 func TestDeleteMovieEvictsStreamFileCache(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.InitRouter()
@@ -137,8 +136,8 @@ func TestDeleteMovieEvictsStreamFileCache(t *testing.T) {
 	}
 }
 
-// Albums cascade to their tracks, so the resolved files of those tracks must go
-// with them. Without this the deleted tracks stay streamable until the TTL.
+// Albums cascade to their tracks, which would otherwise stay streamable until the
+// TTL.
 func TestDeleteAlbumEvictsTrackStreamFileCache(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.InitRouter()
@@ -214,7 +213,7 @@ func TestStreamFailureLogLevel(t *testing.T) {
 	}
 }
 
-// failingSocket stands in for a connection that fails partway through the body.
+// A connection that fails partway through the body.
 type failingSocket struct {
 	*httptest.ResponseRecorder
 	call string

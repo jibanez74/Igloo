@@ -54,7 +54,7 @@ type fakeFFmpeg struct {
 	extractTrackFunc  func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error
 	streamCalls       []ffmpeg.SubtitleStreamParams
 	extractTrackCalls []ffmpeg.SubtitleExtractParams
-	// extractTrackDiagnostics is what a copy that ended well reports FFmpeg logged.
+	// What a copy that ended well reports FFmpeg logged.
 	extractTrackDiagnostics string
 	// capabilities, when non-nil, is what Capabilities() reports. The default
 	// unprobed value is trusted by the explicit-audio encoder gate, matching
@@ -273,9 +273,7 @@ func (f *fakeFFmpeg) Calls() []ffmpeg.HLSParams {
 	return out
 }
 
-// createTestHLSSession mirrors the production call sequence: load and
-// normalize via loadHLSSourceForSession, then create the session. Audio stays
-// in legacy mode; explicit-profile tests use createTestHLSSessionWithAudio.
+// Mirrors the production call sequence, in legacy audio mode.
 func createTestHLSSession(
 	app *Application,
 	ctx context.Context,
@@ -289,8 +287,6 @@ func createTestHLSSession(
 	return createTestHLSSessionWithAudio(app, ctx, movieID, profile, audioTrack, nil, playbackSession, startSec, isRoom)
 }
 
-// createTestHLSSessionWithAudio is createTestHLSSession with an explicit
-// audio-profile request.
 func createTestHLSSessionWithAudio(
 	app *Application,
 	ctx context.Context,
@@ -316,8 +312,6 @@ func createTestHLSSessionWithAudio(
 	}, 0)
 }
 
-// createTestHLSSessionWithVideoCodecs is createTestHLSSession for a personal
-// session at zero with a video_codecs request.
 func createTestHLSSessionWithVideoCodecs(
 	app *Application,
 	ctx context.Context,
@@ -339,10 +333,9 @@ func createTestHLSSessionWithVideoCodecs(
 	}, 0)
 }
 
-// holdHLSTranscodePermit takes one permit from a pool for the rest of the
-// test, returning a release the test may call early. fakeFFmpeg publishes its
-// exit before RunHLS returns, so a permit a fake session holds is gone by the
-// time createHLSSession returns; a full pool has to be held from outside.
+// Returns a release the test may call early. fakeFFmpeg publishes its exit before
+// RunHLS returns, so a permit a fake session holds is gone by the time
+// createHLSSession returns; a full pool has to be held from outside.
 func holdHLSTranscodePermit(t *testing.T, app *Application, pool hlsTranscodePool) func() {
 	t.Helper()
 
@@ -383,8 +376,7 @@ func assertRunHLSProfiles(t *testing.T, fake *fakeFFmpeg, want ...string) []ffmp
 	return calls
 }
 
-// noMetadataProbe completes ffprobe.FfprobeInterface for stubs that answer
-// only some of its requests.
+// Completes ffprobe.FfprobeInterface for stubs that answer only some requests.
 type noMetadataProbe struct{}
 
 func (noMetadataProbe) GetMetadata(context.Context, string) (*ffprobe.FfprobeResult, error) {
@@ -395,8 +387,8 @@ func (noMetadataProbe) GetAudioMetadata(context.Context, string) (*ffprobe.Ffpro
 	return nil, errors.New("audio metadata lookup is not part of the HLS session path")
 }
 
-// startTimeProbe answers the container start time of a media file, which
-// WebVTT read from a cached track is shifted by.
+// Answers the container start time, by which WebVTT read from a cached track is
+// shifted.
 type startTimeProbe struct {
 	noMetadataProbe
 
@@ -411,8 +403,7 @@ func (p startTimeProbe) GetMetadata(context.Context, string) (*ffprobe.FfprobeRe
 	return &ffprobe.FfprobeResult{Format: ffprobe.Format{StartTime: p.startTime}}, nil
 }
 
-// stuckProbe never answers: it returns only when its context ends, as a
-// probe stuck on an unresponsive share does.
+// Returns only when its context ends, as a probe stuck on an unresponsive share does.
 type stuckProbe struct {
 	startTimeProbe
 }
@@ -422,8 +413,8 @@ func (stuckProbe) GetMetadata(ctx context.Context, _ string) (*ffprobe.FfprobeRe
 	return nil, ctx.Err()
 }
 
-// blockHLSSessionCleanup wedges a session's teardown open so a test can observe
-// the cache and lock state the caller published before teardown began.
+// Wedges a session's teardown open so a test can observe the cache and lock state
+// the caller published before teardown began.
 func blockHLSSessionCleanup(t *testing.T, session *HLSSession) (<-chan struct{}, func()) {
 	t.Helper()
 
@@ -454,12 +445,9 @@ func waitForHLSSessionCleanupToBlock(t *testing.T, started <-chan struct{}, rele
 	}
 }
 
-// lockPersonalDuringBlockedHLSTeardown takes personalMu while a teardown is
-// wedged open, proving the registry does not hold it across the teardown. It
-// waits rather than trying once: removing a session from the cache starts the
-// background teardown, which can reach the wedge a few statements before the
-// registry unlocks. A registry that held the lock across the teardown would
-// never release it here.
+// Taking personalMu while a teardown is wedged open proves the registry does not
+// hold it across the teardown. It waits rather than trying once: the background
+// teardown can reach the wedge just before the registry unlocks.
 func lockPersonalDuringBlockedHLSTeardown(t *testing.T, r *hlsSessionRegistry, release func(), teardown string) {
 	t.Helper()
 
@@ -486,8 +474,8 @@ func waitForHLSSessionCleanupResult[T any](t *testing.T, result <-chan T) T {
 	}
 }
 
-// insertTestHLSMovieFixture seeds a 7200s H.264 movie with one AAC audio track
-// at absolute stream index 1. The file path is synthetic and does not exist.
+// A 7200 s H.264 movie with one AAC track at absolute stream index 1. Its file does
+// not exist.
 func insertTestHLSMovieFixture(t *testing.T, app *Application, videoCodec string, height int64) int64 {
 	t.Helper()
 
@@ -495,8 +483,7 @@ func insertTestHLSMovieFixture(t *testing.T, app *Application, videoCodec string
 	return insertTestHLSMovieFixtureAt(t, app, videoCodec, height, path, "mkv")
 }
 
-// insertTestHLSMovieFixtureAt is insertTestHLSMovieFixture with an explicit
-// file path and container, for tests that put a real media file on disk.
+// For tests that put a real media file on disk.
 func insertTestHLSMovieFixtureAt(
 	t *testing.T,
 	app *Application,
@@ -525,10 +512,8 @@ func insertTestHLSMovieFixtureAt(
 	movieID, err := result.LastInsertId()
 	must.NoErr(t, err, "movie last insert id")
 
-	// 5 Mbps at 1080p. The bitrate is load-bearing for the remux-fallback
-	// tests: BestFitHLSFallbackProfile picks the highest 1080p profile that
-	// fits within it, which is 1080p_4mbps rather than the 1080p_8mbps a
-	// height-only rule would give.
+	// The remux-fallback tests depend on 5 Mbps: BestFitHLSFallbackProfile then picks
+	// 1080p_4mbps, where a height-only rule would give 1080p_8mbps.
 	_, err = app.DB.Exec(`
 		INSERT INTO video_streams (movie_id, stream_index, codec, bit_rate, width, height, frame_rate)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -561,9 +546,9 @@ func insertTestHLSMovieFixtureAt(
 	return movieID
 }
 
-// insertTestSecondaryAudioStream adds a second audio track at absolute stream
-// index 3, so audio ordinal 1 has to resolve past the fixture's index-1 track.
-// An empty channelLayout models a row scanned before that column existed.
+// At absolute stream index 3, so audio ordinal 1 has to resolve past the fixture's
+// index-1 track. An empty channelLayout models a row scanned before that column
+// existed.
 func insertTestSecondaryAudioStream(t *testing.T, app *Application, movieID int64, codec string, bitRate int64, channels int64, channelLayout string) {
 	t.Helper()
 
@@ -578,9 +563,8 @@ func insertTestSecondaryAudioStream(t *testing.T, app *Application, movieID int6
 	})
 }
 
-// setTestHLSAudioStream rewrites the fixture's audio row so audio tests can
-// model arbitrary source codecs and channel layouts. codecProfile and
-// channelLayout accept nil to model rows scanned before those columns existed.
+// A nil codecProfile or channelLayout models a row scanned before that column
+// existed.
 func setTestHLSAudioStream(
 	t *testing.T,
 	app *Application,
@@ -607,8 +591,7 @@ func roomTombstoned(r *hlsSessionRegistry, roomID int64) bool {
 	return r.roomDeletedLocked(roomID)
 }
 
-// liveHLSPlaylist renders an FFmpeg-style EVENT playlist with one segment per
-// duration, numbered from zero.
+// An FFmpeg-style EVENT playlist, one segment per duration, numbered from zero.
 func liveHLSPlaylist(durations ...float64) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:8\n#EXT-X-MEDIA-SEQUENCE:0\n")

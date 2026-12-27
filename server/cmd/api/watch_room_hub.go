@@ -1,0 +1,380 @@
+package main
+
+import (
+	"encoding/json"
+	"slices"
+	"sync"
+	"time"
+)
+
+const watchRoomPositionDriftFloor = 0.0
+
+type watchRoomPlaybackState struct {
+	Paused      bool      `json:"paused"`
+	PositionSec float64   `json:"position_sec"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	// When the last command was applied; nil until the session's first one. A
+	// client that reconnects sees by it whether the room changed meanwhile.
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
+	// The film's length, 0 if unknown: a playing room's clock stops there.
+	maxPositionSec float64
+}
+
+func (state watchRoomPlaybackState) currentPosition(now time.Time) float64 {
+	position := state.PositionSec
+	if !state.Paused {
+		position += now.Sub(state.UpdatedAt).Seconds()
+	}
+	if state.maxPositionSec > 0 {
+		position = min(position, state.maxPositionSec)
+	}
+	return max(position, watchRoomPositionDriftFloor)
+}
+
+func (state watchRoomPlaybackState) snapshot(now time.Time) watchRoomPlaybackState {
+	return watchRoomPlaybackState{
+		Paused:      state.Paused,
+		PositionSec: state.currentPosition(now),
+		UpdatedAt:   now.UTC(),
+		ChangedAt:   state.ChangedAt,
+	}
+}
+
+type watchRoomSession struct {
+	clients      map[*watchRoomClient]bool
+	connectedIDs map[int64]bool
+	state        watchRoomPlaybackState
+}
+
+// Events are queued while holding mu: enqueue never blocks, and queueing under
+// the lock keeps each client's events in hub order.
+type WatchRoomHub struct {
+	mu       sync.Mutex
+	sessions map[int64]*watchRoomSession
+	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
+	// shutdown wait cannot hang.
+	closed bool
+}
+
+func NewWatchRoomHub() *WatchRoomHub {
+	return &WatchRoomHub{sessions: make(map[int64]*watchRoomSession)}
+}
+
+func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
+	session, ok := hub.sessions[roomID]
+	if ok {
+		return session
+	}
+
+	now := time.Now().UTC()
+	session = &watchRoomSession{
+		clients:      make(map[*watchRoomClient]bool),
+		connectedIDs: make(map[int64]bool),
+		state:        watchRoomPlaybackState{Paused: true, UpdatedAt: now},
+	}
+	hub.sessions[roomID] = session
+	return session
+}
+
+// Skips closed clients, whose queue writePump still flushes, so what they were
+// last told (room_access_revoked) stays last. Caller holds hub.mu.
+func broadcastLocked(session *watchRoomSession, sender *watchRoomClient, payload watchRoomServerEvent) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	for client := range session.clients {
+		if client == sender || client.closed() {
+			continue
+		}
+		client.enqueue(data)
+	}
+}
+
+// Registers, queues the snapshot and announces, in one lock hold, so no playback
+// change reaches the client ahead of its snapshot. False once the hub has shut down.
+func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	if hub.closed {
+		return false
+	}
+
+	session := hub.getOrCreateSession(roomID)
+	_, alreadyConnected := session.connectedIDs[client.user.ID]
+	session.clients[client] = true
+	session.connectedIDs[client.user.ID] = true
+
+	client.enqueueEvent(hub.buildSnapshotLocked(roomID, session, time.Now().UTC()))
+	if !alreadyConnected {
+		member := client.user
+		broadcastLocked(session, client, watchRoomServerEvent{
+			Type:             "member_joined",
+			RoomID:           roomID,
+			Member:           &member,
+			ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
+		})
+	}
+	return true
+}
+
+func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[client.roomID]
+	if !ok {
+		return
+	}
+
+	_, registered := session.clients[client]
+	if !registered {
+		return
+	}
+	delete(session.clients, client)
+	for existing := range session.clients {
+		if existing.user.ID == client.user.ID {
+			return
+		}
+	}
+	delete(session.connectedIDs, client.user.ID)
+
+	if len(session.clients) == 0 {
+		delete(hub.sessions, client.roomID)
+		return
+	}
+
+	member := client.user
+	broadcastLocked(session, nil, watchRoomServerEvent{
+		Type:             "member_left",
+		RoomID:           client.roomID,
+		Member:           &member,
+		ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
+	})
+}
+
+// maxPositionSec 0 means unknown. A sender already closed or out of the room
+// changes nothing: its read loop can still deliver a command read after
+// revokeMembers closed it, and the check shares revocation's lock. Only the sender
+// gets its commandID back.
+func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64, commandID *int64) (*watchRoomServerEvent, bool) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	roomID := sender.roomID
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return nil, false
+	}
+	if _, registered := session.clients[sender]; !registered || sender.closed() {
+		return nil, false
+	}
+
+	now := time.Now().UTC()
+	paused := session.state.Paused
+	switch eventType {
+	case "play":
+		paused = false
+	case "pause":
+		paused = true
+	case "seek":
+	default:
+		return nil, false
+	}
+
+	if positionSec < 0 {
+		positionSec = session.state.currentPosition(now)
+	}
+	session.state = watchRoomPlaybackState{
+		Paused:         paused,
+		PositionSec:    positionSec,
+		UpdatedAt:      now,
+		ChangedAt:      &now,
+		maxPositionSec: maxPositionSec,
+	}
+
+	snapshot := session.state.snapshot(now)
+	event := &watchRoomServerEvent{
+		Type:     "playback_changed",
+		RoomID:   roomID,
+		Playback: &snapshot,
+		Command:  eventType,
+	}
+	broadcastLocked(session, sender, *event)
+	answer := *event
+	answer.CommandID = commandID
+	sender.enqueueEvent(answer)
+	return event, true
+}
+
+func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
+	if hub == nil {
+		return
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return
+	}
+	broadcastLocked(session, nil, watchRoomServerEvent{
+		Type:    "members_changed",
+		RoomID:  roomID,
+		Members: members,
+	})
+}
+
+// Each socket's read loop then removes it, telling the rest the user left.
+func (hub *WatchRoomHub) revokeMembers(roomID int64, userIDs []int64) {
+	if hub == nil || len(userIDs) == 0 {
+		return
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return
+	}
+	data, err := json.Marshal(watchRoomServerEvent{Type: "room_access_revoked", RoomID: roomID})
+	if err != nil {
+		return
+	}
+	for client := range session.clients {
+		if slices.Contains(userIDs, client.user.ID) {
+			client.enqueue(data)
+			client.close()
+		}
+	}
+}
+
+// The credential is gone, so the reconnect is refused with a 401 and the client
+// signs out.
+func (hub *WatchRoomHub) disconnectMatching(match func(*watchRoomClient) bool) {
+	if hub == nil {
+		return
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	for _, session := range hub.sessions {
+		for client := range session.clients {
+			if match(client) {
+				client.close()
+			}
+		}
+	}
+}
+
+func (hub *WatchRoomHub) disconnectDevice(deviceID int64) {
+	hub.disconnectMatching(func(client *watchRoomClient) bool {
+		return client.auth.deviceID == deviceID
+	})
+}
+
+func (hub *WatchRoomHub) disconnectUserDevices(userID int64) {
+	hub.disconnectMatching(func(client *watchRoomClient) bool {
+		return client.auth.deviceID != 0 && client.user.ID == userID
+	})
+}
+
+// Same rule IsAuth applies.
+func (hub *WatchRoomHub) disconnectStaleCookieSessions(userID, current int64) {
+	hub.disconnectMatching(func(client *watchRoomClient) bool {
+		return client.auth.deviceID == 0 && client.user.ID == userID &&
+			client.auth.sessionVersion != current
+	})
+}
+
+func (hub *WatchRoomHub) disconnectSessionToken(token string) {
+	if token == "" {
+		return
+	}
+	hub.disconnectMatching(func(client *watchRoomClient) bool {
+		return client.auth.deviceID == 0 && client.auth.sessionToken == token
+	})
+}
+
+func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClient {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return nil
+	}
+
+	clients := make([]*watchRoomClient, 0, len(session.clients))
+	for client := range session.clients {
+		clients = append(clients, client)
+	}
+	delete(hub.sessions, roomID)
+	return clients
+}
+
+func (hub *WatchRoomHub) deleteRoom(roomID int64) {
+	clients := hub.snapshotAndClearClients(roomID)
+	if len(clients) == 0 {
+		return
+	}
+
+	data, err := json.Marshal(watchRoomServerEvent{Type: "room_deleted", RoomID: roomID})
+
+	for _, client := range clients {
+		if err == nil {
+			client.enqueue(data)
+		}
+		client.close()
+	}
+}
+
+func (hub *WatchRoomHub) Shutdown() {
+	hub.mu.Lock()
+	hub.closed = true
+	clients := make([]*watchRoomClient, 0)
+	for _, session := range hub.sessions {
+		for client := range session.clients {
+			clients = append(clients, client)
+		}
+	}
+	hub.sessions = make(map[int64]*watchRoomSession)
+	hub.mu.Unlock()
+
+	for _, client := range clients {
+		client.close()
+	}
+}
+
+func (hub *WatchRoomHub) buildSnapshotLocked(roomID int64, session *watchRoomSession, now time.Time) watchRoomServerEvent {
+	playback := session.state.snapshot(now)
+	return watchRoomServerEvent{
+		Type:             "room_snapshot",
+		RoomID:           roomID,
+		Playback:         &playback,
+		ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
+	}
+}
+
+// Built and queued in one lock hold so no playback change reaches the client ahead
+// of the snapshot.
+func (hub *WatchRoomHub) sendSnapshot(client *watchRoomClient) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[client.roomID]
+	if !ok {
+		return
+	}
+	client.enqueueEvent(hub.buildSnapshotLocked(client.roomID, session, time.Now().UTC()))
+}
+
+func connectedUserIDs(ids map[int64]bool) []int64 {
+	userIDs := make([]int64, 0, len(ids))
+	for id := range ids {
+		userIDs = append(userIDs, id)
+	}
+	slices.Sort(userIDs)
+	return userIDs
+}

@@ -17,10 +17,8 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// playbackEpisodeFixture is one show with one combined file backing two
-// episodes, the shape every episode playback test needs: the file has a
-// video, an audio and a subtitle stream plus a chapter, and both episodes
-// resolve to it.
+// One show with one combined file backing two episodes; the file has a video, an
+// audio and a subtitle stream plus a chapter.
 type playbackEpisodeFixture struct {
 	ShowID   int64
 	SeasonID int64
@@ -36,8 +34,7 @@ func seedPlaybackEpisode(t *testing.T, app *Application) playbackEpisodeFixture 
 	return seedPlaybackEpisodeAt(t, app, path, "mkv")
 }
 
-// seedPlaybackEpisodeAt is seedPlaybackEpisode with an explicit file path and
-// container, for tests that put a real media file on disk.
+// For tests that put a real media file on disk.
 func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, container string) playbackEpisodeFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -190,9 +187,8 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	}
 }
 
-// nextEpisodeChain extends the playback fixture (S1E1+S1E2 in one file) with
-// S1E3, S2E1 and the special S0E1, each in its own file, so every "next"
-// rule has an episode to answer with.
+// Extends the playback fixture (S1E1+S1E2 in one file) with S1E3, S2E1 and the
+// special S0E1, each in its own file.
 type nextEpisodeChain struct {
 	S1E3 int64
 	S2E1 int64
@@ -367,10 +363,9 @@ func TestGetShowNextEpisode_SkipsASiblingThatWouldReplayTheCombinedFile(t *testi
 	chain := seedNextEpisodeChain(t, app, fixture)
 
 	ctx := context.Background()
-	// The library also holds a standalone copy of S1E2. Scanned after the
-	// combined file, it carries the higher file id and so loses the
-	// lowest-id race GetShowFileForEpisode runs: owning a file of its own
-	// does not make S1E2 playable as anything but the file that just ended.
+	// A standalone copy of S1E2, scanned after the combined file, carries the higher
+	// file id and loses the lowest-id choice GetShowFileForEpisode makes: S1E2 still
+	// plays from the file that just ended.
 	linkDuplicateEpisodeFile(t, app, fixture, fixture.Episode2, fmt.Sprintf("/tmp/%s-S01E02.mkv", sanitizeTestPathComponent(t.Name())), 2700)
 
 	selected, err := app.Queries.GetShowFileForEpisode(ctx, fixture.Episode2)
@@ -471,122 +466,6 @@ func TestGetShowEpisodeTechnicalDetails_ConformsToOpenAPI(t *testing.T) {
 	}
 	if bodies[0].Data.File.FileName != bodies[1].Data.File.FileName {
 		t.Fatal("episodes of one file must report the same file")
-	}
-}
-
-func TestEpisodeWatchProgressHandlers_ConformToOpenAPI(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Episode Progress User", "episode-progress@example.com", false)
-	fixture := seedPlaybackEpisode(t, app)
-	handler := authenticatedRouter(t, app, user.ID)
-
-	// The read probes existence only when no progress row is found, so an
-	// unknown id must still come back 404 rather than as empty progress.
-	serveOpenAPIExchange(t, handler, "getEpisodeWatchProgress", httptest.NewRequest(http.MethodGet, "/api/shows/episodes/999999/watch-progress", nil), http.StatusNotFound)
-
-	progressPath := fmt.Sprintf("/api/shows/episodes/%d/watch-progress", fixture.Episode1)
-	empty := serveOpenAPIExchange(t, handler, "getEpisodeWatchProgress", httptest.NewRequest(http.MethodGet, progressPath, nil), http.StatusOK)
-	if !strings.Contains(empty.Body.String(), `"progress_sec":null`) {
-		t.Fatalf("fresh progress = %s, want nulls", empty.Body.String())
-	}
-
-	updateBody := `{"progress_sec":120,"duration_sec":7200,"save_session_id":"11111111-1111-4111-8111-111111111111","save_sequence":1}`
-	serveOpenAPIExchange(t, handler, "updateEpisodeWatchProgress", newOpenAPIJSONRequest(http.MethodPut, progressPath, updateBody), http.StatusOK)
-
-	// The season listing carries the position for the same user, and only for
-	// the episode that was played: the other episode of the combined file is
-	// its own logical episode.
-	listRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/%d/seasons/1/episodes", fixture.ShowID), nil)
-	listResponse := serveOpenAPIExchange(t, handler, "getShowSeasonEpisodes", listRequest, http.StatusOK)
-	var list struct {
-		Data struct {
-			Episodes []struct {
-				ID          int64           `json:"id"`
-				ProgressSec sql.NullFloat64 `json:"progress_sec"`
-				DurationSec sql.NullFloat64 `json:"duration_sec"`
-				Watched     bool            `json:"watched"`
-			} `json:"episodes"`
-		} `json:"data"`
-	}
-	err := json.Unmarshal(listResponse.Body.Bytes(), &list)
-	must.NoErr(t, err, "decode season list")
-	if len(list.Data.Episodes) != 2 {
-		t.Fatalf("episodes = %d, want 2", len(list.Data.Episodes))
-	}
-	first, second := list.Data.Episodes[0], list.Data.Episodes[1]
-	if first.ID != fixture.Episode1 || !first.ProgressSec.Valid || first.ProgressSec.Float64 != 120 || first.DurationSec.Float64 != 7200 || first.Watched {
-		t.Fatalf("played episode = %+v, want progress 120/7200 unwatched", first)
-	}
-	if second.ProgressSec.Valid || second.Watched {
-		t.Fatalf("untouched episode = %+v, want no progress", second)
-	}
-
-	watchedPath := fmt.Sprintf("/api/shows/episodes/%d/watch-progress/watched", fixture.Episode2)
-	watched := serveOpenAPIExchange(t, handler, "setEpisodeWatched", newOpenAPIJSONRequest(http.MethodPut, watchedPath, `{"watched":true}`), http.StatusOK)
-	if !strings.Contains(watched.Body.String(), fmt.Sprintf(`"episode_id":%d`, fixture.Episode2)) {
-		t.Fatalf("watched response = %s, want the episode id", watched.Body.String())
-	}
-	row, err := app.Queries.GetShowEpisodeWatchProgress(context.Background(), database.GetShowEpisodeWatchProgressParams{UserID: user.ID, EpisodeID: fixture.Episode2})
-	if err != nil || !row.Watched {
-		t.Fatalf("watched row = %+v, %v", row, err)
-	}
-	unwatched := serveOpenAPIExchange(t, handler, "setEpisodeWatched", newOpenAPIJSONRequest(http.MethodPut, watchedPath, `{"watched":false}`), http.StatusOK)
-	if !strings.Contains(unwatched.Body.String(), `"watched":false`) {
-		t.Fatalf("unwatched response = %s, want watched false", unwatched.Body.String())
-	}
-	row, err = app.Queries.GetShowEpisodeWatchProgress(context.Background(), database.GetShowEpisodeWatchProgressParams{UserID: user.ID, EpisodeID: fixture.Episode2})
-	if err != nil || row.Watched {
-		t.Fatalf("row after unwatched = %+v, %v, want watched false", row, err)
-	}
-
-	// Another user sees none of it.
-	other := createTestUser(t, app, "Other Viewer", "other-viewer@example.com", false)
-	otherRequest := httptest.NewRequest(http.MethodGet, progressPath, nil)
-	otherRequest.AddCookie(newAuthSessionCookie(t, app, other.ID))
-	otherResponse := httptest.NewRecorder()
-	app.Router.ServeHTTP(otherResponse, otherRequest)
-	if !strings.Contains(otherResponse.Body.String(), `"progress_sec":null`) {
-		t.Fatalf("other user's progress = %s, want nulls", otherResponse.Body.String())
-	}
-
-	serveOpenAPIExchange(t, handler, "deleteEpisodeWatchProgress", httptest.NewRequest(http.MethodDelete, progressPath, nil), http.StatusOK)
-	_, err = app.Queries.GetShowEpisodeWatchProgress(context.Background(), database.GetShowEpisodeWatchProgressParams{UserID: user.ID, EpisodeID: fixture.Episode1})
-	if err != sql.ErrNoRows {
-		t.Fatalf("progress after delete: err = %v, want no rows", err)
-	}
-}
-
-func TestEpisodeWatchProgress_CompletionMarksWatchedAndCascades(t *testing.T) {
-	app := setupTestApp(t)
-
-	user := createTestUser(t, app, "Completion User", "completion@example.com", false)
-	fixture := seedPlaybackEpisode(t, app)
-	handler := authenticatedRouter(t, app, user.ID)
-
-	progressPath := fmt.Sprintf("/api/shows/episodes/%d/watch-progress", fixture.Episode1)
-	request := newOpenAPIJSONRequest(http.MethodPut, progressPath, `{"progress_sec":7150,"duration_sec":7200,"save_session_id":"11111111-1111-4111-8111-111111111111","save_sequence":1}`)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"watched":true`) {
-		t.Fatalf("completion response = %d %s", response.Code, response.Body.String())
-	}
-
-	// An unknown episode is a 404 on the write path via the foreign key.
-	missing := newOpenAPIJSONRequest(http.MethodPut, "/api/shows/episodes/999999/watch-progress", `{"progress_sec":10,"duration_sec":7200,"save_session_id":"11111111-1111-4111-8111-111111111111","save_sequence":1}`)
-	missingResponse := httptest.NewRecorder()
-	handler.ServeHTTP(missingResponse, missing)
-	must.Status(t, missingResponse, http.StatusNotFound)
-
-	// Deleting the episode's file prunes the episode and its progress row.
-	_, err := app.Queries.DeleteMissingShowFile(context.Background(), database.DeleteMissingShowFileParams{ID: fixture.FileID, FilePath: fixture.FilePath})
-	must.NoErr(t, err, "delete show file")
-	err = app.Queries.PruneShowSeasonEpisodes(context.Background(), fixture.SeasonID)
-	must.NoErr(t, err, "prune episodes")
-	var remaining int
-	err = app.DB.QueryRow(`SELECT COUNT(*) FROM show_episode_watch_progress`).Scan(&remaining)
-	if err != nil || remaining != 0 {
-		t.Fatalf("progress rows after prune = %d (%v), want 0", remaining, err)
 	}
 }
 
@@ -780,10 +659,9 @@ func TestEpisodeHLSManifest_ValidatesParamsAgainstTheEpisodeRoute(t *testing.T) 
 }
 
 // The show stream rows reach FFmpeg through the movie row types
-// (showVideoStreamAsPlayback and friends), so a successful session is the
-// only thing that proves the column mapping: a mis-mapped stream index or
-// audio row would start FFmpeg on the wrong track and nothing earlier would
-// notice.
+// (showVideoStreamAsPlayback and the like), so only a started session proves the
+// column mapping: a wrong stream index would start FFmpeg on the wrong track and
+// nothing earlier would notice.
 func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 	app := setupTestApp(t)
 	ffmpegRunner := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture), hlsRunPlan(transcodeFixture)}}
@@ -816,7 +694,6 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 		}
 	}
 
-	// One call per episode.
 	calls := assertRunHLSProfiles(t, ffmpegRunner, helpers.HLS_PROFILE_720P_3MBPS, helpers.HLS_PROFILE_720P_3MBPS)
 	for i, call := range calls {
 		if call.SourcePath != fixture.FilePath {
@@ -833,12 +710,8 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 	}
 }
 
-// An episode with two copies on disk resolves to the lowest file id every
-// time, on both the HLS/subtitle path (loadPlaybackSource) and the direct
-// stream path (episodeStreamFile).
-// linkDuplicateEpisodeFile scans a second copy of an episode's file into the
-// fixture's season. It is inserted after the combined file, so it carries the
-// higher file id and loses the lowest-id choice GetShowFileForEpisode makes.
+// Inserted after the combined file, so it carries the higher file id and loses the
+// lowest-id choice GetShowFileForEpisode makes.
 func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEpisodeFixture, episodeID int64, path string, durationSec float64) {
 	t.Helper()
 	ctx := context.Background()
@@ -865,6 +738,8 @@ func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEp
 	must.NoErr(t, err, "link duplicate file")
 }
 
+// On both the HLS and subtitle path (loadPlaybackSource) and the direct stream
+// path (episodeStreamFile).
 func TestGetShowFileForEpisode_PicksTheLowestFileIDForDuplicateCopies(t *testing.T) {
 	app := setupTestApp(t)
 	fixture := seedPlaybackEpisode(t, app)

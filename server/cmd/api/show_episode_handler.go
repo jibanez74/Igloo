@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -159,69 +158,4 @@ func (app *Application) GetShowEpisodeTechnicalDetails(w http.ResponseWriter, r 
 			"chapters":      normalizedChapters,
 		},
 	})
-}
-
-func (app *Application) StreamEpisode(w http.ResponseWriter, r *http.Request) {
-	app.serveStreamFile(w, r, mediaKindEpisode)
-}
-
-type showEpisodeWatchProgressStore struct {
-	q *database.Queries
-}
-
-func (s showEpisodeWatchProgressStore) exists(ctx context.Context, id int64) (bool, error) {
-	return s.q.ShowEpisodeExists(ctx, id)
-}
-
-func (s showEpisodeWatchProgressStore) get(ctx context.Context, userID int64, id int64) (watchProgressRow, error) {
-	row, err := s.q.GetShowEpisodeWatchProgress(ctx, database.GetShowEpisodeWatchProgressParams{UserID: userID, EpisodeID: id})
-	return watchProgressRow(row), err
-}
-
-func (s showEpisodeWatchProgressStore) upsert(ctx context.Context, write watchProgressWrite) error {
-	return s.q.UpsertShowEpisodeWatchProgress(ctx, database.UpsertShowEpisodeWatchProgressParams{
-		UserID:        write.UserID,
-		EpisodeID:     write.MediaID,
-		ProgressSec:   write.ProgressSec,
-		DurationSec:   write.DurationSec,
-		SaveSessionID: write.SaveSessionID,
-		SaveSequence:  write.SaveSequence,
-	})
-}
-
-func (s showEpisodeWatchProgressStore) remove(ctx context.Context, userID int64, id int64) error {
-	return s.q.DeleteShowEpisodeWatchProgress(ctx, database.DeleteShowEpisodeWatchProgressParams{UserID: userID, EpisodeID: id})
-}
-
-func (s showEpisodeWatchProgressStore) markWatched(ctx context.Context, userID int64, id int64) error {
-	return s.q.MarkShowEpisodeWatched(ctx, database.MarkShowEpisodeWatchedParams{UserID: userID, EpisodeID: id})
-}
-
-func (s showEpisodeWatchProgressStore) markWatchedFromProgress(ctx context.Context, write watchProgressWrite) error {
-	return s.q.MarkShowEpisodeWatchedFromProgress(ctx, database.MarkShowEpisodeWatchedFromProgressParams{
-		UserID:        write.UserID,
-		EpisodeID:     write.MediaID,
-		SaveSessionID: write.SaveSessionID,
-		SaveSequence:  write.SaveSequence,
-	})
-}
-
-func (s showEpisodeWatchProgressStore) markUnwatched(ctx context.Context, userID int64, id int64) error {
-	return s.q.MarkShowEpisodeUnwatched(ctx, database.MarkShowEpisodeUnwatchedParams{UserID: userID, EpisodeID: id})
-}
-
-func (app *Application) GetEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
-	app.getWatchProgress(w, r, mediaKindEpisode)
-}
-
-func (app *Application) UpdateEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
-	app.updateWatchProgress(w, r, mediaKindEpisode)
-}
-
-func (app *Application) DeleteEpisodeWatchProgress(w http.ResponseWriter, r *http.Request) {
-	app.deleteWatchProgress(w, r, mediaKindEpisode)
-}
-
-func (app *Application) SetEpisodeWatched(w http.ResponseWriter, r *http.Request) {
-	app.setWatched(w, r, mediaKindEpisode)
 }

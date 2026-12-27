@@ -17,7 +17,7 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// processState reads the state letter from /proc/<pid>/stat: T when stopped.
+// The state letter from /proc/<pid>/stat: T when stopped.
 func processState(t *testing.T, pid int) string {
 	t.Helper()
 	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
@@ -49,8 +49,8 @@ func waitForProcessStateWithin(t *testing.T, pid int, stopped bool, limit time.D
 	}
 }
 
-// startThrottledSession runs a long-lived fake FFmpeg as a session whose
-// throttle signals the real process, with the exit bookkeeping onExit does.
+// Runs a long-lived fake FFmpeg as a session whose throttle signals the real
+// process, with the exit bookkeeping onExit does.
 func startThrottledSession(t *testing.T) *HLSSession {
 	t.Helper()
 	bin := fakebin.Write(t, "ffmpeg", "exec sleep 30")

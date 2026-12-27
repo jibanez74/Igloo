@@ -12,8 +12,7 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// decisionTestInput asks for remux with no stored verdict on an unprobed CPU
-// build. Each edit adjusts it.
+// Asks for remux with no stored verdict on an unprobed CPU build.
 func decisionTestInput(edits ...func(*hlsDecisionInput)) hlsDecisionInput {
 	in := hlsDecisionInput{
 		Source: playbackSource{
@@ -319,10 +318,9 @@ func TestDecideHLSPlayback_AudioSelection(t *testing.T) {
 	}
 }
 
-// Explicit requests are deterministic about codec and channels: they always
-// encode with the resolved server-owned profile (the legacy AAC copy gate
-// never applies), and the channel maximum is a ceiling resolved against the
-// selected source row regardless of its codec.
+// Explicit requests always encode with the resolved profile (the legacy AAC copy
+// gate never applies), and the channel maximum is a ceiling resolved against the
+// selected source row.
 func TestDecideHLSPlayback_ExplicitAudioResolution(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -361,8 +359,8 @@ func TestDecideHLSPlayback_ExplicitAudioResolution(t *testing.T) {
 			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1(side)",
 		},
 		{
-			// The URL is deterministic: a source that already matches the
-			// requested codec is still encoded in the first version.
+			// An explicit profile always encodes, so a source that already matches the
+			// codec is not copied.
 			name:        "matching ac3 source still encodes",
 			sourceCodec: "ac3", sourceChannels: 6, sourceLayout: "5.1(side)",
 			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
@@ -667,9 +665,8 @@ func TestIsCopySafeAACStream(t *testing.T) {
 	}
 }
 
-// legacyEffectiveHLSAudio backs the effective-audio headers and logs for
-// legacy sessions: copied tracks report their stored source values, encoded
-// tracks report the stereo AAC fallback.
+// Copied tracks report their stored source values, encoded tracks the stereo AAC
+// fallback.
 func TestLegacyEffectiveHLSAudio(t *testing.T) {
 	copied := legacyEffectiveHLSAudio(&database.AudioStream{
 		Codec:         "aac",
