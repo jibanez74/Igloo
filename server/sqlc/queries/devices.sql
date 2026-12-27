@@ -1,4 +1,7 @@
 -- name: CreateDevice :one
+-- No row once the user is deleted or their password changed after
+-- session_version was read: both revoke every device token, so one being issued
+-- meanwhile must not appear.
 INSERT INTO devices (
   user_id,
   name,
@@ -6,7 +9,15 @@ INSERT INTO devices (
   app_version,
   token_hash
 )
-VALUES (?, ?, ?, ?, ?)
+SELECT
+  u.id,
+  CAST(sqlc.arg(name) AS TEXT),
+  CAST(sqlc.arg(platform) AS TEXT),
+  CAST(sqlc.narg(app_version) AS TEXT),
+  CAST(sqlc.arg(token_hash) AS TEXT)
+FROM users AS u
+WHERE u.id = sqlc.arg(user_id)
+  AND u.session_version = sqlc.arg(session_version)
 RETURNING id, name, platform, app_version, created_at, last_used_at;
 
 -- name: GetDeviceByTokenHash :one

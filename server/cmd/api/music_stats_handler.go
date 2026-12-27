@@ -25,6 +25,10 @@ func (app *Application) GetMusicStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Bounds the listening totals, which SQLite would otherwise turn into a float
+// once they pass an int64.
+const maxPlayDurationSeconds = 24 * 60 * 60
+
 type RecordPlayEventRequest struct {
 	TrackID        int64 `json:"track_id"`
 	DurationPlayed int64 `json:"duration_played"`
@@ -45,6 +49,10 @@ func (app *Application) RecordPlayEvent(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.DurationPlayed < 0 {
 		helpers.ErrorJSON(w, errors.New("duration_played must be nonnegative"), http.StatusBadRequest)
+		return
+	}
+	if req.DurationPlayed > maxPlayDurationSeconds {
+		helpers.ErrorJSON(w, errors.New("duration_played must be at most 86400"), http.StatusBadRequest)
 		return
 	}
 

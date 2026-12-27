@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/music"
+	"igloo/cmd/internal/scanner/musicmatch"
 	"igloo/cmd/internal/spotify"
 )
 
@@ -257,6 +259,20 @@ func searchMusicBrainzArtists(ctx context.Context, mb *musicbrainz.Service, name
 	artists, err := mb.SearchArtists(ctx, name)
 	if err != nil {
 		return nil, err
+	}
+	key := musicmatch.Key(name)
+	isNamed := slices.ContainsFunc(artists, func(artist musicbrainz.Artist) bool { return musicmatch.Key(artist.Name) == key })
+	if !isNamed {
+		known, err := mb.SearchArtistsByAlias(ctx, name)
+		if err != nil && len(artists) == 0 {
+			return nil, err
+		}
+		for _, artist := range known {
+			isListed := slices.ContainsFunc(artists, func(listed musicbrainz.Artist) bool { return listed.ID == artist.ID })
+			if !isListed {
+				artists = append(artists, artist)
+			}
+		}
 	}
 	results := make([]musicianMatchResult, 0, len(artists))
 	for _, artist := range artists {

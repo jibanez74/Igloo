@@ -80,7 +80,9 @@ func TestRecordPlayEventDurationBoundaries(t *testing.T) {
 	}{
 		{"negative duration", trackID, -1, http.StatusBadRequest},
 		{"negative track", -1, 0, http.StatusBadRequest},
+		{"longer than a day", trackID, 24*60*60 + 1, http.StatusBadRequest},
 		{"zero duration", trackID, 0, http.StatusOK},
+		{"a whole day", trackID, 24 * 60 * 60, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`{"track_id":%d,"duration_played":%d}`, tc.trackID, tc.duration)

@@ -17,7 +17,7 @@ func TestQuickConnectBroker_PurgesExpiredEntries(t *testing.T) {
 	broker.now = func() time.Time { return time.Now().Add(quickConnectCodeTTL + time.Second) }
 
 	// Any operation triggers the lazy purge.
-	if broker.Approve(code, 1) {
+	if broker.Approve(code, 1, 0) {
 		t.Fatal("expected expired code to be unapprovable")
 	}
 
@@ -34,7 +34,7 @@ func TestQuickConnectBroker_RedeemLeavesEntryUntilConsumed(t *testing.T) {
 
 	code, secret, err := broker.Initiate("TV", "android_tv", "")
 	must.NoErr(t, err, "initiate")
-	if !broker.Approve(code, 1) {
+	if !broker.Approve(code, 1, 0) {
 		t.Fatal("approve failed")
 	}
 

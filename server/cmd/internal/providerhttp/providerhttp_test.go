@@ -36,6 +36,11 @@ func TestGetJSONDecodesAndLabelsErrors(t *testing.T) {
 	if !errors.Is(err, ErrNotFound) || !strings.HasPrefix(err.Error(), "thing: ") {
 		t.Fatalf("404 err = %v", err)
 	}
+	status = http.StatusBadRequest
+	err = client.GetJSON(context.Background(), &Pacer{}, "thing", server.URL, &body)
+	if !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("400 err = %v", err)
+	}
 	status = http.StatusInternalServerError
 	err = client.GetJSON(context.Background(), &Pacer{}, "thing", server.URL, &body)
 	if err == nil || errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnavailable) {

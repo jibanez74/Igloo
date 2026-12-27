@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -86,9 +88,15 @@ func (app *Application) RedeemQuickConnect(w http.ResponseWriter, r *http.Reques
 	case redeemPending:
 		helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"status": "pending"}})
 	case redeemApproved:
-		token, device, ok := app.issueDeviceToken(w, r, result.userID, result.deviceName, result.platform, result.appVersion)
-		if !ok {
+		token, device, err := app.issueDeviceToken(r.Context(), result.userID, result.sessionVersion, result.deviceName, result.platform, result.appVersion)
+		if errors.Is(err, errDeviceOwnerChanged) {
+			app.QuickConnect.Consume(code)
+			helpers.ErrorJSON(w, errors.New(quickConnectInvalidCodeMessage), http.StatusNotFound)
+			return
+		}
+		if err != nil {
 			app.QuickConnect.Release(code)
+			app.serverError(w, err, createDeviceFailedLogMessage, internalServerErrorMessage, "user_id", result.userID)
 			return
 		}
 
@@ -164,7 +172,8 @@ func (app *Application) ApproveQuickConnect(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if !app.QuickConnect.Approve(code, userID) {
+	sessionVersion := app.SessionManager.GetInt64(r.Context(), cookieSessionVersion)
+	if !app.QuickConnect.Approve(code, userID, sessionVersion) {
 		helpers.ErrorJSON(w, errors.New(quickConnectInvalidCodeMessage), http.StatusNotFound)
 		return
 	}
@@ -176,24 +185,32 @@ func (app *Application) ApproveQuickConnect(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// The plaintext token exists only in the caller's response; on failure an error
-// response has already been written and ok is false.
-func (app *Application) issueDeviceToken(w http.ResponseWriter, r *http.Request, userID int64, deviceName, platform, appVersion string) (string, database.CreateDeviceRow, bool) {
+const createDeviceFailedLogMessage = "failed to create device"
+
+var errDeviceOwnerChanged = errors.New("the user was deleted or changed their password")
+
+// The plaintext token exists only in the caller's response. sessionVersion is
+// the one the user was authenticated under; errDeviceOwnerChanged means it is
+// no longer current.
+func (app *Application) issueDeviceToken(ctx context.Context, userID, sessionVersion int64, deviceName, platform, appVersion string) (string, database.CreateDeviceRow, error) {
 	token, tokenHash := generateDeviceToken()
-	device, err := app.Queries.CreateDevice(r.Context(), database.CreateDeviceParams{
-		UserID:     userID,
-		Name:       deviceName,
-		Platform:   platform,
-		AppVersion: helpers.NullString(appVersion),
-		TokenHash:  tokenHash,
+	device, err := app.Queries.CreateDevice(ctx, database.CreateDeviceParams{
+		UserID:         userID,
+		SessionVersion: sessionVersion,
+		Name:           deviceName,
+		Platform:       platform,
+		AppVersion:     helpers.NullString(appVersion),
+		TokenHash:      tokenHash,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", database.CreateDeviceRow{}, errDeviceOwnerChanged
+	}
 	if err != nil {
-		app.serverError(w, err, "failed to create device", internalServerErrorMessage, "user_id", userID)
-		return "", database.CreateDeviceRow{}, false
+		return "", database.CreateDeviceRow{}, err
 	}
 
 	app.Logger.Info("device token issued", "user_id", userID, "device_id", device.ID)
-	return token, device, true
+	return token, device, nil
 }
 
 // Only separators are dropped: removing every character outside the alphabet

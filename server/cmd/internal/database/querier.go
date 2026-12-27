@@ -54,6 +54,9 @@ type Querier interface {
 	CountUserLikedMovies(ctx context.Context, userID int64) (int64, error)
 	CountUserLikedTracks(ctx context.Context, userID int64) (int64, error)
 	CountUsersByIDs(ctx context.Context, ids []int64) (int64, error)
+	// No row once the user is deleted or their password changed after
+	// session_version was read: both revoke every device token, so one being issued
+	// meanwhile must not appear.
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (CreateDeviceRow, error)
 	CreateMovieExtraVideo(ctx context.Context, arg CreateMovieExtraVideoParams) error
 	CreateMovieGenre(ctx context.Context, arg CreateMovieGenreParams) error

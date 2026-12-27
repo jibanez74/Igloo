@@ -146,8 +146,13 @@ func (app *Application) AuthenticateDevice(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	token, device, ok := app.issueDeviceToken(w, r, user.ID, request.DeviceName, request.Platform, request.AppVersion)
-	if !ok {
+	token, device, err := app.issueDeviceToken(r.Context(), user.ID, user.SessionVersion, request.DeviceName, request.Platform, request.AppVersion)
+	if errors.Is(err, errDeviceOwnerChanged) {
+		helpers.ErrorJSON(w, errors.New(invalidCredentialsMessage), http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		app.serverError(w, err, createDeviceFailedLogMessage, internalServerErrorMessage, "user_id", user.ID)
 		return
 	}
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"igloo/cmd/internal/ffprobe"
 	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/providerhttp"
 	"igloo/cmd/internal/scanner/scannertest"
 	spotifyapi "igloo/cmd/internal/spotify"
 	"igloo/cmd/internal/theaudiodb"
@@ -268,6 +271,12 @@ func TestFixAlbumMatchErrors(t *testing.T) {
 		t.Fatalf("err = %v, want the album another one holds refused", err)
 	}
 
+	f.spotify.err = &spotifyapi.StatusError{StatusCode: http.StatusBadRequest, Message: "Invalid base62 id"}
+	err = f.s.FixAlbumMatch(ctx, id, musicProviderSpotify, "not an id")
+	if !errors.Is(err, ErrMatchUnknown) {
+		t.Fatalf("err = %v, want a malformed id refused as unknown", err)
+	}
+
 	f.spotify.err = errors.New("offline")
 	err = f.s.FixAlbumMatch(ctx, id, musicProviderSpotify, "album")
 	if !errors.Is(err, ErrMatchProviderFailed) {
@@ -392,6 +401,12 @@ func TestFixMusicianMatchOnMusicBrainz(t *testing.T) {
 	err = f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "nobody")
 	if !errors.Is(err, ErrMatchUnknown) {
 		t.Fatalf("err = %v, want an unknown artist refused", err)
+	}
+	f.mb.err = fmt.Errorf("musicbrainz: %w", providerhttp.ErrBadRequest)
+	err = f.s.FixMusicianMatch(context.Background(), band.id, musicProviderMusicBrainz, "not an id")
+	f.mb.err = nil
+	if !errors.Is(err, ErrMatchUnknown) {
+		t.Fatalf("err = %v, want a malformed id refused as unknown", err)
 	}
 
 	err = f.s.ResetMusicianMatch(context.Background(), band.id)

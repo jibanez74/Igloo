@@ -293,3 +293,33 @@ func TestSearchMusicianMatches_HTTP(t *testing.T) {
 		t.Fatalf("spotify = %v", sp)
 	}
 }
+
+// MusicBrainz's name search does not read aliases, so a name nobody bears
+// itself is searched as one too.
+func TestSearchMusicianMatchesTriesAliases(t *testing.T) {
+	app := setupTestApp(t)
+	router := adminRouter(t, app)
+	musician, err := app.Queries.UpsertMusician(context.Background(), database.UpsertMusicianParams{Name: "Slim Shady", SortName: "Slim Shady"})
+	must.NoErr(t, err)
+	useMusicBrainz(t, app, &fakeMusicBrainz{artists: map[string][]map[string]any{
+		`artist:"Slim Shady"`: {{"id": "mb-partial", "name": "Slim Shady Best Rapper"}},
+		`alias:"Slim Shady"`:  {{"id": "mb-eminem", "name": "Eminem"}, {"id": "mb-partial", "name": "Slim Shady Best Rapper"}},
+		`artist:"Eminem"`:     {{"id": "mb-eminem", "name": "Eminem"}},
+		`alias:"Eminem"`:      {{"id": "mb-other", "name": "Someone Else"}},
+	}})
+
+	path := fmt.Sprintf("/api/music/musicians/%d/match/search", musician.ID)
+	for name, want := range map[string][]string{
+		"Slim Shady": {"mb-partial", "mb-eminem"},
+		"Eminem":     {"mb-eminem"},
+	} {
+		resp := matchExchange(t, router, "searchMusicianMatches", http.MethodPost, path, fmt.Sprintf(`{"name":%q}`, name), http.StatusOK)
+		var got []string
+		for _, result := range resp["data"].(map[string]any)["results"].([]any) {
+			got = append(got, result.(map[string]any)["provider_id"].(string))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: results = %v, want %v", name, got, want)
+		}
+	}
+}

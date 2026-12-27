@@ -34,7 +34,9 @@ type quickConnectEntry struct {
 	quickConnectDeviceInfo
 	secretHash     [32]byte
 	approvedUserID int64
-	expiresAt      time.Time
+	// The approving session's: a password change since ends the approval.
+	approvedSessionVersion int64
+	expiresAt              time.Time
 	// Set while a redeem is issuing the device token, so a second request for
 	// the code cannot issue another.
 	issuing bool
@@ -82,7 +84,7 @@ func (b *QuickConnectBroker) Initiate(deviceName, platform, appVersion string) (
 	return code, secret, nil
 }
 
-func (b *QuickConnectBroker) Approve(code string, userID int64) bool {
+func (b *QuickConnectBroker) Approve(code string, userID, sessionVersion int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.purgeExpiredLocked()
@@ -96,6 +98,7 @@ func (b *QuickConnectBroker) Approve(code string, userID int64) bool {
 	}
 
 	entry.approvedUserID = userID
+	entry.approvedSessionVersion = sessionVersion
 	return true
 }
 
@@ -125,8 +128,9 @@ const (
 
 type redeemResult struct {
 	quickConnectDeviceInfo
-	status redeemStatus
-	userID int64
+	status         redeemStatus
+	userID         int64
+	sessionVersion int64
 }
 
 // An approved entry is claimed, not consumed: the caller issues the device
@@ -157,6 +161,7 @@ func (b *QuickConnectBroker) Redeem(code, secret string) redeemResult {
 		quickConnectDeviceInfo: entry.quickConnectDeviceInfo,
 		status:                 redeemApproved,
 		userID:                 entry.approvedUserID,
+		sessionVersion:         entry.approvedSessionVersion,
 	}
 }
 
