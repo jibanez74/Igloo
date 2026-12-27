@@ -64,8 +64,7 @@ func TestGetShowDetails_ConformsToOpenAPI(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/shows/details/%d", showID), nil)
 	response := serveOpenAPIExchange(t, handler, "getShowDetails", request, http.StatusOK)
 
-	// Every collection is asserted non-empty: an empty array validates against
-	// the contract vacuously, so a seeding failure would pass silently.
+	// An empty array validates vacuously, so a seeding failure would pass silently.
 	var body showDetailsBody
 	err := json.Unmarshal(response.Body.Bytes(), &body)
 	must.NoErr(t, err, "decode body")
@@ -176,8 +175,6 @@ func TestGetShowSeasonEpisodes_ConformsToOpenAPI(t *testing.T) {
 	}
 }
 
-// Specials are season zero, which the route must treat as a real season rather
-// than as a missing or invalid one.
 func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	app := setupTestApp(t)
 
@@ -201,11 +198,9 @@ func TestGetShowSeasonEpisodes_SpecialsAreSeasonZero(t *testing.T) {
 	}
 }
 
-// A season number that exists for some other show must not leak across shows.
-// A negative season parses, but the contract's SeasonNumberPath starts at zero,
-// so it is rejected as invalid rather than looked up and reported missing.
-// Unparsable and negative ids are outside the request schema, so only the
-// response is validated against the contract.
+// The contract starts season numbers at zero, so a negative one is invalid
+// rather than missing. Unparsable and negative ids are outside the request
+// schema, so only the response is validated.
 func TestShowRoutes_RejectBadAndUnknownIDs(t *testing.T) {
 	app := setupTestApp(t)
 	user := createTestUser(t, app, "Show Bad ID User", "show-bad-id@example.com", false)

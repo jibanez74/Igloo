@@ -20,8 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// mbGroup is one release group a fake MusicBrainz search answers with; the
-// artist credit alternates names and join phrases.
+// The artist credit alternates names and join phrases.
 type mbGroup struct {
 	id, title, primary, date string
 	secondary                []string
@@ -48,13 +47,11 @@ func (g mbGroup) json() map[string]any {
 	return group
 }
 
-// fakeMusicBrainz answers release-group searches by their query, with no
-// groups for any other query, and records the queries; status, when set,
-// answers every request instead.
+// A query it does not hold gets no groups; status, when set, answers every
+// request instead.
 type fakeMusicBrainz struct {
 	mu      sync.Mutex
 	answers map[string][]mbGroup
-	// artists answers artist searches by their query.
 	artists map[string][]map[string]any
 	queries []string
 	status  int
@@ -90,8 +87,7 @@ func (f *fakeMusicBrainz) seen() []string {
 	return append([]string(nil), f.queries...)
 }
 
-// useMusicBrainz turns MusicBrainz on, read from fake. A test server is not
-// the official host, so its requests are not spaced.
+// A test server is not the official host, so its requests are not spaced.
 func useMusicBrainz(t *testing.T, app *Application, fake *fakeMusicBrainz) {
 	t.Helper()
 	server := httptest.NewServer(fake)
@@ -108,7 +104,6 @@ func noMusicBrainz(app *Application) {
 	app.SetSettings(&settings)
 }
 
-// libraryAlbum saves an album and the alias key its tags would give it.
 func libraryAlbum(t *testing.T, app *Application, title, albumArtist string, spotifyID sql.NullString, groupID string) int64 {
 	t.Helper()
 	ctx := context.Background()
@@ -151,7 +146,6 @@ type albumSearchResponse struct {
 	} `json:"data"`
 }
 
-// searchAlbums posts body to the album search and checks the status.
 func searchAlbums(t *testing.T, router http.Handler, body string, wantStatus int) albumSearchResponse {
 	t.Helper()
 	req := newOpenAPIJSONRequest(http.MethodPost, "/api/music/album-search", body)
@@ -200,9 +194,7 @@ func TestGetAlbumSearchStatus_HTTP(t *testing.T) {
 	}
 }
 
-// Equal matches rank by how many editions they have, so the well-known
-// album leads; each result says whether the library holds it, by release
-// group or, for an album with none, by name.
+// Equal matches rank by edition count, so the well-known album leads.
 func TestSearchAlbumsToRequest_MusicBrainzRanksAndFlagsLibraryAlbums(t *testing.T) {
 	app := setupTestApp(t)
 	coldplay := libraryAlbum(t, app, "Parachutes", "Coldplay", sql.NullString{}, "coldplay-group")
@@ -264,9 +256,8 @@ func TestSearchAlbumsToRequest_MusicBrainzRanksAndFlagsLibraryAlbums(t *testing.
 	}
 }
 
-// Two editions share a release group: the one with tracks answers for it,
-// as an album its last track left keeps its row and group and would open an
-// empty page; of two with tracks, the oldest does.
+// An album its last track left keeps its row and group, and would open an empty
+// page.
 func TestSearchAlbumsToRequest_MusicBrainzPrefersAnAlbumWithTracks(t *testing.T) {
 	app := setupTestApp(t)
 	emptied := libraryAlbum(t, app, "Parachutes", "Coldplay", sql.NullString{}, "coldplay-group")
@@ -288,8 +279,6 @@ func TestSearchAlbumsToRequest_MusicBrainzPrefersAnAlbumWithTracks(t *testing.T)
 	}
 }
 
-// A title typed as "artist album" matches no title, so the words are
-// searched as free text.
 func TestSearchAlbumsToRequest_MusicBrainzFallsBackToFreeText(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeMusicBrainz{answers: map[string][]mbGroup{`coldplay parachutes`: {
@@ -319,7 +308,6 @@ func TestSearchAlbumsToRequest_MusicBrainzFallsBackToFreeText(t *testing.T) {
 	}
 }
 
-// Spotify answers when MusicBrainz found nothing or failed, and only then.
 func TestSearchAlbumsToRequest_SpotifyBacksUpMusicBrainz(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeMusicBrainz{}
@@ -368,8 +356,6 @@ func TestSearchAlbumsToRequest_SpotifyBacksUpMusicBrainz(t *testing.T) {
 	}
 }
 
-// Spotify results are found in the library by Spotify id, else by name for
-// albums with no Spotify id.
 func TestSearchAlbumsToRequest_SpotifyResultsFlagLibraryAlbums(t *testing.T) {
 	app := setupTestApp(t)
 	noMusicBrainz(app)

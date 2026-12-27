@@ -11,9 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// Seasons carry only episode counts; GetShowSeasonEpisodes serves one season at
-// a time. Embedding the default season was declined: episodes carry the
-// reader's progress, so this response would become per-user.
+// Seasons carry only episode counts. Embedding the default season was declined:
+// episodes carry the reader's progress, so this response would become per-user.
 func (app *Application) GetShowDetails(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseIDParam(w, r, "id", "invalid show id")
 	if !ok {

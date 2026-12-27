@@ -17,8 +17,7 @@ type moviesLibraryData struct {
 	Sort       string                            `json:"sort"`
 }
 
-// Each row has exactly GetMoviesLibraryAscRow's fields, so it converts to that
-// type directly.
+// Each has exactly GetMoviesLibraryAscRow's fields, so it converts directly.
 type movieLibraryRow interface {
 	database.GetMoviesLibraryDescRow |
 		database.GetMoviesByGenreAscRow | database.GetMoviesByGenreDescRow |

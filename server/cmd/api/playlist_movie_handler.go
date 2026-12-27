@@ -14,8 +14,7 @@ type moviePlaylistSummary struct {
 	database.GetMoviePlaylistsWithCollaboratorAccessRow
 	Artwork []string    `json:"artwork"`
 	Owner   userSummary `json:"owner"`
-	// The always-nil shadows keep the row's owner_name and owner_avatar out of
-	// the JSON: a shallower field of the same name hides the embedded one.
+	// Always-nil shadows keep owner_name and owner_avatar out of the JSON.
 	OwnerName   *struct{} `json:"owner_name,omitempty"`
 	OwnerAvatar *struct{} `json:"owner_avatar,omitempty"`
 }

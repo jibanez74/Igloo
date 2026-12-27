@@ -148,7 +148,6 @@ func (app *Application) GetUserRecentlyPlayed(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// writeUserStatsPage answers one of the user's limit/offset listening lists.
 func (app *Application) writeUserStatsPage(w http.ResponseWriter, r *http.Request, key, noun string, defaultLimit, maxLimit int64, fetch func(ctx context.Context, userID, limit, offset int64) (any, error)) {
 	limit, offset := parseLimitOffsetParams(r, defaultLimit, maxLimit)
 	rows, err := fetch(r.Context(), app.userIDFromRequest(r), limit, offset)

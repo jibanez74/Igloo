@@ -277,8 +277,7 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
 
-	// Public playlists are the one way a stranger reaches a detail page, and the
-	// page then has to say whose it is.
+	// Public playlists are the one way a stranger reaches a detail page.
 	publicTrackPlaylist, err := app.Queries.CreatePlaylist(context.Background(), database.CreatePlaylistParams{
 		UserID:   fixtures.owner.ID,
 		Name:     "Public Track Playlist",
@@ -341,7 +340,6 @@ func TestPlaylistAccessAndContentTypes(t *testing.T) {
 			if response.Data.IsOwner != tt.wantOwner || response.Data.CanEdit != tt.wantEdit {
 				t.Fatalf("access = owner:%v edit:%v, want owner:%v edit:%v", response.Data.IsOwner, response.Data.CanEdit, tt.wantOwner, tt.wantEdit)
 			}
-			// Every detail names its owner, whoever is looking.
 			if response.Data.Owner.ID != fixtures.owner.ID || response.Data.Owner.Name != "Playlist Owner" {
 				t.Fatalf("owner = %#v, want id=%d name=%q", response.Data.Owner, fixtures.owner.ID, "Playlist Owner")
 			}
@@ -492,8 +490,7 @@ func TestPlaylistHandlers_ConformToOpenAPI(t *testing.T) {
 	request("deletePlaylist", http.MethodDelete, "/api/music/playlists/"+trackPlaylistID, "", http.StatusOK)
 	request("deleteMoviePlaylist", http.MethodDelete, "/api/movies/playlists/"+moviePlaylistID, "", http.StatusOK)
 
-	// A stranger's view of a public playlist is the other detail shape: no
-	// collaborators list, is_owner false, and the owner named.
+	// A stranger's view of a public playlist is the other detail shape.
 	publicTrack, err := app.Queries.CreatePlaylist(context.Background(), database.CreatePlaylistParams{
 		UserID:   owner.ID,
 		Name:     "Public Contract Playlist",
@@ -558,8 +555,6 @@ func TestDeletePlaylists_OnlyTheOwnerMay(t *testing.T) {
 	}
 }
 
-// Two people removing one item, or a double press, is no failure and no second
-// change: the playlist keeps its place in the list.
 func TestPlaylistRemoveOfAMissingItemChangesNothing(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)
@@ -598,8 +593,6 @@ func TestPlaylistRemoveOfAMissingItemChangesNothing(t *testing.T) {
 	}
 }
 
-// A database failure partway through a reorder or a removal answers 500 and
-// leaves the playlist as it was, rather than committing half of the change.
 func TestPlaylistWritesRollBackOnDatabaseFailure(t *testing.T) {
 	app := setupTestApp(t)
 	fixtures := createPlaylistFixtures(t, app)

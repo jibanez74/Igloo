@@ -10,11 +10,6 @@ import (
 	"testing"
 )
 
-// The empty-library table in library_handler_contract_test.go always validates an
-// empty array, so this is the only coverage that checks a LatestShow element against
-// the contract. The unenriched row exercises the nullable poster and premiere year.
-// The contract rows are validated by TestListHandlers_ConformToOpenAPIWithRows;
-// this pins the order the client relies on.
 func TestGetLatestShows_NewestFirst(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -48,7 +43,6 @@ func TestGetLatestShows_NewestFirst(t *testing.T) {
 	}
 }
 
-// Sorting is case-insensitive on name and per_page is clamped, never rejected.
 func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -113,7 +107,6 @@ func TestGetShowsLibrary_SortsAndClampsPerPage(t *testing.T) {
 	}
 }
 
-// The genre listing has its own descending query and row mapping.
 func TestGetShowsByGenre_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Genre Sort User", "genre-sort@example.com", false)
@@ -170,9 +163,7 @@ func TestGetShowsByGenre_SortDescendingReversesTheAscendingOrder(t *testing.T) {
 	}
 }
 
-// The empty-library contract table covers the zero shape; this pins that the
-// three figures are the library's own rows (the seed stores 1 show, 3 seasons
-// and 4 episodes, against a TMDB season-2 count of 8 that must not leak in).
+// The seed's TMDB season-2 count of 8 must not leak in.
 func TestGetShowsStats_CountsShowsSeasonsAndEpisodes(t *testing.T) {
 	app := setupTestApp(t)
 	user := createTestUser(t, app, "Shows Stats User", "shows-stats@example.com", false)

@@ -142,8 +142,6 @@ func TestIdentifyMovie_HTTPErrorPaths(t *testing.T) {
 	router.ServeHTTP(w, req)
 	must.Status(t, w, http.StatusNotFound)
 
-	// For a movie that exists, an id TMDB does not know is the caller's bad
-	// field, not a server failure.
 	_, movieID := createTestUserAndMovie(t, app)
 	unknown := newOpenAPIJSONRequest(http.MethodPut, "/api/movies/"+strconv.FormatInt(movieID, 10)+"/identify", `{"tmdb_id":604}`)
 	w = serveOpenAPIExchange(t, router, "identifyMovie", unknown, http.StatusBadRequest)
@@ -192,9 +190,6 @@ func TestUpdateMovieMetadata_PreservesOmittedNullableFields(t *testing.T) {
 	}
 }
 
-// The edit starts from the stored provider references, not the returned
-// values, so editing other fields of a movie whose artwork was downloaded
-// neither stores the local URL as its source nor drops the downloaded copy.
 func TestUpdateMovieMetadata_KeepsDownloadedArtwork(t *testing.T) {
 	app := setupTestApp(t)
 
@@ -220,10 +215,8 @@ func TestUpdateMovieMetadata_KeepsDownloadedArtwork(t *testing.T) {
 	artwork := &artworkRequests{}
 	app.Artwork = artwork
 
-	// A client may send back every field it was shown, the copy's URL
-	// included, with only the title changed. A form opened before a settings
-	// save reverted the columns sends a copy's URL that differs from the one
-	// the movie returns now; no copy's URL is a source.
+	// No copy's URL is a source, not even a stale one from a form opened before a
+	// settings save reverted the columns.
 	staleCopies := `{"title":"Updated","poster_path":"/api/static/movies/2/other_poster.jpg?v=9","backdrop_path":"/api/static/movies/1/original_backdrop.jpg?v=5"}`
 	for _, body := range []string{`{"title":"Updated"}`, fmt.Sprintf(`{"title":"Updated","poster_path":%q}`, posterCopy), staleCopies} {
 		w := httptest.NewRecorder()
@@ -392,8 +385,8 @@ func TestIdentifyMovieRollsBackRetryCleanupFailure(t *testing.T) {
 func TestUpdateMovieMetadata_MissingUpdateRollsBack(t *testing.T) {
 	app := setupTestApp(t)
 	movieID := createTestMovie(t, app, "Original", "/movies/update-rollback.mkv")
-	// A row removed inside the UPDATE must retain the old RETURNING failure
-	// behavior, including rollback of the trigger's deletion.
+	// A row removed inside the UPDATE makes its RETURNING fail, which must also
+	// roll back the trigger's deletion.
 	_, err := app.DB.Exec(`CREATE TRIGGER remove_movie_before_update BEFORE UPDATE ON movies
 	BEGIN DELETE FROM movies WHERE id = OLD.id; END`)
 	must.NoErr(t, err)

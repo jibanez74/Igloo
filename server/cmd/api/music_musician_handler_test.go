@@ -46,8 +46,8 @@ func TestGetMusicianDetails_RejectsBadIDsAndUnknownRows(t *testing.T) {
 	}
 }
 
-// sort_name is not unique, so the list breaks ties by id; otherwise a page
-// boundary between two musicians sharing a sort name could repeat or skip one.
+// sort_name is not unique: without the id, a page boundary could repeat or skip
+// a musician.
 func TestGetMusiciansAlphabetical_BreaksSortNameTiesByID(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)
@@ -86,9 +86,7 @@ func TestGetMusiciansAlphabetical_BreaksSortNameTiesByID(t *testing.T) {
 	}
 }
 
-// The scanner credits a track's primary artist through track_musicians too, so
-// the list, the detail page and search all read that table and must agree,
-// counting a track the artist only features on once.
+// The scanner credits a track's primary artist through track_musicians too.
 func TestMusicianTrackCountsAgreeAcrossListDetailAndSearch(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)
@@ -156,10 +154,6 @@ func TestMusicianTrackCountsAgreeAcrossListDetailAndSearch(t *testing.T) {
 	}
 }
 
-// spotify_url and musicbrainz_url are derived from the stored ids: a matched
-// musician links to its pages and an unmatched one carries null, so clients
-// never build the URLs themselves. The background image comes with the row,
-// its source never.
 func TestGetMusicianDetails_DerivesCatalogURLs(t *testing.T) {
 	app := setupSessionTestApp(t)
 	member := createTestUser(t, app, "Member", "member@example.com", false)

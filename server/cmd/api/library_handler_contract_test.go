@@ -137,8 +137,7 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 		t.Fatalf("listening stats = %+v, want one 120 s play of one track and one liked track", stats.Data)
 	}
 
-	// The listening statistics above ran against an empty play history. Repeat
-	// them now that one play event exists, so the item schemas are validated.
+	// Repeated now that a play event exists, so the item schemas are validated.
 	playedOperations := []struct {
 		operationID string
 		path        string
@@ -157,11 +156,8 @@ func TestLibraryAndStatisticsHandlers_ConformToOpenAPI(t *testing.T) {
 	}
 }
 
-// TestLibraryAndStatisticsHandlers_ConformToOpenAPI validates the list
-// operations against an empty library, where the item schema is never
-// exercised. TestListHandlers_ConformToOpenAPIWithRows seeds one movie, show,
-// track, album, musician and playlist of each kind so the array elements are
-// validated too.
+// TestLibraryAndStatisticsHandlers_ConformToOpenAPI reads these lists empty,
+// which never exercises the item schemas.
 func TestListHandlers_ConformToOpenAPIWithRows(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -258,8 +254,7 @@ func createTrackPlaylistWithTrack(t *testing.T, app *Application, userID, trackI
 	return playlist.ID
 }
 
-// getMovieDetails and getMovieTechnicalDetails return six arrays that a bare
-// movie row leaves empty, which would leave their item schemas unvalidated.
+// A bare movie row leaves six arrays empty and their item schemas unvalidated.
 func seedMovieDetailFixtures(t *testing.T, app *Application, movieID int64) {
 	t.Helper()
 

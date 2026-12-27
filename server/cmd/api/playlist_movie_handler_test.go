@@ -57,7 +57,6 @@ func TestMoviePlaylistUpdateAndRemove_ErrorPaths(t *testing.T) {
 		})
 	}
 
-	// The owner can pin the playlist to a movie that exists.
 	w = serveAs(t, app, fixtures.owner.ID, http.MethodPut, playlistPath, `{"name":"Renamed","movie_id":`+movieID+`}`)
 	must.Status(t, w, http.StatusOK)
 	var updatedName string

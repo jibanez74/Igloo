@@ -122,12 +122,10 @@ func (app *Application) authorizePlaylist(
 	return playlist, permission, true
 }
 
-// ON CONFLICT DO NOTHING replaces a membership pre-check, so no affected row
-// means already present. A failed insert of an id that is missing is skipped as
-// unknown; any other failure aborts the batch. Probing existence rather than
-// matching driver error text keeps a playlist or user deleted mid-request an
-// error; SQLite aborts only the failed statement, so the probe can share the
-// transaction.
+// ON CONFLICT DO NOTHING, so no affected row means already present. After a
+// failed insert, probing existence rather than matching driver error text keeps a
+// playlist or user deleted mid-request an error; SQLite aborts only the failed
+// statement, so the probe can share the transaction.
 func (app *Application) addToPlaylist(
 	ctx context.Context,
 	playlistID int64,
@@ -173,8 +171,7 @@ func (app *Application) getPlaylistOwner(ctx context.Context, ownerID int64) (us
 }
 
 // One transaction so a failed timestamp never answers 500 for an item that is
-// already gone. An item that was not there, such as one a collaborator has just
-// removed, is no failure and no change.
+// already gone.
 func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64, remove func(*database.Queries) (int64, error)) error {
 	return app.inTx(ctx, func(qtx *database.Queries) error {
 		removed, err := remove(qtx)

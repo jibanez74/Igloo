@@ -79,7 +79,7 @@ func (app *Application) addCollaborator(
 		return
 	}
 
-	// A missing user_id decodes to 0; that is a bad request.
+	// A missing user_id decodes to 0.
 	if req.UserId < 1 {
 		helpers.ErrorJSON(w, errors.New("user_id is required"), http.StatusBadRequest)
 		return

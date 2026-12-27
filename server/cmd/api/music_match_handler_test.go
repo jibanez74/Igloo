@@ -18,7 +18,6 @@ import (
 	spotifyapi "igloo/cmd/internal/spotify"
 )
 
-// stubMusicMatches records the Fix match calls and answers each with err.
 type stubMusicMatches struct {
 	calls []string
 	err   error
@@ -59,8 +58,6 @@ func adminRouter(t *testing.T, app *Application) http.Handler {
 	return authenticatedRouter(t, app, admin.ID)
 }
 
-// matchExchange sends one Fix match request, checks its status and the
-// contract, and decodes the envelope.
 func matchExchange(t *testing.T, router http.Handler, operation, method, path, body string, wantStatus int) map[string]any {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -155,8 +152,6 @@ func TestFixAlbumMatch_HTTP(t *testing.T) {
 	}
 }
 
-// Reset and refresh run on the real scanner: an unknown entity is a 404,
-// and the details expose the lock.
 func TestResetAndRefreshMatch_HTTP(t *testing.T) {
 	app := setupTestApp(t)
 	router := adminRouter(t, app)
@@ -203,8 +198,6 @@ type albumMatchResponse struct {
 	} `json:"data"`
 }
 
-// The album search asks both providers and marks the album's own group and a
-// Spotify album another album holds.
 func TestSearchAlbumMatches_HTTP(t *testing.T) {
 	app := setupTestApp(t)
 	router := adminRouter(t, app)

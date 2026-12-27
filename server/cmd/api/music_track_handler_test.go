@@ -80,9 +80,7 @@ func TestToggleLikeTrack_HTTPPersistsLikeAndUnlike(t *testing.T) {
 	}
 }
 
-// has_more used to be offset+limit < total, which overflows to a negative
-// number at the largest offset the parser accepts and reported more rows for
-// an empty library.
+// offset+limit overflows at the largest offset the parser accepts.
 func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Listener", "listener@example.com", false)
@@ -143,7 +141,6 @@ func TestGetTracksAlphabetical_HasMore(t *testing.T) {
 	}
 }
 
-// scanBetweenTrackReads runs scan before the second statement that reads tracks.
 type scanBetweenTrackReads struct {
 	database.DBTX
 	scan  func()
@@ -171,7 +168,6 @@ func (db *scanBetweenTrackReads) QueryRowContext(ctx context.Context, query stri
 	return db.DBTX.QueryRowContext(ctx, query, args...)
 }
 
-// A list paged by offset ended where a scan had just added tracks.
 func TestGetTracksAlphabetical_OffsetPageCountsWhatAScanChangedMeanwhile(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
@@ -227,8 +223,6 @@ func (p tracksCursorPage) ids() []int64 {
 	return ids
 }
 
-// tracksPager returns a library's own way in: fetch reads one page, add stores
-// a track and returns its id.
 func tracksPager(t *testing.T) (app *Application, fetch func(url.Values) tracksCursorPage, add func(title string) int64) {
 	t.Helper()
 
@@ -459,7 +453,6 @@ func TestParseShuffleExcludeIDsCapsTheList(t *testing.T) {
 
 	got := parseShuffleExcludeIDs(values)
 
-	// Cheap structural check: the encoded array must hold exactly the cap.
 	var count int
 	for _, r := range got {
 		if r == ',' {
@@ -471,31 +464,25 @@ func TestParseShuffleExcludeIDsCapsTheList(t *testing.T) {
 	}
 }
 
-// The accepted-id cap alone does not bound the work: skipped values never reach
-// it, so a request made entirely of junk would be walked in full.
+// The id cap alone does not bound the work: skipped values never reach it.
 func TestParseShuffleExcludeIDsBoundsSkippedFields(t *testing.T) {
 	junk := make([]string, 0, maxShuffleExcludeFields+100)
 	for range maxShuffleExcludeFields + 100 {
 		junk = append(junk, "abc")
 	}
 
-	// A real id parked past the field budget must not be reached — that is the
-	// observable proof the walk stopped.
+	// A valid id past the field budget shows whether the walk stopped.
 	junk = append(junk, "42")
 
 	if got := parseShuffleExcludeIDs(junk); got != "[]" {
 		t.Errorf("parseShuffleExcludeIDs(junk) = %s, want []", got)
 	}
 
-	// The same id inside the budget is still collected, so the bound is not
-	// simply dropping everything.
 	if got := parseShuffleExcludeIDs([]string{"42"}); got != "[42]" {
 		t.Errorf("parseShuffleExcludeIDs([42]) = %s, want [42]", got)
 	}
 }
 
-// One value holding many comma-separated fields is the same walk, so the budget
-// has to apply inside a value as well as across them.
 func TestParseShuffleExcludeIDsBoundsOneLongValue(t *testing.T) {
 	fields := make([]string, 0, maxShuffleExcludeFields+100)
 	for range maxShuffleExcludeFields + 100 {
@@ -534,9 +521,8 @@ func TestGetRandomTracksWithoutExclusionsReturnsTheWholeLibrary(t *testing.T) {
 	app := setupSessionTestApp(t)
 	seedShuffleTracks(t, app, 5)
 
-	// The empty case is the trap: an empty sqlc.slice renders as `NOT IN (NULL)`,
-	// which is NULL rather than true and would silently return nothing. The
-	// query uses json_each instead, so "[]" must exclude nothing at all.
+	// An empty sqlc.slice would render as `NOT IN (NULL)` and match nothing, so
+	// the query uses json_each: "[]" must exclude nothing.
 	tracks, err := app.Queries.GetRandomTracks(context.Background(), database.GetRandomTracksParams{
 		ExcludeIds: parseShuffleExcludeIDs(nil),
 		RowLimit:   10,
@@ -577,8 +563,7 @@ func TestGetRandomTracksReturnsNothingWhenEverythingIsExcluded(t *testing.T) {
 	app := setupSessionTestApp(t)
 	seedShuffleTracks(t, app, 3)
 
-	// This is how the client learns the library is exhausted, so an empty
-	// result here has to stay empty rather than fall back to the full table.
+	// This is how the client learns the library is exhausted.
 	tracks, err := app.Queries.GetRandomTracks(context.Background(), database.GetRandomTracksParams{
 		ExcludeIds: parseShuffleExcludeIDs([]string{"1", "2", "3"}),
 		RowLimit:   10,
@@ -661,7 +646,6 @@ const (
 		"data\x04\x00\x00\x00\x02\x01\x04\x03"
 )
 
-// TestMediaResponsesConformToOpenAPI covers the delivery of the WAV form.
 func TestStreamTrackFormat(t *testing.T) {
 	app := setupTestApp(t)
 	listener := createTestUser(t, app, "Listener", "listener@example.com", false)
@@ -699,8 +683,6 @@ func TestStreamTrackFormat(t *testing.T) {
 	must.Status(t, unknown, http.StatusBadRequest)
 }
 
-// The file delivery itself is covered for tracks by
-// TestMediaResponsesConformToOpenAPI; only the missing-row path is unique here.
 func TestStreamTrack_MissingTrackReturnsNotFound(t *testing.T) {
 	app := setupTestApp(t)
 	listener := createTestUser(t, app, "Listener", "listener@example.com", false)

@@ -7,9 +7,7 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-// The first two come from the mediaRef helpers in playback_source.go because
-// the playback routes answer the same conditions and the REST routes must not
-// word them differently.
+// Shared with the playback routes, so both word these conditions the same way.
 var (
 	movieNotFoundMessage  = mediaKindMovie.notFoundMessage()
 	invalidMovieIDMessage = invalidMediaIDMessage(mediaKindMovie)
