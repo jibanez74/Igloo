@@ -35,14 +35,6 @@ func newUserResponse(id int64, name, email string, isAdmin bool, avatar sql.Null
 	}
 }
 
-func (app *Application) userLookupFailed(w http.ResponseWriter, err error, logMessage string, userID int64) {
-	if errors.Is(err, sql.ErrNoRows) {
-		helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
-		return
-	}
-	app.serverError(w, err, logMessage, internalServerErrorMessage, "user_id", userID)
-}
-
 type UpdateUserNameRequest struct {
 	Name string `json:"name"`
 }

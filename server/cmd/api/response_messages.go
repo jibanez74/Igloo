@@ -17,6 +17,7 @@ const (
 	notAuthorizedMessage       = "not authorized"
 	invalidRequestBodyMessage  = "invalid request body"
 	accessDeniedMessage        = "access denied"
+	userNotFoundMessage        = "user not found"
 	tooManyAttemptsMessage     = "too many attempts, please try again later"
 
 	fetchTechnicalDetailsMessage = "failed to fetch technical details"
@@ -49,4 +50,12 @@ func (app *Application) lookupFailed(w http.ResponseWriter, err error, notFoundM
 		return
 	}
 	app.serverError(w, err, logMessage, clientMessage, attrs...)
+}
+
+func (app *Application) userLookupFailed(w http.ResponseWriter, err error, logMessage string, userID int64) {
+	if errors.Is(err, sql.ErrNoRows) {
+		helpers.ErrorJSON(w, errors.New(notAuthorizedMessage), http.StatusUnauthorized)
+		return
+	}
+	app.serverError(w, err, logMessage, internalServerErrorMessage, "user_id", userID)
 }

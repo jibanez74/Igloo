@@ -149,8 +149,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		// One transaction with the outcomes deleted below: a key saved without it
-		// would never look them up again.
+		// One transaction: a new key saved without deleting its provider's old
+		// outcomes would never look them up again.
 		tx, err := app.DB.BeginTx(r.Context(), nil)
 		if err != nil {
 			return database.Setting{}, err
@@ -214,7 +214,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		app.syncArtwork()
 	}
 	// A new static dir needs album art copied again. A lookup-setting change
-	// stops the running stage without requesting another pass, so request one.
+	// stops the running stage without requesting another pass, so request one
+	// while MusicBrainz or Spotify is on.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
 		previous.TheaudiodbKey != updatedSettings.TheaudiodbKey || previous.FanarttvKey != updatedSettings.FanarttvKey ||

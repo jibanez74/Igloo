@@ -15,7 +15,6 @@ const (
 )
 
 const (
-	userNotFoundMessage    = "user not found"
 	isAdminRequiredMessage = "is_admin is required"
 
 	// How SQLite words a unique-index collision; detects a taken email.
@@ -33,8 +32,7 @@ func validateUserField(label, value string, maxLength int) error {
 	return nil
 }
 
-// Trims name and email in place. A missing is_admin must not read as false:
-// that would demote another admin.
+// A missing is_admin must not read as false: that would demote another admin.
 func validateAdminUserFields(name, email *string, isAdmin *bool) error {
 	*name = strings.TrimSpace(*name)
 	*email = strings.TrimSpace(*email)

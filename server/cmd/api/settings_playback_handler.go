@@ -110,6 +110,7 @@ func (app *Application) GetPlaybackSettings(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// Fields absent from the body keep their current value.
 func (app *Application) UpdatePlaybackSettings(w http.ResponseWriter, r *http.Request) {
 	var rawFields map[string]json.RawMessage
 	err := helpers.ReadJSON(w, r, &rawFields)

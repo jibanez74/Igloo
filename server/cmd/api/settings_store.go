@@ -18,8 +18,9 @@ func (app *Application) SetSettings(settings *database.Setting) {
 }
 
 // Serializes read-modify-writes so concurrent updates cannot overwrite each
-// other's omitted fields. Readers keep the old copy until fn succeeds, and other
-// writers wait for fn, so validate files and network before calling.
+// other's omitted fields. Readers keep the old copy until fn succeeds rather than
+// wait: fn writes the database, whose one connection can be busy with a scanner
+// batch. Other writers do wait, so validate files and network before calling.
 func (app *Application) withSettingsWrite(fn func(current database.Setting) (database.Setting, error)) (database.Setting, error) {
 	app.settingsWriteMu.Lock()
 	defer app.settingsWriteMu.Unlock()

@@ -317,7 +317,7 @@ func TestSettingsHandlers_ConformToOpenAPI(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "triggerMusicScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/music", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerMovieScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/movies", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerShowScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/shows", nil), http.StatusOK)
-	// The contract also covers the report of a running scan.
+	// Again after the scans were triggered, when the report holds their progress.
 	serveOpenAPIExchange(t, handler, "getScanStatus", httptest.NewRequest(http.MethodGet, "/api/settings/scan", nil), http.StatusOK)
 	app.Wait.Wait()
 }

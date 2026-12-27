@@ -52,6 +52,8 @@ func (app *Application) triggerScan(w http.ResponseWriter, library scanLibrary, 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: library.title + " library scan started"})
 }
 
+// Each scanner copies its own status under its lock; the three are not one
+// snapshot.
 func (app *Application) GetScanStatus(w http.ResponseWriter, r *http.Request) {
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{
 		"movies": app.MovieScanner.Status(),
