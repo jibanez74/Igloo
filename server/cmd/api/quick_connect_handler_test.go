@@ -447,3 +447,36 @@ func TestQuickConnect_FailedIssuanceLeavesCodeRedeemable(t *testing.T) {
 		t.Fatalf("devices = %d, want one", len(devices))
 	}
 }
+
+// An approval signs a device in as the account it was given for, so it must not
+// outlive that account or its password.
+func TestQuickConnect_ApprovalEndsWithThePasswordOrAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path, body string
+	}{
+		{"password reset", http.MethodPut, "/api/admin/users/%d/password", `{"password":"a brand new password"}`},
+		{"account deletion", http.MethodDelete, "/api/admin/users/%d", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			app.InitRouter()
+			admin := createTestUser(t, app, "Admin", "approval-admin@example.com", true)
+			user := createTestUser(t, app, "Approver", "approval-user@example.com", false)
+			code, secret := initiateQuickConnectForTest(t, app)
+			w := approveQuickConnectForTest(t, app, code, newAuthSessionCookie(t, app, user.ID))
+			must.Status(t, w, http.StatusOK)
+
+			w = serveWithCookie(t, app, newAuthSessionCookie(t, app, admin.ID), tc.method, fmt.Sprintf(tc.path, user.ID), tc.body)
+			must.Status(t, w, http.StatusOK)
+
+			w = redeemQuickConnectForTest(t, app, code, secret)
+			must.Status(t, w, http.StatusNotFound)
+			var devices int
+			err := app.DB.QueryRow(`SELECT COUNT(*) FROM devices`).Scan(&devices)
+			must.NoErr(t, err)
+			if devices != 0 {
+				t.Fatalf("devices = %d, want none", devices)
+			}
+		})
+	}
+}

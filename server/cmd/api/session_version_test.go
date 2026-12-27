@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"igloo/cmd/internal/must"
 	"net/http"
@@ -311,4 +312,20 @@ func TestLoginKeepsANewerCachedSessionVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A redeem or device login that was authenticated before a password change must
+// not leave a token behind after it.
+func TestDeviceTokenIsNotIssuedAcrossAPasswordChange(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Racing", "racing-device@example.com", false)
+	version, err := app.changePassword(t.Context(), user.ID, "new hash")
+	must.NoErr(t, err)
+
+	_, _, err = app.issueDeviceToken(t.Context(), user.ID, user.SessionVersion, "TV", "android_tv", "")
+	if !errors.Is(err, errDeviceOwnerChanged) {
+		t.Fatalf("err = %v, want errDeviceOwnerChanged", err)
+	}
+	_, _, err = app.issueDeviceToken(t.Context(), user.ID, version, "TV", "android_tv", "")
+	must.NoErr(t, err)
 }

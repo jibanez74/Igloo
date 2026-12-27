@@ -18,16 +18,25 @@ INSERT INTO devices (
   app_version,
   token_hash
 )
-VALUES (?, ?, ?, ?, ?)
+SELECT
+  u.id,
+  CAST(?1 AS TEXT),
+  CAST(?2 AS TEXT),
+  CAST(?3 AS TEXT),
+  CAST(?4 AS TEXT)
+FROM users AS u
+WHERE u.id = ?5
+  AND u.session_version = ?6
 RETURNING id, name, platform, app_version, created_at, last_used_at
 `
 
 type CreateDeviceParams struct {
-	UserID     int64          `json:"user_id"`
-	Name       string         `json:"name"`
-	Platform   string         `json:"platform"`
-	AppVersion sql.NullString `json:"app_version"`
-	TokenHash  string         `json:"token_hash"`
+	Name           string         `json:"name"`
+	Platform       string         `json:"platform"`
+	AppVersion     sql.NullString `json:"app_version"`
+	TokenHash      string         `json:"token_hash"`
+	UserID         int64          `json:"user_id"`
+	SessionVersion int64          `json:"session_version"`
 }
 
 type CreateDeviceRow struct {
@@ -39,13 +48,17 @@ type CreateDeviceRow struct {
 	LastUsedAt string         `json:"last_used_at"`
 }
 
+// No row once the user is deleted or their password changed after
+// session_version was read: both revoke every device token, so one being issued
+// meanwhile must not appear.
 func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (CreateDeviceRow, error) {
 	row := q.queryRow(ctx, q.createDeviceStmt, createDevice,
-		arg.UserID,
 		arg.Name,
 		arg.Platform,
 		arg.AppVersion,
 		arg.TokenHash,
+		arg.UserID,
+		arg.SessionVersion,
 	)
 	var i CreateDeviceRow
 	err := row.Scan(

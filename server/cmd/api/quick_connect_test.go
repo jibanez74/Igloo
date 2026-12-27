@@ -17,7 +17,7 @@ func TestQuickConnectBroker_PurgesExpiredEntries(t *testing.T) {
 	broker.now = func() time.Time { return time.Now().Add(quickConnectCodeTTL + time.Second) }
 
 	// Any operation triggers the lazy purge.
-	if broker.Approve(code, 1) {
+	if broker.Approve(code, 1, 0) {
 		t.Fatal("expected expired code to be unapprovable")
 	}
 
@@ -34,13 +34,13 @@ func TestQuickConnectBroker_RedeemLeavesEntryUntilConsumed(t *testing.T) {
 
 	code, secret, err := broker.Initiate("TV", "android_tv", "")
 	must.NoErr(t, err, "initiate")
-	if !broker.Approve(code, 1) {
+	if !broker.Approve(code, 1, 3) {
 		t.Fatal("approve failed")
 	}
 
 	result := broker.Redeem(code, secret)
-	if result.status != redeemApproved {
-		t.Fatalf("redeem status = %d, want redeemApproved", result.status)
+	if result.status != redeemApproved || result.sessionVersion != 3 {
+		t.Fatalf("redeem = %+v, want approved under the approving session's version", result)
 	}
 
 	// The first redeem holds the claim while it issues the token, so a
@@ -53,8 +53,8 @@ func TestQuickConnectBroker_RedeemLeavesEntryUntilConsumed(t *testing.T) {
 	// A failed token issuance must leave the code redeemable on the next poll.
 	broker.Release(code)
 	result = broker.Redeem(code, secret)
-	if result.status != redeemApproved {
-		t.Fatalf("redeem after release status = %d, want redeemApproved", result.status)
+	if result.status != redeemApproved || result.sessionVersion != 3 {
+		t.Fatalf("redeem after release = %+v, want approved under the approving session's version", result)
 	}
 
 	broker.Consume(code)

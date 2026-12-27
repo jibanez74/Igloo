@@ -149,7 +149,7 @@ export interface paths {
         put?: never;
         /**
          * Poll a quick-connect code and receive a device token once approved
-         * @description Devices poll this endpoint at the advertised interval. Pending codes live only in this server process's memory, so a restart discards them. A 404 means the code or secret is missing, unknown, expired, or mismatched; the device should request a new code and start over. 400 is returned only for a malformed body. The approved response consumes the code; it is issued at most once per approval. A redeem that arrives while another request is still issuing the token for the same code answers pending, and a failed issuance leaves the code redeemable on the next poll. Rate limited to 60 requests per minute per client IP: the TCP peer address, or, when the peer is a proxy listed in the TRUSTED_PROXIES startup setting, the right-most X-Forwarded-For address that is not a trusted proxy, or the proxy's own address when X-Forwarded-For, read from the right, names none or reaches an entry that is not a bare IP address (one with a port, or unknown) first (one bucket shared by every client behind it).
+         * @description Devices poll this endpoint at the advertised interval. Pending codes live only in this server process's memory, so a restart discards them. A 404 means the code or secret is missing, unknown, expired, or mismatched, or that the approving account was deleted or its password changed since the approval; the device should request a new code and start over. 400 is returned only for a malformed body. The approved response consumes the code; it is issued at most once per approval. A redeem that arrives while another request is still issuing the token for the same code answers pending, and an issuance that fails with 500 leaves the code redeemable on the next poll. Rate limited to 60 requests per minute per client IP: the TCP peer address, or, when the peer is a proxy listed in the TRUSTED_PROXIES startup setting, the right-most X-Forwarded-For address that is not a trusted proxy, or the proxy's own address when X-Forwarded-For, read from the right, names none or reaches an entry that is not a bare IP address (one with a port, or unknown) first (one bucket shared by every client behind it).
          */
         post: operations["redeemQuickConnect"];
         delete?: never;
@@ -2448,7 +2448,7 @@ export interface paths {
         put?: never;
         /**
          * Search an artist's Fix match candidates
-         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. What a MusicBrainz search for the artist name `name` lists (aliases are not searched) while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: each gives at most 5 results and has 10 seconds to answer, MusicBrainz's first in the list. A provider that fails is left out, and only when none answers is it a 502. MusicBrainz requests go before the music worker's on the same host, though a waiting worker request keeps every other turn. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.
+         * @description Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. What a MusicBrainz search for the artist name `name` lists, followed, when none of those artists has that very name, by the artists known by it as an alias, while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: MusicBrainz gives at most 10 results and Spotify at most 5, each with 10 seconds to answer, MusicBrainz's first in the list. A provider that fails is left out, and only when none answers is it a 502. MusicBrainz requests go before the music worker's on the same host, though a waiting worker request keeps every other turn. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.
          */
         post: operations["searchMusicianMatches"];
         delete?: never;
@@ -2806,7 +2806,7 @@ export interface paths {
         put?: never;
         /**
          * Record a track play event
-         * @description Records a play event and updates listening totals atomically. track_id must be positive and duration_played must be nonnegative; invalid values return 400 without recording a play.
+         * @description Records a play event and updates listening totals atomically. track_id must be positive and duration_played must be between 0 and 86400; invalid values return 400 without recording a play.
          */
         post: operations["recordPlayEvent"];
         delete?: never;
@@ -4973,7 +4973,7 @@ export interface components {
             track_id: number;
             /**
              * Format: int64
-             * @description Seconds listened. Added unchanged to the listening totals; defaults to 0.
+             * @description Seconds listened, at most a day. Added unchanged to the listening totals; defaults to 0.
              */
             duration_played?: number;
         };
@@ -10677,7 +10677,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. A malformed id answers this too. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10687,7 +10687,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalServerError"];
-            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. An id the provider rejects as malformed answers this too. */
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -10844,7 +10844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. */
+            /** @description The provider does not list provider_id: no MusicBrainz release group (albums) or artist (musicians) with this id, or no Spotify album or artist. A malformed id answers this too. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10854,7 +10854,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalServerError"];
-            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. An id the provider rejects as malformed answers this too. */
+            /** @description The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. */
             502: {
                 headers: {
                     [name: string]: unknown;

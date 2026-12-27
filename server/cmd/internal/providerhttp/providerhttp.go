@@ -34,6 +34,8 @@ const (
 
 var (
 	ErrNotFound = errors.New("not found")
+	// The request itself is wrong, as with a malformed id.
+	ErrBadRequest = errors.New("bad request")
 	// Still refused after MaxRetries: says nothing about what was asked, which a
 	// later request may get.
 	ErrUnavailable = errors.New("the service keeps refusing requests")
@@ -121,6 +123,8 @@ func decode(resp *http.Response, name string, out any) error {
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return fmt.Errorf("%s: %w", name, ErrNotFound)
+	case http.StatusBadRequest:
+		return fmt.Errorf("%s: %w", name, ErrBadRequest)
 	default:
 		return fmt.Errorf("%s: status %d", name, resp.StatusCode)
 	}

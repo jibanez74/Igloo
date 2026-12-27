@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"igloo/cmd/internal/database"
@@ -47,6 +48,16 @@ func matchEntityError(err error) error {
 	return err
 }
 
+// Both providers answer an id they do not list with 404 and a malformed one
+// with 400; asking again helps neither.
+func matchUnknown(err error) bool {
+	if errors.Is(err, providerhttp.ErrNotFound) || errors.Is(err, providerhttp.ErrBadRequest) {
+		return true
+	}
+	status, ok := errors.AsType[*spotifyapi.StatusError](err)
+	return ok && (status.StatusCode == http.StatusNotFound || status.StatusCode == http.StatusBadRequest)
+}
+
 func providerFailed(err error) error {
 	return fmt.Errorf("%w: %w", ErrMatchProviderFailed, err)
 }
@@ -81,7 +92,7 @@ func (s *Scanner) fixAlbumMusicBrainz(ctx context.Context, service MusicBrainzSe
 	lookupCtx, cancel := fixLookupContext(ctx)
 	releases, err := service.GroupReleases(lookupCtx, groupID)
 	cancel()
-	if errors.Is(err, providerhttp.ErrNotFound) || (err == nil && len(releases) == 0) {
+	if matchUnknown(err) || (err == nil && len(releases) == 0) {
 		return ErrMatchUnknown
 	}
 	if err != nil {
@@ -139,7 +150,7 @@ func (s *Scanner) fixAlbumSpotify(ctx context.Context, service SpotifyService, a
 	lookupCtx, cancel := fixLookupContext(ctx)
 	album, err := service.GetAlbum(lookupCtx, spotifyapi.ID(id))
 	cancel()
-	if spotifyNotFound(err) {
+	if matchUnknown(err) {
 		return ErrMatchUnknown
 	}
 	if err != nil {
@@ -288,7 +299,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		lookupCtx, cancel := fixLookupContext(ctx)
 		artist, err := s.MusicBrainz(settings.MusicBrainzURL).Artist(lookupCtx, id)
 		cancel()
-		if errors.Is(err, providerhttp.ErrNotFound) {
+		if matchUnknown(err) {
 			return ErrMatchUnknown
 		}
 		if err != nil {
@@ -309,7 +320,7 @@ func (s *Scanner) FixMusicianMatch(ctx context.Context, musicianID int64, provid
 		lookupCtx, cancel := fixLookupContext(ctx)
 		artist, err := service.GetArtist(lookupCtx, spotifyapi.ID(id))
 		cancel()
-		if spotifyNotFound(err) {
+		if matchUnknown(err) {
 			return ErrMatchUnknown
 		}
 		if err != nil {
