@@ -46,17 +46,15 @@ func TestIsAllowedHLSFilename(t *testing.T) {
 	}
 }
 
-// seedReadyInitSegment writes the files that make init.mp4 count as complete
-// for a bare test session: the init file itself and the segment_0 FFmpeg only
-// opens after closing it.
+// init.mp4 counts as complete once segment_0 exists: FFmpeg opens that only after
+// closing it.
 func seedReadyInitSegment(t *testing.T, dir string) {
 	t.Helper()
 	err := writeReadyInitSegment(dir)
 	must.NoErr(t, err)
 }
 
-// writeReadyInitSegment is seedReadyInitSegment for goroutines, which must not
-// fail the test themselves.
+// For goroutines, which must not fail the test themselves.
 func writeReadyInitSegment(dir string) error {
 	for _, name := range []string{
 		helpers.HLS_INIT_FILENAME,
@@ -185,10 +183,9 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		}
 	})
 
-	// A clean exit wrote every segment it ever will. The synthesized transcode
-	// playlist can still list one or two past that when the source's audio
-	// outlasts its video, and the client must be able to tell that 404 from
-	// the session-lost one, which it rebases on.
+	// The synthesized transcode playlist can list one or two segments past the end
+	// when audio outlasts video, and the client must tell that 404 from the
+	// session-lost one, which it rebases on.
 	t.Run("marks a segment past a clean exit as past the end", func(t *testing.T) {
 		session := &HLSSession{TempDir: t.TempDir(), Exited: true}
 		req := httptest.NewRequest(http.MethodGet, "/segment", nil)
@@ -234,8 +231,6 @@ func TestServeReadyHLSSegment(t *testing.T) {
 			serveReadyHLSSegment(w, req, session, helpers.HLS_SEGMENT_FILENAME_PREFIX+"40"+helpers.HLS_SEGMENT_FILENAME_SUFFIX)
 		}()
 
-		// What a stop does: mark it, kill FFmpeg (onExit records the kill),
-		// remove the temp directory.
 		time.Sleep(3 * hlsSegmentPoll)
 		cleanupHLSSession(session)
 		session.ExitMu.Lock()
@@ -252,10 +247,8 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		must.Status(t, w, http.StatusNotFound)
 	})
 
-	// The init segment is gated on segment_0 existing, so a session that died
-	// between writing the two used to satisfy neither the ready check nor the
-	// exit check: the request polled for the full hlsSegmentWait and answered
-	// 503, even though init.mp4 was on disk and could never change again.
+	// The init segment is gated on segment_0 existing. A session that died between
+	// writing the two must still serve init.mp4, not poll for the full wait.
 	t.Run("serves a final init segment when FFmpeg died before segment_0", func(t *testing.T) {
 		tempDir := t.TempDir()
 		payload := []byte("init-bytes")
@@ -284,9 +277,8 @@ func TestServeReadyHLSSegment(t *testing.T) {
 		}
 	})
 
-	// A seek abandons the in-flight segment request. Without honouring
-	// cancellation the goroutine keeps polling for hlsSegmentWait, so scrubbing
-	// accumulates them.
+	// A seek abandons the in-flight request; a goroutine that kept polling would
+	// accumulate with every scrub.
 	t.Run("returns as soon as the client goes away", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -432,7 +424,6 @@ func TestLogFirstHLSSegmentServed(t *testing.T) {
 		t.Fatalf("log should name the first served file:\n%s", buf.String())
 	}
 
-	// Bare sessions, as tests build them, must neither log nor panic.
 	logFirstHLSSegmentServed(&HLSSession{TempDir: "x"}, "init.mp4", time.Now())
 	logFirstHLSSegmentServed(&HLSSession{TempDir: "x", Logger: session.Logger}, "init.mp4", time.Now())
 	if strings.Count(buf.String(), "hls first segment served") != 1 {

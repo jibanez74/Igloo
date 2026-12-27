@@ -93,9 +93,8 @@ func (s *countingSessionStore) CommitCount() int {
 	return s.commits
 }
 
-// setupWatchRoomWSTestServer serves the production router over a real
-// listener for websocket tests. At cleanup the server closes first, then the
-// hub shuts down and its connection goroutines drain from app.Wait.
+// Serves the production router over a real listener. At cleanup the server closes
+// first, then the hub shuts down and its goroutines drain from app.Wait.
 func setupWatchRoomWSTestServer(t *testing.T, app *Application) *httptest.Server {
 	t.Helper()
 
@@ -201,8 +200,7 @@ func readUntilPlaybackPosition(
 	return watchRoomWSTestEvent{}
 }
 
-// expectNoEventWait is how long a socket is watched before concluding that a
-// forbidden event is genuinely not coming.
+// How long a socket is watched before concluding that no event is coming.
 const expectNoEventWait = 250 * time.Millisecond
 
 func expectNoEventType(t *testing.T, conn *websocket.Conn, forbiddenType string) {
@@ -327,8 +325,7 @@ func TestWatchRoomWebSocket_PingPongAndIgnoresMalformedMessages(t *testing.T) {
 	must.Eq(t, "pong room_id", pong.RoomID, room.ID)
 }
 
-// A proxy that rewrites Host (a path-based one, or one with a different
-// upstream port) had every socket refused.
+// A path-based proxy, or one with a different upstream port, rewrites Host.
 func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
 	const page = "https://igloo.example"
 	tests := []struct {
@@ -1085,9 +1082,8 @@ func TestWatchRoomWebSocket_ConcurrentPlaybackEventsDoNotDeadlock(t *testing.T) 
 		conns = append(conns, conn)
 	}
 
-	// Every client fires a burst of playback events at the same time. The
-	// hub must survive the storm without deadlocking and still deliver a
-	// final, distinctive seek to every client.
+	// The hub must survive the storm without deadlocking and still deliver a final,
+	// distinctive seek to every client.
 	const eventsPerClient = 15
 	var writers sync.WaitGroup
 	for _, conn := range conns {
@@ -1191,7 +1187,7 @@ func dialWatchRoomSocketWithBearer(t *testing.T, serverURL string, roomID int64,
 	return dialWatchRoomSocketWithHeader(t, serverURL, roomID, http.Header{"Authorization": {"Bearer " + token}})
 }
 
-// readUntilEventTypes reads until it has seen each type once, in any order.
+// Reads until it has seen each type once, in any order.
 func readUntilEventTypes(t *testing.T, conn *websocket.Conn, types ...string) map[string]watchRoomWSTestEvent {
 	t.Helper()
 

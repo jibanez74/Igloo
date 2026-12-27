@@ -42,8 +42,6 @@ func decodePreroll(t *testing.T, body string) []prerollTrailerResponse {
 	return envelope.Data.Trailers
 }
 
-// createTrailerMovie stores a movie with an optional TMDB id and one YouTube
-// trailer, returning the movie id.
 func createTrailerMovie(t *testing.T, app *Application, title string, tmdbID int64, key string) int64 {
 	t.Helper()
 	ctx := context.Background()
@@ -87,8 +85,7 @@ func savePrerollPrefs(t *testing.T, app *Application, userID int64, enabled bool
 	must.NoErr(t, err, "save preferences")
 }
 
-// countingTheaterSource counts now-playing lookups; the pool refreshes on its
-// own goroutine, hence the atomic.
+// Atomic because the pool refreshes on its own goroutine.
 type countingTheaterSource struct {
 	preroll.TheaterSource
 	listCalls atomic.Int32

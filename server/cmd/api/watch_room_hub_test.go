@@ -232,8 +232,7 @@ func TestWatchRoomHub_ShutdownClosesConnectionsAndClearsSessions(t *testing.T) {
 	_ = readUntilEventType(t, ownerConn, "room_snapshot")
 	_ = readUntilEventType(t, guestConn, "room_snapshot")
 
-	// Open sockets hold the application wait group, which is what lets
-	// ListenForShutdown wait for them.
+	// ListenForShutdown waits for open sockets through this wait group.
 	waitReleased := make(chan struct{})
 	go func() {
 		app.Wait.Wait()

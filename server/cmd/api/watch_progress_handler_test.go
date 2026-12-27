@@ -194,10 +194,8 @@ func TestWatchProgress_PerUserIsolation(t *testing.T) {
 	}
 }
 
-// TestUpdateMovieWatchProgress_HTTPCompletionThreshold drives the real handler
-// so the 95% auto-watched rule and the progress clamp are asserted end to end:
-// on the response body and on the persisted row, not on arithmetic repeated in
-// the test.
+// Asserts the 95% watched rule and the progress clamp on the response and the
+// persisted row, not on arithmetic repeated here.
 func TestUpdateMovieWatchProgress_HTTPCompletionThreshold(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -476,7 +474,6 @@ func TestSetMovieWatched_HTTPTogglesWatchedAndRequiresField(t *testing.T) {
 		t.Fatalf("status=%d, want %d, body=%s", missing.Code, http.StatusBadRequest, missing.Body.String())
 	}
 
-	// Marking a movie watched clears the resume position it had.
 	watched := expectPersisted(t, setWatched(t, `{"watched": true}`), true)
 	if watched.ProgressSec != 0 {
 		t.Fatalf("progress_sec after watched=true = %v, want 0", watched.ProgressSec)

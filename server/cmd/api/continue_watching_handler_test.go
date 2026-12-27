@@ -69,8 +69,6 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 	})
 	must.NoErr(t, err, "failed to mark movie unwatched")
 
-	// CURRENT_TIMESTAMP has second resolution, so force distinct older
-	// timestamps to make the recency ordering deterministic.
 	_, err = app.DB.ExecContext(ctx,
 		"UPDATE movie_watch_progress SET updated_at = datetime('now', '-1 hour') WHERE user_id = ? AND movie_id = ?",
 		user.ID, oldInProgressID,
@@ -116,8 +114,8 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 	}
 }
 
-// backdateProgress forces a distinct, older updated_at so recency ordering is
-// deterministic: CURRENT_TIMESTAMP only has second resolution.
+// CURRENT_TIMESTAMP has second resolution, so recency ordering needs distinct
+// older timestamps.
 func backdateProgress(t *testing.T, app *Application, table, column string, userID, mediaID int64, offset string) {
 	t.Helper()
 
@@ -128,8 +126,8 @@ func backdateProgress(t *testing.T, app *Application, table, column string, user
 	}
 }
 
-// saveSequence orders writes within a playback session: a later write to the
-// same episode has to advance it or the upsert's guard discards it.
+// A later write to the same episode in a playback session must advance
+// saveSequence, or the upsert's guard discards it.
 func seedEpisodeWatchProgress(t *testing.T, app *Application, userID, episodeID int64, progressSec float64, saveSequence int64) {
 	t.Helper()
 
@@ -146,9 +144,7 @@ func seedEpisodeWatchProgress(t *testing.T, app *Application, userID, episodeID 
 	}
 }
 
-// The merged row is the only place a movie and an episode share a payload, so
-// it is validated with both kinds present: an empty or single-kind list would
-// leave one branch of the contract's oneOf unexercised.
+// Both kinds are present so both branches of the contract's oneOf are validated.
 func TestGetContinueWatching_ConformsToOpenAPIWithRows(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -160,18 +156,15 @@ func TestGetContinueWatching_ConformsToOpenAPIWithRows(t *testing.T) {
 	seedEpisodeWatchProgress(t, app, user.ID, fixture.Episode1, 900.0, 1)
 	backdateProgress(t, app, "movie_watch_progress", "movie_id", user.ID, movieID, "-1 hour")
 
-	// Another account watching the same movie and the same episode. Both halves
-	// of the merged row are per-user, and the handler runs them off the session
-	// user, so neither may leak into this response.
+	// Another account's progress on the same movie and episode must not leak in.
 	otherUser := createTestUser(t, app, "Other", "continue-watching-other@example.com", false)
 	otherMovieID := createTestMovie(t, app, "Other Movie", "/movies/other-continue.mkv")
 	seedWatchProgress(t, app, otherUser.ID, otherMovieID)
 	seedWatchProgress(t, app, otherUser.ID, movieID)
 	seedEpisodeWatchProgress(t, app, otherUser.ID, fixture.Episode2, 900.0, 1)
 
-	// What the home billboard shows of the first item: a backdrop and an
-	// overview. The episode here has no overview of its own, so the show's
-	// stands in.
+	// The home billboard shows both. The episode has no overview of its own, so the
+	// show's stands in.
 	for _, statement := range []struct {
 		query string
 		args  []any
@@ -347,8 +340,6 @@ func TestGetContinueWatchingEpisodes_OnePerShowAndOnlyWhatCanBeResumed(t *testin
 	}
 }
 
-// seedSecondShowEpisode adds a second show with one season, one file and one
-// episode linked to it, and returns that episode's id.
 func seedSecondShowEpisode(t *testing.T, app *Application) int64 {
 	t.Helper()
 	ctx := context.Background()

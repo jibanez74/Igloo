@@ -215,7 +215,6 @@ func TestCreateHLSSession_RemuxPreflightFailureDoesNotCacheUnsafe(t *testing.T) 
 		t.Fatal("first session CopyVideo = true, want false after preflight fallback")
 	}
 
-	// The transient failure must leave no persisted verdict behind.
 	_, err = app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
 		MovieID:     movieID,
 		StreamIndex: 0,
@@ -235,9 +234,7 @@ func TestCreateHLSSession_RemuxPreflightFailureDoesNotCacheUnsafe(t *testing.T) 
 	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS, helpers.HLS_PROFILE_REMUX)
 }
 
-// A verdict must outlive the process: before persistence, every server restart
-// re-paid the multi-second remux preflight for every file (audit H6). After
-// the restart FFmpeg writes one segment, which is not enough to pass
+// After the restart FFmpeg writes one segment, which is not enough to pass
 // preflight, so a server that still ran it would fall back to a transcode.
 func TestCreateHLSSession_VerdictSurvivesRestart(t *testing.T) {
 	tests := []struct {
@@ -281,10 +278,8 @@ func TestCreateHLSSession_VerdictSurvivesRestart(t *testing.T) {
 	}
 }
 
-// Each session draws from exactly one pool, decided by what it does with
-// video: copied video holds nothing, whatever the audio needs, and an encode
-// takes the CPU or hardware pool by its effective encoder. Both pools start
-// full here so the test can show which one the session was waiting on.
+// Both pools start full, so the test can show which one the session waits on.
+// Copied video holds nothing, whatever the audio needs.
 func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -390,9 +385,8 @@ func TestCreateHLSSession_TranscodeLimiterParticipation(t *testing.T) {
 	}
 }
 
-// The audio_track parameter is an ordinal into the movie's audio streams while
-// ffmpeg's -map needs the absolute ffprobe index. Pin the translation with a
-// fixture where the two deliberately disagree.
+// audio_track is an ordinal into the movie's audio streams while FFmpeg's -map
+// needs the absolute ffprobe index. In this fixture the two disagree.
 func TestCreateHLSSession_AudioTrackOrdinalMapsToAbsoluteStreamIndex(t *testing.T) {
 	app := setupTestApp(t)
 
@@ -424,7 +418,6 @@ func explicitAudioRequest(codec helpers.HLSAudioCodec, maxChannels int) *helpers
 	return &helpers.HLSAudioProfileRequest{Codec: codec, MaxChannels: maxChannels}
 }
 
-// The selected audio row, not the first one, drives channel resolution.
 func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	app := setupTestApp(t)
 
@@ -468,8 +461,7 @@ func TestCreateHLSSession_ExplicitAudioUsesSelectedTrack(t *testing.T) {
 	must.Eq(t, "session EffectiveAudioProfile", session.EffectiveAudioProfile, profile)
 }
 
-// A missing Dolby encoder is a server installation problem surfaced before any
-// session resources (temp directory, transcode permit) are allocated. Legacy
+// Refused before a temp directory or transcode permit is allocated. Legacy
 // requests must stay unaffected by the same build.
 func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
 	app := setupTestApp(t)
@@ -519,8 +511,6 @@ func TestCreateHLSSession_ExplicitAudioEncoderUnavailable(t *testing.T) {
 	cleanupHLSSession(session)
 }
 
-// A remux request that fails the safety gate restarts as a transcode; the
-// explicit audio profile must survive that fallback.
 func TestCreateHLSSession_RemuxFallbackKeepsExplicitAudio(t *testing.T) {
 	app := setupTestApp(t)
 
@@ -567,10 +557,8 @@ func TestCreateHLSSession_RemuxFallbackKeepsExplicitAudio(t *testing.T) {
 	}
 }
 
-// A file shorter than the preflight sample, or a start near the end of one,
-// exits cleanly with fewer than HLS_REMUX_PREVALIDATE_SEGMENTS segments. That
-// used to read as a failed preflight and transcode something the browser
-// could have played as-is. The shorter sample is validated but not persisted,
+// A file shorter than the preflight sample, or a start near the end of one, exits
+// cleanly with fewer segments. The shorter sample is validated but not persisted,
 // so the file-wide verdict still comes from a full sample.
 func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.T) {
 	const shortSegments = helpers.HLS_REMUX_PREVALIDATE_SEGMENTS - 2

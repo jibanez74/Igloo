@@ -22,14 +22,12 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// returnSeekLanding answers every seek measurement with landing.
 func returnSeekLanding(landing float64) func(context.Context, ffmpeg.SeekLandingParams) (float64, error) {
 	return func(context.Context, ffmpeg.SeekLandingParams) (float64, error) {
 		return landing, nil
 	}
 }
 
-// awaitMeasurement waits for a session's start measurement to finish.
 func awaitMeasurement(t *testing.T, session *HLSSession) {
 	t.Helper()
 	if session.actualStartReady == nil {
@@ -398,9 +396,9 @@ func TestStartHLSSession_ExplicitAudioResumeRemuxVerdicts(t *testing.T) {
 	}
 }
 
-// measurementEnd runs a fake measurement until its context ends and records
-// why, failing the test if nothing ends it: a measurement cut off only by its
-// own deadline would otherwise look the same to the caller.
+// Runs a fake measurement until its context ends and records why, failing the
+// test if nothing ends it: one cut off only by its own deadline would otherwise
+// look the same to the caller.
 func measurementEnd(t *testing.T, ended *error) func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
 	return func(ctx context.Context) (ffmpeg.SeekLandingStreams, error) {
 		select {
@@ -504,10 +502,9 @@ func TestStartHLSSession_StopEndsTheMeasurement(t *testing.T) {
 	}
 }
 
-// heldSeekLanding holds a fake measurement until the test releases it. The
-// measurement returns landing once released, or ctx's error when the session
-// ends first; the release also runs at cleanup, so a failed assertion cannot
-// leave the measurement blocking teardown.
+// Holds a fake measurement until the test releases it or the session ends. The
+// release also runs at cleanup, so a failed assertion cannot leave it blocking
+// teardown.
 func heldSeekLanding(t *testing.T) (func(ctx context.Context, landing float64) (float64, error), func()) {
 	t.Helper()
 	released := make(chan struct{})

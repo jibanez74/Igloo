@@ -87,8 +87,8 @@ func TestStartHLSSession_KeepsItsDirectoryFromEveryCleanupWhileItRuns(t *testing
 	}
 }
 
-// A join cleans "link/.." into another folder, so FFmpeg and the segment
-// requests looked for the session beside the folder it was made in.
+// A join cleans "link/.." into another folder, where FFmpeg and the segment
+// requests would not find the session.
 func TestStartHLSSession_PlaysFromATranscodeDirBehindALinkedParent(t *testing.T) {
 	for _, tt := range []struct {
 		name, workDir, transcodeDir string

@@ -17,10 +17,8 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// playbackEpisodeFixture is one show with one combined file backing two
-// episodes, the shape every episode playback test needs: the file has a
-// video, an audio and a subtitle stream plus a chapter, and both episodes
-// resolve to it.
+// One show with one combined file backing two episodes; the file has a video, an
+// audio and a subtitle stream plus a chapter.
 type playbackEpisodeFixture struct {
 	ShowID   int64
 	SeasonID int64
@@ -36,8 +34,7 @@ func seedPlaybackEpisode(t *testing.T, app *Application) playbackEpisodeFixture 
 	return seedPlaybackEpisodeAt(t, app, path, "mkv")
 }
 
-// seedPlaybackEpisodeAt is seedPlaybackEpisode with an explicit file path and
-// container, for tests that put a real media file on disk.
+// For tests that put a real media file on disk.
 func seedPlaybackEpisodeAt(t *testing.T, app *Application, path string, container string) playbackEpisodeFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -190,9 +187,8 @@ func TestGetShowEpisode_ConformsToOpenAPI(t *testing.T) {
 	}
 }
 
-// nextEpisodeChain extends the playback fixture (S1E1+S1E2 in one file) with
-// S1E3, S2E1 and the special S0E1, each in its own file, so every "next"
-// rule has an episode to answer with.
+// Extends the playback fixture (S1E1+S1E2 in one file) with S1E3, S2E1 and the
+// special S0E1, each in its own file.
 type nextEpisodeChain struct {
 	S1E3 int64
 	S2E1 int64
@@ -367,10 +363,9 @@ func TestGetShowNextEpisode_SkipsASiblingThatWouldReplayTheCombinedFile(t *testi
 	chain := seedNextEpisodeChain(t, app, fixture)
 
 	ctx := context.Background()
-	// The library also holds a standalone copy of S1E2. Scanned after the
-	// combined file, it carries the higher file id and so loses the
-	// lowest-id race GetShowFileForEpisode runs: owning a file of its own
-	// does not make S1E2 playable as anything but the file that just ended.
+	// A standalone copy of S1E2, scanned after the combined file, carries the higher
+	// file id and loses the lowest-id choice GetShowFileForEpisode makes: S1E2 still
+	// plays from the file that just ended.
 	linkDuplicateEpisodeFile(t, app, fixture, fixture.Episode2, fmt.Sprintf("/tmp/%s-S01E02.mkv", sanitizeTestPathComponent(t.Name())), 2700)
 
 	selected, err := app.Queries.GetShowFileForEpisode(ctx, fixture.Episode2)
@@ -663,11 +658,9 @@ func TestEpisodeHLSManifest_ValidatesParamsAgainstTheEpisodeRoute(t *testing.T) 
 	}
 }
 
-// The show stream rows reach FFmpeg through the movie row types
-// (showVideoStreamAsPlayback and friends), so a successful session is the
-// only thing that proves the column mapping: a mis-mapped stream index or
-// audio row would start FFmpeg on the wrong track and nothing earlier would
-// notice.
+// The show stream rows reach FFmpeg through the movie row types, so only a
+// started session proves the column mapping: a wrong stream index would start
+// FFmpeg on the wrong track and nothing earlier would notice.
 func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 	app := setupTestApp(t)
 	ffmpegRunner := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture), hlsRunPlan(transcodeFixture)}}
@@ -700,7 +693,6 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 		}
 	}
 
-	// One call per episode.
 	calls := assertRunHLSProfiles(t, ffmpegRunner, helpers.HLS_PROFILE_720P_3MBPS, helpers.HLS_PROFILE_720P_3MBPS)
 	for i, call := range calls {
 		if call.SourcePath != fixture.FilePath {
@@ -717,12 +709,8 @@ func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 	}
 }
 
-// An episode with two copies on disk resolves to the lowest file id every
-// time, on both the HLS/subtitle path (loadPlaybackSource) and the direct
-// stream path (episodeStreamFile).
-// linkDuplicateEpisodeFile scans a second copy of an episode's file into the
-// fixture's season. It is inserted after the combined file, so it carries the
-// higher file id and loses the lowest-id choice GetShowFileForEpisode makes.
+// Inserted after the combined file, so it carries the higher file id and loses the
+// lowest-id choice GetShowFileForEpisode makes.
 func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEpisodeFixture, episodeID int64, path string, durationSec float64) {
 	t.Helper()
 	ctx := context.Background()
@@ -749,6 +737,8 @@ func linkDuplicateEpisodeFile(t *testing.T, app *Application, fixture playbackEp
 	must.NoErr(t, err, "link duplicate file")
 }
 
+// On both the HLS and subtitle path (loadPlaybackSource) and the direct stream
+// path (episodeStreamFile).
 func TestGetShowFileForEpisode_PicksTheLowestFileIDForDuplicateCopies(t *testing.T) {
 	app := setupTestApp(t)
 	fixture := seedPlaybackEpisode(t, app)

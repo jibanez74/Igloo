@@ -86,7 +86,6 @@ func TestHLSSessionKey(t *testing.T) {
 		t.Errorf("episode key %q does not name its media kind", variants["media kind"])
 	}
 
-	// Room sessions share the cache, so their keys live in their own namespace.
 	roomKey := roomHLSSessionKey(123)
 	if roomKey == base || !strings.HasPrefix(roomKey, "room:") || strings.HasPrefix(base, "room:") {
 		t.Errorf("room key %q is not distinct from personal key %q", roomKey, base)
@@ -203,10 +202,8 @@ func TestGetOrCreateRoomHLSSession_UsesLegacyAudioMode(t *testing.T) {
 	}
 }
 
-// A remux preflight that fails while the pool is full used to be paid twice:
-// the fallback was refused for lack of a permit, and the retry re-planned from
-// scratch, so the whole preflight ran again before the request parked. The
-// retry must rerun the same plan and go straight to the fallback.
+// A remux preflight that fails while the pool is full must be paid once: the retry
+// reruns the same plan and goes straight to the fallback.
 func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{
@@ -257,7 +254,6 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	if created.session.CopyVideo {
 		t.Fatal("CopyVideo = true, want the transcode fallback")
 	}
-	// The remux attempt and its fallback only.
 	assertRunHLSProfiles(t, fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_1080P_4MBPS)
 
 	_, err := app.Queries.GetRemuxSafetyVerdict(context.Background(), database.GetRemuxSafetyVerdictParams{
@@ -269,10 +265,9 @@ func TestGetOrCreateHLSSession_PreflightFallbackDoesNotRerunPreflight(t *testing
 	}
 }
 
-// Nobody is left to play a remux once its client leaves or shutdown begins:
-// the preflight stops at once, its FFmpeg with it, and neither a fallback
-// start nor a verdict follows. It used to wait out the 30 s preflight and then
-// start the fallback transcode anyway.
+// Nobody is left to play a remux once its client leaves or shutdown begins: the
+// preflight stops at once, its FFmpeg with it, and neither a fallback start nor a
+// verdict follows.
 func TestGetOrCreateHLSSession_PreflightStopsWithItsRequest(t *testing.T) {
 	cases := []struct {
 		name string
@@ -390,8 +385,8 @@ func TestGetOrCreateHLSSession_ReadySampleStopsForALeftClient(t *testing.T) {
 	}
 }
 
-// publishStagedHLSFiles moves complete files into outDir the way FFmpeg
-// publishes them, init first, so a polling preflight never reads a partial one.
+// Moves complete files into outDir the way FFmpeg publishes them, init first, so a
+// polling preflight never reads a partial one.
 func publishStagedHLSFiles(t *testing.T, staged, outDir string) {
 	move := func(name string) {
 		err := os.Rename(filepath.Join(staged, name), filepath.Join(outDir, name))
@@ -711,17 +706,15 @@ func TestGetOrCreateHLSSession_DoesNotReclaimActiveSessionOnCapacity(t *testing.
 	}
 }
 
-// The starvation this replaces: with fast segment serving, running sessions
-// never go idle long enough for reclaim to free a permit, so an instant refusal
-// meant a queued stream never started at all. It must wait its turn instead.
+// With fast segment serving, running sessions never idle long enough for reclaim
+// to free a permit, so a queued stream must wait its turn, not be refused.
 func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
 
 	withTestHLSTranscodeAcquireWait(t, 10*time.Second)
 
-	// The pool is full and nothing is reclaimable: the held permit belongs to a
-	// session that is genuinely playing, which is precisely the case reclaim
+	// The held permit belongs to a session that is genuinely playing, which reclaim
 	// cannot resolve.
 	app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 	release := holdHLSTranscodePermit(t, app, hlsTranscodePoolCPU)
@@ -748,7 +741,6 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 		resultCh <- createResult{session: session, err: createErr}
 	}()
 
-	// Nothing may be admitted while the permit is held.
 	select {
 	case created := <-resultCh:
 		t.Fatalf("session resolved before a permit freed: session=%v err=%v", created.session, created.err)
@@ -772,10 +764,9 @@ func TestGetOrCreateHLSSession_WaitsForAPermitInsteadOfRefusing(t *testing.T) {
 	}
 }
 
-// The flight runs on the context of the request that started it. A follower
-// that joined it while the leader was parked on a full pool used to inherit
-// the leader's cancellation when that client went away, and its handler then
-// answered a live client with an empty 200.
+// The flight runs on the context of the request that started it. A follower must
+// not inherit the leader's cancellation, or its handler answers a live client with
+// an empty 200.
 func TestGetOrCreateHLSSession_FollowerOutlivesCancelledLeader(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{}}}
@@ -847,9 +838,7 @@ func TestGetOrCreateHLSSession_WarmPathNeedsNoDatabase(t *testing.T) {
 	must.NoErr(t, err, "initial creation error")
 	defer cleanupHLSSession(created)
 
-	// Deleting the movie row proves the warm path below never consults the
-	// database: an unclamped re-request must be served entirely from the
-	// session cache.
+	// Without the movie row, only the session cache can answer the re-request.
 	_, err = app.DB.Exec("DELETE FROM movies WHERE id = ?", movieID)
 	must.NoErr(t, err, "delete movie row")
 
@@ -975,11 +964,7 @@ func TestGetOrCreateHLSSession_SingleflightIsolatedByOwner(t *testing.T) {
 	}
 }
 
-// Legacy and explicit audio modes are isolated sessions: a legacy request can
-// never reuse an explicit session's segments (or vice versa), identical
-// normalized explicit requests still share one singleflight session, and
-// switching profiles inside one playback_session follows the existing
-// superseded-window cleanup.
+// A legacy request never reuses an explicit session's segments, or vice versa.
 func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{
@@ -1014,7 +999,6 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 		t.Fatal("legacy session survived an audio profile switch in the same playback session")
 	}
 
-	// An identical normalized explicit request reuses the cached session.
 	reused, reusedKey, err := app.GetOrCreateHLSSession(context.Background(), hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), AudioProfile: &helpers.HLSAudioProfileRequest{Codec: helpers.HLSAudioCodecEAC3, MaxChannels: 6}, PlaybackSession: testPlaybackSessionID}, userID)
 	must.NoErr(t, err, "explicit re-request error")
 	if reused != explicitSession || reusedKey != explicitKey {
@@ -1035,9 +1019,9 @@ func TestGetOrCreateHLSSession_AudioProfileIsolation(t *testing.T) {
 	}
 }
 
-// A failed session answered every retry of its URL with the same failure and
-// never expired, because each retry refreshed it. The next manifest request
-// must replace it, while a stop Igloo asked for and a clean exit stay cached.
+// Each retry refreshes the session's TTL, so a failed one would answer forever. The
+// next manifest request must replace it, while a stop Igloo asked for and a clean
+// exit stay cached.
 func TestGetOrCreateHLSSession_ReplacesOnlyFailedSessions(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -1351,9 +1335,9 @@ func TestGetOrCreateRoomHLSSession_UsesPreloadedMovieAndAudioStreams(t *testing.
 	}
 }
 
-// One room session serves every member and each of their requests refreshes
-// it, so a failed one used to stay until the room was deleted. The segment
-// path keeps serving what it wrote; the next manifest request replaces it.
+// Every member's requests refresh the one room session, so a failed one would stay
+// until the room was deleted. The segment path keeps serving what it wrote; the next
+// manifest request replaces it.
 func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}

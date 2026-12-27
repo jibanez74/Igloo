@@ -13,9 +13,7 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// Each limit takes a positive integer, surrounding whitespace allowed, and
-// falls back to its default otherwise. Zero would disable transcoding entirely
-// rather than mean "unlimited".
+// Zero would disable transcoding entirely rather than mean "unlimited".
 func TestConfiguredHLSLimits(t *testing.T) {
 	cpuDefault := defaultHLSMaxCPUTranscodes()
 	sessionsDefault := hlsMaxPersonalSessionsPerUserDefault
@@ -106,9 +104,8 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 		must.NoErr(t, err, "tryAcquire after release")
 	})
 
-	// A release func can be called from both a defer and an explicit teardown
-	// path. Crediting the pool twice would let the server run more concurrent
-	// transcodes than the machine was sized for.
+	// A release can run from both a defer and an explicit teardown. Crediting the pool
+	// twice would admit more transcodes than the machine was sized for.
 	t.Run("a repeated release returns only one permit", func(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
@@ -170,9 +167,8 @@ func TestHLSTranscodeLimiter(t *testing.T) {
 }
 
 func TestHLSTranscodeLimiterAcquire(t *testing.T) {
-	// The whole point of the wait: a full pool must admit the next request when a
-	// permit frees, not reject it. Reclaim cannot cover this — every permit here
-	// belongs to a session that is genuinely running.
+	// Reclaim cannot cover this: the permit belongs to a session that is genuinely
+	// running.
 	t.Run("a parked waiter is admitted when a permit frees", func(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
@@ -204,8 +200,7 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 		final()
 	})
 
-	// The starvation this replaces: a queued stream was refused forever while
-	// others held the pool. Every waiter must get in as permits recycle.
+	// Without queueing, a stream would be refused for as long as others held the pool.
 	t.Run("every waiter is admitted as permits recycle", func(t *testing.T) {
 		limiter := newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
 
@@ -310,9 +305,8 @@ func TestHLSTranscodeLimiterAcquire(t *testing.T) {
 	})
 }
 
-// withTestHLSTranscodeAcquireWait shrinks the permit wait for tests that drive a
-// full pool through GetOrCreateHLSSession, so they assert the refusal without
-// sitting out the production budget.
+// For tests that drive a full pool through GetOrCreateHLSSession, so they assert
+// the refusal without sitting out the production budget.
 func withTestHLSTranscodeAcquireWait(t *testing.T, wait time.Duration) {
 	t.Helper()
 

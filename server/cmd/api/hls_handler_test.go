@@ -243,9 +243,8 @@ func TestHLSManifest_CompressesThePlaylistForClientsThatAcceptGzip(t *testing.T)
 	}
 }
 
-// A keepalive ping used to be an ordinary manifest request, which recreates an
-// evicted session at the window start: after a laptop sleep a transcode then
-// re-encoded from there while the playhead waited far ahead.
+// A keepalive that recreated an evicted session would restart it at the window
+// start, far behind the playhead after a laptop sleep.
 func TestHLSManifest_KeepaliveRefreshesAndNeverCreates(t *testing.T) {
 	app := setupTestApp(t)
 	ffmpegRunner := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
@@ -568,8 +567,7 @@ func TestHLSSegment_RejectsBadRequests(t *testing.T) {
 	})
 }
 
-// Session-scoped, temporary output must never be cached, and that includes the
-// error answers: a cached 404 or 503 would outlive the condition it described.
+// Error answers too: a cached 404 or 503 would outlive the condition it described.
 func TestHLSResponsesAreNeverCached(t *testing.T) {
 	app := setupTestApp(t)
 	userID := int64(100)
@@ -734,10 +732,9 @@ func TestWriteHLSPlaylistHeaders(t *testing.T) {
 	}
 }
 
-// The manifest flow for an explicit request: the typed pair reaches session
-// creation, every rewritten asset URL carries the normalized parameters, the
+// The audio pair reaches session creation and every rewritten asset URL, the
 // effective-audio headers describe the resolved encode, and a segment request
-// built from those asset URLs computes the same session key.
+// built from those URLs computes the same session key.
 func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	app := setupTestApp(t)
 	fake := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{{
@@ -771,8 +768,6 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	handler.ServeHTTP(manifestRecorder, httptest.NewRequest(http.MethodGet, manifestURL, nil))
 	must.Status(t, manifestRecorder, http.StatusOK)
 
-	// url.Values encodes deterministically (sorted), so the exact asset query
-	// is stable.
 	wantAssetQuery := fmt.Sprintf(
 		"?audio_channels=6&audio_codec=eac3&audio_track=0&playback_session=%s&start=0",
 		testPlaybackSessionID,
@@ -817,7 +812,6 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	}
 }
 
-// A legacy manifest must not gain the new parameters on its asset URLs.
 func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture)}}
@@ -844,9 +838,8 @@ func TestHLSManifest_LegacyAssetsOmitAudioProfileParams(t *testing.T) {
 	}
 }
 
-// The manifest flow for a declaring client: video_codecs reaches planning,
-// the HEVC source is copied, every rewritten asset URL carries the parameter,
-// and a segment request built from those URLs finds the same session.
+// video_codecs reaches planning and every rewritten asset URL, the HEVC source is
+// copied, and a segment request built from those URLs finds the same session.
 func TestHLSManifest_HEVCRemux(t *testing.T) {
 	app := setupTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{

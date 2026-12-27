@@ -122,7 +122,6 @@ func TestIsValidPlaybackMode(t *testing.T) {
 	}
 }
 
-// createTestRoom builds the common direct-playback room.
 func createTestRoom(t *testing.T, app *Application, ownerID, movieID int64) database.WatchRoom {
 	t.Helper()
 
@@ -176,14 +175,8 @@ func TestCreateWatchRoom_HTTP_Success(t *testing.T) {
 	}
 }
 
-// A direct room is refused unless the browser can play the movie as stored:
-// browser-safe H.264, at least one video stream, and a first audio stream that
-// is the unambiguous default in a codec the browser decodes. An embedded
-// poster is stored as a video stream, and in some files it sorts ahead of the
-// feature. The gate must judge the feature, exactly as the web client's
-// getPrimaryVideoStream does, or the room is refused for a movie that
-// direct-plays fine. The no-video case is audit matrix row 18b (D17), server
-// mirror.
+// An embedded poster is stored as a video stream and can sort ahead of the feature.
+// The gate must judge the feature, as the web client's getPrimaryVideoStream does.
 func TestCreateWatchRoom_HTTP_DirectPlayGate(t *testing.T) {
 	// withAudio seeds the browser-safe feature and one audio stream per codec,
 	// the first flagged default, at absolute indexes from 1.
@@ -529,9 +522,8 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	}
 }
 
-// A room start never parks for a transcode permit, so on a busy server it is
-// refused at once. That used to reach the client as the same 500 as a broken
-// file, which gives no reason to try again.
+// A room start never parks for a transcode permit, so a busy server refuses it at
+// once. That must not look like a broken file, which gives no reason to try again.
 func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
 	app := setupSessionTestApp(t)
 	fake := &fakeFFmpeg{}
@@ -684,8 +676,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 	}
 }
 
-// insertWatchRoomAudioStreams gives a movie `count` audio streams whose absolute
-// ffprobe indices deliberately start at 1, so an ordinal is never its own index.
+// Absolute indices start at 1, so an ordinal is never its own index.
 func insertWatchRoomAudioStreams(t *testing.T, app *Application, movieID int64, count int) {
 	t.Helper()
 	languages := []string{"eng", "spa", "fra"}
@@ -744,8 +735,6 @@ func TestCreateWatchRoom_HTTP_AudioTrackValidation(t *testing.T) {
 	}
 }
 
-// An in-range non-first track on a transcoding mode must survive validation and
-// reach warm-up, which is the combination the settings dialog now produces.
 func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{
@@ -792,9 +781,8 @@ func TestCreateWatchRoom_HTTP_NonFirstAudioTrackAcceptedForHLS(t *testing.T) {
 	}
 }
 
-// A room stores audio_track 0 for a movie without audio, and its HLS session
-// must treat that as no track rather than reject it as a video-only selection,
-// which deleted the room and answered 500.
+// A room stores audio_track 0 for a movie without audio; its HLS session must treat
+// that as no track rather than reject it.
 func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 	app := setupSessionTestApp(t)
 	app.FFmpeg = &fakeFFmpeg{

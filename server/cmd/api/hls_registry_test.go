@@ -19,8 +19,7 @@ import (
 	"github.com/patrickmn/go-cache"
 )
 
-// newTestHLSRegistry builds a registry with no Application, database or FFmpeg:
-// the tests below hand it stub creators.
+// No Application, database or FFmpeg: the tests below hand it stub creators.
 func newTestHLSRegistry(t *testing.T) *hlsSessionRegistry {
 	t.Helper()
 
@@ -57,7 +56,6 @@ func stubHLSSession(t *testing.T, window hlsPlaybackWindow) *HLSSession {
 	}
 }
 
-// planOnly wraps a fixed start in the plan step getOrCreatePersonal expects.
 func planOnly(start hlsSessionStart) func() (hlsSessionStart, error) {
 	return func() (hlsSessionStart, error) { return start, nil }
 }
@@ -211,9 +209,8 @@ func awaitHLSCreate(t *testing.T, result <-chan hlsCreateResult) hlsCreateResult
 	}
 }
 
-// Two seeks of one window overlap and the older start finishes last (its
-// FFmpeg was already running). It used to publish over the newer session and
-// stop it, so the player lost the session it had just asked for.
+// Two seeks of one window overlap and the older start finishes last, its FFmpeg
+// already running. It must not publish over the newer session and stop it.
 func TestHLSRegistryGetOrCreatePersonal_OlderStartFinishingLastDoesNotReplaceNewer(t *testing.T) {
 	r := newTestHLSRegistry(t)
 	window := testHLSWindow(100, 5, testPlaybackSessionID)
@@ -1117,9 +1114,8 @@ func TestHLSRegistryReservePersonal_ConcurrentReplacementsKeepEachOthersWindows(
 	}
 }
 
-// With every slot already held by an in-flight reservation, evicting cached
-// sessions cannot make room. The eviction loop used to run anyway: it killed
-// each of the owner's cached sessions in turn and then refused the request.
+// With every slot held by an in-flight reservation, evicting cached sessions cannot
+// make room: it would kill them all and still refuse the request.
 func TestHLSRegistryReservePersonal_ReservationsAtLimitKeepCachedSessions(t *testing.T) {
 	r := newTestHLSRegistry(t)
 	r.maxPersonalPerUser = 2
@@ -1313,9 +1309,8 @@ func TestHLSRegistryStoreRoom_RejectsDeletedRoom(t *testing.T) {
 }
 
 // go-cache fires OnEvicted from Delete and DeleteExpired but not from Set, so
-// overwriting a key whose entry expired before the janitor swept it dropped the
-// old session with no teardown: its FFmpeg process ran on to the end of the
-// movie and its temp dir survived until the next boot sweep.
+// overwriting an expired, unswept key would drop the old session with no teardown:
+// its FFmpeg would run on and its temp dir survive until the next boot sweep.
 func TestHLSRegistryStoreRoom_TearsDownAnExpiredPredecessor(t *testing.T) {
 	r := newTestHLSRegistry(t)
 

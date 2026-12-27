@@ -80,9 +80,8 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
-	// A copy-video session's segments split on source keyframes, so the playlist
-	// has to come from FFmpeg. Synthesizing one advertises durations FFmpeg never
-	// produced and segments that will never exist (audit H1/H2).
+	// A copy-video session's segments split on source keyframes. Synthesizing a
+	// playlist would advertise durations and segments FFmpeg never produces.
 	t.Run("copy-video serves FFmpeg's own playlist", func(t *testing.T) {
 		tempDir := t.TempDir()
 		livePlaylist := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n" +
@@ -128,8 +127,7 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
-	// A copy-video session that exits cleanly without output must 404 rather than
-	// hand back a playlist describing segments that do not exist.
+	// Not a playlist describing segments that do not exist.
 	t.Run("copy-video that exited without a playlist reports an empty session", func(t *testing.T) {
 		session := &HLSSession{DurationSec: 600, CopyVideo: true, TempDir: t.TempDir()}
 		session.Exited = true
@@ -216,10 +214,8 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
-	// The live playlist file outlives the process that was appending to it. It
-	// has no ENDLIST, so serving it to a dead session leaves the client
-	// reloading a playlist that will never grow while playback sits stalled
-	// with no error reported.
+	// The live playlist file outlives its process and has no ENDLIST, so serving it
+	// for a dead session leaves the client reloading a playlist that never grows.
 	t.Run("copy-video that died does not serve its unterminated live playlist", func(t *testing.T) {
 		tempDir := t.TempDir()
 		live := "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
@@ -237,10 +233,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
-	// Synthesizing describes output FFmpeg has not produced yet, which is only
-	// true while it is still running. A dead transcode used to be handed back a
-	// complete playlist, so the client discovered the failure only by waiting
-	// out every segment request in turn.
+	// Synthesizing describes output FFmpeg has not produced yet, which only holds
+	// while it runs. For a dead transcode the client would find the failure only by
+	// waiting out every segment request in turn.
 	t.Run("transcode that exited with an error reports a failed session", func(t *testing.T) {
 		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
 		session.Exited = true
@@ -273,10 +268,9 @@ func TestBuildHLSPlaylistBody(t *testing.T) {
 		}
 	})
 
-	// A synthesized playlist only describes real output once FFmpeg has
-	// started producing it. Answering before the init segment exists handed a
-	// transcode whose encoder died during startup a complete playlist followed
-	// by 500s on init.mp4, which no client recovers from.
+	// Answering before the init segment exists would hand a transcode whose encoder
+	// died during startup a complete playlist followed by 500s on init.mp4, which no
+	// client recovers from.
 	t.Run("transcode without an init segment yet is retryable", func(t *testing.T) {
 		session := &HLSSession{DurationSec: 600, TempDir: t.TempDir()}
 
@@ -421,8 +415,6 @@ func TestHasPlayableSegment(t *testing.T) {
 }
 
 func TestBuildHLSAssetQuerySuffix(t *testing.T) {
-	// Legacy requests must keep producing exactly the same asset URLs: no
-	// audio_codec or audio_channels parameter may appear.
 	got := buildHLSAssetQuerySuffix(hlsAssetQueryParams{
 		AudioTrack:      testIntPtr(2),
 		StartSec:        testIntPtr(120),
@@ -434,8 +426,6 @@ func TestBuildHLSAssetQuerySuffix(t *testing.T) {
 		t.Fatalf("buildHLSAssetQuerySuffix() = %q", got)
 	}
 
-	// An explicit audio profile rides on every asset URL alongside the existing
-	// parameters, in url.Values' deterministic (sorted) encoding.
 	got = buildHLSAssetQuerySuffix(hlsAssetQueryParams{
 		AudioTrack: testIntPtr(2),
 		AudioProfile: &helpers.HLSAudioProfileRequest{
@@ -523,7 +513,6 @@ func TestStartLivePlaylistAtBeginning(t *testing.T) {
 		t.Fatalf("expected exactly one start tag:\n%s", pinned)
 	}
 
-	// The tag may appear only once per playlist.
 	if again := startLivePlaylistAtBeginning(pinned); again != pinned {
 		t.Fatalf("a playlist that already has a start tag must be left alone:\n%s", again)
 	}
@@ -696,8 +685,6 @@ func TestGenerateVODPlaylist(t *testing.T) {
 				t.Errorf("#EXT-X-INDEPENDENT-SEGMENTS must precede the first #EXTINF, got:\n%s", got)
 			}
 
-			// Transcode sessions force keyframes on segment boundaries, so the
-			// target duration is twice the nominal segment time.
 			wantTarget := fmt.Sprintf("#EXT-X-TARGETDURATION:%d", helpers.HLS_SEGMENT_TIME_SEC*2)
 			if !strings.Contains(got, wantTarget) {
 				t.Errorf("expected target duration %q, got:\n%s", wantTarget, got)
