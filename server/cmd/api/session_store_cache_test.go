@@ -170,7 +170,7 @@ func TestCachedSessionStoreDoesNotCacheAReadThatRacedAWrite(t *testing.T) {
 				t.Fatalf("find after the write = (%q, %t), want %q", data, found, tc.want)
 			}
 		})
-		t.Run(name+" around the read", func(t *testing.T) {
+		t.Run(name+" with the read before the store changes", func(t *testing.T) {
 			backing := newCountingStore()
 			backing.data["token"] = []byte("old")
 			store := newCachedSessionStore(backing)

@@ -509,8 +509,8 @@ func TestRotatingWriter_LogsAgainAfterAFullDisk(t *testing.T) {
 }
 
 // A rotation that can neither create the new file nor reopen the old one, as
-// on a full disk, leaves a closed file behind. Lines too small to reach the
-// next rotation must still get a file again.
+// on a full disk, leaves no file. The next line written once there is space
+// again must get one, whatever its size.
 func TestRotatingWriter_ReopensAfterARotationThatLeftNoFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "logs")
 	must.NoErr(t, os.Mkdir(dir, 0o755))
@@ -526,11 +526,12 @@ func TestRotatingWriter_ReopensAfterARotationThatLeftNoFile(t *testing.T) {
 		t.Fatal("a rotation into a missing directory succeeded")
 	}
 
+	must.NoErr(t, rw.Flush(), "flush without a file")
+
 	must.NoErr(t, os.Mkdir(dir, 0o755))
-	for range 2 {
-		_, _ = rw.Write([]byte("after\n"))
-		_ = rw.Flush()
-	}
+	_, err = rw.Write([]byte("after\n"))
+	must.NoErr(t, err, "write once the directory is back")
+	must.NoErr(t, rw.Flush(), "flush")
 	lines := readLogLines(t, path)
 	if len(lines) != 1 || lines[0] != "after" {
 		t.Errorf("lines = %q, want [after]", lines)
