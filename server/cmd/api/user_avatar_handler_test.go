@@ -5,11 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"igloo/cmd/internal/database"
-	"igloo/cmd/internal/helpers"
-	"igloo/cmd/internal/must"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -19,83 +15,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
+	"igloo/cmd/internal/must"
 )
-
-func TestUserProfileMutationHandlers_ConformToOpenAPI(t *testing.T) {
-	app := setupSessionTestApp(t)
-
-	user := createTestUser(t, app, "Original", "original@example.com", false)
-	handler := authenticatedRouter(t, app, user.ID)
-
-	tests := []struct {
-		name        string
-		operationID string
-		target      string
-		body        string
-	}{
-		{name: "name", operationID: "updateUserName", target: "/api/user/name", body: `{"name":"Updated Name"}`},
-		{name: "email", operationID: "updateUserEmail", target: "/api/user/email", body: `{"email":"updated@example.com"}`},
-		{name: "avatar", operationID: "updateUserAvatar", target: "/api/user/avatar", body: `{"avatar":"https://example.com/avatar.png"}`},
-		// Last: the change moves the session to a new token, which this
-		// fixed-cookie handler does not follow.
-		{name: "password", operationID: "updateUserPassword", target: "/api/user/password", body: fmt.Sprintf(`{"current_password":%q,"new_password":"updated password"}`, testUserPassword)},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			serveOpenAPIExchange(t, handler, test.operationID, newOpenAPIJSONRequest(http.MethodPut, test.target, test.body), http.StatusOK)
-		})
-	}
-
-	pngHeader := []byte{'\x89', 'P', 'N', 'G', '\r', '\n', '\x1a', '\n'}
-	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "uploadUserAvatar", avatarUploadRequest(t, "avatar", "avatar.png", pngHeader), http.StatusOK)
-}
-
-func TestUserProfileMutations_RejectInvalidInput(t *testing.T) {
-	app := setupSessionTestApp(t)
-	user := createTestUser(t, app, "Original", "original@example.com", false)
-	createTestUser(t, app, "Taken", "taken@example.com", false)
-	handler := authenticatedRouter(t, app, user.ID)
-
-	tests := []struct {
-		name        string
-		path        string
-		body        string
-		wantStatus  int
-		wantMessage string
-	}{
-		{"empty name", "/api/user/name", `{"name":""}`, http.StatusBadRequest, "name is required"},
-		{"overlong name", "/api/user/name", fmt.Sprintf(`{"name":%q}`, strings.Repeat("é", userNameMaxLength+1)), http.StatusBadRequest, fmt.Sprintf("name must be %d characters or less", userNameMaxLength)},
-		{"empty email", "/api/user/email", `{"email":""}`, http.StatusBadRequest, "email is required"},
-		{"overlong email", "/api/user/email", fmt.Sprintf(`{"email":%q}`, strings.Repeat("a", userEmailMaxLength+1)), http.StatusBadRequest, fmt.Sprintf("email must be %d characters or less", userEmailMaxLength)},
-		{"taken email", "/api/user/email", `{"email":"taken@example.com"}`, http.StatusConflict, "that email address is already in use"},
-		{"missing passwords", "/api/user/password", `{"current_password":"","new_password":"replacement pw"}`, http.StatusBadRequest, "current and new password are required"},
-		{"wrong current password", "/api/user/password", `{"current_password":"not it","new_password":"replacement pw"}`, http.StatusUnauthorized, "current password is incorrect"},
-		{"malformed avatar body", "/api/user/avatar", `{"avatar":`, http.StatusBadRequest, invalidRequestBodyMessage},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPut, tt.path, strings.NewReader(tt.body))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-			if w.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", w.Code, tt.wantStatus, w.Body.String())
-			}
-			var resp helpers.JSONResponse
-			err := json.Unmarshal(w.Body.Bytes(), &resp)
-			must.NoErr(t, err, "decode response")
-			if !resp.Error || resp.Message != tt.wantMessage {
-				t.Fatalf("response = %+v, want error %q", resp, tt.wantMessage)
-			}
-		})
-	}
-
-	stored, err := app.Queries.GetUser(context.Background(), user.ID)
-	must.NoErr(t, err)
-	if stored.Name != "Original" || stored.Email != "original@example.com" || stored.Password != user.Password {
-		t.Fatalf("rejected requests changed the user: %+v", stored)
-	}
-}
 
 func avatarUploadRequest(t *testing.T, field, filename string, content []byte) *http.Request {
 	t.Helper()
@@ -110,6 +34,24 @@ func avatarUploadRequest(t *testing.T, field, filename string, content []byte) *
 	must.NoErr(t, err, "close multipart writer")
 	// Built through newOpenAPIRequest so the contract check can replay it.
 	return newOpenAPIRequest(http.MethodPost, "/api/user/avatar/upload", writer.FormDataContentType(), body.Bytes())
+}
+
+func uploadAvatarAs(t *testing.T, app *Application, userID int64) string {
+	t.Helper()
+
+	w := httptest.NewRecorder()
+	authenticatedRouter(t, app, userID).ServeHTTP(w, avatarUploadRequest(t, "avatar", "avatar.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")))
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload avatar for user %d status = %d: %s", userID, w.Code, w.Body.String())
+	}
+
+	stored, err := app.Queries.GetUser(context.Background(), userID)
+	must.NoErr(t, err)
+	path := filepath.Join(app.CurrentSettings().StaticDir, "avatars", uploadedAvatarFileName(stored.Avatar.String))
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("uploaded avatar %s is missing: %v", path, err)
+	}
+	return path
 }
 
 func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
@@ -146,8 +88,6 @@ func TestUploadUserAvatar_RejectsMissingAndNonImageFiles(t *testing.T) {
 	}
 }
 
-// Uploaded avatars live under the static directory; replacing or clearing one
-// must remove the previous file so the directory does not fill with orphans.
 func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -193,7 +133,6 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 		t.Fatalf("replaced avatar %s was not deleted", pngPath)
 	}
 
-	// The same type still gets a file of its own, and the one it replaces goes.
 	again := upload(t, "three.gif", []byte("GIF89a\x02\x00\x02\x00\x00\x00\x00"))
 	if again == gifPath || !fileExists(again) || fileExists(gifPath) {
 		t.Fatalf("same-type replacement = %s (exists=%v), previous %s (exists=%v)", again, fileExists(again), gifPath, fileExists(gifPath))
@@ -223,27 +162,6 @@ func TestUserAvatar_ReplacingOrClearingRemovesTheUploadedFile(t *testing.T) {
 	}
 }
 
-// uploadAvatarAs uploads a PNG avatar for userID and returns the file it wrote.
-func uploadAvatarAs(t *testing.T, app *Application, userID int64) string {
-	t.Helper()
-
-	w := httptest.NewRecorder()
-	authenticatedRouter(t, app, userID).ServeHTTP(w, avatarUploadRequest(t, "avatar", "avatar.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")))
-	if w.Code != http.StatusOK {
-		t.Fatalf("upload avatar for user %d status = %d: %s", userID, w.Code, w.Body.String())
-	}
-
-	stored, err := app.Queries.GetUser(context.Background(), userID)
-	must.NoErr(t, err)
-	path := filepath.Join(app.CurrentSettings().StaticDir, "avatars", uploadedAvatarFileName(stored.Avatar.String))
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("uploaded avatar %s is missing: %v", path, err)
-	}
-	return path
-}
-
-// When the account cannot be pointed at a new upload, the avatar it has must
-// be untouched and the new file must not linger.
 func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -268,8 +186,6 @@ func TestUploadUserAvatar_FailedAccountUpdateKeepsTheCurrentAvatar(t *testing.T)
 	}
 }
 
-// Concurrent replacements must each delete the file they replaced, so only
-// the avatar the account ends up pointing at stays on disk.
 func TestUploadUserAvatar_ConcurrentReplacementsLeaveOneFile(t *testing.T) {
 	app := setupSessionTestApp(t)
 	user := createTestUser(t, app, "Uploader", "uploader@example.com", false)
@@ -351,8 +267,6 @@ func TestUpdateUserAvatar_RejectsValuesThatAreNotExternalURLs(t *testing.T) {
 	}
 }
 
-// Whatever avatar value is stored, replacing it, or deleting its user, must
-// only ever remove that user's own upload.
 func TestAvatarDeletion_OnlyRemovesTheOwnersUpload(t *testing.T) {
 	app := setupSessionTestApp(t)
 	ctx := context.Background()
@@ -398,86 +312,4 @@ func TestAvatarDeletion_OnlyRemovesTheOwnersUpload(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+strconv.FormatInt(owner.ID, 10), nil)
 	serveOpenAPIExchange(t, authenticatedRouter(t, app, admin.ID), "adminDeleteUser", req, http.StatusOK)
 	assertKept(t, "deleting the user")
-}
-
-func TestDeleteUserAccount_RemovesTheUploadedAvatar(t *testing.T) {
-	app := setupSessionTestApp(t)
-	user := createTestUser(t, app, "Leaving", "leaving@example.com", false)
-	uploaded := uploadAvatarAs(t, app, user.ID)
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/user", nil)
-	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "deleteUserAccount", req, http.StatusOK)
-
-	if _, err := os.Stat(uploaded); !os.IsNotExist(err) {
-		t.Fatalf("avatar %s after account deletion: %v, want it removed", uploaded, err)
-	}
-}
-
-func TestDeleteUserAccount_StopsTheUsersPersonalHLSSessions(t *testing.T) {
-	app := setupSessionTestApp(t)
-	user := createTestUser(t, app, "Leaving Mid-Film", "leaving-mid-film@example.com", false)
-	session := &HLSSession{Media: movieRef(1), OwnerUserID: user.ID, TempDir: t.TempDir()}
-	app.HLS.sessions.Set("leaving", session, hlsPersonalSessionTTL)
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/user", nil)
-	serveOpenAPIExchange(t, authenticatedRouter(t, app, user.ID), "deleteUserAccount", req, http.StatusOK)
-
-	if !session.stopped() {
-		t.Fatal("the deleted account's HLS session was left running")
-	}
-	if app.HLS.sessions.ItemCount() != 0 {
-		t.Fatal("the deleted account's HLS session is still cached")
-	}
-}
-
-func TestDeleteUserAccount_RefusesAdminsAndEndsTheSession(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Admin", "admin@example.com", true)
-	member := createTestUser(t, app, "Member", "member@example.com", false)
-
-	w := httptest.NewRecorder()
-	authenticatedRouter(t, app, admin.ID).ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/user", nil))
-	must.Status(t, w, http.StatusForbidden)
-	_, err := app.Queries.GetUser(context.Background(), admin.ID)
-	must.NoErr(t, err, "admin row after refused delete")
-
-	memberHandler := authenticatedRouter(t, app, member.ID)
-	w = httptest.NewRecorder()
-	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/user", nil))
-	must.Status(t, w, http.StatusOK)
-	_, err = app.Queries.GetUser(context.Background(), member.ID)
-	if !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("member row after delete: %v, want sql.ErrNoRows", err)
-	}
-
-	// The same cookie is now anonymous: the session was destroyed with the account.
-	w = httptest.NewRecorder()
-	memberHandler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/devices/", nil))
-	must.Status(t, w, http.StatusUnauthorized)
-}
-
-// Devices cascade away with their user, so the cached bearer resolution has to
-// go with them; otherwise a deleted user's token keeps authenticating.
-func TestDeleteUserAccount_InvalidatesDeviceTokens(t *testing.T) {
-	app := setupSessionTestApp(t)
-	app.InitRouter()
-
-	user := createTestUser(t, app, "Leaving", "leaving@example.com", false)
-	token := createTestDevice(t, app, user.ID, "Phone", "android")
-
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusOK)
-
-	req = httptest.NewRequest(http.MethodDelete, "/api/user/", nil)
-	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
-	serveOpenAPIExchange(t, app.Router, "deleteUserAccount", req, http.StatusOK)
-
-	req = httptest.NewRequest(http.MethodGet, "/api/auth/user", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w = httptest.NewRecorder()
-	app.Router.ServeHTTP(w, req)
-	must.Status(t, w, http.StatusUnauthorized)
 }

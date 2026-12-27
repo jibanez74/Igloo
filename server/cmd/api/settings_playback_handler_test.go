@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -30,8 +31,7 @@ func decodePlaybackResponse(t *testing.T, body []byte) playbackSettingsResponse 
 	return env.Data.Settings
 }
 
-// seedServerPlaybackSettings stores the device and server upload the handlers
-// and the HLS planner read; an uploadMbps of 0 leaves the upload uncapped.
+// An uploadMbps of 0 leaves the upload uncapped.
 func seedServerPlaybackSettings(t *testing.T, app *Application, device string, uploadMbps float64) {
 	t.Helper()
 	settings, err := app.Queries.UpdatePlaybackServerSettings(context.Background(), database.UpdatePlaybackServerSettingsParams{
@@ -119,8 +119,6 @@ func TestPlaybackSettings_AdminServerSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// The PUT echoes the same envelope the GET returns, so the client can seed its
-// cache straight from the response.
 func TestUpdatePlaybackSettings_ReturnsFullSettingsEnvelope(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -232,9 +230,6 @@ func TestUpdatePlaybackSettings_RejectsInvalidHardwareDevice(t *testing.T) {
 	}
 }
 
-// Two admins each send a partial PUT for a different field. The query writes
-// both columns, so without serializing the read-modify-write one request would
-// restore the other's column to the value it read before either wrote.
 func TestUpdatePlaybackSettings_ConcurrentPartialUpdatesBothLand(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -297,10 +292,7 @@ func TestUpdatePlaybackSettings_RejectsUnknownFieldsAndNullBody(t *testing.T) {
 	}
 }
 
-// The response reports the device transcodes actually run on, not just the
-// stored one: a stored NVIDIA that the startup probe refused is shown as CPU
-// with the reason, and a usable NVIDIA lifts the 1080p CPU cap. Only an
-// administrator gets FFmpeg's own error, which can name local paths.
+// Only an administrator gets FFmpeg's own error, which can name local paths.
 func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -369,5 +361,139 @@ func TestGetPlaybackSettings_ReportsEffectiveDevice(t *testing.T) {
 			w = serveOpenAPIExchange(t, adminHandler, "updatePlaybackSettings", req, http.StatusOK)
 			must.Eq(t, "reason after an update", decodePlaybackResponse(t, w.Body.Bytes()).HardwareFallbackReason, tc.wantAdmin)
 		})
+	}
+}
+
+const trailerPreferencesPath = "/api/user/preferences/trailers"
+
+func decodeTrailerPreferences(t *testing.T, body string) trailerPreferencesResponse {
+	t.Helper()
+
+	var envelope struct {
+		Error bool                       `json:"error"`
+		Data  trailerPreferencesResponse `json:"data"`
+	}
+	err := json.Unmarshal([]byte(body), &envelope)
+	if err != nil {
+		t.Fatalf("decode trailer preferences: %v; body = %s", err, body)
+	}
+	if envelope.Error {
+		t.Fatalf("unexpected error envelope: %s", body)
+	}
+	return envelope.Data
+}
+
+func TestTrailerPreferences_DefaultsWithoutARow(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+
+	req := newOpenAPIJSONRequest(http.MethodGet, trailerPreferencesPath, "")
+	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
+	app.InitRouter()
+	resp := serveOpenAPIExchange(t, app.Router, "getTrailerPreferences", req, http.StatusOK)
+
+	prefs := decodeTrailerPreferences(t, resp.Body.String())
+	if prefs.Enabled || prefs.Count != 2 || prefs.Source != "both" {
+		t.Fatalf("defaults = %+v, want disabled, 2, both", prefs)
+	}
+}
+
+func TestTrailerPreferences_UpdateRoundTrip(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+	app.InitRouter()
+
+	req := newOpenAPIJSONRequest(http.MethodPut, trailerPreferencesPath, `{"enabled":true,"count":4,"source":"theaters"}`)
+	req.AddCookie(newAuthSessionCookie(t, app, user.ID))
+	resp := serveOpenAPIExchange(t, app.Router, "updateTrailerPreferences", req, http.StatusOK)
+	saved := decodeTrailerPreferences(t, resp.Body.String())
+	if !saved.Enabled || saved.Count != 4 || saved.Source != "theaters" {
+		t.Fatalf("saved = %+v", saved)
+	}
+
+	read := serveAs(t, app, user.ID, http.MethodGet, trailerPreferencesPath, "")
+	must.Status(t, read, http.StatusOK)
+	stored := decodeTrailerPreferences(t, read.Body.String())
+	if stored != saved {
+		t.Fatalf("stored = %+v, want %+v", stored, saved)
+	}
+
+	again := serveAs(t, app, user.ID, http.MethodPut, trailerPreferencesPath, `{"enabled":false,"count":1,"source":"library"}`)
+	must.Status(t, again, http.StatusOK)
+	updated := decodeTrailerPreferences(t, again.Body.String())
+	if updated.Enabled || updated.Count != 1 || updated.Source != "library" {
+		t.Fatalf("updated = %+v", updated)
+	}
+}
+
+func TestTrailerPreferences_RejectsInvalidInput(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "Viewer", "viewer@example.com", false)
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"missing enabled", `{"count":2,"source":"both"}`},
+		{"missing count", `{"enabled":true,"source":"both"}`},
+		{"missing source", `{"enabled":true,"count":2}`},
+		{"count below range", `{"enabled":true,"count":0,"source":"both"}`},
+		{"count above range", `{"enabled":true,"count":6,"source":"both"}`},
+		{"unknown source", `{"enabled":true,"count":2,"source":"cinema"}`},
+		{"unknown field", `{"enabled":true,"count":2,"source":"both","extra":1}`},
+		{"wrong type", `{"enabled":"yes","count":2,"source":"both"}`},
+		{"not json", `trailers`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := serveAs(t, app, user.ID, http.MethodPut, trailerPreferencesPath, tc.body)
+			must.Status(t, resp, http.StatusBadRequest)
+			var envelope helpers.JSONResponse
+			err := json.Unmarshal(resp.Body.Bytes(), &envelope)
+			if err != nil || !envelope.Error || envelope.Message == "" {
+				t.Fatalf("want an error envelope with a message, got %s", resp.Body.String())
+			}
+		})
+	}
+
+	read := serveAs(t, app, user.ID, http.MethodGet, trailerPreferencesPath, "")
+	prefs := decodeTrailerPreferences(t, read.Body.String())
+	if prefs.Enabled {
+		t.Fatal("a rejected save must not change the stored preferences")
+	}
+}
+
+func TestTrailerPreferences_RequiresAuthentication(t *testing.T) {
+	app := setupSessionTestApp(t)
+
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		resp := serveAs(t, app, 0, method, trailerPreferencesPath, `{"enabled":true,"count":2,"source":"both"}`)
+		if resp.Code != http.StatusUnauthorized {
+			t.Fatalf("%s status = %d, want 401: %s", method, resp.Code, resp.Body.String())
+		}
+	}
+}
+
+func TestTrailerPreferences_AcceptsDeviceTokens(t *testing.T) {
+	app := setupSessionTestApp(t)
+	user := createTestUser(t, app, "TV Viewer", "tv@example.com", false)
+	token := createTestDevice(t, app, user.ID, "Living Room TV", "android_tv")
+	app.InitRouter()
+
+	put := httptest.NewRequest(http.MethodPut, trailerPreferencesPath, strings.NewReader(`{"enabled":true,"count":3,"source":"library"}`))
+	put.Header.Set("Content-Type", "application/json")
+	put.Header.Set("Authorization", "Bearer "+token)
+	putResp := httptest.NewRecorder()
+	app.Router.ServeHTTP(putResp, put)
+	must.Status(t, putResp, http.StatusOK)
+
+	get := httptest.NewRequest(http.MethodGet, trailerPreferencesPath, nil)
+	get.Header.Set("Authorization", "Bearer "+token)
+	getResp := httptest.NewRecorder()
+	app.Router.ServeHTTP(getResp, get)
+	must.Status(t, getResp, http.StatusOK)
+	prefs := decodeTrailerPreferences(t, getResp.Body.String())
+	if !prefs.Enabled || prefs.Count != 3 || prefs.Source != "library" {
+		t.Fatalf("device-token prefs = %+v", prefs)
 	}
 }

@@ -12,6 +12,13 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// Page sizes of the library listings; track listings page differently, see
+// track_handler.go.
+const (
+	libraryDefaultPerPage = 24
+	libraryMaxPerPage     = 48
+)
+
 func parseIDParam(w http.ResponseWriter, r *http.Request, name, message string) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
 	if err != nil || id <= 0 {
@@ -21,8 +28,6 @@ func parseIDParam(w http.ResponseWriter, r *http.Request, name, message string) 
 	return id, true
 }
 
-// Missing, unparseable and nonpositive values fall back rather than failing the
-// request.
 func positiveQueryInt(r *http.Request, name string, fallback int64) int64 {
 	parsed, err := strconv.ParseInt(r.URL.Query().Get(name), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -31,9 +36,8 @@ func positiveQueryInt(r *http.Request, name string, fallback int64) int64 {
 	return parsed
 }
 
-// per_page is clamped to maxPerPage (documented on PerPageQuery). The page is
-// clamped so (page-1)*perPage cannot overflow: SQLite reads a negative OFFSET
-// as 0 and would serve the first page.
+// The page is clamped so (page-1)*perPage cannot overflow: SQLite reads a
+// negative OFFSET as 0 and would serve the first page.
 func parsePageAndPerPage(r *http.Request, defaultPerPage, maxPerPage int64) (page, perPage int64) {
 	perPage = min(positiveQueryInt(r, "per_page", defaultPerPage), maxPerPage)
 	page = min(positiveQueryInt(r, "page", 1), math.MaxInt64/perPage)

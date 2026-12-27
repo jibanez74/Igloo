@@ -556,47 +556,6 @@ func (app *Application) invalidateDeletedWatchRooms(roomIDs []int64) {
 	}
 }
 
-type deletedUserRooms struct {
-	owned  []int64
-	joined []int64
-}
-
-func listDeletedUserRooms(ctx context.Context, qtx *database.Queries, userID int64) (deletedUserRooms, error) {
-	owned, err := qtx.ListWatchRoomIDsByOwnerID(ctx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	joined, err := qtx.ListWatchRoomIDsByMemberID(ctx, userID)
-	if err != nil {
-		return deletedUserRooms{}, err
-	}
-	return deletedUserRooms{owned: owned, joined: joined}, nil
-}
-
-// Owned rooms are gone by cascade: members get room_deleted and each room's HLS
-// session is torn down here, since nothing else would stop it before its
-// 30-minute idle expiry. Rooms the user was only invited to announce the new
-// member list. Runs after the delete committed, on the user row read before it.
-func (app *Application) cleanupDeletedUser(ctx context.Context, user database.User, rooms deletedUserRooms) {
-	// Committed: a client hanging up must not cancel the member-list read the
-	// announcements need.
-	ctx = context.WithoutCancel(ctx)
-	app.invalidateDeletedWatchRooms(rooms.owned)
-	for _, roomID := range rooms.owned {
-		app.HLS.stopRoom(roomID)
-	}
-	for _, roomID := range rooms.joined {
-		app.WatchRoomAuthCache.invalidateRoom(roomID)
-		app.announceWatchRoomMembers(ctx, roomID)
-	}
-	app.forgetDeletedSessionUser(user.ID)
-	app.HLS.stopOwner(user.ID)
-	app.forgetUserDevices(user.ID)
-	if user.Avatar.Valid {
-		app.deleteUploadedAvatar(user.ID, user.Avatar.String)
-	}
-}
-
 // A cache missing from this list serves pre-rescan data until its TTL expires.
 // A method so the test harness wires the same list.
 func (app *Application) invalidateCommittedMovie(movieID int64) {

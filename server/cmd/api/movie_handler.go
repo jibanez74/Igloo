@@ -1,19 +1,11 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"net/http"
-)
-
-// Page size of every paginated library listing. Track listings page
-// differently; see track_handler.go.
-const (
-	libraryDefaultPerPage = 24
-	libraryMaxPerPage     = 48
 )
 
 // The first two come from the mediaRef helpers in playback_source.go because
@@ -241,30 +233,6 @@ func (app *Application) GetMovieLikeStatus(w http.ResponseWriter, r *http.Reques
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"is_liked": isLiked}})
-}
-
-// Unlike deletes the row; like inserts only when nothing was removed (ON
-// CONFLICT DO NOTHING), avoiding a read-then-write race.
-func (app *Application) toggleLike(
-	ctx context.Context,
-	unlike func(*database.Queries) (int64, error),
-	like func(*database.Queries) error,
-) (isLiked bool, err error) {
-	err = app.inTx(ctx, func(qtx *database.Queries) error {
-		removed, err := unlike(qtx)
-		if err != nil {
-			return err
-		}
-		isLiked = removed == 0
-		if !isLiked {
-			return nil
-		}
-		return like(qtx)
-	})
-	if err != nil {
-		return false, err
-	}
-	return isLiked, nil
 }
 
 func (app *Application) ToggleLikeMovie(w http.ResponseWriter, r *http.Request) {

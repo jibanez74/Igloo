@@ -8,13 +8,11 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -88,8 +86,6 @@ func TestUpdateGeneralSettings_UpdatesDatabaseAndApplicationSettings(t *testing.
 	}
 }
 
-// A save requests an artwork pass when it changes one of the two settings a
-// pass reads: the download flag, or the static directory the copies live in.
 func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -135,10 +131,6 @@ func TestUpdateGeneralSettings_RequestsAnArtworkPassForItsSettings(t *testing.T)
 	}
 }
 
-// A save that changes what the lookup stages read asks the music worker for
-// a pass while a stage is on: MusicBrainz, or Spotify with its credentials.
-// The URL is stored normalized and anything but an http or https address is
-// refused.
 func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -169,14 +161,11 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 		{"turning it on", withoutSpotify(body(true, "https://mirror.example/mb")), "https://mirror.example/mb", true, 2},
 		{"saving the same values", withoutSpotify(body(true, "https://mirror.example/mb/")), "https://mirror.example/mb", true, 2},
 		{"moving to the official service", withoutSpotify(body(true, "https://musicbrainz.org")), "https://musicbrainz.org", true, 3},
-		// Another key asks for a pass: fanart.tv has more to look up.
 		{"a new fanart.tv key", withoutSpotify(withFanartKey(body(true, "https://musicbrainz.org"), "other")), "https://musicbrainz.org", true, 4},
-		// With every stage off, nothing is left to look up.
 		{"turning it off", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 4},
 		{"moving while off", withoutSpotify(body(false, "http://10.0.0.2:5000")), "http://10.0.0.2:5000", false, 4},
 		{"a new key while off", withoutSpotify(withFanartKey(body(false, "http://10.0.0.2:5000"), "")), "http://10.0.0.2:5000", false, 4},
-		// Spotify credentials turn its stages on, and while they are on any
-		// change asks again: it stopped whichever stage was running.
+		// While Spotify is on, any lookup-setting change asks again: it stopped the running stage.
 		{"Spotify credentials", body(false, "http://10.0.0.2:5000"), "http://10.0.0.2:5000", false, 5},
 		{"moving while only Spotify is on", body(false, "https://musicbrainz.org"), "https://musicbrainz.org", false, 6},
 		{"removing the credentials", withoutSpotify(body(false, "https://musicbrainz.org")), "https://musicbrainz.org", false, 6},
@@ -210,8 +199,6 @@ func TestUpdateGeneralSettings_MusicBrainzLookups(t *testing.T) {
 	}
 }
 
-// A new TheAudioDB or fanart.tv key forgets that provider's outcomes, so the
-// pass it asks for looks everything up again; other providers keep theirs.
 func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -250,8 +237,7 @@ func TestUpdateGeneralSettings_ANewKeyForgetsItsProvidersOutcomes(t *testing.T) 
 		t.Fatalf("a new TheAudioDB key: status %d, outcomes %v", w.Code, got)
 	}
 
-	// The key and the forgetting commit together: a failed delete saves no
-	// key, so saving it again still forgets the old key's outcomes.
+	// A failed delete must not save the key either.
 	_, err = app.DB.Exec(`CREATE TRIGGER fail_outcome_delete BEFORE DELETE ON music_provider_matches BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	must.NoErr(t, err)
 	body = strings.Replace(generalSettingsBody(staticDir), `"fanarttv_key": "fanart-key"`, `"fanarttv_key": "other-key"`, 1)
@@ -311,8 +297,7 @@ func TestSettingsHandlers_ConformToOpenAPI(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "getGeneralSettings", httptest.NewRequest(http.MethodGet, "/api/settings/general", nil), http.StatusOK)
 
 	staticDir := filepath.Join(t.TempDir(), "static")
-	// The watcher stays off: on, it would walk the libraries saved below as
-	// they arm, and the scan triggers here would find that walk running.
+	// With the watcher on, the scan triggers below would find its walk running.
 	generalReq := newOpenAPIJSONRequest(http.MethodPut, "/api/settings/general", generalSettingsBodyWithWatcher(staticDir, false))
 	serveOpenAPIExchange(t, handler, "updateGeneralSettings", generalReq, http.StatusOK)
 
@@ -332,21 +317,9 @@ func TestSettingsHandlers_ConformToOpenAPI(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "triggerMusicScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/music", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerMovieScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/movies", nil), http.StatusOK)
 	serveOpenAPIExchange(t, handler, "triggerShowScan", httptest.NewRequest(http.MethodPost, "/api/settings/scan/shows", nil), http.StatusOK)
-	// The scans just started: the combined report holds running reports.
+	// Again after the scans were triggered, when the report holds their progress.
 	serveOpenAPIExchange(t, handler, "getScanStatus", httptest.NewRequest(http.MethodGet, "/api/settings/scan", nil), http.StatusOK)
 	app.Wait.Wait()
-}
-
-func TestTriggerScan_QueuesBehindARunOfChanges(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-	app.MovieScanner = movieStartFunc(func() scanner.StartResult {
-		return scanner.StartResult{Status: scanner.StartQueued, Directory: "/library/movies"}
-	})
-	w := serveAs(t, app, admin.ID, http.MethodPost, "/api/settings/scan/movies", "")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Movie library scan queued") {
-		t.Fatalf("queued scan: status %d body %s", w.Code, w.Body.String())
-	}
 }
 
 func TestUpdateGeneralSettings_ClearsOptionalStringSettings(t *testing.T) {
@@ -390,122 +363,6 @@ func TestUpdateGeneralSettings_RejectsEmptyRequiredDirectories(t *testing.T) {
 	must.Status(t, w, http.StatusBadRequest)
 }
 
-func TestUpdateLibrarySettings_UpdatesMediaDirectories(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-	artwork := &artworkRequests{}
-	app.Artwork = artwork
-
-	root := t.TempDir()
-	moviesDir := filepath.Join(root, "movies")
-	showsDir := filepath.Join(root, "shows")
-	musicDir := filepath.Join(root, "music")
-	for _, dir := range []string{moviesDir, showsDir, musicDir} {
-		if _, err := helpers.GetOrCreateDir(dir); err != nil {
-			t.Fatalf("create media dir %s: %v", dir, err)
-		}
-	}
-
-	body := fmt.Sprintf(`{
-		"movies_dir": %q,
-		"shows_dir": %q,
-		"music_dir": %q
-	}`, moviesDir, showsDir, musicDir)
-	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-
-	must.Status(t, w, http.StatusOK)
-	// The artwork syncer keeps clear of the library roots, so new roots
-	// start a pass.
-	if artwork.count.Load() != 1 {
-		t.Fatalf("artwork passes requested = %d, want 1", artwork.count.Load())
-	}
-
-	settings, err := app.Queries.GetSettings(context.Background())
-	must.NoErr(t, err, "GetSettings after update")
-
-	if settings.MoviesDir.String != moviesDir || !settings.MoviesDir.Valid {
-		t.Fatalf("expected movies dir %q, got %q valid=%v", moviesDir, settings.MoviesDir.String, settings.MoviesDir.Valid)
-	}
-	if settings.ShowsDir.String != showsDir || !settings.ShowsDir.Valid {
-		t.Fatalf("expected shows dir %q, got %q valid=%v", showsDir, settings.ShowsDir.String, settings.ShowsDir.Valid)
-	}
-	if settings.MusicDir.String != musicDir || !settings.MusicDir.Valid {
-		t.Fatalf("expected music dir %q, got %q valid=%v", musicDir, settings.MusicDir.String, settings.MusicDir.Valid)
-	}
-}
-
-func TestUpdateLibrarySettings_ClearsMediaDirectories(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-
-	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", `{
-		"movies_dir": "",
-		"shows_dir": null,
-		"music_dir": ""
-	}`)
-
-	must.Status(t, w, http.StatusOK)
-
-	settings, err := app.Queries.GetSettings(context.Background())
-	must.NoErr(t, err, "GetSettings after update")
-
-	if settings.MoviesDir.Valid || settings.ShowsDir.Valid || settings.MusicDir.Valid {
-		t.Fatal("expected media directories to be cleared")
-	}
-}
-
-func TestUpdateLibrarySettings_RejectsANullBody(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-
-	moviesDir := t.TempDir()
-	body := fmt.Sprintf(`{"movies_dir": %q, "shows_dir": null, "music_dir": null}`, moviesDir)
-	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-	must.Status(t, w, http.StatusOK)
-
-	w = serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", "null")
-	must.Status(t, w, http.StatusBadRequest)
-
-	settings, err := app.Queries.GetSettings(context.Background())
-	must.NoErr(t, err, "GetSettings after rejected update")
-	if !settings.MoviesDir.Valid || settings.MoviesDir.String != moviesDir {
-		t.Fatalf("expected movies dir %q to survive, got %q valid=%v", moviesDir, settings.MoviesDir.String, settings.MoviesDir.Valid)
-	}
-}
-
-func TestUpdateLibrarySettings_RejectsMissingMediaDirectory(t *testing.T) {
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-
-	body := fmt.Sprintf(`{
-		"movies_dir": %q,
-		"shows_dir": null,
-		"music_dir": null
-	}`, filepath.Join(t.TempDir(), "missing"))
-	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-
-	must.Status(t, w, http.StatusBadRequest)
-}
-
-// Startup rejects a library directory it cannot open, so saving one must too;
-// otherwise it saves with 200 and is blanked at the next restart.
-func TestUpdateLibrarySettings_RejectsUnreadableMediaDirectory(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads any directory")
-	}
-	app := setupSessionTestApp(t)
-	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
-
-	dir := filepath.Join(t.TempDir(), "locked")
-	err := os.Mkdir(dir, 0o000)
-	must.NoErr(t, err)
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-
-	body := fmt.Sprintf(`{"movies_dir": %q, "shows_dir": null, "music_dir": null}`, dir)
-	w := serveAs(t, app, admin.ID, http.MethodPut, "/api/settings/libraries", body)
-	must.Status(t, w, http.StatusBadRequest)
-}
-
 func TestUpdateGeneralSettings_RejectsNonAdminUser(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -523,97 +380,6 @@ func TestUpdateGeneralSettings_RejectsNonAdminUser(t *testing.T) {
 	must.Status(t, w, http.StatusForbidden)
 }
 
-// The combined report is admin-only and needs a session cookie: an admin's
-// device token is refused like an anonymous request.
-func TestScanStatusAuthorization(t *testing.T) {
-	for _, role := range []string{"anonymous", "user", "admin", "admin device"} {
-		t.Run(role, func(t *testing.T) {
-			app := setupSessionTestApp(t)
-			app.InitRouter()
-			request := httptest.NewRequest(http.MethodGet, "/api/settings/scan", nil)
-			expected := http.StatusUnauthorized
-			switch role {
-			case "user":
-				user := createTestUser(t, app, "Viewer", "user@example.com", false)
-				request.AddCookie(newAuthSessionCookie(t, app, user.ID))
-				expected = http.StatusForbidden
-			case "admin":
-				admin := createTestUser(t, app, "Admin", "admin@example.com", true)
-				request.AddCookie(newAuthSessionCookie(t, app, admin.ID))
-				expected = http.StatusOK
-			case "admin device":
-				admin := createTestUser(t, app, "Admin", "admin@example.com", true)
-				token := createTestDevice(t, app, admin.ID, "TV", "android_tv")
-				request.Header.Set("Authorization", "Bearer "+token)
-			}
-			response := httptest.NewRecorder()
-			app.Router.ServeHTTP(response, request)
-			if response.Code != expected {
-				t.Fatalf("status=%d want=%d body=%s", response.Code, expected, response.Body.String())
-			}
-			// Only the response is checked: the anonymous and device requests
-			// lack the session cookie the contract requires, which is what
-			// their 401 documents.
-			assertOpenAPIResponse(t, "getScanStatus", request, response)
-		})
-	}
-}
-
-// The trigger endpoints map the scanner's start result to the admin response
-// and sit behind RequireAdmin, for all three libraries alike.
-func TestTriggerScan_MapsStartStatusesAndRequiresAdmin(t *testing.T) {
-	kinds := []struct {
-		name    string
-		path    string
-		install func(app *Application, start func() scanner.StartResult)
-	}{
-		{"movies", "/api/settings/scan/movies", func(app *Application, start func() scanner.StartResult) { app.MovieScanner = movieStartFunc(start) }},
-		{"music", "/api/settings/scan/music", func(app *Application, start func() scanner.StartResult) { app.MusicScanner = musicStartFunc(start) }},
-		{"shows", "/api/settings/scan/shows", func(app *Application, start func() scanner.StartResult) { app.ShowScanner = showStartFunc(start) }},
-	}
-	cases := []struct {
-		name                 string
-		authenticated, admin bool
-		status               scanner.StartStatus
-		want                 int
-	}{
-		{"unauthenticated", false, false, scanner.StartStarted, http.StatusUnauthorized},
-		{"non-admin", true, false, scanner.StartStarted, http.StatusForbidden},
-		{"started", true, true, scanner.StartStarted, http.StatusOK},
-		{"already running", true, true, scanner.StartAlreadyRunning, http.StatusConflict},
-		{"unconfigured", true, true, scanner.StartNotConfigured, http.StatusInternalServerError},
-	}
-	for _, kind := range kinds {
-		for _, tc := range cases {
-			t.Run(kind.name+"/"+tc.name, func(t *testing.T) {
-				app := setupSessionTestApp(t)
-				var userID int64
-				if tc.authenticated {
-					user := createTestUser(t, app, "User", "scan@example.com", tc.admin)
-					userID = user.ID
-				}
-				calls := 0
-				kind.install(app, func() scanner.StartResult {
-					calls++
-					return scanner.StartResult{Directory: "/media", Status: tc.status}
-				})
-
-				w := httptest.NewRecorder()
-				authenticatedRouter(t, app, userID).ServeHTTP(w, httptest.NewRequest(http.MethodPost, kind.path, nil))
-				if w.Code != tc.want {
-					t.Fatalf("status %d want %d: %s", w.Code, tc.want, w.Body.String())
-				}
-				allowed := tc.authenticated && tc.admin
-				if allowed && calls != 1 || !allowed && calls != 0 {
-					t.Fatalf("scanner invoked %d times", calls)
-				}
-			})
-		}
-	}
-}
-
-// The endpoint replaces the whole configuration, so a field the request leaves
-// out used to read as blank or false and erase the stored value.
 func TestUpdateGeneralSettings_RejectsMissingRequiredFields(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Settings Admin", "settings-admin@example.com", true)
@@ -661,49 +427,5 @@ func TestUpdateGeneralSettings_RejectsMissingRequiredFields(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// A save writes the database, whose one connection can be busy with a scanner
-// batch. Readers, among them every poster and HLS start, keep the current copy
-// meanwhile rather than waiting on the write.
-func TestWithSettingsWrite_ReadersKeepTheCurrentCopyDuringTheWrite(t *testing.T) {
-	app := setupTestApp(t)
-	before := app.CurrentSettings()
-
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	written := make(chan error, 1)
-	go func() {
-		_, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
-			close(entered)
-			<-release
-			current.TranscodeDir = "/elsewhere"
-			return current, nil
-		})
-		written <- err
-	}()
-	<-entered
-
-	read := make(chan *database.Setting, 1)
-	go func() {
-		read <- app.CurrentSettings()
-	}()
-	select {
-	case got := <-read:
-		if got != before {
-			close(release)
-			t.Fatal("a reader saw a new copy before the write finished")
-		}
-	case <-time.After(2 * time.Second):
-		close(release)
-		t.Fatal("CurrentSettings waited for the settings write")
-	}
-
-	close(release)
-	err := <-written
-	must.NoErr(t, err, "withSettingsWrite")
-	if app.CurrentSettings().TranscodeDir != "/elsewhere" {
-		t.Fatalf("TranscodeDir = %q after the write, want /elsewhere", app.CurrentSettings().TranscodeDir)
 	}
 }

@@ -29,8 +29,6 @@ func TestParseLimitOffsetParams(t *testing.T) {
 	}
 }
 
-// Handlers compute the offset as (page-1)*perPage, and SQLite reads a
-// negative OFFSET as 0, so an overflowing page would serve page 1.
 func TestParsePageAndPerPageKeepsTheOffsetInRange(t *testing.T) {
 	for _, maxPerPage := range []int64{libraryMaxPerPage, 100} {
 		request := httptest.NewRequest(http.MethodGet, "/?page=9223372036854775807&per_page=1000", nil)

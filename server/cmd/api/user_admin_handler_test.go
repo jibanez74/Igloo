@@ -124,8 +124,6 @@ func TestAdminDeleteUser_DeletesAdminWhenAnotherAdminExists(t *testing.T) {
 	}
 }
 
-// A deleted user can never refresh their sessions again, so each one used to
-// keep encoding, and holding its transcode permit, for the rest of its TTL.
 func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	app := setupSessionTestApp(t)
 
@@ -160,9 +158,6 @@ func TestAdminDeleteUser_StopsTheUsersPersonalHLSSessions(t *testing.T) {
 	}
 }
 
-// Required body fields must be sent: a missing is_admin used to read as
-// false and demote an administrator, a missing pin removed the PIN, and a
-// missing avatar cleared it.
 func TestRequiredUserFieldsAreNotDefaulted(t *testing.T) {
 	app := setupSessionTestApp(t)
 	admin := createTestUser(t, app, "Admin", "required-admin@example.com", true)

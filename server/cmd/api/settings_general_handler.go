@@ -1,13 +1,10 @@
 package main
 
 import (
-	"database/sql"
 	"errors"
-	"fmt"
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/musicbrainz"
-	"igloo/cmd/internal/scanner"
 	"net/http"
 	"strings"
 )
@@ -70,12 +67,6 @@ func (req *updateGeneralSettingsRequest) missingField() string {
 	return ""
 }
 
-type librarySettings struct {
-	MoviesDir *string `json:"movies_dir"`
-	ShowsDir  *string `json:"shows_dir"`
-	MusicDir  *string `json:"music_dir"`
-}
-
 func mapGeneralSettingsResponse(settings database.Setting) generalSettingsResponse {
 	return generalSettingsResponse{
 		TmdbKey:             helpers.StringPtrFromNull(settings.TmdbKey),
@@ -91,53 +82,6 @@ func mapGeneralSettingsResponse(settings database.Setting) generalSettingsRespon
 		StaticDir:           settings.StaticDir,
 		TranscodeDir:        settings.TranscodeDir,
 	}
-}
-
-func mapLibrarySettingsResponse(settings database.Setting) librarySettings {
-	return librarySettings{
-		MoviesDir: helpers.StringPtrFromNull(settings.MoviesDir),
-		ShowsDir:  helpers.StringPtrFromNull(settings.ShowsDir),
-		MusicDir:  helpers.StringPtrFromNull(settings.MusicDir),
-	}
-}
-
-// Read through here, not the field: the pointer is only replaced, never
-// mutated, so a direct read races the replacement.
-func (app *Application) CurrentSettings() *database.Setting {
-	app.settingsMu.RLock()
-	defer app.settingsMu.RUnlock()
-	return app.settings
-}
-
-func (app *Application) SetSettings(settings *database.Setting) {
-	app.settingsMu.Lock()
-	defer app.settingsMu.Unlock()
-
-	app.settings = settings
-}
-
-// Serializes read-modify-writes so concurrent admin updates cannot overwrite
-// each other's omitted fields. Readers keep the old copy until fn succeeds: fn
-// writes the database, whose one connection can be busy with a scanner batch.
-// Validate anything touching the filesystem or network before calling; other
-// writers wait for fn.
-func (app *Application) withSettingsWrite(fn func(current database.Setting) (database.Setting, error)) (database.Setting, error) {
-	app.settingsWriteMu.Lock()
-	defer app.settingsWriteMu.Unlock()
-
-	updated, err := fn(*app.CurrentSettings())
-	if err != nil {
-		return database.Setting{}, err
-	}
-
-	app.SetSettings(&updated)
-	return updated, nil
-}
-
-func (app *Application) GetSettings(w http.ResponseWriter, _ *http.Request) {
-	settings := *app.CurrentSettings()
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: mapLibrarySettingsResponse(settings)})
 }
 
 func (app *Application) GetGeneralSettings(w http.ResponseWriter, _ *http.Request) {
@@ -205,7 +149,8 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	var previous database.Setting
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
-		// Saved with its old outcomes left, a key would never look them up again.
+		// One transaction: a new key saved without deleting its provider's old
+		// outcomes would keep the settled ones, and the waits of the failed ones.
 		tx, err := app.DB.BeginTx(r.Context(), nil)
 		if err != nil {
 			return database.Setting{}, err
@@ -229,7 +174,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return database.Setting{}, err
 		}
-		// Outcomes recorded under another key are looked up again with the new one.
 		for provider, changed := range map[string]bool{
 			"theaudiodb": current.TheaudiodbKey != updated.TheaudiodbKey,
 			"fanarttv":   current.FanarttvKey != updated.FanarttvKey,
@@ -260,7 +204,6 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	if transcodeRootMoved {
 		app.removeSubtitleTrackCacheRoot(previousTranscodeRoot)
 	}
-	// Copies stop being served when downloads go off or the directory moves.
 	dropsCopies := previous.DownloadImages &&
 		(!updatedSettings.DownloadImages || previous.StaticDir != updatedSettings.StaticDir)
 	if dropsCopies {
@@ -271,7 +214,7 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 		app.syncArtwork()
 	}
 	// A new static dir needs album art copied again. A lookup-setting change
-	// stops the running stage, which requests no pass of its own: request one
+	// stops the running stage without requesting another pass, so request one
 	// while MusicBrainz or Spotify is on.
 	lookupSettingsChanged := previous.EnableMusicbrainz != updatedSettings.EnableMusicbrainz ||
 		previous.MusicbrainzUrl != updatedSettings.MusicbrainzUrl ||
@@ -305,128 +248,4 @@ func (app *Application) syncWatcher() {
 // live or starts its own pass.
 func generalSettingsRestartRequired(previous *database.Setting, next database.Setting) bool {
 	return previous.TmdbKey != next.TmdbKey
-}
-
-func (app *Application) UpdateLibrarySettings(w http.ResponseWriter, r *http.Request) {
-	// A null body decodes without error and would clear every library, so the
-	// pointer tells it apart from an object.
-	var req *librarySettings
-	err := helpers.ReadJSON(w, r, &req)
-	if err != nil || req == nil {
-		helpers.ErrorJSON(w, errors.New(invalidRequestBodyMessage), http.StatusBadRequest)
-		return
-	}
-
-	moviesDir, err := validatedOptionalMediaDir(req.MoviesDir)
-	if err != nil {
-		app.Logger.Error("failed to validate movies directory", "error", err)
-		helpers.ErrorJSON(w, errors.New("movies directory is not accessible"), http.StatusBadRequest)
-		return
-	}
-
-	showsDir, err := validatedOptionalMediaDir(req.ShowsDir)
-	if err != nil {
-		app.Logger.Error("failed to validate shows directory", "error", err)
-		helpers.ErrorJSON(w, errors.New("shows directory is not accessible"), http.StatusBadRequest)
-		return
-	}
-
-	musicDir, err := validatedOptionalMediaDir(req.MusicDir)
-	if err != nil {
-		app.Logger.Error("failed to validate music directory", "error", err)
-		helpers.ErrorJSON(w, errors.New("music directory is not accessible"), http.StatusBadRequest)
-		return
-	}
-
-	updatedSettings, err := app.withSettingsWrite(func(database.Setting) (database.Setting, error) {
-		return app.Queries.UpdateLibrarySettings(r.Context(), database.UpdateLibrarySettingsParams{
-			MoviesDir: moviesDir,
-			ShowsDir:  showsDir,
-			MusicDir:  musicDir,
-		})
-	})
-	if err != nil {
-		app.serverError(w, err, "failed to update library settings", "failed to update library settings")
-		return
-	}
-	app.syncWatcher()
-	// The artwork syncer keeps clear of the library roots, which may now
-	// cover a folder it manages, or no longer cover one it skipped.
-	app.syncArtwork()
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
-		Message: "Library settings updated",
-		Data:    map[string]any{"settings": mapLibrarySettingsResponse(updatedSettings)},
-	})
-}
-
-func validatedOptionalMediaDir(value *string) (sql.NullString, error) {
-	if value == nil {
-		return sql.NullString{}, nil
-	}
-
-	dir := strings.TrimSpace(*value)
-	if dir == "" {
-		return sql.NullString{}, nil
-	}
-
-	// Same check startup runs: a path startup would reject is blanked at restart.
-	err := helpers.ValidateDir(dir)
-	if err != nil {
-		return sql.NullString{}, err
-	}
-	return helpers.NullString(dir), nil
-}
-
-type scanLibrary struct {
-	name      string // "movie"
-	directory string // "movies"
-	title     string // "Movie"
-}
-
-var (
-	movieLibrary = scanLibrary{name: "movie", directory: "movies", title: "Movie"}
-	showLibrary  = scanLibrary{name: "show", directory: "shows", title: "Show"}
-	musicLibrary = scanLibrary{name: "music", directory: "music", title: "Music"}
-)
-
-func (app *Application) TriggerMusicScan(w http.ResponseWriter, r *http.Request) {
-	app.triggerScan(w, musicLibrary, app.MusicScanner.Start())
-}
-
-func (app *Application) TriggerMovieScan(w http.ResponseWriter, r *http.Request) {
-	app.triggerScan(w, movieLibrary, app.MovieScanner.Start())
-}
-
-func (app *Application) TriggerShowScan(w http.ResponseWriter, r *http.Request) {
-	app.triggerScan(w, showLibrary, app.ShowScanner.Start())
-}
-
-func (app *Application) triggerScan(w http.ResponseWriter, library scanLibrary, result scanner.StartResult) {
-	switch result.Status {
-	case scanner.StartNotConfigured:
-		helpers.ErrorJSON(w, fmt.Errorf("%s directory is not configured", library.directory))
-		return
-	case scanner.StartAlreadyRunning:
-		helpers.ErrorJSON(w, fmt.Errorf("%s library scan is already in progress", library.name), http.StatusConflict)
-		return
-	case scanner.StartQueued:
-		// The library watcher is applying changes; the scan follows it.
-		app.Logger.Info(library.name+" library scan queued via API", "path", result.Directory)
-		helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: library.title + " library scan queued"})
-		return
-	}
-
-	app.Logger.Info(library.name+" library scan triggered via API", "path", result.Directory)
-
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: library.title + " library scan started"})
-}
-
-// Each Status copies under its scanner's lock; the three are not one snapshot.
-func (app *Application) GetScanStatus(w http.ResponseWriter, r *http.Request) {
-	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{
-		"movies": app.MovieScanner.Status(),
-		"shows":  app.ShowScanner.Status(),
-		"music":  app.MusicScanner.Status(),
-	}})
 }
