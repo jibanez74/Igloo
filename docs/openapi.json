@@ -3,7 +3,7 @@
   "info": {
     "title": "Igloo API",
     "version": "0.1.0",
-    "description": "HTTP API for the Igloo self-hosted media center. Most JSON endpoints return a shared envelope with error, optional message, and optional data fields. Except for the optional movie-deletion body, JSON request bodies must contain a single value without unknown fields and are limited to 1 MiB; malformed or oversized bodies return 400. The shared decoder applies a 15-second read deadline when the response transport supports it. Device bearer tokens issued via Quick Connect or device login (Authorization: Bearer igd_...) are accepted on most routes that accept cookieAuth, except routes behind the admin middleware (user management, general settings, settings changes and scans, and the admin movie edits and the movie and album deletions), device-management, Quick Connect lookup/approval, PIN retrieval, account deletion, and email and password changes, which require a cookie session. See each operation's security block for route-specific requirements. Authentication and session middleware failures return sanitized JSON error envelopes even on media, static-file, subtitle, image-proxy, HLS, and WebSocket routes. HEAD responses never include a body, including errors; their Content-Type describes the corresponding GET representation. Movie, show, season and episode images, cast and crew photos, and network logos hold TMDB image paths such as /abc.jpg, which clients request through /api/tmdb/images/{size}/{file}; album covers and musician photos and backgrounds hold the image URL their provider gave: Spotify, Apple, the Cover Art Archive, TheAudioDB or fanart.tv. While the download_images setting is on, the server downloads these images into the static directory, and a field whose image it has downloaded holds that copy's URL under /api/static/ instead, with a ?v= version; clients request it as it is, with the same authentication as the API. JSON responses, HLS playlists, and WebVTT subtitles of 1,400 bytes or more are compressed with gzip when the request's Accept-Encoding accepts it: the response then carries Content-Encoding: gzip, and a response of that size carries Vary: Accept-Encoding whether or not it was compressed. Media streams, HLS segments, Matroska subtitle streams, images, and static files are never compressed. A POST, PUT, PATCH or DELETE from a page of another origin is refused with 403 before authentication: one with a Sec-Fetch-Site other than same-origin or none, or, without that header (browsers leave it out over plain http), one with an Origin but no nonempty X-Igloo-Web-Client header, which the web client sends and a page of another origin cannot add. Clients that send neither Sec-Fetch-Site nor Origin, such as native apps and scripts, need no such header."
+    "description": "HTTP API for the Igloo self-hosted media center. Most JSON endpoints return a shared envelope with error, optional message, and optional data fields. Except for the optional movie-deletion body, JSON request bodies must contain a single value without unknown fields and are limited to 1 MiB; malformed or oversized bodies return 400. The shared decoder applies a 15-second read deadline when the response transport supports it. Device bearer tokens issued via Quick Connect or device login (Authorization: Bearer igd_...) are accepted on most routes that accept cookieAuth, except routes behind the admin middleware (user management, general settings, settings changes and scans, and the admin movie edits, the album, artist and episode match actions, and the movie and album deletions), device-management, Quick Connect lookup/approval, PIN retrieval, account deletion, and email and password changes, which require a cookie session. See each operation's security block for route-specific requirements. Authentication and session middleware failures return sanitized JSON error envelopes even on media, static-file, subtitle, image-proxy, HLS, and WebSocket routes. HEAD responses never include a body, including errors; their Content-Type describes the corresponding GET representation. Movie, show, season and episode images, cast and crew photos, and network logos hold TMDB image paths such as /abc.jpg, which clients request through /api/tmdb/images/{size}/{file}; album covers hold the image URL their provider gave (Apple, the Cover Art Archive, fanart.tv or Spotify), and so do musician photos (TheAudioDB, fanart.tv or Spotify) and backgrounds (TheAudioDB or fanart.tv). An album with art of its own, a cover image in its folder or a picture embedded in its tracks, holds the /api/static/local/ URL of the server's copy of it instead, whatever the download_images setting says. While the download_images setting is on, the server downloads the provider images into the static directory, and a field whose image it has downloaded holds that copy's URL under /api/static/ instead, with a ?v= version; clients request it as it is, with the same authentication as the API. JSON responses, HLS playlists, and WebVTT subtitles of 1,400 bytes or more are compressed with gzip when the request's Accept-Encoding accepts it: the response then carries Content-Encoding: gzip, and a response of that size carries Vary: Accept-Encoding whether or not it was compressed. Media streams, HLS segments, Matroska subtitle streams, images, and static files are never compressed. A POST, PUT, PATCH or DELETE from a page of another origin is refused with 403 before authentication: one with a Sec-Fetch-Site other than same-origin or none, or, without that header (browsers leave it out over plain http), one with an Origin but no nonempty X-Igloo-Web-Client header, which the web client sends and a page of another origin cannot add. Clients that send neither Sec-Fetch-Site nor Origin, such as native apps and scripts, need no such header. Timestamps declared with the date-time format are RFC 3339. Every other timestamp field (created_at, updated_at, added_at, played_at, last_played_at and last_used_at) is UTC text without a zone, YYYY-MM-DD HH:MM:SS; a playlist's updated_at adds milliseconds, YYYY-MM-DD HH:MM:SS.sss."
   },
   "servers": [
     {
@@ -659,7 +659,7 @@
           "User"
         ],
         "summary": "Set, change, or remove the current user's profile PIN",
-        "description": "An empty pin removes the PIN. Setting the first PIN needs no current_pin, and a well-formed one is then ignored. A malformed body, a missing or malformed pin, and a current_pin that is not 4 digits return 400 before the rate limit is consulted. When a PIN is already set, each remaining request counts toward a 5-per-minute per-user rate limit shared with PIN verification and is checked against it first (429 when exceeded); current_pin is then required (400 when missing) and a wrong current_pin returns 401.",
+        "description": "An empty pin removes the PIN. Setting the first PIN needs no current_pin, and a well-formed one is then ignored. A malformed body, a missing or malformed pin, and a nonempty current_pin that is not 4 digits return 400 before the rate limit is consulted. When a PIN is already set, each remaining request counts toward a 5-per-minute per-user rate limit shared with PIN verification and is checked against it first (429 when exceeded); current_pin is then required (400 when missing or empty) and a wrong current_pin returns 401.",
         "operationId": "updateUserPin",
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateUserPinRequest"
@@ -836,7 +836,7 @@
           "User"
         ],
         "summary": "Delete the current user's account",
-        "description": "Session-authenticated users only: requests carrying a device bearer token are rejected with 401. Admin accounts cannot delete themselves through this endpoint. Deleting the account also deletes everything it owns, including playlists and watch rooms shared with other users, the requests it filed, and its watch progress, likes and listening history; deletes its device tokens and uploaded avatar file; ends all of its browser sessions; and stops its personal HLS sessions at once, whose assets then return 404. Members of the watch rooms it owned receive room_deleted and their connections close.",
+        "description": "Session-authenticated users only: requests carrying a device bearer token are rejected with 401. Admin accounts cannot delete themselves through this endpoint. Deleting the account also deletes everything it owns, including playlists and watch rooms shared with other users, the requests it filed, and its watch progress, likes and listening history; deletes its device tokens and uploaded avatar file; ends all of its browser sessions; and stops its personal HLS sessions at once. Later requests with its session cookies or device tokens return 401. Members of the watch rooms it owned receive room_deleted and their connections close.",
         "operationId": "deleteUserAccount",
         "security": [
           {
@@ -865,7 +865,7 @@
           "Static"
         ],
         "summary": "Serve a static asset",
-        "description": "Serves files from the configured static directory: uploaded avatars, and the library artwork downloaded while download_images is on (movies/, people/, shows/, networks/, albums/ and musicians/). A downloaded image's URL carries a ?v= version, a hash of the image's source and size, since responses are cached for a year; a copy downloaded again from the same source at the same size keeps its URL, so a cache may serve the earlier bytes. Content-Type comes from the file extension using the host MIME registry, falling back to application/octet-stream. Successful responses set Cache-Control: private, max-age=31536000, immutable (the route needs authentication, so shared caches must not store it) and X-Content-Type-Options: nosniff, and carry no Vary header: the bytes are the same for every reader, so they do not vary on the session cookie as other API responses do. Last-Modified supports date revalidation; this endpoint does not emit ETag.",
+        "description": "Serves files from the configured static directory: uploaded avatars, and the library artwork downloaded while download_images is on (movies/, people/, shows/, networks/, albums/ and musicians/), and the server's copies of albums' own art (local/albums/), kept whatever download_images says. A downloaded image's URL carries a ?v= version, a hash of the image's source and size, since responses are cached for a year; a copy downloaded again from the same source at the same size keeps its URL, so a cache may serve the earlier bytes. For an album's own art the version is a hash of the image itself, and changed art gets a new URL. Content-Type comes from the file extension using the host MIME registry, falling back to application/octet-stream. Successful responses set Cache-Control: private, max-age=31536000, immutable (the route needs authentication, so shared caches must not store it) and X-Content-Type-Options: nosniff, and carry no Vary header: the bytes are the same for every reader, so they do not vary on the session cookie as other API responses do. Last-Modified supports date revalidation; this endpoint does not emit ETag.",
         "operationId": "serveStaticFiles",
         "parameters": [
           {
@@ -1403,7 +1403,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Requires a nonblank title (trimmed) or a positive tmdb_id; otherwise 400. A positive tmdb_id returns that single TMDB movie, or an empty list when TMDB does not know the id, and ignores title and year. Otherwise the result is the first page of TMDB's title search, adult titles excluded, ranked by how well title and year match; a year narrows the search, and when it finds nothing the search is retried without it. No match is an empty list. Upstream TMDB failures return 500."
+        "description": "Requires a nonblank title (trimmed) or a positive tmdb_id; otherwise 400. A positive tmdb_id returns that single TMDB movie, or an empty list when TMDB does not know the id, and ignores title and year. Otherwise the result is the first page of TMDB's title search, adult titles excluded, ranked by how well title and year match, with a small weight for popularity and rating; a year narrows the search, and when it finds nothing the search is retried without it. No match is an empty list. Upstream TMDB failures return 500."
       }
     },
     "/api/tmdb/movies/in-theaters": {
@@ -1810,7 +1810,8 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "description": "Ordered by genre name."
       }
     },
     "/api/shows/genres/{genreId}/shows": {
@@ -1857,7 +1858,7 @@
           "TV Shows"
         ],
         "summary": "Get TV show details",
-        "description": "Returns one show with its seasons, aggregate cast and crew, creators, genres, networks, production companies, and extra videos, read in a single read-only transaction so the payload is one consistent snapshot. Seasons carry TMDB's episode count beside the number of episodes actually present; the local season count is the length of the seasons array. Seasons are ordered by number, with specials (season 0) last. Episodes are fetched per season from the season episodes endpoint. Aggregate cast and crew are each capped at 100 rows. Filesystem locations are never exposed, and this endpoint provides no playback.",
+        "description": "Returns one show with its seasons, aggregate cast and crew, creators, genres, networks, production companies, and extra videos, read in a single read-only transaction so the payload is one consistent snapshot. Seasons carry TMDB's episode count beside the number of episodes actually present; the local season count is the length of the seasons array. Seasons are ordered by number, with specials (season 0) last. Episodes are fetched per season from the season episodes endpoint. Aggregate cast and crew are each capped at 100 rows. Filesystem locations are never exposed, and this endpoint provides no playback. Creators, genres, networks and production companies are ordered by name.",
         "operationId": "getShowDetails",
         "parameters": [
           {
@@ -2034,7 +2035,7 @@
           "TV Shows"
         ],
         "summary": "Match a local episode to a TMDB episode of its show",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the marker, as in a scan. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, a tmdb_id that is not the episode TMDB lists under those numbers, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Replaces the episode's TMDB metadata and credits with those of the chosen TMDB episode and clears its pending enrichment retry. The local season, episode number, files and watch progress do not change, and several local episodes may be matched to the same TMDB episode. When the file name carries the TMDB title with a part marker TMDB's own name lacks, the stored name keeps the part, written as (N), as in a scan. When TMDB has no real title for the episode, the stored name is the file's own title, else Episode N. Automatic scans keep the chosen match. Returns 503 when TMDB is not configured, 404 for an unknown episode and 409 when the show has no TMDB match, each before TMDB is contacted; 409 as well when the show's TMDB match changed while the request ran. A season or episode number TMDB does not list for the show, a tmdb_id that is not the episode TMDB lists under those numbers, or a season whose TMDB identity or episode numbering is invalid, returns 400, and any other failed TMDB lookup returns 500. A failed request changes nothing.",
         "security": [
           {
             "cookieAuth": []
@@ -2255,7 +2256,7 @@
           "TV Shows"
         ],
         "summary": "Get an HLS playlist for a TV episode",
-        "description": "Creates or reuses the authenticated user's HLS session, then returns its media playlist. The same cookie or bearer authentication is required again on every rewritten manifest and asset request; credentials are not embedded in playlist URLs. Asset URLs propagate audio_track, the explicit audio profile pair, video_codecs, the normalized start, playback_session, and reload so they resolve the same session. Each user holds at most HLS_MAX_SESSIONS_PER_USER sessions (3 by default): at the cap the user's least recently used sessions are evicted, and 503 is returned only when every slot is still being created. That eviction happens when the request is admitted, before its plan is checked, so a request that then fails (400, 422 or 500) may already have ended one of the user's other sessions. Windows a creation supersedes (below) do not count against the cap while it is in flight, so the user can briefly hold more. Sessions expire after 5 minutes without a manifest or asset request. Creating a session ends the user's other sessions for the same media and playback_session (an earlier seek window, profile, or audio track), whose assets then return 404. They keep serving until the new session's plan succeeds, just before its seek measurement (any explicit audio profile) or its FFmpeg starts: a creation that fails before then (400 for an invalid audio selection, 422, 500 for an AC-3/E-AC-3 encoder known to be unavailable, the per-user-cap 503, or a cancelled request) leaves them playing, while one that fails afterwards (the transcode-capacity, storage or shutdown 503, a request cancelled during that seek measurement, an FFmpeg failure, or no first output, including during a remux preflight) has already ended them. A session whose FFmpeg process failed is replaced on the next manifest request without keepalive=1. A cold manifest can wait up to 30 seconds for remux preflight, 15 seconds for transcode capacity and 30 seconds for first output. Explicit Dolby requests measure the first audio timestamp before startup (up to 5 seconds) and validate initialization before publishing any session or assets, even with a cached video verdict. This shares the remux preflight budget or uses the transcode first-output budget. If an unpadded resume produces invalid Dolby initialization and the measured audio delay fits the 18-second padding limit, the server retries once with padding (up to 30 additional seconds). A remux that still has invalid initialization falls back to a transcode. For a positive start, fallback measures the first audio frame after accurate seeking, even when the remux measurement succeeded. At zero, fallback measures again only if the initial measurement failed or timed out. Either measurement can take up to 5 seconds. Invalid transcode initialization returns 500. A copy-video start past 0 can wait up to 5 seconds more for X-Igloo-Actual-Start if the earlier measurement failed or did not run. A request that joined a creation whose own client went away runs it again under its own request, for at most three attempts counting the join, and returns 500 if each attempt is cancelled that way. 404 also covers a start position with no playable media, a session stopped or replaced while the request waited (request the manifest again), and a keepalive=1 request whose session no longer exists or failed. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
+        "description": "Creates or reuses the authenticated user's HLS session, then returns its media playlist. The same cookie or bearer authentication is required again on every rewritten manifest and asset request; credentials are not embedded in playlist URLs. Asset URLs propagate audio_track, the explicit audio profile pair, video_codecs, the normalized start, playback_session, and reload so they resolve the same session. Each user holds at most HLS_MAX_SESSIONS_PER_USER sessions (3 by default): at the cap the user's least recently used sessions are evicted, and 503 is returned only when every slot is still being created. That eviction happens when the request is admitted, before its plan is checked, so a request that then fails (400, 422 or 500) may already have ended one of the user's other sessions. Windows a creation supersedes (below) do not count against the cap while it is in flight, so the user can briefly hold more. Sessions expire after 5 minutes without a manifest or asset request. When the transcode pool a new session needs is full, the user's least recently used session that still encodes in that pool and has had no request for 30 seconds is ended first. Reprocessing a changed media file, or removing it, ends its sessions too. The assets of an ended session return 404. Creating a session ends the user's other sessions for the same media and playback_session (an earlier seek window, profile, or audio track), whose assets then return 404. They keep serving until the new session's plan succeeds, just before its seek measurement (any explicit audio profile) or its FFmpeg starts: a creation that fails before then (400 for an invalid audio selection, 422, 500 for an AC-3/E-AC-3 encoder known to be unavailable, the per-user-cap 503, or a cancelled request) leaves them playing, while one that fails afterwards (the transcode-capacity, storage or shutdown 503, a request cancelled during that seek measurement, an FFmpeg failure, or no first output, including during a remux preflight) has already ended them. A session whose FFmpeg process failed is replaced on the next manifest request without keepalive=1. A cold manifest can wait up to 30 seconds for remux preflight, 15 seconds for transcode capacity and 30 seconds for first output. Explicit Dolby requests measure the first audio timestamp before startup (up to 5 seconds) and validate initialization before publishing any session or assets, even with a cached video verdict. This shares the remux preflight budget or uses the transcode first-output budget. If an unpadded resume produces invalid Dolby initialization and the measured audio delay fits the 18-second padding limit, the server retries once with padding (up to 30 additional seconds). A remux that still has invalid initialization falls back to a transcode. For a positive start, fallback measures the first audio frame after accurate seeking, even when the remux measurement succeeded. At zero, fallback measures again only if the initial measurement failed or timed out. Either measurement can take up to 5 seconds. Invalid transcode initialization returns 500. A copy-video start past 0 can wait up to 5 seconds more for X-Igloo-Actual-Start if the earlier measurement failed or did not run. A request that joined a creation whose own client went away runs it again under its own request, for at most three attempts counting the join, and returns 500 if each attempt is cancelled that way. 404 also covers a start position with no playable media, a session stopped or replaced while the request waited (request the manifest again), and a keepalive=1 request whose session no longer exists or failed. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
         "operationId": "episodeHlsManifest",
         "parameters": [
           {
@@ -2686,7 +2687,7 @@
           "TV Shows"
         ],
         "summary": "Stream a subtitle track as Matroska",
-        "description": "Streams the subtitle track at trackIndex, a zero-based position in the media's subtitle list (not the raw stream index), as a single-track Matroska stream for players that render subtitles themselves, such as the Android TV client while it plays an HLS session. Matroska carries SubRip, ASS/SSA, PGS, DVB and VobSub tracks as they are, except that a hard space a SubRip track spells \\h is sent as U+00A0; mov_text, EIA-608 and other text tracks are converted to SubRip. VobSub is copied only from Matroska sources: VobSub in another container, XSUB, DVB teletext, ARIB captions, HDMV text, and a track with no stored codec return 415. Packet timestamps are the source's minus start, and packets before start are left out, so the track lines up with the session that start names. The stream is not seekable: a player that seeks inside the session requests it again from its beginning. A track this server has already copied is read from its copy; otherwise the media file is read from start onward, and once such a stream has stayed open for 30 seconds the track is copied in the background for later requests. Every error is a JSON response sent before the stream begins; a failure afterwards closes the connection without the final chunk, so a player can tell a broken stream from a complete one.",
+        "description": "Streams the subtitle track at trackIndex, a zero-based position in the media's subtitle list (not the raw stream index), as a single-track Matroska stream for players that render subtitles themselves, such as the Android TV client while it plays an HLS session. Matroska carries SubRip, ASS/SSA, PGS, DVB and VobSub tracks as they are, except that a hard space a SubRip track spells \\h is sent as U+00A0; mov_text, EIA-608 and other text tracks are converted to SubRip. VobSub is copied only from Matroska sources: VobSub in another container, XSUB, DVB teletext, ARIB captions, HDMV text, and a track with no stored codec return 415. Packet timestamps are the source's minus start, and packets before start are left out, so the track lines up with the session that start names. The stream is not seekable: a player that seeks inside the session requests it again from its beginning. A track this server has already copied is read from its copy; otherwise the media file is read from start onward, and once such a stream has stayed open for 30 seconds the track is copied in the background for later requests. Every error is a JSON response sent before the stream begins; a failure afterwards closes the connection without the final chunk, so a player can tell a broken stream from a complete one. The exception is a server shutdown, which ends an open stream normally, final chunk included, although later cues are missing.",
         "operationId": "episodeSubtitleStream",
         "parameters": [
           {
@@ -2873,7 +2874,8 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "description": "Ordered by genre name."
       }
     },
     "/api/movies/genres/{genreId}/movies": {
@@ -2955,7 +2957,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Ordered by movie title (case-insensitive, then id), not by the order the movies were added; sort reverses the order."
+        "description": "Ordered by movie title (case-insensitive for the letters A-Z, then id), not by the order the movies were added; sort reverses the order."
       },
       "post": {
         "tags": [
@@ -3050,7 +3052,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Most recently updated first. Other users' public playlists are not listed, though they can be read by id."
+        "description": "Most recently updated first, ties newest first. Collaborator changes, and items deleted from the library, do not count as updates. Other users' public playlists are not listed, though they can be read by id."
       },
       "post": {
         "tags": [
@@ -3148,7 +3150,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Owner only; collaborators receive 403. Replaces the metadata: an omitted or empty description or cover_image is cleared, and an omitted is_public becomes false. cover_image is stored without validation. An omitted or null movie_id keeps the current movie; it cannot be cleared."
+        "description": "Owner only; collaborators receive 403. Replaces the metadata: an omitted or empty description or cover_image is cleared, and an omitted is_public becomes false. cover_image is stored without validation. An omitted or null movie_id keeps the current movie; a request cannot clear it."
       },
       "delete": {
         "tags": [
@@ -3324,7 +3326,8 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "description": "Cast follows TMDB's billing order, crew is ordered by department then job, genres and production companies by name, and extra videos by type then title."
       }
     },
     "/api/movies/{id}/technical-details": {
@@ -3355,7 +3358,8 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "description": "Streams are ordered by stream index and chapters by start time."
       }
     },
     "/api/movies/{id}/watch-progress": {
@@ -3535,7 +3539,7 @@
           "Movies"
         ],
         "summary": "Get the trailer queue to play before a movie",
-        "description": "The ordered YouTube trailers the caller's saved preferences select for this movie: in-theaters trailers first, then library trailers, never the movie itself, deduplicated by TMDB id, with either pool topping up the other. The list is empty when the feature is disabled or no trailer is available. Trailers stream from YouTube; the server never stores or proxies them. When in-theaters trailers are needed and not cached, the response can wait up to 5 seconds for TMDB; past that the queue uses whatever was cached before, which can be nothing. Works with a cookie session or a device bearer token.",
+        "description": "The ordered YouTube trailers the caller's saved preferences select for this movie: in-theaters trailers first, then library trailers, never the movie itself (recognized in theaters by its TMDB id, so only once it is matched), deduplicated by TMDB id, with either pool topping up the other. The list is empty when the feature is disabled or no trailer is available. Trailers stream from YouTube; the server never stores or proxies them. When in-theaters trailers are needed and not cached, the response can wait up to 5 seconds for TMDB; past that the queue uses whatever was cached before, which can be nothing. Works with a cookie session or a device bearer token.",
         "operationId": "getMoviePreroll",
         "parameters": [
           {
@@ -3567,7 +3571,7 @@
           "Movies"
         ],
         "summary": "Get an HLS playlist for a movie",
-        "description": "Creates or reuses the authenticated user's HLS session, then returns its media playlist. The same cookie or bearer authentication is required again on every rewritten manifest and asset request; credentials are not embedded in playlist URLs. Asset URLs propagate audio_track, the explicit audio profile pair, video_codecs, the normalized start, playback_session, and reload so they resolve the same session. Each user holds at most HLS_MAX_SESSIONS_PER_USER sessions (3 by default): at the cap the user's least recently used sessions are evicted, and 503 is returned only when every slot is still being created. That eviction happens when the request is admitted, before its plan is checked, so a request that then fails (400, 422 or 500) may already have ended one of the user's other sessions. Windows a creation supersedes (below) do not count against the cap while it is in flight, so the user can briefly hold more. Sessions expire after 5 minutes without a manifest or asset request. Creating a session ends the user's other sessions for the same media and playback_session (an earlier seek window, profile, or audio track), whose assets then return 404. They keep serving until the new session's plan succeeds, just before its seek measurement (any explicit audio profile) or its FFmpeg starts: a creation that fails before then (400 for an invalid audio selection, 422, 500 for an AC-3/E-AC-3 encoder known to be unavailable, the per-user-cap 503, or a cancelled request) leaves them playing, while one that fails afterwards (the transcode-capacity, storage or shutdown 503, a request cancelled during that seek measurement, an FFmpeg failure, or no first output, including during a remux preflight) has already ended them. A session whose FFmpeg process failed is replaced on the next manifest request without keepalive=1. A cold manifest can wait up to 30 seconds for remux preflight, 15 seconds for transcode capacity and 30 seconds for first output. Explicit Dolby requests measure the first audio timestamp before startup (up to 5 seconds) and validate initialization before publishing any session or assets, even with a cached video verdict. This shares the remux preflight budget or uses the transcode first-output budget. If an unpadded resume produces invalid Dolby initialization and the measured audio delay fits the 18-second padding limit, the server retries once with padding (up to 30 additional seconds). A remux that still has invalid initialization falls back to a transcode. For a positive start, fallback measures the first audio frame after accurate seeking, even when the remux measurement succeeded. At zero, fallback measures again only if the initial measurement failed or timed out. Either measurement can take up to 5 seconds. Invalid transcode initialization returns 500. A copy-video start past 0 can wait up to 5 seconds more for X-Igloo-Actual-Start if the earlier measurement failed or did not run. A request that joined a creation whose own client went away runs it again under its own request, for at most three attempts counting the join, and returns 500 if each attempt is cancelled that way. 404 also covers a start position with no playable media, a session stopped or replaced while the request waited (request the manifest again), and a keepalive=1 request whose session no longer exists or failed. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
+        "description": "Creates or reuses the authenticated user's HLS session, then returns its media playlist. The same cookie or bearer authentication is required again on every rewritten manifest and asset request; credentials are not embedded in playlist URLs. Asset URLs propagate audio_track, the explicit audio profile pair, video_codecs, the normalized start, playback_session, and reload so they resolve the same session. Each user holds at most HLS_MAX_SESSIONS_PER_USER sessions (3 by default): at the cap the user's least recently used sessions are evicted, and 503 is returned only when every slot is still being created. That eviction happens when the request is admitted, before its plan is checked, so a request that then fails (400, 422 or 500) may already have ended one of the user's other sessions. Windows a creation supersedes (below) do not count against the cap while it is in flight, so the user can briefly hold more. Sessions expire after 5 minutes without a manifest or asset request. When the transcode pool a new session needs is full, the user's least recently used session that still encodes in that pool and has had no request for 30 seconds is ended first. Reprocessing a changed media file, or removing it, ends its sessions too. The assets of an ended session return 404. Creating a session ends the user's other sessions for the same media and playback_session (an earlier seek window, profile, or audio track), whose assets then return 404. They keep serving until the new session's plan succeeds, just before its seek measurement (any explicit audio profile) or its FFmpeg starts: a creation that fails before then (400 for an invalid audio selection, 422, 500 for an AC-3/E-AC-3 encoder known to be unavailable, the per-user-cap 503, or a cancelled request) leaves them playing, while one that fails afterwards (the transcode-capacity, storage or shutdown 503, a request cancelled during that seek measurement, an FFmpeg failure, or no first output, including during a remux preflight) has already ended them. A session whose FFmpeg process failed is replaced on the next manifest request without keepalive=1. A cold manifest can wait up to 30 seconds for remux preflight, 15 seconds for transcode capacity and 30 seconds for first output. Explicit Dolby requests measure the first audio timestamp before startup (up to 5 seconds) and validate initialization before publishing any session or assets, even with a cached video verdict. This shares the remux preflight budget or uses the transcode first-output budget. If an unpadded resume produces invalid Dolby initialization and the measured audio delay fits the 18-second padding limit, the server retries once with padding (up to 30 additional seconds). A remux that still has invalid initialization falls back to a transcode. For a positive start, fallback measures the first audio frame after accurate seeking, even when the remux measurement succeeded. At zero, fallback measures again only if the initial measurement failed or timed out. Either measurement can take up to 5 seconds. Invalid transcode initialization returns 500. A copy-video start past 0 can wait up to 5 seconds more for X-Igloo-Actual-Start if the earlier measurement failed or did not run. A request that joined a creation whose own client went away runs it again under its own request, for at most three attempts counting the join, and returns 500 if each attempt is cancelled that way. 404 also covers a start position with no playable media, a session stopped or replaced while the request waited (request the manifest again), and a keepalive=1 request whose session no longer exists or failed. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
         "operationId": "hlsManifest",
         "parameters": [
           {
@@ -3998,7 +4002,7 @@
           "Movies"
         ],
         "summary": "Stream a subtitle track as Matroska",
-        "description": "Streams the subtitle track at trackIndex, a zero-based position in the media's subtitle list (not the raw stream index), as a single-track Matroska stream for players that render subtitles themselves, such as the Android TV client while it plays an HLS session. Matroska carries SubRip, ASS/SSA, PGS, DVB and VobSub tracks as they are, except that a hard space a SubRip track spells \\h is sent as U+00A0; mov_text, EIA-608 and other text tracks are converted to SubRip. VobSub is copied only from Matroska sources: VobSub in another container, XSUB, DVB teletext, ARIB captions, HDMV text, and a track with no stored codec return 415. Packet timestamps are the source's minus start, and packets before start are left out, so the track lines up with the session that start names. The stream is not seekable: a player that seeks inside the session requests it again from its beginning. A track this server has already copied is read from its copy; otherwise the media file is read from start onward, and once such a stream has stayed open for 30 seconds the track is copied in the background for later requests. Every error is a JSON response sent before the stream begins; a failure afterwards closes the connection without the final chunk, so a player can tell a broken stream from a complete one.",
+        "description": "Streams the subtitle track at trackIndex, a zero-based position in the media's subtitle list (not the raw stream index), as a single-track Matroska stream for players that render subtitles themselves, such as the Android TV client while it plays an HLS session. Matroska carries SubRip, ASS/SSA, PGS, DVB and VobSub tracks as they are, except that a hard space a SubRip track spells \\h is sent as U+00A0; mov_text, EIA-608 and other text tracks are converted to SubRip. VobSub is copied only from Matroska sources: VobSub in another container, XSUB, DVB teletext, ARIB captions, HDMV text, and a track with no stored codec return 415. Packet timestamps are the source's minus start, and packets before start are left out, so the track lines up with the session that start names. The stream is not seekable: a player that seeks inside the session requests it again from its beginning. A track this server has already copied is read from its copy; otherwise the media file is read from start onward, and once such a stream has stayed open for 30 seconds the track is copied in the background for later requests. Every error is a JSON response sent before the stream begins; a failure afterwards closes the connection without the final chunk, so a player can tell a broken stream from a complete one. The exception is a server shutdown, which ends an open stream normally, final chunk included, although later cues are missing.",
         "operationId": "subtitleStream",
         "parameters": [
           {
@@ -4042,7 +4046,7 @@
           "Movies"
         ],
         "summary": "Replace local movie metadata from a TMDB movie",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns 503 when TMDB is not configured and 404 for an unknown movie before TMDB is contacted; a tmdb_id TMDB does not know returns 400, and any other failed TMDB lookup returns 500. Successful Identify atomically replaces TMDB descriptive metadata and relationships and clears pending enrichment retries. Audience rating and file-derived duration/runtime are preserved. Automatic scans retain the selected TMDB identity; stale in-flight enrichment cannot overwrite a changed identity. Failed Identify leaves metadata and retry state unchanged.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns 503 when TMDB is not configured and 404 for an unknown movie before TMDB is contacted; a tmdb_id TMDB does not know returns 400, and any other failed TMDB lookup returns 500. Successful Identify atomically replaces TMDB descriptive metadata and relationships and clears pending enrichment retries. File-derived duration/runtime are preserved. Automatic scans retain the selected TMDB identity; stale in-flight enrichment cannot overwrite a changed identity. Failed Identify leaves metadata and retry state unchanged.",
         "security": [
           {
             "cookieAuth": []
@@ -4088,7 +4092,7 @@
           "Movies"
         ],
         "summary": "Partially update local movie metadata",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Only the fields present in the body change; a field sent as null is left unchanged. An empty string clears any field other than title to null (an empty title is stored as an empty string), and year 0 clears the year. Values are stored without format validation. A later successful TMDB enrichment, including after a file change or a pending retry, replaces descriptive fields and can overwrite manual edits. Identify pins the TMDB identity and clears pending retries; it does not protect edits from future enrichment.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Only the fields present in the body change; a field sent as null is left unchanged. An empty string clears any field other than title to null (an empty title is stored as an empty string), and year 0 clears the year. Values are stored without format validation. Once a movie has a TMDB match, from a scan or from Identify, scans leave these fields alone, even after the file changes, and only another Identify replaces them. While it has none, a later scan that finds a match replaces them, and renaming the file resets title and year.",
         "security": [
           {
             "cookieAuth": []
@@ -4129,7 +4133,7 @@
           "Movies"
         ],
         "summary": "Delete a movie from the library",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The request body is optional and is never rejected. The file is deleted only when the body is a JSON object that sets delete_file to true; unknown fields or trailing content beside it do not prevent that, but a syntax error inside the object does. Deleting the movie also deletes its watch rooms: their members receive room_deleted and their connections close. Its HLS sessions are stopped, so their manifests and assets then return 404 (those of its watch rooms return 403, as for any room the caller is not a member of), and its cached subtitles are dropped. With delete_file true the file is removed from disk; a failure to remove it is logged and the response is still 200.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The request body is optional and is never rejected. The file is deleted only when the body is a JSON object that sets delete_file to true; unknown fields or trailing content beside it do not prevent that, but a syntax error inside the object does. Deleting the movie also deletes every user's watch progress and like for it, and its watch rooms: their members receive room_deleted and their connections close. Its HLS sessions are stopped, so their manifests and assets then return 404 (those of its watch rooms return 403, as for any room the caller is not a member of), and its cached subtitles are dropped. With delete_file true the file is removed from disk; a failure to remove it is logged and the response is still 200. A file left on disk is imported again as a new movie by the next scan.",
         "security": [
           {
             "cookieAuth": []
@@ -4307,7 +4311,7 @@
           "Admin Users"
         ],
         "summary": "Delete a user",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns 403 for deleting your own account or the last administrator. Deleting a user also deletes everything they own, including playlists and watch rooms shared with other users, the requests they filed, and their watch progress, likes and listening history, along with their device tokens and uploaded avatar file, ends their browser sessions, and stops their personal HLS sessions at once, whose assets then return 404. Members of the watch rooms they owned receive room_deleted and their connections close.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Returns 403 for deleting your own account or the last administrator. Deleting a user also deletes everything they own, including playlists and watch rooms shared with other users, the requests they filed, and their watch progress, likes and listening history, along with their device tokens and uploaded avatar file, ends their browser sessions, and stops their personal HLS sessions at once. Later requests with their session cookies or device tokens return 401. Members of the watch rooms they owned receive room_deleted and their connections close.",
         "security": [
           {
             "cookieAuth": []
@@ -4661,7 +4665,14 @@
             }
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "description": "Missing or invalid credentials, or credentials not permitted for this operation. This route never sets a cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "403": {
             "description": "Authenticated user is not allowed to perform this action. Authorization/handler errors are JSON; WebSocket upgrade errors are plain text.",
@@ -4694,7 +4705,7 @@
             }
           }
         },
-        "description": "Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every cookie connection the user has, the changing session's own included; that one reconnects at once under its renewed cookie, the others get 401. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.",
+        "description": "Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every connection the user has, cookie and device alike, since it also revokes the user's device tokens. The browser session that made the change reconnects at once under its renewed cookie; the others, devices included, get 401. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.",
         "x-websocket-client-event": {
           "$ref": "#/components/schemas/WatchRoomClientEvent"
         },
@@ -4958,7 +4969,7 @@
           "Watch Rooms"
         ],
         "summary": "Get the HLS playlist for a watch room",
-        "description": "Creates or reuses the room's single HLS session, which always starts at 0, and returns its media playlist. Every member must authenticate every manifest and asset request; room membership is authorized on each request, with successful membership lookups cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request waits returns 404. Credentials are not embedded in playlist URLs. Rewritten asset URLs carry the room's selected audio_track. Any member's manifest or asset request keeps the session alive; after 30 minutes without one, or after its FFmpeg process fails, the next manifest request starts a new session from the beginning. Room sessions never wait for transcode capacity: a full pool returns 503 at once. A cold room can spend up to 30 seconds on a remux preflight and up to 30 seconds waiting for the first output before a retryable 503. A direct-mode room returns 400. 404 means the session was stopped while the request waited (request the manifest again) or has no playable media. Returns 409 when a pinned selected audio or subtitle ordinal is out of range after rescanning, selects a different stream_index, or its pinned non-null language changes. Recreate the room to select current tracks. The audio check is skipped when the room was created for a movie without audio, and the subtitle check when subtitle_track is null. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
+        "description": "Creates or reuses the room's single HLS session, which always starts at 0, and returns its media playlist. Every member must authenticate every manifest and asset request; room membership is authorized on each request, with successful membership lookups cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request waits returns 404. Credentials are not embedded in playlist URLs. Rewritten asset URLs carry the room's selected audio_track. Any member's manifest or asset request keeps the session alive; after 30 minutes without one, after its FFmpeg process fails, or after a scan reprocesses the changed movie file, the next manifest request starts a new session from the beginning. Room sessions never wait for transcode capacity: a full pool returns 503 at once. A cold room can spend up to 30 seconds on a remux preflight and up to 30 seconds waiting for the first output before a retryable 503. A direct-mode room returns 400. 404 means the session was stopped while the request waited (request the manifest again) or has no playable media. Returns 409 when a pinned selected audio or subtitle ordinal is out of range after rescanning, selects a different stream_index, or its pinned non-null language changes. Recreate the room to select current tracks. The audio check is skipped when the room was created for a movie without audio, and the subtitle check when subtitle_track is null. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.",
         "operationId": "watchRoomHLSManifest",
         "parameters": [
           {
@@ -5279,7 +5290,7 @@
           "Settings"
         ],
         "summary": "Trigger a music library scan",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no music directory is configured. Files are inspected by cleaned catalog path using persisted filesystem fingerprints and full-file SHA-256. Matching filesystem metadata skips hashing and probing; identical bytes with changed metadata update only the fingerprint. New or changed bytes are processed after a 60-second quiet period from the later of modification and status-change time. Recent, future-dated, or unstable files preserve their previous records and retry on the next startup or manual scan; deferred totals are logged separately from failures. Tracks are mp3, flac, m4a, opus, ogg, aiff, aif, aifc and wav files; macOS ._ companion files, system folders such as .Trashes, .fseventsd and @eaDir, and iTunes LP (.itlp) bundles are skipped. Tags are read from the container and, where the container has none (Opus, Ogg Vorbis), from the audio stream, including MusicBrainz ids, whose per-track majority becomes the album's and artist's. New and changed m4a files have the Apple catalog ids of an iTunes purchase read and kept. When Apple lookups are enabled, albums whose files carry an Apple collection id are looked up on Apple Music after the walk, in batches, and their tracks paired by catalog id; an album Apple lists none of whose collections is left to the background lookups, and asked about again once its files carry a collection id Apple was not asked about; an unmatched album takes the collection more of its files carry than any other, or, when Apple does not list that one or two tie, one its files carry that Apple lists as the album itself: the album's title, the same single, live and soundtrack notes, and the album's artist, never for a Various Artists compilation. Local sort tags and album dates are reconciled from current track contributions, with the MusicBrainz, then the Spotify release date used only when no valid local date remains. Music identities normalize surrounding whitespace and case; an Apple Music collection two albums share merges them into the existing owner, preserving track IDs, and nothing else merges. Track changes and deletions reconcile local artist, album, and genre relationships and derived sorting and dates. Missing-file cleanup runs before the Apple Music pass. Spotify, an optional backup, is asked only by the background lookups after the scan. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports an issue per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows a successful walk and final batch; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include local, cleanup and enrichment counts.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no music directory is configured. Files are inspected by cleaned catalog path using persisted filesystem fingerprints and full-file SHA-256. Matching filesystem metadata skips hashing and probing; identical bytes with changed metadata update only the fingerprint. New or changed bytes are processed after a 60-second quiet period from the later of modification and status-change time. Recent, future-dated, or unstable files preserve their previous records and retry on the next startup or manual scan; deferred totals are logged separately from failures. Tracks are mp3, flac, m4a, opus, ogg, aiff, aif, aifc and wav files; macOS ._ companion files, system folders such as .Trashes, .fseventsd and @eaDir, and iTunes LP (.itlp) bundles are skipped. Tags are read from the container and, where the container has none (Opus, Ogg Vorbis), from the audio stream, including MusicBrainz ids, whose per-track majority becomes the album's and artist's. New and changed m4a files have the Apple catalog ids of an iTunes purchase read and kept. When Apple lookups are enabled, albums whose files carry an Apple collection id are looked up on Apple Music after the walk, in batches, and their tracks paired by catalog id; an album Apple lists none of whose collections is left to the background lookups, and asked about again once its files carry a collection id Apple was not asked about; an unmatched album takes the collection more of its files carry than any other, or, when Apple does not list that one or two tie, one its files carry that Apple lists as the album itself: the album's title, the same single, live and soundtrack notes, and the album's artist, never for a Various Artists compilation. Local sort tags and album dates are reconciled from current track contributions, with the MusicBrainz, then the Spotify release date used only when no valid local date remains. Music identities normalize surrounding whitespace and case; an Apple Music collection two albums share merges them into the existing owner, preserving track IDs, and nothing else merges. Track changes and deletions reconcile local artist, album, and genre relationships and derived sorting and dates. Missing-file cleanup runs before the Apple Music pass. Spotify, an optional backup, is asked only by the background lookups after the scan. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports one issue when its walk found no files, otherwise one per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows a successful walk and final batch; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include local, cleanup and enrichment counts.",
         "security": [
           {
             "cookieAuth": []
@@ -5311,7 +5322,7 @@
           "Settings"
         ],
         "summary": "Trigger a movie library scan",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no movies directory is configured. Trailers, samples and other extras kept beside a film are skipped, recognized by their folder or file name; renaming a cataloged film to such a name removes it. Discovery establishes eligible file totals before two bounded probe workers process new or changed files. Movie scans read no content for change detection: size, nanosecond modification/change times, device and inode form the baseline. Unchanged files skip probing. Changed filesystem metadata triggers a reprobe and playback-cache invalidation even when bytes are identical; scans do not prove byte equality. Files must be quiet for 60 seconds. Deferred paths receive at most two retries within 120 seconds after initial processing; unresolved paths remain deferred. Technical metadata, streams, chapters, baselines and pending enrichment commit atomically before TMDB requests. Imports require accepted video; moving MJPEG is supported, while attached artwork alone is rejected. TMDB failures preserve existing descriptions and relationships; new movies use filename-derived defaults. Later startup or manual scans retry eligible unchanged movies with pending enrichment or no TMDB identity at most once per movie per scan, without probing again, rebuilding streams or chapters, or invalidating playback caches and remux verdicts. Unavailable TMDB leaves a movie eligible for the next scan. A definitive no-match is retried once on the next scan; from the second consecutive miss the movie backs off, doubling from one day up to seven days, until Identify resets it; a technical rescan of the same file keeps the backoff. Identified movies fetch details by stored TMDB ID and never automatically rematch. Successful enrichment replaces descriptive metadata, including manual edits, while preserving audience rating and file-derived duration/runtime; it clears the internal retry state. Persistence discards stale enrichment after a concurrent identity change and discards work for deleted or replaced catalog rows. After local processing and cleanup, two workers enrich movies with serialized persistence. Complete TMDB resolution is limited to 30 seconds including HTTP retries. Three consecutive transient provider failures or an authentication failure stop further dispatch; already active requests may finish. No-match responses are distinguished from outages. Catalog identity, pending state and filesystem baseline are checked before applying enrichment. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include successful and outstanding enrichment counts. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports an issue per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows successful discovery and local processing, including bounded deferred retries; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. The scan runs asynchronously; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when no movies directory is configured. Trailers, samples and other extras kept beside a film are skipped, recognized by their folder or file name; renaming a cataloged film to such a name removes it. Discovery establishes eligible file totals before two bounded probe workers process new or changed files. Movie scans read no content for change detection: size, nanosecond modification/change times, device and inode form the baseline. Unchanged files skip probing. Changed filesystem metadata triggers a reprobe and playback-cache invalidation even when bytes are identical; scans do not prove byte equality. Files must be quiet for 60 seconds. Deferred paths receive at most two retries within 120 seconds after initial processing; unresolved paths remain deferred. Technical metadata, streams, chapters, baselines and pending enrichment commit atomically before TMDB requests. Imports require accepted video; moving MJPEG is supported, while attached artwork alone is rejected. TMDB failures preserve existing descriptions and relationships; new movies use filename-derived defaults. Later startup or manual scans retry eligible unchanged movies with pending enrichment or no TMDB identity at most once per movie per scan, without probing again, rebuilding streams or chapters, or invalidating playback caches and remux verdicts. Unavailable TMDB leaves a movie eligible for the next scan. A definitive no-match is retried once on the next scan; from the second consecutive miss the movie backs off, doubling from one day up to seven days, until Identify resets it; a technical rescan of the same file keeps the backoff. A movie with a TMDB match is never enriched or rematched by a scan. Successful enrichment of an unmatched movie replaces its descriptive metadata, including manual edits, while preserving file-derived duration/runtime; it clears the internal retry state. Persistence discards stale enrichment after a concurrent identity change and discards work for deleted or replaced catalog rows. After local processing and cleanup, two workers enrich movies with serialized persistence. Complete TMDB resolution is limited to 30 seconds including HTTP retries. Three consecutive transient provider failures or an authentication failure stop further dispatch; already active requests may finish. No-match responses are distinguished from outages. Catalog identity, pending state and filesystem baseline are checked before applying enrichment. GET /api/settings/scan returns the current/latest in-memory report; duplicate protection lasts for the entire run. Completion logs include successful and outstanding enrichment counts. Startup and manual scans remove confirmed missing catalog files, including broken symlink targets and rows without fingerprints, only within the directory captured at scan start. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports one issue when its walk found no files, otherwise one per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Cleanup follows successful discovery and local processing, including bounded deferred retries; files seen during the scan remain protected even if processing fails or is deferred. Cancellation, fatal walk failures, and unavailable or replaced roots prevent cleanup. Permission and I/O failures and symlink loops preserve records. Root accessibility and identity and file absence are rechecked before each deletion commits; runtime caches are invalidated after commit. Unreferenced shared metadata remains. A file renamed or moved within the library keeps its catalog row, paired with it by inode, size and modification time once its old path is confirmed missing, so watch progress, likes, playlist entries and its match survive; a copy that leaves the original in place is imported on its own. No forced refresh is performed.",
         "security": [
           {
             "cookieAuth": []
@@ -5343,7 +5354,7 @@
           "Settings"
         ],
         "summary": "Trigger a TV show library scan",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Starts an asynchronous scan of the configured shows directory; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when unconfigured. Accepts Show/Season N/file, Show/Season N - Title/file, Show/SN/file, Show/Specials/file, and episode files directly inside the show folder, where the token names the season. Hidden entries and nested extras are excluded. Files use the movie video extensions and symlink behavior. Standard season/episode tokens, inclusive ranges, and repeated episode tokens identify logical episodes; filename seasons must match their directories. Each new or changed file is probed once after the shared 60-second quiet period and commits technical metadata, episode links, fingerprints, fallback catalog records, and pending enrichment atomically. Combined files retain one duration without inferred episode boundaries. Unchanged files skip probing; changed filesystem metadata re-probes the file without reading its content, and a technical change never re-queues matched metadata. After safe missing-file cleanup, pending show, season, and locally represented episode metadata is enriched sequentially through TMDB, at most once per entity per scan, with the entity total published before the first request. A local episode takes the TMDB episode the title in its file name names, anywhere in the show, preferring the one under its own season and number when the title agrees with it, and takes that one by number alone only when the file has no title or, outside the specials, its title names nothing on TMDB, so files numbered differently from TMDB keep their local numbers and still get the right metadata. Failed requests preserve existing metadata and retry state; a definitive no-match is reported as unmatched and backs off before the show is searched again, as do a season TMDB does not list under the local number, whose episodes are still matched by title, and an episode nothing identifies; an authentication failure or repeated transient failures stop enrichment for the run; matched shows use stored TMDB IDs without automatic rematching. Cleanup deletes only confirmed missing files within the captured, readable, unchanged root, prunes the affected season of unreferenced episodes and then the empty season and show, and retains shared metadata. A file renamed or moved within its season keeps its row when it is paired by inode, size and modification time; a file changed while it moves, such as a retag that also renames it, is imported as new and its old row is cleaned up. A renamed show folder keeps its show, seasons, episodes and watch progress once the old folder is gone and the new one has no show; an unmatched show is searched again at once. A matched show moves while the folder keeps its title and its year, drops the year, or adds the first air year; any other rename of a matched show imports it as a new show and searches again. An episode file renamed to other episode numbers keeps its row and is linked to them. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports an issue per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Observed failures and deferred files remain protected. Cancellation, unavailable or replaced roots, and fatal walks prevent cleanup. Saving settings does not start a scan, except that with the library watcher on a library whose path changed, or that is paused, is walked once. Scanned shows are browsable and playable through the TV show endpoints; manual identification is not provided.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Starts an asynchronous scan of the configured shows directory; returns 200 when started, or when queued behind a run of changes the library watcher is applying, 409 when a library scan is already running, and 500 when unconfigured. Accepts Show/Season N/file, Show/Season N - Title/file, Show/SN/file, Show/Specials/file, and episode files directly inside the show folder, where the token names the season. Hidden entries and nested extras are excluded. Files use the movie video extensions and symlink behavior. Standard season/episode tokens, inclusive ranges, and repeated episode tokens identify logical episodes; filename seasons must match their directories. Each new or changed file is probed once after the shared 60-second quiet period and commits technical metadata, episode links, fingerprints, fallback catalog records, and pending enrichment atomically. Combined files retain one duration without inferred episode boundaries. Unchanged files skip probing; changed filesystem metadata re-probes the file without reading its content, and a technical change never re-queues matched metadata. After safe missing-file cleanup, pending show, season, and locally represented episode metadata is enriched sequentially through TMDB, at most once per entity per scan, with the entity total published before the first request. A local episode takes the TMDB episode the title in its file name names, anywhere in the show, preferring the one under its own season and number when the title agrees with it, and takes that one by number alone only when the file has no title or, outside the specials, its title names nothing on TMDB, so files numbered differently from TMDB keep their local numbers and still get the right metadata. Failed requests preserve existing metadata and retry state; a definitive no-match is reported as unmatched and backs off before the show is searched again, as do a season TMDB does not list under the local number, whose episodes are still matched by title, and an episode nothing identifies; an authentication failure or repeated transient failures stop enrichment for the run; matched shows use stored TMDB IDs without automatic rematching. Cleanup deletes only confirmed missing files within the captured, readable, unchanged root, prunes the affected season of unreferenced episodes and then the empty season and show, and retains shared metadata. A file renamed or moved within its season keeps its row when it is paired by inode, size and modification time; a file changed while it moves, such as a retag that also renames it, is imported as new and its old row is cleaned up. A renamed show folder keeps its show, seasons, episodes and watch progress once the old folder is gone and the new one has no show; an unmatched show is searched again at once. A matched show moves while the folder keeps its title and its year, drops the year, or adds the first air year; any other rename of a matched show imports it as a new show and searches again. An episode file renamed to other episode numbers keeps its row and is linked to them. A startup scan, like a library watcher catch-up, keeps missing files that look unmounted rather than deleted: every file when its walk finds none while the catalog holds some, otherwise those beneath a mount point an earlier run recorded by path that is not mounted now, such as a disk mounted inside the library that has not come up; it reports one issue when its walk found no files, otherwise one per mount point. A manual scan removes them and records only the mount points mounted then; a manual scan queued behind a run of changes keeps that cleanup when a watcher catch-up joins it. Observed failures and deferred files remain protected. Cancellation, unavailable or replaced roots, and fatal walks prevent cleanup. Saving settings does not start a scan, except that with the library watcher on a library whose path changed, or that is paused, is walked once. Scanned shows are browsable and playable through the TV show endpoints; a show cannot be identified by hand, but an administrator can match a single episode with PUT /api/shows/episodes/{id}/match.",
         "security": [
           {
             "cookieAuth": []
@@ -5486,7 +5497,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first."
+        "description": "Sorted by title, case-insensitively for the letters A-Z, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first."
       }
     },
     "/api/music/albums/details/{id}": {
@@ -5702,7 +5713,7 @@
             }
           },
           "502": {
-            "description": "The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer.",
+            "description": "The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. An id the provider rejects as malformed answers this too.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5871,7 +5882,7 @@
           "Music"
         ],
         "summary": "Search an artist's Fix match candidates",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. MusicBrainz artists named `name`, or known by it, while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: both providers answer, each with at most 5 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host, though a waiting worker request keeps every other turn. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Backs the artist Fix match picker. MusicBrainz artists whose name matches `name` (aliases are not searched) while enable_musicbrainz is on, then, when Spotify has credentials, the artists a Spotify search for `name` lists: both providers answer, each with at most 5 results and 10 seconds, MusicBrainz's first. MusicBrainz requests go before the music worker's on the same host, though a waiting worker request keeps every other turn. library_musician_id marks only a result that is this artist's own MusicBrainz id, or a Spotify artist a library artist (this one or another) holds.",
         "security": [
           {
             "cookieAuth": []
@@ -5934,7 +5945,7 @@
           "Music"
         ],
         "summary": "Fix an artist's match",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a MusicBrainz artist, whose photo, background and biography the worker then fetches from TheAudioDB and fanart.tv ahead of its other work; for spotify, a Spotify artist, whose photo comes before the others. The match locks the artist: its values come before the tags' and every other lookup provider's, and the background lookups never search for the artist again. It replaces the artist's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. A matched MusicBrainz release's credits no longer give the artist an id.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Applies the chosen match at once: for musicbrainz, provider_id is a MusicBrainz artist, whose photo, background and biography the worker then fetches from TheAudioDB and fanart.tv ahead of its other work; for spotify, a Spotify artist, whose photo comes before the others. The match locks the artist: its values come before the tags' and every other lookup provider's, and the background lookups never search for the artist again. It replaces the artist's other lookup match (MusicBrainz's or Spotify's); Apple Music's stays. Titles, names and grouping stay the tags'. A matched MusicBrainz release's credits no longer give the artist an id. An artist credited on no album waits for a full background pass instead.",
         "security": [
           {
             "cookieAuth": []
@@ -5986,7 +5997,7 @@
             }
           },
           "502": {
-            "description": "The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer.",
+            "description": "The provider did not answer: a network error, a timeout, a refusal, or an unsuccessful answer. An id the provider rejects as malformed answers this too.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6015,7 +6026,7 @@
           "Music"
         ],
         "summary": "Reset an artist to its automatic match",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the artist and drops its Spotify match, the MusicBrainz id the background lookups found, and the photos, background and biography that came with them, then hands the artist's albums to the worker ahead of its other work, which looks the artist up again from its tags.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Unlocks the artist and drops its Spotify match, the MusicBrainz id the background lookups found, and the photos, background and biography that came with them, then hands the artist's albums to the worker ahead of its other work, which looks the artist up again from its tags. An artist credited on no album waits for a full background pass instead.",
         "security": [
           {
             "cookieAuth": []
@@ -6055,7 +6066,7 @@
           "Music"
         ],
         "summary": "Refresh an artist's metadata",
-        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the artist's background lookups, keeping what they gave, and hands the artist's albums to the worker ahead of its other work: it fetches the photo, background and biography again by the artist's MusicBrainz id, its Spotify match again by its id, and, for an artist with neither id nor a fixed match, searches by its name. The response does not wait for the lookups.",
+        "description": "Admin-only endpoint for session-authenticated admins: requests carrying a device bearer token are rejected with 401, even alongside a session cookie. Forgets the outcomes of the artist's background lookups, keeping what they gave, and hands the artist's albums to the worker ahead of its other work: it fetches the photo, background and biography again by the artist's MusicBrainz id, its Spotify match again by its id, and, without a fixed match, searches MusicBrainz by name when it has no MusicBrainz id, and Spotify by name when it has no Spotify id and no photo from TheAudioDB or fanart.tv. The response does not wait for the lookups. An artist credited on no album waits for a full background pass instead.",
         "security": [
           {
             "cookieAuth": []
@@ -6095,7 +6106,7 @@
           "Music"
         ],
         "summary": "List tracks alphabetically",
-        "description": "Sorted by title, case-insensitively, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.\n\nThere are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between. Such a page can hold fewer tracks than `limit` while more follow: it ends early when the title of its last track is too long for an address.",
+        "description": "Sorted by title, case-insensitively for the letters A-Z, with id breaking ties. Titles that do not start with a letter A-Z are grouped under # and listed first.\n\nThere are two ways to page. `offset` counts rows, so a scan that adds or deletes tracks between two requests moves the rows that follow, and a page repeats or skips some. `after` names a place in the order instead: send it empty for the first page and then each answer's `next_cursor`, so that each page starts right after the last track of the one before, whatever changed in between. Such a page can hold fewer tracks than `limit` while more follow: it ends early when the title of its last track is too long for an address.",
         "operationId": "getTracksAlphabetical",
         "parameters": [
           {
@@ -6532,7 +6543,7 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Most recently updated first. Other users' public playlists are not listed, though they can be read by id."
+        "description": "Most recently updated first, ties newest first. Collaborator changes, and items deleted from the library, do not count as updates. Other users' public playlists are not listed, though they can be read by id."
       },
       "post": {
         "tags": [
@@ -7266,7 +7277,7 @@
         "name": "path",
         "in": "path",
         "required": true,
-        "description": "File path below the configured static directory; it may contain slashes, for example avatars/12.png.",
+        "description": "File path below the configured static directory; it may contain slashes. Take it from the avatar or image field that names the file; file names are the server's own and change with their content.",
         "schema": {
           "type": "string"
         }
@@ -7355,13 +7366,13 @@
           "minimum": 1,
           "default": 1
         },
-        "description": "1-based page number. Missing, non-integer, and nonpositive values use page 1. A page so large that its row offset would overflow is clamped to the largest page whose offset fits; the response page reports the effective value."
+        "description": "1-based page number. Missing, non-integer, and nonpositive values use page 1. A page so large that its row offset would overflow is clamped to the largest page whose offset fits; the response page reports the effective value. A value beyond a 64-bit integer counts as non-integer."
       },
       "PerPageQuery": {
         "name": "per_page",
         "in": "query",
         "required": false,
-        "description": "Default 24; clamped to 48. Larger values are clamped rather than rejected; missing, non-integer and nonpositive values use the default. The response per_page reports the effective value.",
+        "description": "Default 24; clamped to 48. Larger values are clamped rather than rejected; missing, non-integer and nonpositive values use the default. The response per_page reports the effective value. A value beyond a 64-bit integer counts as non-integer.",
         "schema": {
           "type": "integer",
           "minimum": 1,
@@ -7379,7 +7390,7 @@
           "maximum": 100,
           "default": 50
         },
-        "description": "Default 50; clamped to 100. Larger values are clamped rather than rejected; missing, non-integer, and nonpositive values use the default. The response per_page reports the effective value."
+        "description": "Default 50; clamped to 100. Larger values are clamped rather than rejected; missing, non-integer, and nonpositive values use the default. The response per_page reports the effective value. A value beyond a 64-bit integer counts as non-integer."
       },
       "SortQuery": {
         "name": "sort",
@@ -7393,7 +7404,7 @@
           ],
           "default": "asc"
         },
-        "description": "Sort direction of the title order (name for TV shows), compared lowercased with ties broken by id. The value is trimmed and case-insensitive; anything other than desc sorts ascending."
+        "description": "Sort direction of the title order (name for TV shows), compared with the letters A-Z lowercased (accented letters keep their case) and ties broken by id, both reversed by desc. The value is trimmed and case-insensitive; anything other than desc sorts ascending."
       },
       "LimitQuery": {
         "name": "limit",
@@ -7405,7 +7416,7 @@
           "maximum": 100,
           "default": 50
         },
-        "description": "Default 50; clamped to 100. Larger values are clamped rather than rejected; missing, non-integer, and nonpositive values use the default."
+        "description": "Default 50; clamped to 100. Larger values are clamped rather than rejected; missing, non-integer, and nonpositive values use the default. A value beyond a 64-bit integer counts as non-integer."
       },
       "ShuffleLimitQuery": {
         "name": "limit",
@@ -7417,7 +7428,7 @@
           "maximum": 200,
           "default": 50
         },
-        "description": "Default 50; clamped to 200. Missing, non-integer, and nonpositive values use the default. Fewer tracks are returned when the library, minus excluded tracks, is smaller."
+        "description": "Default 50; clamped to 200. Missing, non-integer, and nonpositive values use the default. Fewer tracks are returned when the library, minus excluded tracks, is smaller. A value beyond a 64-bit integer counts as non-integer."
       },
       "ShuffleExcludeQuery": {
         "name": "exclude",
@@ -7444,7 +7455,7 @@
           "minimum": 0,
           "default": 0
         },
-        "description": "Rows to skip. Missing, non-integer, and negative values use 0."
+        "description": "Rows to skip. Missing, non-integer, and negative values use 0. A value beyond a 64-bit integer counts as non-integer."
       },
       "SearchQuery": {
         "name": "q",
@@ -7507,7 +7518,7 @@
         "name": "format",
         "in": "query",
         "required": false,
-        "description": "Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32.",
+        "description": "Set to wav for an AIFF track in a browser that cannot play AIFF: the same samples as audio/wav, with byte ranges over the WAV file. A file that is cut short serves its complete frames. It is validated by ETag alone and has no Last-Modified. Returns 415 when the file is not AIFF, has no readable samples within its first 1,000 chunks, is larger than AIFF's 32-bit size can state, has more than two channels, has a sample rate of 0 or above 768 kHz, has samples of 0 or more than 32 bits, or is AIFF-C of another type than NONE, twos, sowt, fl32 or FL32.",
         "schema": {
           "type": "string",
           "enum": [
@@ -7587,7 +7598,7 @@
         "name": "start",
         "in": "query",
         "required": false,
-        "description": "The HLS session's actual media start in seconds: X-Igloo-Actual-Start from the manifest response when present, otherwise the normalized start. Cues are extracted with absolute source timestamps, so they are shifted by this value to match the session's media timeline. Omit for direct play and sessions starting at zero.",
+        "description": "The HLS session's actual media start in seconds: X-Igloo-Actual-Start from the manifest response when present, otherwise the normalized start. Cues are extracted with absolute source timestamps, so they are shifted by this value to match the session's media timeline. Omit for direct play and sessions starting at zero. Cues that end before it are left out, and a cue that spans it is kept, starting at 0.",
         "schema": {
           "type": "number",
           "minimum": 0
@@ -8158,7 +8169,7 @@
         "description": "Successful JSON response with an optional message. When the request used the session cookie, the response sets or expires it.",
         "headers": {
           "Set-Cookie": {
-            "description": "The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token.",
+            "description": "The session cookie: issued under a fresh token after a password change made over a cookie session, expired on logout and account deletion. Absent when the request authenticated with a device bearer token, and when an administrator resets another user's password.",
             "schema": {
               "type": "string"
             }
@@ -9001,48 +9012,6 @@
               "type": "string",
               "format": "binary"
             }
-          },
-          "audio/mpeg": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/flac": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/mp4": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/ogg": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/aiff": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/wav": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "application/octet-stream": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
           }
         }
       },
@@ -9110,12 +9079,6 @@
             }
           },
           "audio/wav": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "application/octet-stream": {
             "schema": {
               "type": "string",
               "format": "binary"
@@ -9189,48 +9152,6 @@
             }
           },
           "video/quicktime": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/mpeg": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/flac": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/mp4": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/ogg": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/aiff": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "audio/wav": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "application/octet-stream": {
             "schema": {
               "type": "string",
               "format": "binary"
@@ -9315,12 +9236,6 @@
             }
           },
           "audio/wav": {
-            "schema": {
-              "type": "string",
-              "format": "binary"
-            }
-          },
-          "application/octet-stream": {
             "schema": {
               "type": "string",
               "format": "binary"
@@ -10943,7 +10858,7 @@
               "string",
               "null"
             ],
-            "description": "Spotify, an optional backup: with both credentials set, the music background lookups ask Spotify last, for the albums neither Apple Music nor MusicBrainz matched and the artists with no photo from TheAudioDB or fanart.tv, and the request pickers search it. Read at each lookup pass and each search, so a change applies without a restart."
+            "description": "Spotify, an optional backup: with both credentials set, the music background lookups ask Spotify last, for the albums neither Apple Music nor MusicBrainz matched and the artists with no photo from TheAudioDB or fanart.tv, and the request pickers search it. Read at each lookup pass and each search, so a change applies without a restart. Changing either credential starts a lookup pass when, after the save, enable_musicbrainz is on or both credentials are set."
           },
           "spotify_client_secret": {
             "type": [
@@ -10989,11 +10904,11 @@
           },
           "static_dir": {
             "type": "string",
-            "description": "Directory /api/static serves files from, where avatar uploads and, while download_images is on, downloaded library artwork are written. Read on each request. Changing it moves nothing: downloaded artwork is fetched again into the new directory (see download_images), but uploaded avatars stay behind, so their URLs return 404 until each user uploads again."
+            "description": "Directory /api/static serves files from, where avatar uploads and, while download_images is on, downloaded library artwork are written, along with copies of albums' own art whatever download_images says. Read on each request. Changing it moves nothing: downloaded artwork is fetched again into the new directory (see download_images) and albums' own art is copied again, but uploaded avatars stay behind, so their URLs return 404 until each user uploads again."
           },
           "transcode_dir": {
             "type": "string",
-            "description": "Directory new HLS sessions write their output to."
+            "description": "Directory new HLS sessions write their output to, and extracted subtitle tracks are cached in. Changing it deletes the old subtitle cache."
           }
         },
         "additionalProperties": false
@@ -11563,7 +11478,8 @@
             "description": "TMDB image path, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "premiere_year": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The year in the show's folder name. Valid is false when it has none."
           }
         },
         "additionalProperties": false
@@ -11623,7 +11539,8 @@
             "description": "TMDB image path, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "premiere_year": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The year in the show's folder name. Valid is false when it has none."
           },
           "certification": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -11830,7 +11747,8 @@
             "$ref": "#/components/schemas/SqlNullString"
           },
           "premiere_year": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The year in the show's folder name. Valid is false when it has none."
           },
           "tmdb_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -11845,7 +11763,8 @@
             "$ref": "#/components/schemas/SqlNullString"
           },
           "origin_countries": {
-            "$ref": "#/components/schemas/SqlNullString"
+            "$ref": "#/components/schemas/SqlNullString",
+            "description": "A JSON array of country codes encoded as a string, such as [\"US\"]. Valid is false until the show is matched."
           },
           "first_air_date": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -11968,7 +11887,8 @@
             "description": "TMDB image path, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "tmdb_runtime": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Minutes, from TMDB. Valid is false when TMDB gives none."
           },
           "vote_average": {
             "$ref": "#/components/schemas/SqlNullFloat64"
@@ -12590,22 +12510,28 @@
             "$ref": "#/components/schemas/SqlNullString"
           },
           "critic_rating": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "TMDB vote average, 0 to 10. Valid is false when unmatched or without votes."
           },
           "audience_rating": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "Never filled at present; valid is always false."
           },
           "revenue": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "US dollars, from TMDB. Valid is false when TMDB gives none."
           },
           "budget": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "US dollars, from TMDB. Valid is false when TMDB gives none."
           },
           "run_time": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Whole minutes, rounded from the file's duration."
           },
           "duration": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "Seconds, from the file."
           }
         },
         "additionalProperties": false
@@ -12833,7 +12759,8 @@
           },
           "bit_rate": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Bits per second; 0 when unknown."
           },
           "width": {
             "type": "integer",
@@ -12853,7 +12780,8 @@
             "$ref": "#/components/schemas/SqlNullString"
           },
           "frame_rate": {
-            "type": "number"
+            "type": "number",
+            "description": "Frames per second; 0 when unknown."
           },
           "avg_frame_rate": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -12936,7 +12864,8 @@
           },
           "bit_rate": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Bits per second; 0 when unknown."
           },
           "sample_rate": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -13019,7 +12948,8 @@
             "format": "int64"
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty when the file gives the chapter no title."
           },
           "start_time": {
             "type": "integer",
@@ -13059,10 +12989,12 @@
             "description": "The container media type the client direct-play gate reads, resolved from the container (the stored value is only a fallback); the watch-room handler validates against this same value."
           },
           "run_time": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Whole minutes, rounded from the file's duration."
           },
           "duration": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "Seconds, from the file."
           }
         },
         "additionalProperties": false
@@ -13127,7 +13059,7 @@
       },
       "UpdateWatchProgressRequest": {
         "type": "object",
-        "description": "One playback position. progress_sec is clamped to the range 0 to duration_sec. A save whose clamped progress_sec is at or past 95% of duration_sec marks the item watched and resets its stored position to zero; any lower save stores the position and clears watched. A save is ignored when its save_session_id matches the stored one and its save_sequence is not greater than the stored sequence.",
+        "description": "One playback position. progress_sec is clamped to the range 0 to duration_sec. A save whose clamped progress_sec is at or past 95% of duration_sec marks the item watched, resets its stored position to zero and leaves the stored duration as it was (0 in a new record); any lower save stores the position and clears watched. A save is ignored when its save_session_id matches the stored one and its save_sequence is not greater than the stored sequence.",
         "required": [
           "progress_sec",
           "duration_sec",
@@ -13498,7 +13430,8 @@
             "type": "boolean"
           },
           "movie_id": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Valid is false when no movie was set, or once that movie is deleted."
           },
           "content_type": {
             "type": "string",
@@ -13554,7 +13487,8 @@
             "type": "boolean"
           },
           "movie_id": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Valid is false when no movie was set, or once that movie is deleted."
           },
           "content_type": {
             "type": "string",
@@ -14467,7 +14401,7 @@
           },
           "album_type": {
             "type": "string",
-            "description": "For MusicBrainz, the primary type lowercased, with any secondary types after it in parentheses, such as \"album (live)\"; for Spotify, its album_type."
+            "description": "For MusicBrainz, the primary type lowercased (other when it gives none), with any secondary types after it in parentheses, such as \"album (live)\"; for Spotify, its album_type."
           },
           "total_tracks": {
             "type": "integer",
@@ -15565,7 +15499,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -15578,7 +15512,7 @@
       },
       "Album": {
         "type": "object",
-        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then the MusicBrainz release's, then the Spotify match's, as fallbacks; year follows that date. An album takes its track count from Apple Music, else its MusicBrainz release, else its Spotify match, and its type from Apple Music, else MusicBrainz, else Spotify, unless most of its tracks carry the compilation flag.",
+        "description": "Album sort title uses the most common explicit local sort tag, with binary lexical ties and display-title fallback. Release date uses the most common valid local track date, choosing the earliest tied date, then the MusicBrainz release's, then the Spotify match's, as fallbacks; year follows that date. An album takes its track count from Apple Music, else its MusicBrainz release, else its Spotify match, and its type from Apple Music, else MusicBrainz, else Spotify, unless most of its tracks carry the compilation flag. When match_locked is set, the date, type and track count of that provider's match come before all of these.",
         "required": [
           "id",
           "title",
@@ -15611,7 +15545,7 @@
           },
           "spotify_id": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "The matched Spotify album, which the background lookups search for only when neither Apple Music nor MusicBrainz matched the album; valid is false until such a match. An album Apple Music or MusicBrainz matches later keeps it, though Spotify no longer pairs its tracks once Apple Music matched it."
+            "description": "The matched Spotify album, which the background lookups search for only when neither Apple Music nor MusicBrainz matched the album; valid is false until such a match. An album Apple Music or MusicBrainz matches later keeps it, though Spotify no longer pairs its tracks once Apple Music matched it. Fix match on Spotify sets it on any album, and Fix match on MusicBrainz clears it."
           },
           "apple_id": {
             "$ref": "#/components/schemas/SqlNullInt64",
@@ -15636,11 +15570,11 @@
               "string",
               "null"
             ],
-            "description": "The album's release page on musicbrainz.org, built from the release most of its tracks name in their tags, else the one the background MusicBrainz lookup matched; null without either. It points at the official site even when lookups read a mirror."
+            "description": "The album's release page on musicbrainz.org, built from the release of a match fixed on MusicBrainz, else the one most of its tracks name in their tags, else the one the background MusicBrainz lookup matched; null without either. It points at the official site even when lookups read a mirror."
           },
           "album_type": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "The matched provider's album type: album, single or compilation. Valid is false until a match reports one."
+            "description": "album, single or compilation: a fixed match's type, else compilation when most tracks carry the compilation flag, else the matched provider's. Valid is false when none gives one."
           },
           "musician": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -15657,7 +15591,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "The matched provider's cover art URL, or the /api/static/ URL of the server's downloaded copy; see the API description. Valid is false until a match supplies one."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description. Valid is false without any."
           },
           "created_at": {
             "type": "string"
@@ -15750,7 +15684,8 @@
           },
           "disc": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "0 when neither the tags nor the folder give a disc number."
           },
           "channels": {
             "type": "string"
@@ -15853,7 +15788,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -15883,7 +15818,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "TheAudioDB, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "album_count": {
             "type": "integer",
@@ -16024,7 +15959,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "TheAudioDB, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           }
         },
         "additionalProperties": false
@@ -16072,7 +16007,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AlbumArtist"
-            }
+            },
+            "description": "Ordered by name."
           },
           "track_genres": {
             "type": "array",
@@ -16084,7 +16020,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Ordered alphabetically."
           },
           "total_duration": {
             "type": "integer",
@@ -16211,11 +16148,11 @@
               "string",
               "null"
             ],
-            "description": "The artist's page on musicbrainz.org, built from the MusicBrainz id its tags carry, else the one a matched release credits under its name, else the one artist a search by its name found; null without one."
+            "description": "The artist's page on musicbrainz.org, built from the id of a match fixed on MusicBrainz, else the MusicBrainz id its tags carry, else the one a matched release credits under its name, else the one artist a search by its name found; null without one."
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "TheAudioDB, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "fanart": {
             "$ref": "#/components/schemas/SqlNullString",
@@ -16262,7 +16199,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "year": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -16323,7 +16260,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           }
         },
         "additionalProperties": false
@@ -16359,7 +16296,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Ordered alphabetically."
           },
           "total_duration": {
             "type": "integer",
@@ -16406,7 +16344,7 @@
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "Tracks in the library, never fewer than the rows up to the end of this page. A scan during the request can leave it too low or too high; `has_more` says whether to go on."
+            "description": "Tracks in the library. With `offset` it is never fewer than the rows up to the end of this page; with `after`, never fewer than the rows of this page alone. A scan during the request can leave it too low or too high; `has_more` says whether to go on."
           },
           "offset": {
             "type": "integer",
@@ -16686,7 +16624,8 @@
             "type": "boolean"
           },
           "movie_id": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Always null for a music playlist."
           },
           "content_type": {
             "type": "string",
@@ -16743,7 +16682,8 @@
             "type": "boolean"
           },
           "movie_id": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Always null for a music playlist."
           },
           "content_type": {
             "type": "string",
@@ -16775,7 +16715,7 @@
             "maxItems": 4,
             "items": {
               "type": "string",
-              "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+              "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
             },
             "description": "Up to four different album covers from the playlist's first 24 tracks, in playlist order, for the card's collage. Empty when none of those tracks has a cover."
           },
@@ -16818,7 +16758,8 @@
             "type": "string"
           },
           "added_by": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "The user who added the track. Valid is false once that account is deleted."
           },
           "id": {
             "type": "integer",
@@ -16853,7 +16794,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_name": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -17102,7 +17043,7 @@
             "maxItems": 4,
             "items": {
               "type": "string",
-              "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+              "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
             },
             "description": "Up to four different album covers from the playlist's first 24 tracks, in playlist order, for the header's collage when the playlist has no cover_image. Empty when none of those tracks has a cover."
           },
@@ -17361,7 +17302,8 @@
                   },
                   "total_time_listened": {
                     "type": "integer",
-                    "format": "int64"
+                    "format": "int64",
+                    "description": "Seconds."
                   },
                   "unique_tracks_played": {
                     "type": "integer",
@@ -17426,7 +17368,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -17480,7 +17422,7 @@
           },
           "album_cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician_id": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -17551,7 +17493,7 @@
           },
           "thumb": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "TheAudioDB, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "total_play_count": {
             "$ref": "#/components/schemas/SqlNullFloat64"
@@ -17695,7 +17637,7 @@
           },
           "cover": {
             "$ref": "#/components/schemas/SqlNullString",
-            "description": "Spotify, Apple, Cover Art Archive, TheAudioDB or fanart.tv image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
+            "description": "The /api/static/local/ URL of the album's own art when it has any, else an Apple, Cover Art Archive, fanart.tv or Spotify image URL, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "musician": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -18546,7 +18488,8 @@
           },
           "disc": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "0 when neither the tags nor the folder give a disc number."
           },
           "channel_layout": {
             "type": "string"
@@ -18611,10 +18554,12 @@
         ],
         "properties": {
           "filename": {
-            "type": "string"
+            "type": "string",
+            "description": "Base name of the file. Empty for an issue tied to no file; the mount point's name for a disk kept as unmounted; for show enrichment, the show's folder or the show with its season or episode number."
           },
           "phase": {
-            "type": "string"
+            "type": "string",
+            "description": "The scan phase that raised the issue."
           },
           "reason": {
             "type": "string"
@@ -18770,7 +18715,7 @@
           "pending_enrichment": {
             "type": "integer",
             "minimum": 0,
-            "description": "Movies still lacking a confirmed TMDB identity or re-queued by a technical change, including those backing off after repeated misses; updated as results commit. It does not by itself make the final state completed-with-issues."
+            "description": "Movies still lacking a confirmed TMDB identity, including those backing off after repeated misses; updated as results commit. It does not by itself make the final state completed-with-issues."
           },
           "issue_count": {
             "type": "integer",
@@ -18788,7 +18733,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated or deleted, and entries enriched, summed across runs. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
+            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated, renamed, moved or deleted, and entries enriched, summed across runs. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
           }
         },
         "additionalProperties": false
@@ -19007,7 +18952,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated or deleted, and entries enriched, summed across runs. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
+            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated, renamed, moved or deleted, and entries enriched, summed across runs. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
           }
         },
         "additionalProperties": false
@@ -19116,12 +19061,12 @@
           "imported": {
             "type": "integer",
             "minimum": 0,
-            "description": "Processed files whose cleaned path had no catalog track at scan start."
+            "description": "Processed files that matched no catalog track, neither by path nor as a renamed or moved file."
           },
           "updated": {
             "type": "integer",
             "minimum": 0,
-            "description": "Processed files whose cleaned path already had a catalog track at scan start, including tracks without a stored fingerprint."
+            "description": "Processed files that already had a catalog track, including one found under its earlier path after a rename or move, and tracks without a stored fingerprint."
           },
           "unchanged": {
             "type": "integer",
@@ -19135,7 +19080,7 @@
           "deferred": {
             "type": "integer",
             "minimum": 0,
-            "description": "Files inside the 60-second quiet period or still changing; they are retried on the next scan and each leaves an outstanding issue."
+            "description": "Files inside the quiet period (60 seconds, or 5 in a run of changes) or still changing. The next scan, or the library watcher after a run of changes, retries them; each leaves an outstanding issue."
           },
           "deleted": {
             "type": "integer",
@@ -19183,7 +19128,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated or deleted, albums enriched and committed Apple Music track pairings, summed across runs, plus each catalog change the background lookups made between runs (a cover, id, photo, background, biography, Spotify match or track pairing). Track pairings count even for unchanged files or fingerprint-only updates; they do not increase enriched. Rolled-back pairings and repeated publication of the same committed changes add nothing. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
+            "description": "Running count of the catalog changes this scanner has made since the server started: files imported, updated, renamed, moved or deleted, albums enriched and committed Apple Music track pairings, summed across runs, plus each catalog change the background lookups made between runs (a cover, id, photo, background, biography, Spotify match or track pairing). Track pairings count even for unchanged files or fingerprint-only updates; they do not increase enriched. Rolled-back pairings and repeated publication of the same committed changes add nothing. It changes even when the run that made the change finished between two reads of this report, so a client compares it to tell whether the catalog changed. Compare it for change only; it restarts from 0 with the server."
           },
           "lookups": {
             "$ref": "#/components/schemas/MusicLookupStatusData"
@@ -19228,7 +19173,7 @@
               "spotify-artists",
               null
             ],
-            "description": "The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on. cover-art gives an album with no cover of its own and none from Apple the front cover of its MusicBrainz release group from the Cover Art Archive, else from fanart.tv when fanarttv_key is set; either wins over a Spotify cover. artists finds the MusicBrainz id of each artist whose tags name none and no matched release credits, by a search for its name, taking only the one found artist whose name agrees; an artist several found artists share the name of stays without one. artist-art gives each artist with a MusicBrainz id its photo, background and English biography from TheAudioDB, and the photo or background TheAudioDB lacks from fanart.tv when fanarttv_key is set; either photo wins over a Spotify one. The stages from musicbrainz to artist-art run only while enable_musicbrainz is on, and read only what is not looked up yet, a failed lookup once its wait has passed, and one whose release group or artist id changed. spotify and spotify-artists run last, only while spotify_client_id and spotify_client_secret are both set: spotify searches for each album neither Apple Music nor MusicBrainz matched, once musicbrainz, while it runs, found no release for it by the ids its tags name now, scored as musicbrainz scores, and pairs the tracks of the albums it matched, unless Apple Music matched them since, with Spotify's track list; spotify-artists searches for each artist with no Spotify match and no photo from TheAudioDB or fanart.tv, once, while enable_musicbrainz is on, TheAudioDB (and fanart.tv when fanarttv_key is set) answered for its MusicBrainz id or MusicBrainz found no artist of its name. Neither merges anything: a Spotify album or artist another one already holds is recorded as unmatched, and looked up again once no one holds it. Each reads only what has no Spotify outcome, or a failed one whose wait has passed, and a matched album with tracks to pair."
+            "description": "The stage the counters describe: the one running, or between passes the last one the latest pass ran; null before the first pass. local-art copies each album's own art: a cover image in its folder or a picture embedded in its tracks. musicbrainz finds each album's release on MusicBrainz, by the release or release group its tags name, else by a search scored against its title, album artist, track count and year; it reads only albums not yet looked up, a failed one once its wait has passed, and one whose tags came to name another id, and runs only while enable_musicbrainz is on. cover-art gives an album with no cover of its own and none from Apple the front cover of its MusicBrainz release group from the Cover Art Archive, else from fanart.tv when fanarttv_key is set; either wins over a Spotify cover. artists finds the MusicBrainz id of each artist whose tags name none and no matched release credits, by a search for its name, taking the found artist whose name or alias agrees; of several, the one MusicBrainz scores 100 when the others of that name score at most 75, else the artist stays without one. artist-art gives each artist with a MusicBrainz id its photo, background and English biography from TheAudioDB, and the photo or background TheAudioDB lacks from fanart.tv when fanarttv_key is set; either photo wins over a Spotify one. The stages from musicbrainz to artist-art run only while enable_musicbrainz is on, and read only what is not looked up yet, a failed lookup once its wait has passed, and one whose release group or artist id changed. spotify and spotify-artists run last, only while spotify_client_id and spotify_client_secret are both set: spotify searches for each album neither Apple Music nor MusicBrainz matched, once musicbrainz, while it runs, found no release for it by the ids its tags name now, scored as musicbrainz scores, and pairs the tracks of the albums it matched, unless Apple Music matched them since, with Spotify's track list; spotify-artists searches for each artist with no Spotify match and no photo from TheAudioDB or fanart.tv, once, while enable_musicbrainz is on, TheAudioDB (and fanart.tv when fanarttv_key is set) answered for its MusicBrainz id or MusicBrainz found no artist of its name. Neither merges anything: a Spotify album or artist another one already holds is recorded as unmatched, and looked up again once no one holds it. Each reads only what has no Spotify outcome, or a failed one whose wait has passed, and a matched album with tracks to pair."
           },
           "processed": {
             "type": "integer",
@@ -19248,12 +19193,12 @@
           "failed": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. spotify and spotify-artists: albums or artists whose search, or whose matched album's track list, failed, retried as above after a wait from the second failure. When Spotify rejects the credentials or reports its quota spent, or three lookups in a row fail transiently (rate limits, server errors, transport failures), the stage stops: what it did not reach is counted nowhere and waits for that twelve-hour pass with nothing recorded."
+            "description": "local-art: albums whose art could not be read or copied; a cover copied earlier stays while its file is still in the static directory, and the provider cover shows otherwise. musicbrainz, cover-art, artists and artist-art: albums or artists whose lookup failed, each tried again on a later pass after a wait from its second failure in a row, and albums or artists the service kept refusing, which record nothing and get a pass of their own twelve hours later, over the albums or the albums the artist is credited on, unless a scan's pass reaches them first; an artist credited on no album waits for the next full pass. spotify and spotify-artists: albums or artists whose search, or whose matched album's track list, failed, retried as above after a wait from the second failure. Every stage but local-art stops when three lookups in a row fail (a service that keeps refusing is no such failure), and the Spotify stages also when Spotify rejects the credentials or reports its quota spent. The lookup that stopped the stage and what it did not reach are counted nowhere and wait for that twelve-hour pass with nothing recorded."
           },
           "unmatched": {
             "type": "integer",
             "minimum": 0,
-            "description": "local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. cover-art: albums whose release group has no cover. artists: artists no search found, or found several of. artist-art: artists neither TheAudioDB nor fanart.tv has a photo or background for. spotify: albums no search result agrees with, whose tracks contradict the match, or whose match another album holds. spotify-artists: artists no search found, or whose match another artist holds."
+            "description": "local-art: albums with no art of their own. musicbrainz: albums with no release that agrees. cover-art: albums whose release group has no cover. artists: artists no search found, or found several of with none clearly ahead. artist-art: artists neither TheAudioDB nor fanart.tv has a photo or background for. spotify: albums no search result agrees with, whose tracks contradict the match, or whose match another album holds. spotify-artists: artists no search found, or whose match another artist holds."
           }
         },
         "additionalProperties": false
@@ -19294,7 +19239,8 @@
             "description": "TMDB image path, or the /api/static/ URL of the server's downloaded copy; see the API description."
           },
           "tmdb_runtime": {
-            "$ref": "#/components/schemas/SqlNullInt64"
+            "$ref": "#/components/schemas/SqlNullInt64",
+            "description": "Minutes, from TMDB. Valid is false when TMDB gives none."
           },
           "vote_average": {
             "$ref": "#/components/schemas/SqlNullFloat64"
@@ -19499,7 +19445,8 @@
           },
           "bit_rate": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Bits per second; 0 when unknown."
           },
           "width": {
             "type": "integer",
@@ -19519,7 +19466,8 @@
             "$ref": "#/components/schemas/SqlNullString"
           },
           "frame_rate": {
-            "type": "number"
+            "type": "number",
+            "description": "Frames per second; 0 when unknown."
           },
           "avg_frame_rate": {
             "$ref": "#/components/schemas/SqlNullString"
@@ -19603,7 +19551,8 @@
           },
           "bit_rate": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Bits per second; 0 when unknown."
           },
           "sample_rate": {
             "$ref": "#/components/schemas/SqlNullInt64"
@@ -19687,7 +19636,8 @@
             "format": "int64"
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty when the file gives the chapter no title."
           },
           "start_time": {
             "type": "integer",
@@ -19727,7 +19677,8 @@
             "description": "The container media type the client direct-play gate reads, resolved from the container (the stored value is only a fallback)."
           },
           "duration": {
-            "$ref": "#/components/schemas/SqlNullFloat64"
+            "$ref": "#/components/schemas/SqlNullFloat64",
+            "description": "Seconds, from the file."
           }
         },
         "additionalProperties": false
@@ -19809,7 +19760,7 @@
           "season_number": {
             "type": "integer",
             "format": "int64",
-            "description": "The local season number, from the folder."
+            "description": "The local season number, from the file name; a season folder has to agree with it."
           },
           "episode_number": {
             "type": "integer",
@@ -20180,13 +20131,15 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PersonTitle"
-            }
+            },
+            "description": "Newest first, undated titles last, then by title."
           },
           "photos": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "TMDB image paths, without the photo in profile_path."
           },
           "enrichment_status": {
             "type": "string",
