@@ -342,3 +342,7 @@ func (app *Application) RemoveMovieFromMoviePlaylist(w http.ResponseWriter, r *h
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Movie removed from playlist"})
 }
+
+func (app *Application) DeleteMoviePlaylist(w http.ResponseWriter, r *http.Request) {
+	app.deletePlaylist(w, r, playlistContentTypeMovie)
+}

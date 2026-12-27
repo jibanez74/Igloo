@@ -9,6 +9,22 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
+func (app *Application) GetMusicStats(w http.ResponseWriter, r *http.Request) {
+	counts, err := app.Queries.GetMusicLibraryCounts(r.Context())
+	if err != nil {
+		app.serverError(w, err, "failed to get music library counts", "failed to fetch music stats")
+		return
+	}
+
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{
+		Data: map[string]any{
+			"total_albums":    counts.AlbumsCount,
+			"total_tracks":    counts.TracksCount,
+			"total_musicians": counts.MusiciansCount,
+		},
+	})
+}
+
 type RecordPlayEventRequest struct {
 	TrackID        int64 `json:"track_id"`
 	DurationPlayed int64 `json:"duration_played"`

@@ -187,3 +187,30 @@ func (app *Application) removeFromPlaylist(ctx context.Context, playlistID int64
 		return qtx.UpdatePlaylistTimestamp(ctx, playlistID)
 	})
 }
+
+func (app *Application) deletePlaylist(w http.ResponseWriter, r *http.Request, contentType string) {
+	userID := app.userIDFromRequest(r)
+
+	playlistId, ok := parseIDParam(w, r, "id", invalidPlaylistIDMessage)
+	if !ok {
+		return
+	}
+
+	playlist, _, ok := app.authorizePlaylist(w, r, playlistId, userID, contentType, PermissionOwner, "only the playlist owner can delete it", deletePlaylistMessage)
+	if !ok {
+		return
+	}
+
+	err := app.Queries.DeletePlaylist(r.Context(), database.DeletePlaylistParams{
+		ID:     playlistId,
+		UserID: userID,
+	})
+	if err != nil {
+		app.serverError(w, err, "failed to delete playlist", deletePlaylistMessage)
+		return
+	}
+
+	app.Logger.Info("playlist deleted", "id", playlistId, "name", playlist.Name)
+
+	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Message: "Playlist deleted successfully"})
+}
