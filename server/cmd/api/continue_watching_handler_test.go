@@ -69,6 +69,7 @@ func TestGetContinueWatchingMovies(t *testing.T) {
 	})
 	must.NoErr(t, err, "failed to mark movie unwatched")
 
+	// CURRENT_TIMESTAMP has second resolution, so recency needs distinct times.
 	_, err = app.DB.ExecContext(ctx,
 		"UPDATE movie_watch_progress SET updated_at = datetime('now', '-1 hour') WHERE user_id = ? AND movie_id = ?",
 		user.ID, oldInProgressID,
@@ -156,15 +157,16 @@ func TestGetContinueWatching_ConformsToOpenAPIWithRows(t *testing.T) {
 	seedEpisodeWatchProgress(t, app, user.ID, fixture.Episode1, 900.0, 1)
 	backdateProgress(t, app, "movie_watch_progress", "movie_id", user.ID, movieID, "-1 hour")
 
-	// Another account's progress on the same movie and episode must not leak in.
+	// Another account's progress must not leak in: the same movie, and a different
+	// episode of the same show.
 	otherUser := createTestUser(t, app, "Other", "continue-watching-other@example.com", false)
 	otherMovieID := createTestMovie(t, app, "Other Movie", "/movies/other-continue.mkv")
 	seedWatchProgress(t, app, otherUser.ID, otherMovieID)
 	seedWatchProgress(t, app, otherUser.ID, movieID)
 	seedEpisodeWatchProgress(t, app, otherUser.ID, fixture.Episode2, 900.0, 1)
 
-	// The home billboard shows both. The episode has no overview of its own, so the
-	// show's stands in.
+	// The home billboard shows the first item's backdrop and overview. The episode has
+	// no overview of its own, so the show's stands in.
 	for _, statement := range []struct {
 		query string
 		args  []any

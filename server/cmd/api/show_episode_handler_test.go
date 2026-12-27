@@ -658,9 +658,10 @@ func TestEpisodeHLSManifest_ValidatesParamsAgainstTheEpisodeRoute(t *testing.T) 
 	}
 }
 
-// The show stream rows reach FFmpeg through the movie row types, so only a
-// started session proves the column mapping: a wrong stream index would start
-// FFmpeg on the wrong track and nothing earlier would notice.
+// The show stream rows reach FFmpeg through the movie row types
+// (showVideoStreamAsPlayback and the like), so only a started session proves the
+// column mapping: a wrong stream index would start FFmpeg on the wrong track and
+// nothing earlier would notice.
 func TestEpisodeHLSManifest_StartsFFmpegFromTheShowStreams(t *testing.T) {
 	app := setupTestApp(t)
 	ffmpegRunner := &fakeFFmpeg{plans: []fakeFFmpegRunPlan{hlsRunPlan(transcodeFixture), hlsRunPlan(transcodeFixture)}}

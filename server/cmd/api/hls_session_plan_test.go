@@ -558,8 +558,9 @@ func TestCreateHLSSession_RemuxFallbackKeepsExplicitAudio(t *testing.T) {
 }
 
 // A file shorter than the preflight sample, or a start near the end of one, exits
-// cleanly with fewer segments. The shorter sample is validated but not persisted,
-// so the file-wide verdict still comes from a full sample.
+// cleanly with fewer segments. That is not a failed preflight, which would
+// transcode a file the browser can play as it is. The sample is validated but not
+// persisted, so the file-wide verdict still comes from a full one.
 func TestCreateHLSSession_RemuxCleanExitWithFewerSegmentsIsValidated(t *testing.T) {
 	const shortSegments = helpers.HLS_REMUX_PREVALIDATE_SEGMENTS - 2
 

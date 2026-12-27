@@ -200,7 +200,8 @@ func readUntilPlaybackPosition(
 	return watchRoomWSTestEvent{}
 }
 
-// How long a socket is watched before concluding that no event is coming.
+// How long a socket is watched before concluding that the forbidden event is not
+// coming.
 const expectNoEventWait = 250 * time.Millisecond
 
 func expectNoEventType(t *testing.T, conn *websocket.Conn, forbiddenType string) {
@@ -325,7 +326,8 @@ func TestWatchRoomWebSocket_PingPongAndIgnoresMalformedMessages(t *testing.T) {
 	must.Eq(t, "pong room_id", pong.RoomID, room.ID)
 }
 
-// A path-based proxy, or one with a different upstream port, rewrites Host.
+// Some proxies rewrite Host, such as a path-based one or one with a different
+// upstream port.
 func TestWatchRoomWebSocket_TrustedProxyNamesThePageHost(t *testing.T) {
 	const page = "https://igloo.example"
 	tests := []struct {

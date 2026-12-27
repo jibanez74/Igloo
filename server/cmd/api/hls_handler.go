@@ -16,9 +16,8 @@ const (
 	hlsTranscodeBusyRetryAfterSec = 5
 	// A session that has not published its first segment is seconds away, so it
 	// gets a shorter retry hint than a capacity refusal.
-	hlsPlaylistRetryAfterSec    = 1
-	hlsPlaybackSessionIDPattern = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
-	hlsSegmentWait              = 120 * time.Second
+	hlsPlaylistRetryAfterSec = 1
+	hlsSegmentWait           = 120 * time.Second
 	// A segment landing just after a check waits a full interval on the startup
 	// and post-seek path; the check is a stat or two on page-cached entries, so
 	// tight polling is cheap.

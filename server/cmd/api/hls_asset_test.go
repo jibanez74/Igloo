@@ -233,6 +233,7 @@ func TestServeReadyHLSSegment(t *testing.T) {
 
 		time.Sleep(3 * hlsSegmentPoll)
 		cleanupHLSSession(session)
+		// What onExit records for the killed FFmpeg.
 		session.ExitMu.Lock()
 		session.Exited = true
 		session.ExitErr = fmt.Errorf("signal: killed")

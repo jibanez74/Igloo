@@ -768,6 +768,7 @@ func TestHLSManifest_ExplicitAudioProfile(t *testing.T) {
 	handler.ServeHTTP(manifestRecorder, httptest.NewRequest(http.MethodGet, manifestURL, nil))
 	must.Status(t, manifestRecorder, http.StatusOK)
 
+	// url.Values encodes its keys sorted, so the order is fixed.
 	wantAssetQuery := fmt.Sprintf(
 		"?audio_channels=6&audio_codec=eac3&audio_track=0&playback_session=%s&start=0",
 		testPlaybackSessionID,

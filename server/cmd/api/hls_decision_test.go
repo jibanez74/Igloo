@@ -359,7 +359,8 @@ func TestDecideHLSPlayback_ExplicitAudioResolution(t *testing.T) {
 			wantEncoder: "ac3", wantChannels: 6, wantBitrate: "640k", wantLayout: "5.1(side)",
 		},
 		{
-			// A source that already matches the requested codec is still encoded.
+			// An explicit profile always encodes, so a source that already matches the
+			// codec is not copied.
 			name:        "matching ac3 source still encodes",
 			sourceCodec: "ac3", sourceChannels: 6, sourceLayout: "5.1(side)",
 			request:     explicitAudioRequest(helpers.HLSAudioCodecAC3, 6),
