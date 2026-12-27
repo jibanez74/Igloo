@@ -1612,19 +1612,41 @@ func TestWatcherArmsAgainWhenADiskMountsBeneathTheRoot(t *testing.T) {
 	fixture.scanner.quiet(t, 500*time.Millisecond)
 }
 
-// The session inspects a changed file on its own goroutine, so it must not
-// follow a symlink: its target can be on a share that does not answer. A
-// missing target stands in for that share.
-func TestSessionInspectsASymlinkNotItsTarget(t *testing.T) {
-	root := t.TempDir()
-	must.NoErr(t, os.Symlink(filepath.Join(t.TempDir(), "gone.mkv"), filepath.Join(root, "linked.mkv")))
-	inspect := (&session{}).inspector(&library{resolved: root, mode: modeInotify})
-	changedAt, exists := inspect("linked.mkv")
-	if !exists || changedAt.IsZero() {
-		t.Fatalf("the symlink reported exists=%t changed at %v", exists, changedAt)
+// A symlinked file is as settled as its target, unless the share the target is
+// on does not answer: then the link itself counts, so the session never waits
+// for that share twice.
+func TestSessionInspectsASymlinkedFile(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	target := scannertest.WriteFile(t, filepath.Join(elsewhere, "film.mkv"), "film")
+	link := filepath.Join(root, "linked.mkv")
+	must.NoErr(t, os.Symlink(target, link))
+	time.Sleep(20 * time.Millisecond)
+	must.NoErr(t, os.WriteFile(target, []byte("still copying"), 0o600))
+	changed := func(info os.FileInfo, err error) time.Time {
+		t.Helper()
+		must.NoErr(t, err)
+		return scanner.FingerprintOf(info).ChangedAt()
 	}
-	_, exists = inspect("missing.mkv")
-	must.Eq(t, "a missing file exists", exists, false)
+	s := &session{ctx: t.Context(), deps: Dependencies{Logger: &scannertest.Logger{}}, timing: sessionTestTiming}
+	lib := &library{resolved: root, mode: modeInotify}
+	inspect := s.inspector(lib)
+
+	changedAt, exists := inspect("linked.mkv")
+	if !exists || !changedAt.Equal(changed(os.Stat(target))) {
+		t.Fatalf("the symlink reported exists=%t changed at %v, want its target's time", exists, changedAt)
+	}
+
+	// An earlier check of a target still hangs.
+	lib.following.Store(true)
+	changedAt, exists = inspect("linked.mkv")
+	if !exists || !changedAt.Equal(changed(os.Lstat(link))) {
+		t.Fatalf("the symlink reported exists=%t changed at %v, want the link's own time", exists, changedAt)
+	}
+	lib.following.Store(false)
+
+	must.NoErr(t, os.Remove(target))
+	_, exists = inspect("linked.mkv")
+	must.Eq(t, "a link without a target exists", exists, false)
 }
 
 // Stopping ends a walk that is under way, on the session goroutine or off it,

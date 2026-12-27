@@ -497,10 +497,14 @@ func TestRunMetadataCanceledStopsTheProcess(t *testing.T) {
 		_, err := probe.GetMetadata(ctx, "/tmp/film.mkv")
 		done <- err
 	}()
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		_, err := os.Stat(started)
 		if err == nil {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the probe never started")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

@@ -60,7 +60,7 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		left = append(left, albums...)
 	}
 	defer func() {
-		if len(left) > 0 {
+		if len(left) > 0 && ctx.Err() == nil {
 			s.retryLookupsLater(left)
 		}
 		if stage.art && changed > 0 {
@@ -80,7 +80,6 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 
 	for i, item := range stage.items {
 		if ctx.Err() != nil {
-			left = nil
 			return ctx.Err()
 		}
 		if s.LookupSettings() != stage.settings {
@@ -89,7 +88,6 @@ func runLookupStage[T, R any](ctx context.Context, s *Scanner, stage lookupStage
 		}
 		found, lookupErr := stage.look(ctx, item)
 		if ctx.Err() != nil {
-			left = nil
 			return ctx.Err()
 		}
 		// A save that changed the settings during the lookup asked for a

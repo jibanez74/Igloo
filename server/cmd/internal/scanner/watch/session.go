@@ -61,7 +61,13 @@ type library struct {
 	poller     *poller
 	stopPoll   context.CancelFunc
 	probing    atomic.Bool
+	following  atomic.Bool // a symlinked file's target is being checked
 	armAgain   bool
+}
+
+type targetProbe struct {
+	info os.FileInfo
+	err  error
 }
 
 type rootProbe struct {
@@ -711,10 +717,21 @@ func (s *session) inspector(lib *library) inspectFunc {
 		return func(string) (time.Time, bool) { return time.Time{}, true }
 	}
 	return func(rel string) (time.Time, bool) {
-		// Never the target of a symlink: it can be on a share that does not
-		// answer, and this runs on the session goroutine. The scanner checks the
-		// target and defers a file that is still changing.
-		info, err := os.Lstat(filepath.Join(lib.resolved, rel))
+		path := filepath.Join(lib.resolved, rel)
+		info, err := os.Lstat(path)
+		isLink := err == nil && info.Mode()&fs.ModeSymlink != 0
+		if isLink {
+			// The target can be on a share that does not answer, and this runs on
+			// the session goroutine. Without an answer the link's own times
+			// count; the scanner defers a target that is still changing.
+			target, answered := bounded(s.ctx, s.deps.Logger, &lib.following, s.timing.probe, func() targetProbe {
+				info, err := os.Stat(path)
+				return targetProbe{info: info, err: err}
+			})
+			if answered {
+				info, err = target.info, target.err
+			}
+		}
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return time.Time{}, false
 		}
@@ -755,6 +772,9 @@ func (s *session) dispatch(now time.Time) {
 			continue
 		}
 		items := lib.pending.take(now, s.inspector(lib))
+		if s.ctx.Err() != nil {
+			return
+		}
 		if len(items) == 0 {
 			continue
 		}
