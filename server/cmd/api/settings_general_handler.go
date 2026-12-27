@@ -150,7 +150,7 @@ func (app *Application) UpdateGeneralSettings(w http.ResponseWriter, r *http.Req
 	updatedSettings, err := app.withSettingsWrite(func(current database.Setting) (database.Setting, error) {
 		previous = current
 		// One transaction: a new key saved without deleting its provider's old
-		// outcomes would never look them up again.
+		// outcomes would keep the settled ones, and the waits of the failed ones.
 		tx, err := app.DB.BeginTx(r.Context(), nil)
 		if err != nil {
 			return database.Setting{}, err

@@ -14,12 +14,7 @@ const (
 	userEmailMaxLength = 255
 )
 
-const (
-	isAdminRequiredMessage = "is_admin is required"
-
-	// How SQLite words a unique-index collision; detects a taken email.
-	uniqueConstraintErrorFragment = "UNIQUE constraint"
-)
+const isAdminRequiredMessage = "is_admin is required"
 
 func validateUserField(label, value string, maxLength int) error {
 	if value == "" {

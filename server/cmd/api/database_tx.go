@@ -9,6 +9,9 @@ import (
 
 const beginTransactionLogMessage = "failed to begin transaction"
 
+// How SQLite words a unique-index collision.
+const uniqueConstraintErrorFragment = "UNIQUE constraint"
+
 func (app *Application) inTx(ctx context.Context, fn func(*database.Queries) error) error {
 	tx, err := app.DB.BeginTx(ctx, nil)
 	if err != nil {
