@@ -396,6 +396,9 @@ func (p *poller) forget(directory string) {
 func (p *poller) settle() bool {
 	now := p.now()
 	for path, last := range p.settling {
+		if p.ctx.Err() != nil {
+			return false
+		}
 		info, err := os.Stat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(p.settling, path)

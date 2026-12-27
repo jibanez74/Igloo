@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1662,7 +1661,8 @@ func TestWatcherStopsAWalkUnderWay(t *testing.T) {
 					if !holding.Load() {
 						return true
 					}
-					if visited.Add(1) == 1 {
+					// The third is in the middle of the walk.
+					if visited.Add(1) == 3 {
 						close(entered)
 						<-release
 					}
@@ -1678,9 +1678,8 @@ func TestWatcherStopsAWalkUnderWay(t *testing.T) {
 				fixture.scanner.next(t)
 				tree = filepath.Join(t.TempDir(), "moved")
 			}
-			for i := range 20 {
-				must.NoErr(t, os.MkdirAll(filepath.Join(tree, "sub", strconv.Itoa(i)), 0o755))
-			}
+			// Nested, so that every directory visited is one more to read.
+			must.NoErr(t, os.MkdirAll(filepath.Join(tree, strings.Repeat("sub/", 20)), 0o755))
 			holding.Store(true)
 			if walk == "directory moved in" {
 				must.NoErr(t, os.Rename(tree, fixture.path("moved")))
@@ -1696,11 +1695,12 @@ func TestWatcherStopsAWalkUnderWay(t *testing.T) {
 				fixture.watcher.Sync(false)
 			}()
 			<-ctx.Done()
+			time.Sleep(20 * time.Millisecond) // the poller's own context ends just after it
 			close(release)
 			scannertest.WaitForSignal(t, stopped, 5*time.Second, "the watcher to stop")
 			scannertest.WaitForGroup(t, fixture.wait, 5*time.Second, "the watcher goroutines")
 			time.Sleep(100 * time.Millisecond) // setups and pollers are not waited for
-			if visited.Load() > 2 {
+			if visited.Load() > 5 {
 				t.Fatalf("the walk visited %d directories after the watcher stopped", visited.Load())
 			}
 			logs := fixture.watcher.deps.Logger.(*scannertest.Logger)

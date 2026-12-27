@@ -751,6 +751,9 @@ func (s *session) dispatch(now time.Time) {
 		if checkDue {
 			s.checkLayout(lib)
 		}
+		if s.ctx.Err() != nil {
+			return
+		}
 		if lib.offline || lib.mode == modeIdle {
 			continue
 		}
