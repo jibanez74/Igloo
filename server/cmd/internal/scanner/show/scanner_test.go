@@ -234,6 +234,7 @@ func TestStartCapturesRootGuardsAndShutdown(t *testing.T) {
 	}
 	cancel()
 	scannertest.WaitForGroup(t, s.Wait, 5*time.Second, "show scan stop")
+	must.Eq(t, "status after shutdown", s.Start().Status, scanner.StartAlreadyRunning)
 	// A default scanner reports missing configuration without starting work.
 	empty := New(Dependencies{})
 	if empty.Start().Status != scanner.StartNotConfigured {
@@ -862,6 +863,60 @@ func TestShowDuplicateCopyTitles(t *testing.T) {
 			s.Tmdb = showOnTMDB(remoteSeason(1, "Alpha", "Delta", "Gamma"))
 			scanOK(t, s, root)
 			assertStoredMatches(t, s.DB, map[[2]int]string{{1, 1}: "Gamma @ S01E03"})
+		})
+	}
+}
+
+// Shutdown cancels a scan while it waits on TMDB or probes a file. The run is
+// canceled, not failed: the answer that never came is no failed lookup, and
+// the next scan does the work again.
+func TestScanCanceledPartWayReportsNoFailure(t *testing.T) {
+	for _, during := range []string{"probe", "show lookup", "season lookup"} {
+		t.Run(during, func(t *testing.T) {
+			s, _, root := setupScanner(t)
+			scannertest.WriteFile(t, filepath.Join(root, "Example (2020)/Season 1/S01E01.mkv"), "a")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s.ScanContext = ctx
+			client := &testTMDB{}
+			switch during {
+			case "probe":
+				gate := scannertest.NewGateProbe(nil)
+				s.Ffprobe = gate
+				go func() {
+					gate.WaitEntered(t, 5*time.Second, "show scan probing")
+					cancel()
+				}()
+			case "show lookup":
+				client.showHook = func(int) (*tmdb.TVShow, error) {
+					cancel()
+					return nil, ctx.Err()
+				}
+			case "season lookup":
+				client.seasonHook = func(int, int) (*tmdb.TVSeason, error) {
+					cancel()
+					return nil, ctx.Err()
+				}
+			}
+			s.Tmdb = client
+
+			err := s.scan(root)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("scan = %v, want it canceled", err)
+			}
+			status := s.Status()
+			if status.State != scanner.StateCanceled || status.Failed != 0 || status.EnrichmentFailed != 0 || status.IssueCount != 0 {
+				t.Fatalf("canceled scan: %+v", status)
+			}
+
+			s.ScanContext = context.Background()
+			s.Tmdb = &testTMDB{}
+			s.Ffprobe = &scannertest.CountingProbe{Default: defaultProbeResult()}
+			scanOK(t, s, root)
+			status = s.Status()
+			if status.State != scanner.StateCompleted || status.PendingEnrichment != 0 {
+				t.Fatalf("the scan after it: %+v", status)
+			}
 		})
 	}
 }

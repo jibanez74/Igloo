@@ -22,7 +22,7 @@ func New(clientID, clientSecret string) *Client {
 func newClient(httpClient *http.Client, clientID, clientSecret string) *Client {
 	return &Client{
 		httpClient: httpClient,
-		tokens:     &tokenSource{clientID: clientID, clientSecret: clientSecret},
+		tokens:     newTokenSource(clientID, clientSecret),
 	}
 }
 

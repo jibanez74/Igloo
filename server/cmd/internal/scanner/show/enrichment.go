@@ -26,7 +26,11 @@ var errEpisodeSettled = errors.New("the episode was matched by hand during enric
 
 // Entity counts (shows, seasons, episodes) are unrelated to local file counts.
 // A failure leaves the retry marker and previous metadata in place.
-func (s *Scanner) attemptEnrichment(report *scanReport, name string, err error) error {
+// An attempt that shutdown cut short did not fail: it is not counted.
+func (s *Scanner) attemptEnrichment(ctx context.Context, report *scanReport, name string, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
 	report.status.EnrichmentProcessed++
 	if err != nil {
 		report.status.EnrichmentFailed++
@@ -182,7 +186,7 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 				return q.RecordShowTmdbMiss(ctx, database.RecordShowTmdbMissParams{ShowID: show.ID, LastAttemptAt: helpers.NullInt64(s.Now().Unix())})
 			})
 			if err != nil {
-				return s.attemptEnrichment(report, show.DirectoryPath, err)
+				return s.attemptEnrichment(ctx, report, show.DirectoryPath, err)
 			}
 			report.status.EnrichmentProcessed++
 			report.status.EnrichmentUnmatched++
@@ -193,7 +197,7 @@ func (s *Scanner) enrichShow(ctx context.Context, report *scanReport, breaker *s
 		if err == nil {
 			err = s.commitMetadata(ctx, show, nil, nil, func(q *database.Queries) error { return applyShow(ctx, q, show.ID, remote) })
 		}
-		err = s.attemptEnrichment(report, show.DirectoryPath, err)
+		err = s.attemptEnrichment(ctx, report, show.DirectoryPath, err)
 		if err != nil {
 			report.status.EnrichmentTotal -= item.entities - 1
 			return err
@@ -320,7 +324,7 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 		})
 		if err != nil {
 			report.status.EnrichmentTotal -= len(pendingEpisodes)
-			return nil, s.attemptEnrichment(report, seasonName(show, *season), err)
+			return nil, s.attemptEnrichment(ctx, report, seasonName(show, *season), err)
 		}
 		report.status.EnrichmentProcessed++
 		report.status.EnrichmentUnmatched++
@@ -334,7 +338,7 @@ func (s *Scanner) enrichSeason(ctx context.Context, report *scanReport, breaker 
 	fetched[remote.SeasonNumber] = remote
 	if pending {
 		err = s.commitMetadata(ctx, show, season, nil, func(q *database.Queries) error { return applySeason(ctx, q, season.ID, remote) })
-		err = s.attemptEnrichment(report, seasonName(show, *season), err)
+		err = s.attemptEnrichment(ctx, report, seasonName(show, *season), err)
 		if err != nil {
 			report.status.EnrichmentTotal -= len(pendingEpisodes)
 			return nil, err
@@ -456,7 +460,7 @@ func (s *Scanner) enrichEpisodes(ctx context.Context, report *scanReport, breake
 				continue
 			}
 			if matched || err != nil {
-				err = s.attemptEnrichment(report, episodeName(show, group.season, ep), err)
+				err = s.attemptEnrichment(ctx, report, episodeName(show, group.season, ep), err)
 			}
 			if err != nil {
 				s.Logger.Warn("show episode enrichment pending", "episode_id", ep.ID, "error", err)

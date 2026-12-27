@@ -53,6 +53,8 @@ func TestStartStatusesAndGuardRelease(t *testing.T) {
 	restarted := testScanner.scanner.Start()
 	must.Eq(t, "Start after scan completion", restarted.Status, scanner.StartStarted)
 	scannertest.WaitForGroup(t, wait, 5*time.Second, "movie scan stop")
+	cancel()
+	must.Eq(t, "Start after shutdown", testScanner.scanner.Start().Status, scanner.StartAlreadyRunning)
 }
 
 // A panic in a worker reaches the scan goroutine, which reports the run failed

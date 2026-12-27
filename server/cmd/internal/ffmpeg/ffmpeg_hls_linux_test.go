@@ -127,3 +127,52 @@ func TestPdeathsigHelperProcess(t *testing.T) {
 	// Exit without stopping the session, as a crash would.
 	os.Exit(0)
 }
+
+// Shutdown cancels the short FFmpeg runs that scans and playback start. Each
+// must return at once with its process gone, not at the end of its own work.
+func TestShortFFmpegRunsEndWithTheirContext(t *testing.T) {
+	runs := map[string]func(ctx context.Context, f *ffmpeg, dir string) error{
+		"seek landing": func(ctx context.Context, f *ffmpeg, _ string) error {
+			_, err := f.SeekLanding(ctx, SeekLandingParams{SourcePath: "/film.mkv", StartSec: 10})
+			return err
+		},
+		"subtitle track": func(ctx context.Context, f *ffmpeg, dir string) error {
+			_, err := f.ExtractSubtitleMatroska(ctx, SubtitleExtractParams{SourcePath: "/film.mkv", StreamIndex: 2, OutputPath: filepath.Join(dir, "track.mks"), MaxBytes: 1 << 20})
+			return err
+		},
+		"attached picture": func(ctx context.Context, f *ffmpeg, dir string) error {
+			return f.ExtractAttachedPicture(ctx, "/song.flac", 1, filepath.Join(dir, "cover.jpg"))
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "pid")
+			f := &ffmpeg{bin: fakebin.Write(t, "ffmpeg", "echo $$ > "+fakebin.Quote(pidFile)+"\nexec sleep 30\n")}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- run(ctx, f, dir) }()
+			pid := 0
+			deadline := time.Now().Add(testProcessTimeout)
+			for pid == 0 {
+				if time.Now().After(deadline) {
+					t.Fatal("FFmpeg never started")
+				}
+				contents, _ := os.ReadFile(pidFile)
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(contents)))
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancel()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("err = %v, want it canceled", err)
+				}
+			case <-time.After(testProcessTimeout):
+				t.Fatal("the run outlived its context")
+			}
+			must.Eq(t, "process gone", processGone(pid), true)
+		})
+	}
+}

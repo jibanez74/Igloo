@@ -2,6 +2,7 @@ package watch
 
 import (
 	"encoding/binary"
+	"errors"
 	"sync"
 	"syscall"
 	"testing"
@@ -72,5 +73,42 @@ func TestDecodeSplitsEventsAndTrimsNames(t *testing.T) {
 		if events[i] != want[i] {
 			t.Errorf("event %d = %+v, want %+v", i, events[i], want[i])
 		}
+	}
+}
+
+// An inotify_add_watch on a share that stopped answering holds the descriptor
+// for as long as the share is gone. Closing must not wait for it, and the
+// reader, which shutdown does wait for, must end.
+func TestNotifierCloseDoesNotWaitForAWatchThatHangs(t *testing.T) {
+	wait := &sync.WaitGroup{}
+	opened, err := newNotifier(wait)
+	must.NoErr(t, err)
+	n := opened.(*inotify)
+	entered, release, added := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		added <- n.control("inotify_add_watch", func(int) error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	<-entered
+
+	closed := make(chan error, 1)
+	go func() { closed <- n.close() }()
+	select {
+	case err = <-closed:
+	case <-time.After(5 * time.Second):
+		t.Error("closing waited for the watch that hangs")
+	}
+	if !t.Failed() && !errors.Is(err, errNotifierBusy) {
+		t.Errorf("close = %v, want %v", err, errNotifierBusy)
+	}
+	scannertest.WaitForGroup(t, wait, 5*time.Second, "the notifier reader to exit")
+	close(release)
+	must.NoErr(t, <-added)
+	_, err = n.add(t.TempDir())
+	if err == nil {
+		t.Fatal("a closed instance added a watch")
 	}
 }

@@ -25,7 +25,7 @@ func (m *mockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func newMockClient(handler http.Handler) *Client {
 	return &Client{
 		httpClient: &http.Client{Transport: &mockTransport{handler: handler}},
-		tokens:     &tokenSource{accessToken: "test-token", expiry: time.Now().Add(time.Hour)},
+		tokens:     &tokenSource{turn: make(chan struct{}, 1), accessToken: "test-token", expiry: time.Now().Add(time.Hour)},
 	}
 }
 

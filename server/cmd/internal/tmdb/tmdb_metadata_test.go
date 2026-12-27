@@ -133,12 +133,18 @@ func TestGetTmdbMovieByID_ContextExpiresDuringBackoff(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
+	started := time.Now()
 	err := client.GetTmdbMovieByID(ctx, &TmdbMovie{TmdbID: 603})
 	if err == nil {
 		t.Fatal("expected context deadline error, got nil")
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
+	}
+	// The server asks for 2 s; the end of the context cuts that wait short.
+	elapsed := time.Since(started)
+	if elapsed > time.Second {
+		t.Fatalf("the backoff ignored its context for %s", elapsed)
 	}
 }
 

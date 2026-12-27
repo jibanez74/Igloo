@@ -82,12 +82,14 @@ func New(deps Dependencies) *Scanner {
 	if deps.InvalidateCommittedShowFile == nil {
 		deps.InvalidateCommittedShowFile = func(int64, []int64) {}
 	}
-	return &Scanner{
+	s := &Scanner{
 		Dependencies: deps,
 		launcher:     scanner.Launcher{Wait: deps.Wait, Logger: deps.Logger, Finished: deps.ScanFinished},
 		tx:           scanner.TxRunner{DB: deps.DB, Mu: deps.ScannerDBMu, Queries: deps.Queries},
 		mountPoints:  scanner.MountPoints,
 	}
+	s.launcher.Context = func() context.Context { return s.ScanContext }
+	return s
 }
 
 func (s *Scanner) Start() scanner.StartResult {

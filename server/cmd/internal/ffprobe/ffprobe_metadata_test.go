@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/fakebin"
 	"igloo/cmd/internal/must"
@@ -480,5 +482,35 @@ func TestStreamTagsUnmarshalPictureComment(t *testing.T) {
 	must.NoErr(t, err, "Unmarshal failed")
 	if stream.Index != 1 || stream.Disposition.AttachedPic != 1 || stream.Tags.Comment != "Cover (front)" {
 		t.Fatalf("stream = index %d, attached_pic %d, comment %q; want 1, 1, %q", stream.Index, stream.Disposition.AttachedPic, stream.Tags.Comment, "Cover (front)")
+	}
+}
+
+// Shutdown cancels a probe that is running, which must end the process now and
+// not at its own timeout.
+func TestRunMetadataCanceledStopsTheProcess(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	probe := &ffprobe{bin: fakebin.Write(t, "ffprobe", ": > "+fakebin.Quote(started)+"\nexec sleep 30\n")}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := probe.GetMetadata(ctx, "/tmp/film.mkv")
+		done <- err
+	}()
+	for {
+		_, err := os.Stat(started)
+		if err == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want it canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the probe outlived its context")
 	}
 }

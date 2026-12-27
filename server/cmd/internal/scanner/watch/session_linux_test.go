@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -974,7 +975,7 @@ func TestSetUpThatPanicsReturnsTheWatchesItMade(t *testing.T) {
 	root := t.TempDir()
 	scannertest.WriteFile(t, filepath.Join(root, "A (2000)", "a.mkv"), "a")
 	allow := func(root, path string) bool { panic("allow exploded") }
-	_, watches, err := guardedSetUp(newScriptedNotifier(), &scannertest.Logger{}, "movies", root, allow, map[string]bool{"mkv": true}, func() ([]string, error) { return nil, nil })
+	_, watches, err := guardedSetUp(t.Context(), newScriptedNotifier(), &scannertest.Logger{}, "movies", root, allow, map[string]bool{"mkv": true}, func() ([]string, error) { return nil, nil })
 	if !errors.Is(err, errSetUpPanicked) || len(watches) != 1 || watches[0].path != root {
 		t.Fatalf("err=%v watches=%+v, want the panic and the root's watch", err, watches)
 	}
@@ -1609,4 +1610,90 @@ func TestWatcherArmsAgainWhenADiskMountsBeneathTheRoot(t *testing.T) {
 		t.Fatal("a disk mounted beneath the root must arm the library again")
 	}
 	fixture.scanner.quiet(t, 500*time.Millisecond)
+}
+
+// The session inspects a changed file on its own goroutine, so it must not
+// follow a symlink: its target can be on a share that does not answer. A
+// missing target stands in for that share.
+func TestSessionInspectsASymlinkNotItsTarget(t *testing.T) {
+	root := t.TempDir()
+	must.NoErr(t, os.Symlink(filepath.Join(t.TempDir(), "gone.mkv"), filepath.Join(root, "linked.mkv")))
+	inspect := (&session{}).inspector(&library{resolved: root, mode: modeInotify})
+	changedAt, exists := inspect("linked.mkv")
+	if !exists || changedAt.IsZero() {
+		t.Fatalf("the symlink reported exists=%t changed at %v", exists, changedAt)
+	}
+	_, exists = inspect("missing.mkv")
+	must.Eq(t, "a missing file exists", exists, false)
+}
+
+// Stopping ends a walk that is under way, on the session goroutine or off it,
+// instead of letting it read the rest of a large library.
+func TestWatcherStopsAWalkUnderWay(t *testing.T) {
+	for _, walk := range []string{"setup", "poll", "directory moved in"} {
+		t.Run(walk, func(t *testing.T) {
+			entered, release := make(chan struct{}), make(chan struct{})
+			var holding atomic.Bool
+			var visited atomic.Int32
+			fixture := newWatcherFixture(t, func(lib *Library) {
+				lib.AllowDirectory = func(string, string) bool {
+					if !holding.Load() {
+						return true
+					}
+					if visited.Add(1) == 1 {
+						close(entered)
+						<-release
+					}
+					return true
+				}
+			})
+			if walk == "poll" {
+				fixture.watcher.open = func(*sync.WaitGroup) (notifier, error) { return nil, errNotifierUnsupported }
+			}
+			tree := fixture.root
+			if walk == "directory moved in" {
+				fixture.watcher.Sync(true)
+				fixture.scanner.next(t)
+				tree = filepath.Join(t.TempDir(), "moved")
+			}
+			for i := range 20 {
+				must.NoErr(t, os.MkdirAll(filepath.Join(tree, "sub", strconv.Itoa(i)), 0o755))
+			}
+			holding.Store(true)
+			if walk == "directory moved in" {
+				must.NoErr(t, os.Rename(tree, fixture.path("moved")))
+			} else {
+				fixture.watcher.Sync(true)
+			}
+			scannertest.WaitForSignal(t, entered, 5*time.Second, "the walk")
+
+			ctx := fixture.watcher.session.ctx
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				fixture.watcher.Sync(false)
+			}()
+			<-ctx.Done()
+			close(release)
+			scannertest.WaitForSignal(t, stopped, 5*time.Second, "the watcher to stop")
+			scannertest.WaitForGroup(t, fixture.wait, 5*time.Second, "the watcher goroutines")
+			time.Sleep(100 * time.Millisecond) // setups and pollers are not waited for
+			if visited.Load() > 2 {
+				t.Fatalf("the walk visited %d directories after the watcher stopped", visited.Load())
+			}
+			logs := fixture.watcher.deps.Logger.(*scannertest.Logger)
+			must.Eq(t, "switches to polling", logs.WarnCount("library watcher switched the library to polling", ""), 0)
+		})
+	}
+}
+
+// Shutdown ends only the context the session derives its own from.
+func TestWatcherSessionEndsWithTheScanContext(t *testing.T) {
+	before := scannertest.InotifyInstances(t)
+	fixture := newWatcherFixture(t, nil)
+	fixture.watcher.Sync(true)
+	fixture.scanner.next(t)
+	fixture.cancel()
+	scannertest.WaitForGroup(t, fixture.wait, 5*time.Second, "the watcher goroutines")
+	must.Eq(t, "inotify instances", scannertest.InotifyInstances(t), before)
 }

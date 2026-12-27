@@ -1,6 +1,7 @@
 package show
 
 import (
+	"context"
 	"database/sql"
 	"maps"
 	"os"
@@ -301,4 +302,21 @@ func TestShowFileRenamedToAnotherEpisodeIsRelinkedWithoutANewCtime(t *testing.T)
 	if err != nil || episode != 2 {
 		t.Fatalf("linked to episode %d (%v), want 2", episode, err)
 	}
+}
+
+// A folder move that shutdown cuts short is retried by the next scan, so it is
+// not logged as a failure.
+func TestMoveShowCanceledLogsNoFailure(t *testing.T) {
+	s, _, root := setupScanner(t)
+	folder := filepath.Join(root, "Old Name")
+	file := filepath.Join(folder, "Season 1", "S01E01.mkv")
+	reconciliation, err := scanner.NewReconciliation(context.Background(), root, []scanner.CatalogFile{{ID: 1, Path: file}})
+	must.NoErr(t, err)
+	must.Eq(t, "folder gone", reconciliation.Gone(folder), true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	moved := s.moveShow(ctx, reconciliation, folder, localEpisodeFile{}, localEpisodeFile{showPath: filepath.Join(root, "New Name")})
+	must.Eq(t, "moved", moved, false)
+	logs := s.Logger.(*scannertest.Logger)
+	must.Eq(t, "failures logged", logs.WarnCount("show folder move failed; its files are imported as new", ""), 0)
 }

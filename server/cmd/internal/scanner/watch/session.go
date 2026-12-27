@@ -363,7 +363,7 @@ func (s *session) rearmChanged() {
 func (s *session) watchTree(lib *library, directory string) ([]string, error) {
 	var files []string
 	var watches []setupWatch
-	err := collectWatches(s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
+	err := collectWatches(s.ctx, s.notifier, s.deps.Logger, lib.Name, lib.resolved, directory, lib.AllowDirectory, lib.Extensions, &files, lib.layout.mounts, &watches)
 	s.register(lib, watches)
 	return files, err
 }
@@ -499,7 +499,7 @@ func (s *session) startPoll(lib *library) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	lib.stopPoll = cancel
 	p := &poller{
-		library: lib, generation: lib.generation, root: lib.resolved, configuredRoot: lib.root, resolve: s.resolve, mountPoints: s.mountPoints, allow: lib.AllowDirectory,
+		ctx: ctx, library: lib, generation: lib.generation, root: lib.resolved, configuredRoot: lib.root, resolve: s.resolve, mountPoints: s.mountPoints, allow: lib.AllowDirectory,
 		extensions: lib.Extensions, timing: s.polling, now: s.deps.Now, layout: layout{root: lib.resolved},
 		resettleSignal: make(chan struct{}, 1),
 	}
@@ -516,7 +516,7 @@ func (s *session) startPoll(lib *library) {
 			case <-ctx.Done():
 			}
 		})
-		p.run(ctx, polls)
+		p.run(polls)
 	}()
 }
 
@@ -599,6 +599,9 @@ func (s *session) apply(lib *library, event rawEvent, path string) {
 		switch {
 		case event.op&(opCreate|opMovedTo) != 0:
 			files, err := s.watchTree(lib, path)
+			if s.ctx.Err() != nil {
+				return
+			}
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				s.fallBackToPolling(lib, err)
 				return
@@ -708,7 +711,10 @@ func (s *session) inspector(lib *library) inspectFunc {
 		return func(string) (time.Time, bool) { return time.Time{}, true }
 	}
 	return func(rel string) (time.Time, bool) {
-		info, err := os.Stat(filepath.Join(lib.resolved, rel))
+		// Never the target of a symlink: it can be on a share that does not
+		// answer, and this runs on the session goroutine. The scanner checks the
+		// target and defers a file that is still changing.
+		info, err := os.Lstat(filepath.Join(lib.resolved, rel))
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return time.Time{}, false
 		}

@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,8 +13,9 @@ import (
 // walkLibraryDirs visits every directory the scanner walks at or beneath
 // directory, with its stat and whether it is a mount point (another device
 // than its parent). Unreadable entries below directory are skipped; an
-// unreadable directory itself, or a visit error, stops the walk.
+// unreadable directory itself, a visit error or the end of ctx stops the walk.
 func walkLibraryDirs(
+	ctx context.Context,
 	root, directory string,
 	allow func(root, path string) bool,
 	extensions map[string]bool,
@@ -22,6 +24,10 @@ func walkLibraryDirs(
 ) error {
 	devices := make(map[string]string)
 	return filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+		contextErr := ctx.Err()
+		if contextErr != nil {
+			return contextErr
+		}
 		if err != nil {
 			unreadableSubtree := directory != root && errors.Is(err, fs.ErrPermission)
 			if path == directory && !unreadableSubtree {

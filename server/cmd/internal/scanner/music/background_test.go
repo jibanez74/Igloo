@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/ffprobe"
+	"igloo/cmd/internal/musicbrainz"
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner/scannertest"
 )
@@ -329,4 +330,94 @@ func TestLookupPassThatPanicsReturnsNothing(t *testing.T) {
 	}
 	logs := s.Logger.(*scannertest.Logger)
 	must.Eq(t, "logged panics", logs.ErrorCount("music lookups panicked"), 1)
+}
+
+// waitingSearch holds the searches of one stage until their context ends.
+type waitingSearch struct {
+	MusicBrainzService
+	artists bool
+	entered chan struct{}
+}
+
+func (w waitingSearch) SearchReleases(ctx context.Context, title, artist string) ([]musicbrainz.Release, error) {
+	if w.artists {
+		return w.MusicBrainzService.SearchReleases(ctx, title, artist)
+	}
+	return nil, w.wait(ctx)
+}
+
+func (w waitingSearch) SearchArtists(ctx context.Context, _ string) ([]musicbrainz.Artist, error) {
+	return nil, w.wait(ctx)
+}
+
+func (w waitingSearch) wait(ctx context.Context) error {
+	w.entered <- struct{}{}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A pause hands the pass's whole request back, so nothing waits for the retry
+// pass too, which would ask for the same albums again hours later. Shutdown
+// must not need the database for that either: the connection may be held.
+func TestLookupStageStoppedPartWayLeavesNothingToTheRetry(t *testing.T) {
+	tests := []struct {
+		name            string
+		artists, paused bool
+	}{
+		{"album stage paused", false, true},
+		{"album stage at shutdown", false, false},
+		{"artist stage paused", true, true},
+		{"artist stage at shutdown", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newProviderFixture(t)
+			f.s.lookupRetryDelay = time.Hour
+			f.tracks(t, "First", "Band", 1, untagged)
+			f.tracks(t, "Second", "Other", 1, untagged)
+			entered := make(chan struct{}, 8)
+			service := f.s.MusicBrainz
+			f.s.MusicBrainz = func(url string) MusicBrainzService { return waitingSearch{service(url), tt.artists, entered} }
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.s.ScanContext = ctx
+			f.s.scan(f.musicDir)
+			scannertest.WaitForSignal(t, entered, 5*time.Second, "the stage")
+
+			if tt.paused {
+				f.s.lookups.pause()
+			} else {
+				tx, err := f.s.tx.DB.Begin()
+				must.NoErr(t, err)
+				defer tx.Rollback()
+				cancel()
+				scannertest.WaitForGroup(t, f.s.launcher.Wait, 5*time.Second, "the lookups while the connection is held")
+			}
+			f.s.retryMu.Lock()
+			defer f.s.retryMu.Unlock()
+			if f.s.retryTimer != nil || len(f.s.retryAlbums) != 0 {
+				t.Fatalf("the retry pass was asked for albums %v", f.s.retryAlbums)
+			}
+		})
+	}
+}
+
+// The retry timer is not stopped at shutdown, so firing after it must be
+// harmless.
+func TestLookupRetryAfterShutdownStartsNoPass(t *testing.T) {
+	s := setupMusicScanner(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.ScanContext = ctx
+	s.lookups.run = func(context.Context, lookupRequest) lookupRequest {
+		t.Error("a pass started after shutdown")
+		return lookupRequest{}
+	}
+	s.lookupRetryDelay = time.Hour
+	s.retryLookupsLater([]int64{1})
+	cancel()
+	s.retryMu.Lock()
+	s.retryTimer.Stop()
+	s.retryMu.Unlock()
+	s.retryLookups()
+	scannertest.WaitForGroup(t, s.launcher.Wait, 5*time.Second, "lookups")
 }
