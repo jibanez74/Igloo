@@ -271,8 +271,10 @@ func TestRequireAdmin_SeparatesStaleSessionsFromDatabaseFailures(t *testing.T) {
 	w := serveRequest(t, goneRouter, http.MethodGet, "/api/admin/users", "")
 	must.Status(t, w, http.StatusUnauthorized, "deleted user")
 
-	// The session read is served from the session cache, so only the admin
+	// The first request caches the session, so in the second only the admin
 	// check reaches the closed database.
+	w = serveRequest(t, adminRouter, http.MethodGet, "/api/admin/users", "")
+	must.Status(t, w, http.StatusOK, "admin")
 	err = app.DB.Close()
 	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)

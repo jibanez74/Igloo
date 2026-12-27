@@ -84,7 +84,7 @@ type Application struct {
 	QuickConnect           *QuickConnectBroker
 	AuthLimiter            *rateLimiter
 	DeviceLastSeen         *cache.Cache
-	DeviceAuthCache        *cache.Cache
+	DeviceAuthCache        *generationCache[*deviceAuth]
 	SessionVersionCache    *cache.Cache
 	WatchRoomAuthCache     *watchRoomAuthCache
 	StreamFileCache        *generationCache[streamFile]
@@ -605,7 +605,7 @@ func (app *Application) initRuntimeCaches() {
 
 	app.DeviceLastSeen = cache.New(deviceLastSeenTTL, deviceLastSeenTTL)
 
-	app.DeviceAuthCache = cache.New(deviceAuthCacheTTL, deviceAuthCacheTTL)
+	app.DeviceAuthCache = newGenerationCache[*deviceAuth](deviceAuthCacheTTL, deviceAuthCacheTTL)
 
 	app.SessionVersionCache = cache.New(sessionVersionCacheTTL, sessionVersionCacheSweep)
 

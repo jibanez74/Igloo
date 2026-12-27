@@ -1,12 +1,12 @@
 package main
 
 import (
+	"errors"
 	"maps"
 	"sync"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
-	"github.com/patrickmn/go-cache"
 )
 
 const (
@@ -16,7 +16,7 @@ const (
 
 	// Every mutation goes through this decorator in the single process, so the
 	// only staleness is a session reaching its absolute lifetime; logout and
-	// device revocation evict immediately.
+	// device revocation evict immediately, and keep out a read they raced.
 	sessionStoreCacheTTL   = 30 * time.Second
 	sessionStoreCacheSweep = time.Minute
 )
@@ -26,58 +26,48 @@ const (
 // so an uncached read would queue media delivery behind the scanner.
 type cachedSessionStore struct {
 	store scs.Store
-	cache *cache.Cache
+	cache *generationCache[[]byte]
 }
+
+var errSessionNotStored = errors.New("session is not stored")
 
 func newCachedSessionStore(store scs.Store) *cachedSessionStore {
 	return &cachedSessionStore{
 		store: store,
-		cache: cache.New(sessionStoreCacheTTL, sessionStoreCacheSweep),
+		cache: newGenerationCache[[]byte](sessionStoreCacheTTL, sessionStoreCacheSweep),
 	}
 }
 
 func (s *cachedSessionStore) Find(token string) ([]byte, bool, error) {
-	cached, hit := s.cache.Get(token)
-	if hit {
-		data, ok := cached.([]byte)
-		if ok {
-			return data, true, nil
+	data, err := s.cache.resolve(token, func() ([]byte, error) {
+		data, found, err := s.store.Find(token)
+		if err == nil && !found {
+			err = errSessionNotStored
 		}
+		return data, err
+	})
+	if errors.Is(err, errSessionNotStored) {
+		return nil, false, nil
 	}
-
-	data, found, err := s.store.Find(token)
 	if err != nil {
 		return nil, false, err
 	}
-	if !found {
-		return nil, false, nil
-	}
-
-	s.cache.SetDefault(token, data)
 	return data, true, nil
 }
 
+// Evicts instead of caching b: a delete that landed after the write would
+// otherwise be undone here. Sessions are written about once per login.
 func (s *cachedSessionStore) Commit(token string, b []byte, expiry time.Time) error {
 	err := s.store.Commit(token, b, expiry)
-	if err != nil {
-		return err
-	}
-
-	// scs treats the store as sole authority on expiry, so a cached entry must
-	// never outlive its session.
-	ttl := min(time.Until(expiry), sessionStoreCacheTTL)
-	if ttl <= 0 {
-		s.cache.Delete(token)
-		return nil
-	}
-
-	s.cache.Set(token, b, ttl)
-	return nil
+	s.cache.invalidate(token)
+	return err
 }
 
+// After the store's delete, so a read of the old row cannot be cached again.
 func (s *cachedSessionStore) Delete(token string) error {
-	s.cache.Delete(token)
-	return s.store.Delete(token)
+	err := s.store.Delete(token)
+	s.cache.invalidate(token)
+	return err
 }
 
 type decodedSession struct {
