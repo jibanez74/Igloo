@@ -251,7 +251,9 @@ func TestTheatersPoolKeepsItsTrailersWhenEveryLookupFails(t *testing.T) {
 		t.Fatalf("trailers after a failed refresh = %+v (list calls %d), want the old one", during, source.listCalls)
 	}
 
-	// An answer that no movie has a trailer is not a failure.
+	// An answer that a movie has no trailer is not a failure, even while
+	// another movie's lookup fails: a movie TMDB removed fails every time.
+	source.movies = append(source.movies, &tmdb.TmdbMovie{TmdbID: 2, Title: "Removed"})
 	source.details = map[int]tmdb.TmdbMovie{1: movieWithVideos(1, "One")}
 	now = now.Add(theatersFailureTTL + time.Second)
 	after := pool.Trailers(context.Background())

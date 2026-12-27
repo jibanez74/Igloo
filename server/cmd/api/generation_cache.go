@@ -116,8 +116,7 @@ func (c *generationCache[T]) invalidatePrefix(prefix string) {
 	}
 }
 
-// For entries whose key the caller does not have. A fill in flight is kept out
-// whether or not anything matched.
+// A fill in flight is kept out whether or not anything matched.
 func (c *generationCache[T]) invalidateMatching(match func(T) bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

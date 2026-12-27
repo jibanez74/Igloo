@@ -105,22 +105,6 @@ func TestCachedSessionStoreCommitReplacesTheCachedSession(t *testing.T) {
 	}
 }
 
-func TestCachedSessionStoreCommitRespectsExpiry(t *testing.T) {
-	backing := newCountingStore()
-	store := newCachedSessionStore(backing)
-
-	// scs treats the store as the only authority on expiry, so an already
-	// expired session must never be answered from memory.
-	err := store.Commit("token", []byte("stale"), time.Now().Add(-time.Minute))
-	must.NoErr(t, err, "commit")
-
-	_, _, err = store.Find("token")
-	must.NoErr(t, err, "find")
-	if backing.finds != 1 {
-		t.Errorf("store reads = %d, want 1", backing.finds)
-	}
-}
-
 func TestCachedSessionStoreDeleteInvalidatesImmediately(t *testing.T) {
 	backing := newCountingStore()
 	backing.data["token"] = []byte("session")

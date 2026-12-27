@@ -477,6 +477,7 @@ func TestRotatingWriter_LogsAgainAfterAFullDisk(t *testing.T) {
 			if !errors.Is(err, syscall.ENOSPC) {
 				t.Fatalf("err = %v, want ENOSPC", err)
 			}
+			must.Eq(t, "size after nothing was written", rw.size, 0)
 
 			_, err = rw.Write([]byte("after\n"))
 			must.NoErr(t, err, "write once there is space")

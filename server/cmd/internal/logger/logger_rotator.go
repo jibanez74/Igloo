@@ -98,13 +98,11 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 	}
 
 	n, err := w.buf.Write(p)
-	if err != nil {
-		w.buf.Reset(w.file)
-		return n, err
-	}
-
 	w.size += int64(n)
-	return n, nil
+	if err != nil {
+		w.dropBuffer()
+	}
+	return n, err
 }
 
 // A failed step must not leave the writer over a closed file or a sticky bufio
@@ -160,15 +158,22 @@ func (w *rotatingWriter) Flush() error {
 	return w.flushBuffer()
 }
 
-// A bufio.Writer returns its first error for good, so one full disk would end
-// logging until the next start. What it held is dropped and later lines get
-// through once there is space. Caller holds mu.
+// Caller holds mu.
 func (w *rotatingWriter) flushBuffer() error {
 	err := w.buf.Flush()
 	if err != nil {
-		w.buf.Reset(w.file)
+		w.dropBuffer()
 	}
 	return err
+}
+
+// A bufio.Writer returns its first error for good, so one full disk would end
+// logging until the next start. What it held is dropped, and leaves the size
+// counter, which would otherwise rotate a file that never grew over the only
+// backup. Caller holds mu.
+func (w *rotatingWriter) dropBuffer() {
+	w.size -= int64(w.buf.Buffered())
+	w.buf.Reset(w.file)
 }
 
 func (w *rotatingWriter) Close() error {

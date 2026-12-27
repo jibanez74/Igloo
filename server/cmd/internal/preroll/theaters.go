@@ -1,9 +1,9 @@
 package preroll
 
 import (
-	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -114,12 +114,14 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 
 	results := make([]*Trailer, len(movies))
 	lookupErrs := make([]error, len(movies))
+	asked := 0
 	permits := make(chan struct{}, theatersConcurrency)
 	var wait sync.WaitGroup
 	for index, listed := range movies {
 		if listed == nil || listed.TmdbID == 0 {
 			continue
 		}
+		asked++
 		permits <- struct{}{}
 		wait.Go(func() {
 			defer func() { <-permits }()
@@ -134,10 +136,18 @@ func (p *TheatersPool) resolve(ctx context.Context) ([]Trailer, error) {
 			trailers = append(trailers, *trailer)
 		}
 	}
+	if len(trailers) > 0 {
+		return trailers, nil
+	}
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return nil, ctxErr
+	}
 	// The list may come from TMDB's cache during an outage. Finding nothing
-	// because lookups failed must not replace the trailers found before.
-	if len(trailers) == 0 {
-		return nil, cmp.Or(lookupErrs...)
+	// because every lookup failed must not replace the trailers found before.
+	failed := slices.DeleteFunc(lookupErrs, func(err error) bool { return err == nil })
+	if asked > 0 && len(failed) == asked {
+		return nil, failed[0]
 	}
 	return trailers, nil
 }
