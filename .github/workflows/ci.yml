@@ -41,6 +41,9 @@ jobs:
       - name: Race-test music scanning and Spotify
         run: make test-music-race
 
+      - name: Race-test server shutdown
+        run: make test-shutdown-race
+
       - name: Run Go tests
         run: |
           cd server

@@ -195,8 +195,8 @@ func bootTestApp(t *testing.T, db *sql.DB, config RuntimeConfig) *Application {
 	err = app.InitSettings(t.Context())
 	must.NoErr(t, err, "InitSettings failed")
 
-	initTestRuntime(app)
 	app.ScanContext, app.ScanCancel = context.WithCancel(context.Background())
+	initTestRuntime(app)
 	stopBackgroundWork(t, app)
 	app.initArtwork()
 	app.initScanners(nil)

@@ -1,6 +1,7 @@
 package preroll
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -78,7 +79,7 @@ func movieWithVideos(id int, title string, videos ...tmdb.TmdbVideoResult) tmdb.
 }
 
 func newPool(source TheaterSource) *TheatersPool {
-	return NewTheatersPool(source, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return NewTheatersPool(context.Background(), source, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func TestBestYouTubeTrailerKey(t *testing.T) {
@@ -132,10 +133,10 @@ func TestTheatersPoolResolvesAndCaches(t *testing.T) {
 		t.Fatalf("second call hit TMDB again: list=%d details=%d", source.listCalls, source.detailCalls)
 	}
 
-	pool.Reset()
+	pool.now = func() time.Time { return time.Now().Add(theatersSuccessTTL + time.Second) }
 	pool.Trailers(context.Background())
 	if source.listCalls != 2 {
-		t.Fatalf("Reset should force a refresh, list calls = %d", source.listCalls)
+		t.Fatalf("an old list should be refreshed, list calls = %d", source.listCalls)
 	}
 }
 
@@ -259,5 +260,28 @@ func TestTheatersPoolKeepsItsTrailersWhenEveryLookupFails(t *testing.T) {
 	after := pool.Trailers(context.Background())
 	if len(after) != 0 {
 		t.Fatalf("trailers = %+v, want none", after)
+	}
+}
+
+// A refresh outlives its request by design, but not the server.
+func TestTheatersPoolRefreshEndsQuietlyAtShutdown(t *testing.T) {
+	source := &fakeSource{
+		movies:        []*tmdb.TmdbMovie{{TmdbID: 1, Title: "One"}},
+		releaseDetail: make(chan struct{}),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var logs bytes.Buffer
+	pool := NewTheatersPool(ctx, source, slog.New(slog.NewTextHandler(&logs, nil)))
+	time.AfterFunc(20*time.Millisecond, cancel)
+
+	started := time.Now()
+	trailers := pool.Trailers(context.Background())
+
+	elapsed := time.Since(started)
+	if elapsed > 5*time.Second {
+		t.Fatalf("the refresh ended after %s", elapsed)
+	}
+	if len(trailers) != 0 || logs.Len() != 0 {
+		t.Fatalf("got %d trailers and logged %q, want neither", len(trailers), logs.String())
 	}
 }

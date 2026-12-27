@@ -244,7 +244,7 @@ Room sessions use `room:<id>`, always start at zero, and warm up at room creatio
 
 ### Shutdown and process ownership
 
-Shutdown first prevents HLS starts/publication, cancels subtitle work, empties the HLS cache, and stops sessions concurrently. Waiting requests see the lost-session or unavailable responses described [below](#http-responses). HTTP connections then receive the grace period in the settings table, after which remaining streams are closed. Main waits for teardown rather than exiting when the listener closes.
+Shutdown ([`shutdown.go`](../server/cmd/api/shutdown.go)) first ends everything at the same time: scans and other background work, requests that wait on a metadata provider, watch rooms, subtitle work, and HLS, whose starts and publication are refused while its sessions are stopped concurrently. Waiting requests see the lost-session or unavailable responses described [below](#http-responses). HTTP connections then receive the grace period in the settings table, after which remaining streams, such as a direct play, are closed. The database closes once the last background work has ended. Work that does not end within its limit is stuck in the kernel, usually on a share that does not answer: the server then exits without closing the database, which SQLite recovers on the next start. Session directories are deleted meanwhile, and one that is not gone within the same limit is removed at the next start. A server that cannot listen on its port takes the same path and exits with status 1. A second signal ends the process at once.
 
 Playback, subtitle, cover and seek-measurement children have separate process groups; startup and metadata probes share the server's. Linux adds a parent-death `SIGKILL` to all of them; macOS has no equivalent here, so an abrupt server death can leave FFmpeg running until it finishes or fails, usually when the next start removes its session directory (a throttled FFmpeg stopped at that moment normally exits on the `SIGHUP` its orphaned process group receives). Stopping a session kills FFmpeg with `SIGKILL`, which also ends a process the throttle has stopped. Embedded-binary cleanup follows the [binary strategy](#binary-strategy).
 
@@ -511,7 +511,7 @@ This is the single reference for operational defaults and fixed budgets in this 
 | Metadata probe / version check / capability probe | 60 s / 60 s / 5 s per probe, 60 s when repeated | ffprobe metadata / `mediabin` / FFmpeg capabilities |
 | Web room drift threshold: playing / paused; end tolerance; press resend limit | 1.5 s / 0.05 s; 0.1 s; 30 s | `WATCH_ROOM_*` in `web/src/lib/constants.ts` |
 | Successful room-membership cache | 30 s | `watch_room_auth.go` |
-| HTTP shutdown grace | 10 s | Server shutdown |
+| Shutdown: HTTP grace / background work / final planner statistics | 6 s / 5 s / 2 s | `shutdown.go` |
 | HLS stderr tail | Last 20 lines | `ffmpeg_hls.go` |
 | WebVTT extraction (after any track copy) / source-start probe | 30 min / 10 s within extraction | `subtitle_handler.go` |
 | WebVTT cache idle TTL / sweep | 1 h (from its publish for WebVTT that may be missing cues) / 10 min | Subtitle cache constants |

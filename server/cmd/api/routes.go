@@ -123,13 +123,13 @@ func (app *Application) registerNotificationRoutes(r chi.Router) {
 }
 
 func (app *Application) registerTMDBRoutes(r chi.Router) {
-	r.Get("/people/{id}", app.GetPerson)
+	r.With(app.EndAtShutdown).Get("/people/{id}", app.GetPerson)
 	r.Route("/tmdb", func(r chi.Router) {
 		r.Get("/status", app.GetTmdbStatus)
 		r.Get("/images/{size}/{file}", app.ProxyTmdbImage)
-		r.Post("/movies/search", app.SearchTmdbMovies)
-		r.Get("/movies/in-theaters", app.GetMoviesInTheaters)
-		r.Get("/movies/{id}", app.GetMovieByTmdbID)
+		r.With(app.EndAtShutdown).Post("/movies/search", app.SearchTmdbMovies)
+		r.With(app.EndAtShutdown).Get("/movies/in-theaters", app.GetMoviesInTheaters)
+		r.With(app.EndAtShutdown).Get("/movies/{id}", app.GetMovieByTmdbID)
 	})
 }
 
@@ -141,6 +141,7 @@ func (app *Application) registerYouTubeRoutes(r chi.Router) {
 
 func (app *Application) registerSpotifyRoutes(r chi.Router) {
 	r.Route("/spotify", func(r chi.Router) {
+		r.Use(app.EndAtShutdown)
 		r.Get("/status", app.GetSpotifyStatus)
 		r.Post("/tracks/search", app.SearchSpotifyTracks)
 	})
@@ -183,7 +184,7 @@ func (app *Application) registerMovieRoutes(r chi.Router) {
 		r.Get("/{id}/subtitles/{trackIndex}/web.vtt", app.SubtitleWebVTT)
 		r.Get("/{id}/subtitles/{trackIndex}/stream.mkv", app.SubtitleStream)
 
-		r.With(app.RequireAdmin).Put("/{id}/identify", app.IdentifyMovie)
+		r.With(app.RequireAdmin, app.EndAtShutdown).Put("/{id}/identify", app.IdentifyMovie)
 		r.With(app.RequireAdmin).Patch("/{id}", app.UpdateMovieMetadata)
 		r.With(app.RequireAdmin).Delete("/{id}", app.DeleteMovie)
 	})
@@ -203,8 +204,8 @@ func (app *Application) registerShowRoutes(r chi.Router) {
 		r.Route("/episodes/{id}", func(r chi.Router) {
 			r.Get("/", app.GetShowEpisode)
 			r.Get("/technical-details", app.GetShowEpisodeTechnicalDetails)
-			r.With(app.RequireAdmin).Get("/tmdb-candidates", app.GetShowEpisodeTmdbCandidates)
-			r.With(app.RequireAdmin).Put("/match", app.MatchShowEpisode)
+			r.With(app.RequireAdmin, app.EndAtShutdown).Get("/tmdb-candidates", app.GetShowEpisodeTmdbCandidates)
+			r.With(app.RequireAdmin, app.EndAtShutdown).Put("/match", app.MatchShowEpisode)
 			r.Get("/watch-progress", app.GetEpisodeWatchProgress)
 			r.Put("/watch-progress", app.UpdateEpisodeWatchProgress)
 			r.Delete("/watch-progress", app.DeleteEpisodeWatchProgress)
@@ -282,7 +283,7 @@ func (app *Application) registerMusicRoutes(r chi.Router) {
 	r.Route("/music", func(r chi.Router) {
 		r.Get("/stats", app.GetMusicStats)
 		r.Get("/album-search/status", app.GetAlbumSearchStatus)
-		r.Post("/album-search", app.SearchAlbumsToRequest)
+		r.With(app.EndAtShutdown).Post("/album-search", app.SearchAlbumsToRequest)
 		app.registerAlbumRoutes(r)
 		app.registerMusicianRoutes(r)
 		app.registerTrackRoutes(r)
@@ -297,8 +298,8 @@ func (app *Application) registerAlbumRoutes(r chi.Router) {
 		r.Get("/details/{id}", app.GetAlbumDetails)
 		r.Get("/latest", app.GetLatestAlbums)
 		r.With(app.RequireAdmin).Delete("/{id}", app.DeleteAlbum)
-		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchAlbumMatches)
-		r.With(app.RequireAdmin).Post("/{id}/match", app.FixAlbumMatch)
+		r.With(app.RequireAdmin, app.EndAtShutdown).Post("/{id}/match/search", app.SearchAlbumMatches)
+		r.With(app.RequireAdmin, app.EndAtShutdown).Post("/{id}/match", app.FixAlbumMatch)
 		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetAlbumMatch)
 		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshAlbum)
 	})
@@ -308,8 +309,8 @@ func (app *Application) registerMusicianRoutes(r chi.Router) {
 	r.Route("/musicians", func(r chi.Router) {
 		r.Get("/", app.GetMusiciansAlphabetical)
 		r.Get("/{id}", app.GetMusicianDetails)
-		r.With(app.RequireAdmin).Post("/{id}/match/search", app.SearchMusicianMatches)
-		r.With(app.RequireAdmin).Post("/{id}/match", app.FixMusicianMatch)
+		r.With(app.RequireAdmin, app.EndAtShutdown).Post("/{id}/match/search", app.SearchMusicianMatches)
+		r.With(app.RequireAdmin, app.EndAtShutdown).Post("/{id}/match", app.FixMusicianMatch)
 		r.With(app.RequireAdmin).Delete("/{id}/match", app.ResetMusicianMatch)
 		r.With(app.RequireAdmin).Post("/{id}/refresh", app.RefreshMusician)
 	})

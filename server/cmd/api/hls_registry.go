@@ -893,8 +893,10 @@ func (r *hlsSessionRegistry) shutdownContext() context.Context {
 // shutdown: segment and manifest requests long-poll (up to 2 min / 45 s) and
 // only a stopped session answers them. The cache is emptied under both
 // publisher locks, so a creation racing shutdown is either in this snapshot or
-// refused. Returns how many sessions it stopped.
-func (r *hlsSessionRegistry) shutdown() int {
+// refused. Returns once every FFmpeg is gone, or was given up on after four
+// seconds: how many sessions it stopped, and a channel that closes once their
+// output is removed, which can be gigabytes and holds nothing up.
+func (r *hlsSessionRegistry) shutdown() (int, <-chan struct{}) {
 	r.admissionMu.Lock()
 	r.beginShutdown()
 	r.admissionMu.Unlock()
@@ -917,18 +919,19 @@ func (r *hlsSessionRegistry) shutdown() int {
 	r.roomMu.Unlock()
 	r.personalMu.Unlock()
 
-	var stops sync.WaitGroup
+	var stops, removals sync.WaitGroup
 	for _, session := range sessions {
-		stops.Go(func() {
-			cleanupHLSSession(session)
-		})
+		stops.Go(func() { stopHLSSession(session) })
 	}
 	stops.Wait()
-	return len(sessions)
-}
 
-// Last, after background work drained: a deletion during shutdown can still
-// tombstone a room.
-func (r *hlsSessionRegistry) forgetDeletedRooms() {
-	r.tombstones.Flush()
+	for _, session := range sessions {
+		removals.Go(func() { cleanupHLSSession(session) })
+	}
+	removed := make(chan struct{})
+	go func() {
+		defer close(removed)
+		removals.Wait()
+	}()
+	return len(sessions), removed
 }

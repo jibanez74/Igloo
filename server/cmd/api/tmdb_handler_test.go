@@ -75,8 +75,6 @@ func (s *stubTmdbClient) GetMoviesInTheaters(_ context.Context) ([]*tmdb.TmdbMov
 	return s.theaterMovies, nil
 }
 
-func (*stubTmdbClient) ClearCache() {}
-
 func TestSearchTmdbMovies_HTTPSearchRanksResults(t *testing.T) {
 	app := setupTestApp(t)
 

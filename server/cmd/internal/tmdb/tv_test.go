@@ -77,7 +77,7 @@ func TestTVRequestsCachingAndFallback(t *testing.T) {
 	if err != nil || calls.Load() != before {
 		t.Fatal("cache miss", err)
 	}
-	client.ClearCache()
+	client.movieCache.Flush()
 	_, err = client.GetShowDetails(ctx, 7)
 	if err != nil || calls.Load() != before+1 {
 		t.Fatal("cache not cleared", err)
