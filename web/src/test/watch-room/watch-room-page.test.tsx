@@ -4874,6 +4874,42 @@ describe("WatchRoomPageContent", () => {
       expect(srclang()).toBe("es");
     });
 
+    // Turning subtitles on makes the player read the tracks too, before the notice.
+    it.each([
+      ["the player's own read", null, 1],
+      ["the read for the change before", 0, 2],
+    ])("keeps the newest tracks when %s ends last", async (_read, subtitle_track, changes) => {
+      const socket = await openRoom(guestRoom({ subtitle_track }));
+      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
+      if (subtitle_track !== null) await waitFor(() => expect(srclang()).toBe("es"));
+      const reads: ReturnType<typeof deferred<Response>>[] = [];
+      vi.stubGlobal("fetch", vi.fn(() => {
+        const read = deferred<Response>();
+        reads.push(read);
+        return read.promise;
+      }));
+      for (let version = 2; version < 2 + changes; version++) {
+        await act(async () => {
+          socket.emitMessage(settingsChanged({ subtitle_track: 0, version }));
+        });
+      }
+      expect(reads).toHaveLength(2);
+
+      const french = subtitleStream({ stream_index: 3, language: nullableString("fra") });
+      const stale = movieTechnicalDetails({ subtitles: [subtitleStream()] });
+      await act(async () =>
+        reads[1].resolve(jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles: [french] })))),
+      );
+      await waitFor(() => expect(srclang()).toBe("fr"));
+      await act(async () => {
+        reads[0].resolve(jsonResponse(apiSuccess(stale)));
+        // Its body is read and stored by then.
+        await new Promise(resolve => setTimeout(resolve, 20));
+      });
+
+      expect(srclang()).toBe("fr");
+    });
+
     // A repair pins the same choice to the tracks that the file has now: only the
     // version tells of it.
     it.each([

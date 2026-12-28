@@ -190,8 +190,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // The file can be another one since this page read its tracks. Without an
     // answer the player goes on with those.
     const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
+    const { queryKey } = techDetailsOpts;
+    const overtaken = knownSettingsRef.current?.version !== settings.version;
+    const forPlayer = !tech.error && !overtaken;
+    // One that began before would undo this answer.
+    if (forPlayer) await queryClient.cancelQueries({ queryKey });
     if (sessionEndedSince(session)) return;
-    if (!tech.error) queryClient.setQueryData(techDetailsOpts.queryKey, tech);
+    if (forPlayer) queryClient.setQueryData(queryKey, tech);
     const streams = tech.error ? undefined : tech.data;
     const notice = watchRoomSettingsNotice(before, settings, streams);
     if (notice) showInfo("Room playback changed", notice);
