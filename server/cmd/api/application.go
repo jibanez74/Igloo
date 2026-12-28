@@ -87,6 +87,7 @@ type Application struct {
 	DeviceAuthCache        *generationCache[*deviceAuth]
 	SessionVersionCache    *cache.Cache
 	WatchRoomAuthCache     *watchRoomAuthCache
+	watchRoomSettingsMu    sync.Mutex
 	StreamFileCache        *generationCache[streamFile]
 	MovieStreamsCache      *generationCache[movieStreams]
 	// Ends when shutdown begins. All background work runs on it, not only scans.

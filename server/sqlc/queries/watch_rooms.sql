@@ -151,3 +151,15 @@ INNER JOIN watch_rooms AS wr
 WHERE wrm.user_id = ?
   AND wr.owner_user_id != wrm.user_id
 ORDER BY room_id;
+
+-- name: UpdateWatchRoomSettings :execrows
+UPDATE watch_rooms
+SET
+  playback_mode = ?,
+  audio_track = ?,
+  subtitle_track = ?,
+  audio_stream_index = ?,
+  audio_language = ?,
+  subtitle_stream_index = ?,
+  subtitle_language = ?
+WHERE id = ?;

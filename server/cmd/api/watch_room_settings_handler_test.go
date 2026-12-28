@@ -1,0 +1,254 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/must"
+)
+
+func TestIsValidPlaybackMode(t *testing.T) {
+	tests := []struct {
+		mode  string
+		valid bool
+	}{
+		{"direct", true},
+		{"remux", true},
+		{"1080p_8mbps", true},
+		{"720p_3mbps", true},
+		{"", false},
+		{"unknown", false},
+		{"hls", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.mode, func(t *testing.T) {
+			if got := isValidPlaybackMode(tt.mode); got != tt.valid {
+				t.Errorf("isValidPlaybackMode(%q) = %v, want %v", tt.mode, got, tt.valid)
+			}
+		})
+	}
+}
+
+func TestDirectPlayAudioSelectionUnambiguous(t *testing.T) {
+	stream := func(isDefault bool) database.AudioStream {
+		return database.AudioStream{IsDefault: isDefault}
+	}
+
+	cases := []struct {
+		name    string
+		streams []database.AudioStream
+		want    bool
+	}{
+		{name: "no streams", streams: nil, want: true},
+		{name: "single stream", streams: []database.AudioStream{stream(false)}, want: true},
+		{name: "multiple streams, no defaults", streams: []database.AudioStream{stream(false), stream(false)}, want: true},
+		{name: "single default on stream 0", streams: []database.AudioStream{stream(true), stream(false)}, want: true},
+		{name: "single default on non-zero index", streams: []database.AudioStream{stream(false), stream(true)}, want: false},
+		{name: "multiple defaults", streams: []database.AudioStream{stream(true), stream(true)}, want: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := directPlayAudioSelectionUnambiguous(tc.streams)
+			if got != tc.want {
+				t.Errorf("directPlayAudioSelectionUnambiguous = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func settingsRequest(roomID int64, body string) *http.Request {
+	return newOpenAPIJSONRequest(http.MethodPut, fmt.Sprintf("/api/watch-rooms/%d/settings", roomID), body)
+}
+
+func loadTestRoom(t *testing.T, app *Application, roomID, userID int64) database.WatchRoom {
+	t.Helper()
+	room, err := app.Queries.GetWatchRoomForMember(context.Background(), database.GetWatchRoomForMemberParams{ID: roomID, UserID: userID})
+	must.NoErr(t, err, "load room")
+	return room
+}
+
+// The members hear what the room plays now and go on from the same position; a
+// request that changes nothing stays silent.
+func TestUpdateWatchRoomSettings_TellsEveryMember(t *testing.T) {
+	app := setupTestApp(t)
+	ctx := context.Background()
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	insertWatchRoomTestVideoStream(t, app, movieID, "High")
+	insertWatchRoomAudioStreams(t, app, movieID, 2)
+	insertTestSubtitle(t, app, movieID, 5, "subrip", "spa")
+	guest := createTestUser(t, app, "Guest", "settings-guest@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	ownerConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer ownerConn.Close()
+	readUntilEventType(t, ownerConn, "room_snapshot")
+	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
+	defer guestConn.Close()
+	readUntilEventType(t, guestConn, "room_snapshot")
+	err := guestConn.WriteJSON(map[string]any{"type": "seek", "position_sec": 40})
+	must.NoErr(t, err)
+	changedAt := readUntilEventType(t, guestConn, "playback_changed").Playback.ChangedAt
+
+	_, err = app.loadAuthorizedWatchRoom(ctx, room.ID, guest.ID)
+	must.NoErr(t, err)
+
+	cookie := newAuthSessionCookie(t, app, ownerID)
+	update := func(body string) watchRoomDetail {
+		t.Helper()
+		req := settingsRequest(room.ID, body)
+		req.AddCookie(cookie)
+		w := serveOpenAPIExchange(t, app.Router, "updateWatchRoomSettings", req, http.StatusOK)
+		var envelope struct {
+			Data struct {
+				Room watchRoomDetail `json:"room"`
+			} `json:"data"`
+		}
+		decodeErr := json.Unmarshal(w.Body.Bytes(), &envelope)
+		must.NoErr(t, decodeErr)
+		return envelope.Data.Room
+	}
+
+	body := `{"mode":"remux","audio_track":1,"subtitle_track":0}`
+	detail := update(body)
+	if detail.PlaybackMode != "remux" || detail.AudioTrack != 1 || detail.SubtitleTrack == nil || *detail.SubtitleTrack != 0 {
+		t.Fatalf("response = %+v", detail)
+	}
+	if isWatchRoomAuthCached(app, room.ID, guest.ID) {
+		t.Fatal("the guest's cached row kept the old settings")
+	}
+
+	stored := loadTestRoom(t, app, room.ID, ownerID)
+	wantPins := database.UpdateWatchRoomSettingsParams{
+		ID:                  room.ID,
+		PlaybackMode:        "remux",
+		AudioTrack:          1,
+		SubtitleTrack:       sql.NullInt64{Int64: 0, Valid: true},
+		AudioStreamIndex:    sql.NullInt64{Int64: 2, Valid: true},
+		AudioLanguage:       sql.NullString{String: "spa", Valid: true},
+		SubtitleStreamIndex: sql.NullInt64{Int64: 5, Valid: true},
+		SubtitleLanguage:    sql.NullString{String: "spa", Valid: true},
+	}
+	must.Eq(t, "stored settings", watchRoomSettingsOf(stored), wantPins)
+
+	event := readUntilEventType(t, guestConn, "settings_changed")
+	ownerEvent := readUntilEventType(t, ownerConn, "settings_changed")
+	for _, got := range []watchRoomWSTestEvent{event, ownerEvent} {
+		if got.Settings == nil || got.Settings.PlaybackMode != "remux" || got.Settings.AudioTrack != 1 ||
+			got.Settings.SubtitleTrack == nil || *got.Settings.SubtitleTrack != 0 {
+			t.Fatalf("settings_changed settings = %+v", got.Settings)
+		}
+		if got.Playback == nil || got.Playback.PositionSec != 40 || !got.Playback.Paused {
+			t.Fatalf("settings_changed playback = %+v, want the room's own", got.Playback)
+		}
+		if got.Playback.ChangedAt == nil || !got.Playback.ChangedAt.Equal(*changedAt) {
+			t.Fatalf("changed_at = %v, want the last command's %v", got.Playback.ChangedAt, changedAt)
+		}
+	}
+
+	// The next message is the subtitle change's: the repeated request sent none.
+	update(body)
+	update(`{"mode":"remux","audio_track":1}`)
+	next := readUntilEventType(t, guestConn, "settings_changed")
+	if next.Settings.SubtitleTrack != nil {
+		t.Fatalf("an unchanged room announced its settings: %+v", next.Settings)
+	}
+}
+
+func TestUpdateWatchRoomSettings_RefusesBadRequests(t *testing.T) {
+	app := setupSessionTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	insertWatchRoomTestVideoStream(t, app, movieID, "High")
+	insertWatchRoomAudioStreams(t, app, movieID, 2)
+	guest := createTestUser(t, app, "Guest", "settings-refused@example.com", false)
+	outsider := createTestUser(t, app, "Outsider", "settings-outsider@example.com", false)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID, guest.ID)
+
+	const valid = `{"mode":"remux","audio_track":1}`
+	tests := []struct {
+		name   string
+		caller int64
+		roomID int64
+		body   string
+		want   int
+		// The contract already refuses the body, so only the answer is checked.
+		outsideSchema bool
+	}{
+		{name: "member", caller: guest.ID, roomID: room.ID, body: valid, want: http.StatusForbidden},
+		{name: "stranger", caller: outsider.ID, roomID: room.ID, body: valid, want: http.StatusForbidden},
+		{name: "unknown room", caller: ownerID, roomID: room.ID + 100, body: valid, want: http.StatusNotFound},
+		{name: "audio track out of range", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","audio_track":2}`, want: http.StatusBadRequest},
+		{name: "subtitles the movie lacks", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","subtitle_track":0}`, want: http.StatusBadRequest},
+		{name: "direct with another audio track", caller: ownerID, roomID: room.ID, body: `{"mode":"direct","audio_track":1}`, want: http.StatusBadRequest},
+		{name: "no mode", caller: ownerID, roomID: room.ID, body: `{"audio_track":1}`, want: http.StatusBadRequest, outsideSchema: true},
+		{name: "unknown mode", caller: ownerID, roomID: room.ID, body: `{"mode":"4320p"}`, want: http.StatusBadRequest, outsideSchema: true},
+		{name: "negative audio track", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","audio_track":-1}`, want: http.StatusBadRequest, outsideSchema: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := settingsRequest(tt.roomID, tt.body)
+			handler := authenticatedRouter(t, app, tt.caller)
+			if !tt.outsideSchema {
+				serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", req, tt.want)
+				return
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			assertOpenAPIResponse(t, "updateWatchRoomSettings", req, w)
+			must.Status(t, w, tt.want)
+		})
+	}
+
+	must.Eq(t, "stored settings", watchRoomSettingsOf(loadTestRoom(t, app, room.ID, ownerID)), watchRoomSettingsOf(room))
+}
+
+// A replaced file moved the pinned track. The same choice again pins the file's
+// current tracks, and the room plays.
+func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
+	app := setupSessionTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	insertWatchRoomTestVideoStream(t, app, movieID, "High")
+	insertWatchRoomAudioStreams(t, app, movieID, 1)
+	handler := authenticatedRouter(t, app, ownerID)
+	room := createTestRoomWithMode(t, app, ownerID, movieID, "remux")
+	addMembersToRoom(t, app, room.ID, ownerID)
+	const body = `{"mode":"remux"}`
+	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
+
+	_, err := app.DB.Exec(`UPDATE audio_streams SET stream_index = 4 WHERE movie_id = ?`, movieID)
+	must.NoErr(t, err)
+	_, err = app.verifyWatchRoomStreamPins(context.Background(), loadTestRoom(t, app, room.ID, ownerID))
+	if !errors.Is(err, errWatchRoomStreamDrift) {
+		t.Fatalf("pin check = %v, want the drift", err)
+	}
+
+	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
+	_, err = app.verifyWatchRoomStreamPins(context.Background(), loadTestRoom(t, app, room.ID, ownerID))
+	must.NoErr(t, err, "pin check after the repair")
+}
+
+func TestChangeWatchRoomSettings_RoomDeletedMeanwhile(t *testing.T) {
+	app := setupSessionTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	err := app.deleteWatchRoom(context.Background(), room.ID)
+	must.NoErr(t, err)
+
+	settings := watchRoomSettings{UpdateWatchRoomSettingsParams: database.UpdateWatchRoomSettingsParams{PlaybackMode: "remux"}}
+	err = app.changeWatchRoomSettings(context.Background(), database.GetWatchRoomForMemberParams{ID: room.ID, UserID: ownerID}, settings)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("err = %v, want sql.ErrNoRows", err)
+	}
+}

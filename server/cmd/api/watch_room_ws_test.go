@@ -28,6 +28,7 @@ type watchRoomWSTestEvent struct {
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`
+	Settings         *watchRoomEventSettings `json:"settings"`
 	Command          string                  `json:"command"`
 	CommandID        *int64                  `json:"command_id"`
 }

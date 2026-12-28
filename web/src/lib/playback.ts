@@ -149,7 +149,7 @@ export type DirectPlayAudioInfo = Pick<
 /**
  * Refuse on ambiguity, not absence: without `default` flags browsers play the
  * first stream. Mirrors directPlayAudioSelectionUnambiguous
- * (watch_room_handler.go); keep them in sync.
+ * (watch_room_settings_handler.go); keep them in sync.
  */
 export function directPlayAudioSelectionEligible(
   audioStreams: Pick<PlaybackAudioStreamType, "is_default">[],

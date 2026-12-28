@@ -43,3 +43,10 @@ func Float64PtrFromNull(f sql.NullFloat64) *float64 {
 	}
 	return &f.Float64
 }
+
+func Int64PtrFromNull(i sql.NullInt64) *int64 {
+	if !i.Valid {
+		return nil
+	}
+	return &i.Int64
+}

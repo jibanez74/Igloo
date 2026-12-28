@@ -100,7 +100,7 @@ GET /api/movies/42/hls/remux/playlist.m3u8?playback_session=550e8400-e29b-41d4-a
 
 Authenticate every request with a session cookie or device bearer token, including manifests, initialization files, segments, and subtitles. Playlist URLs contain no credentials. Follow the rewritten asset URLs exactly: they carry the normalized session start, UUID, selected audio, explicit audio profile and `video_codecs` when present, and reload value. An effective profile or actual-start header does **not** change the URL key.
 
-Watch-room URLs use `/api/watch-rooms/{id}/hls/playlist.m3u8`, `/hls/{filename}`, or `/stream`. The room owns its mode and selected tracks. Membership is checked on requests, with successful results cached for the duration in the [settings table](#operational-settings-and-budgets) and dropped when the owner changes the members or a member leaves; an unknown room and a nonmember both receive `403`, and a room deleted while a request waits receives `404`. Room asset lookup uses the room ID and ignores query parameters. Audio/subtitle pins retain stream index and optional language: drift after a rescan returns `409` on the applicable manifest/direct-stream checks and requires recreating the room with current tracks. Asset requests do not perform those pin checks. See OpenAPI for the precise per-route rules.
+Watch-room URLs use `/api/watch-rooms/{id}/hls/playlist.m3u8`, `/hls/{filename}`, or `/stream`. The room owns its mode and selected tracks. Membership is checked on requests, with successful results cached for the duration in the [settings table](#operational-settings-and-budgets) and dropped when the owner changes the members or the settings, or a member leaves; an unknown room and a nonmember both receive `403`, and a room deleted while a request waits receives `404`. Room asset lookup uses the room ID and ignores query parameters. Audio/subtitle pins retain stream index and optional language: drift after a rescan returns `409` on the applicable manifest/direct-stream checks until the owner saves the room settings again, which pins the current tracks. Asset requests do not perform those pin checks. See OpenAPI for the precise per-route rules.
 
 ## Direct playback
 
@@ -116,7 +116,7 @@ The original-file `/stream` endpoints do not start FFmpeg, select tracks, enforc
 
 The web player waits for technical details before requesting media. Failed details show a retryable UI error. A decode error, unsupported-source error, or metadata-load timeout triggers one switch to remux per stream window, preserving position and selected tracks. Selecting non-first audio also requires HLS; see [audio selection](#audio-selection-and-encoding).
 
-Watch-room creation enforces the same static rules: container, video, first-track selection and disposition, and the first audio codec against the same allowlist (`helpers.IsBrowserDirectPlayAudio`, kept in sync with `BROWSER_COMPATIBLE_AUDIO_CODECS`). It cannot run members' browser probes, so a room accepted by the server still does not prove that every member's browser can play it directly.
+Creating a watch room and changing its settings enforce the same static rules: container, video, first-track selection and disposition, and the first audio codec against the same allowlist (`helpers.IsBrowserDirectPlayAudio`, kept in sync with `BROWSER_COMPATIBLE_AUDIO_CODECS`). It cannot run members' browser probes, so a room accepted by the server still does not prove that every member's browser can play it directly.
 
 ## Profiles and remux fallback
 
@@ -363,7 +363,7 @@ This table explains playback decisions; [OpenAPI](openapi.json) remains the exha
 | `416` | Go `ServeContent` plain-text malformed/unsatisfiable range error; `Content-Range` is present when applicable |
 | `400` | Invalid parameters or track selection; fix the request rather than blindly retrying |
 | `401` / room `403` | Authentication / room authorization failure |
-| Room `409` | Pinned track drift on routes that check it; recreate the room with current tracks |
+| Room `409` | Pinned track drift on routes that check it; ends once the owner saves the room settings again |
 | Manifest `404` | Missing media, no playable output, stopped/replaced session during a wait, or refresh-only session loss; inspect context before retrying |
 | Asset `404` without marker | Missing/lost session; request a manifest for the desired position |
 | Asset `404` with `X-Igloo-Segment: past-end` | A cleanly exited process did not write that file; treat it as end of available media, not session loss |

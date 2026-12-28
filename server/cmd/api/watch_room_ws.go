@@ -35,12 +35,19 @@ type watchRoomClientEvent struct {
 	CommandID   *int64   `json:"command_id,omitempty"`
 }
 
+type watchRoomEventSettings struct {
+	PlaybackMode  string `json:"playback_mode"`
+	AudioTrack    int64  `json:"audio_track"`
+	SubtitleTrack *int64 `json:"subtitle_track"`
+}
+
 type watchRoomServerEvent struct {
 	Type             string                  `json:"type"`
 	RoomID           int64                   `json:"room_id"`
 	Playback         *watchRoomPlaybackState `json:"playback,omitempty"`
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
+	Settings         *watchRoomEventSettings `json:"settings,omitempty"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
 	Command          string                  `json:"command,omitempty"`
 	CommandID        *int64                  `json:"command_id,omitempty"`

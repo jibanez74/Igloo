@@ -226,6 +226,24 @@ func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 	})
 }
 
+// The room's clock and play state go on.
+func (hub *WatchRoomHub) settingsChanged(roomID int64, settings watchRoomEventSettings) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return
+	}
+	playback := session.state.snapshot(time.Now().UTC())
+	broadcastLocked(session, nil, watchRoomServerEvent{
+		Type:     "settings_changed",
+		RoomID:   roomID,
+		Playback: &playback,
+		Settings: &settings,
+	})
+}
+
 // Each socket's read loop then removes it, telling the rest the user left.
 func (hub *WatchRoomHub) revokeMembers(roomID int64, userIDs []int64) {
 	if hub == nil || len(userIDs) == 0 {

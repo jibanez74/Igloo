@@ -15,7 +15,7 @@ import (
 )
 
 // The movie file was replaced and rescanned since the room was created.
-var errWatchRoomStreamDrift = errors.New("this room's movie file was replaced and its selected tracks changed; delete the room and create it again")
+var errWatchRoomStreamDrift = errors.New("this room's movie file was replaced and its selected tracks changed; the room owner must choose its playback settings again")
 
 // NULL pin (no audio) skips the check. Streams come from MovieStreamsCache since
 // this runs on every manifest refresh.

@@ -237,7 +237,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	handler.ServeHTTP(drifted, driftedRequest)
 	assertOpenAPIExchange(t, "watchRoomHLSManifest", driftedRequest, drifted)
 	must.Status(t, drifted, http.StatusConflict)
-	if !strings.Contains(drifted.Body.String(), "delete the room and create it again") {
+	if !strings.Contains(drifted.Body.String(), "must choose its playback settings again") {
 		t.Fatalf("expected actionable drift message, got %s", drifted.Body.String())
 	}
 }

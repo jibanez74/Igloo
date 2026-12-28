@@ -56,3 +56,15 @@ func TestFloat64PtrFromNull(t *testing.T) {
 		t.Fatalf("Float64PtrFromNull(valid) = %v, want pointer to value", got)
 	}
 }
+
+func TestInt64PtrFromNull(t *testing.T) {
+	invalid := Int64PtrFromNull(sql.NullInt64{})
+	if invalid != nil {
+		t.Fatalf("Int64PtrFromNull(invalid) = %v, want nil", invalid)
+	}
+
+	got := Int64PtrFromNull(sql.NullInt64{Int64: 0, Valid: true})
+	if got == nil || *got != 0 {
+		t.Fatalf("Int64PtrFromNull(valid) = %v, want pointer to 0", got)
+	}
+}

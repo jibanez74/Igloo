@@ -4,15 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 )
-
-const watchRoomPlaybackModeDirect = "direct"
 
 type watchRoomListItem struct {
 	ID           int64         `json:"id"`
@@ -41,38 +38,9 @@ type watchRoomDetail struct {
 }
 
 type createWatchRoomRequest struct {
+	watchRoomSettingsRequest
 	MovieID        int64   `json:"movie_id"`
-	Mode           string  `json:"mode"`
-	AudioTrack     int64   `json:"audio_track"`
-	SubtitleTrack  *int64  `json:"subtitle_track"`
 	InvitedUserIDs []int64 `json:"invited_user_ids"`
-}
-
-func isValidPlaybackMode(mode string) bool {
-	if mode == watchRoomPlaybackModeDirect {
-		return true
-	}
-	return helpers.IsAllowedHLSProfile(mode)
-}
-
-// Refuses on ambiguity, not absence. Mirrors directPlayAudioSelectionEligible in
-// web/src/lib/playback.ts: keep the two in sync.
-func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bool {
-	if len(audioStreams) <= 1 {
-		return true
-	}
-
-	defaultCount := 0
-	for _, stream := range audioStreams {
-		if stream.IsDefault {
-			defaultCount++
-		}
-	}
-	if defaultCount == 0 {
-		// No flags at all: browsers follow container order, so the first stream plays.
-		return true
-	}
-	return defaultCount == 1 && audioStreams[0].IsDefault
 }
 
 func deduplicateAndFilterUserIDs(ids []int64, ownerID int64) []int64 {
@@ -189,11 +157,6 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 
 	owner, _ := findMemberByID(members, room.OwnerUserID)
 
-	var subtitleTrack *int64
-	if room.SubtitleTrack.Valid {
-		subtitleTrack = &room.SubtitleTrack.Int64
-	}
-
 	detail := watchRoomDetail{
 		ID:            room.ID,
 		MovieID:       room.MovieID,
@@ -203,7 +166,7 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		Members:       members,
 		PlaybackMode:  room.PlaybackMode,
 		AudioTrack:    room.AudioTrack,
-		SubtitleTrack: subtitleTrack,
+		SubtitleTrack: helpers.Int64PtrFromNull(room.SubtitleTrack),
 		IsOwner:       room.OwnerUserID == userID,
 		CreatedAt:     room.CreatedAt,
 	}
@@ -225,23 +188,9 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Mode == "" {
-		helpers.ErrorJSON(w, errors.New("mode is required"), http.StatusBadRequest)
-		return
-	}
-
-	if !isValidPlaybackMode(req.Mode) {
-		helpers.ErrorJSON(w, errors.New("invalid playback mode"), http.StatusBadRequest)
-		return
-	}
-
-	if req.AudioTrack < 0 {
-		helpers.ErrorJSON(w, errors.New("audio_track must be non-negative"), http.StatusBadRequest)
-		return
-	}
-
-	if req.SubtitleTrack != nil && *req.SubtitleTrack < 0 {
-		helpers.ErrorJSON(w, errors.New("subtitle_track must be non-negative"), http.StatusBadRequest)
+	validationErr := req.validate()
+	if validationErr != nil {
+		helpers.ErrorJSON(w, validationErr, http.StatusBadRequest)
 		return
 	}
 
@@ -255,90 +204,9 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// audio_track is an ordinal into the movie's audio streams: validate it, or
-	// playback fails on the first manifest after members were invited.
-	audioStreams, err := app.Queries.GetAudioStreamsByMovieID(r.Context(), req.MovieID)
-	if err != nil {
-		app.serverError(w, err, "failed to load audio streams for watch room", internalServerErrorMessage,
-			"movie_id", req.MovieID)
+	settings, ok := app.resolveWatchRoomSettings(w, r, movie, req.watchRoomSettingsRequest)
+	if !ok {
 		return
-	}
-
-	movieHasAudio := len(audioStreams) > 0
-	if !movieHasAudio && req.AudioTrack != 0 {
-		helpers.ErrorJSON(w, errors.New("audio_track is not valid for a movie without audio"), http.StatusBadRequest)
-		return
-	}
-
-	audioTrackOutOfRange := movieHasAudio && req.AudioTrack >= int64(len(audioStreams))
-	if audioTrackOutOfRange {
-		helpers.ErrorJSON(w, fmt.Errorf("audio track %d out of range (0-%d)", req.AudioTrack, len(audioStreams)-1), http.StatusBadRequest)
-		return
-	}
-
-	var subtitleStreams []database.Subtitle
-	if req.SubtitleTrack != nil {
-		subtitleStreams, err = app.Queries.GetSubtitlesByMovieID(r.Context(), req.MovieID)
-		if err != nil {
-			app.serverError(w, err, "failed to load subtitles for watch room", internalServerErrorMessage,
-				"movie_id", req.MovieID)
-			return
-		}
-		if len(subtitleStreams) == 0 {
-			helpers.ErrorJSON(w, errors.New("subtitle_track is not valid for a movie without subtitles"), http.StatusBadRequest)
-			return
-		}
-		if *req.SubtitleTrack >= int64(len(subtitleStreams)) {
-			helpers.ErrorJSON(w, fmt.Errorf("subtitle track %d out of range (0-%d)", *req.SubtitleTrack, len(subtitleStreams)-1), http.StatusBadRequest)
-			return
-		}
-	}
-
-	// Direct playback serves the raw container, so every member hears its first
-	// audio track whatever the room stores. The rest mirrors the web client's
-	// direct-play rules: MP4 only, and 10-bit / 4:2:2 / 4:4:4 H.264 does not decode.
-	if req.Mode == watchRoomPlaybackModeDirect {
-		if req.AudioTrack != 0 {
-			helpers.ErrorJSON(w, errors.New("direct playback always uses the first audio track; choose another playback mode to pick a different one"), http.StatusBadRequest)
-			return
-		}
-
-		if !directPlayAudioSelectionUnambiguous(audioStreams) {
-			helpers.ErrorJSON(w, errors.New("direct playback cannot guarantee which audio track this movie plays; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		// The first stream is what browsers play; an undecodable codec plays
-		// silently.
-		if len(audioStreams) > 0 && !helpers.IsBrowserDirectPlayAudio(audioStreams[0].Codec) {
-			helpers.ErrorJSON(w, errors.New("browsers cannot play this movie's audio directly; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		if videoContentType(movie.Container, movie.MimeType) != mp4ContentType {
-			helpers.ErrorJSON(w, errors.New("direct playback is only available for MP4 movies; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		videoStreams, err := app.Queries.GetVideoStreamsByMovieID(r.Context(), req.MovieID)
-		if err != nil {
-			app.serverError(w, err, "failed to load video streams for watch room", internalServerErrorMessage,
-				"movie_id", req.MovieID)
-			return
-		}
-		// Zero streams means no playable video, not unknown; the web client
-		// refuses too.
-		primaryVideo := primaryVideoStream(videoStreams)
-		if primaryVideo == nil {
-			helpers.ErrorJSON(w, errors.New("this movie has no playable video stream; direct playback is unavailable"), http.StatusBadRequest)
-			return
-		}
-
-		browserSafe, _ := isBrowserSafeH264RemuxCandidate(primaryVideo)
-		if !browserSafe {
-			helpers.ErrorJSON(w, errors.New("this movie's video cannot be played directly by browsers; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
 	}
 
 	invitedIDs := deduplicateAndFilterUserIDs(req.InvitedUserIDs, userID)
@@ -355,31 +223,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Ordinals and stream indices start at 0, so every sql.NullInt64 keeps an
-	// explicit Valid: true; helpers.NullInt64 maps 0 to NULL.
-	var subtitleTrack sql.NullInt64
-	if req.SubtitleTrack != nil {
-		subtitleTrack = sql.NullInt64{Int64: *req.SubtitleTrack, Valid: true}
-	}
-
-	// Pin the tracks' identity (stream index + language) so a rescan of a replaced
-	// file is detected at playback time.
-	var audioStreamIndex sql.NullInt64
-	var audioLanguage sql.NullString
-	if movieHasAudio {
-		selectedAudio := audioStreams[req.AudioTrack]
-		audioStreamIndex = sql.NullInt64{Int64: selectedAudio.StreamIndex, Valid: true}
-		audioLanguage = selectedAudio.Language
-	}
-
-	var subtitleStreamIndex sql.NullInt64
-	var subtitleLanguage sql.NullString
-	if req.SubtitleTrack != nil {
-		selectedSubtitle := subtitleStreams[*req.SubtitleTrack]
-		subtitleStreamIndex = sql.NullInt64{Int64: selectedSubtitle.StreamIndex, Valid: true}
-		subtitleLanguage = selectedSubtitle.Language
-	}
-
 	tx, err := app.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		app.serverError(w, err, "failed to begin transaction for watch room creation", internalServerErrorMessage)
@@ -393,13 +236,13 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	room, err := qtx.CreateWatchRoom(r.Context(), database.CreateWatchRoomParams{
 		OwnerUserID:         userID,
 		MovieID:             req.MovieID,
-		PlaybackMode:        req.Mode,
-		AudioTrack:          req.AudioTrack,
-		SubtitleTrack:       subtitleTrack,
-		AudioStreamIndex:    audioStreamIndex,
-		AudioLanguage:       audioLanguage,
-		SubtitleStreamIndex: subtitleStreamIndex,
-		SubtitleLanguage:    subtitleLanguage,
+		PlaybackMode:        settings.PlaybackMode,
+		AudioTrack:          settings.AudioTrack,
+		SubtitleTrack:       settings.SubtitleTrack,
+		AudioStreamIndex:    settings.AudioStreamIndex,
+		AudioLanguage:       settings.AudioLanguage,
+		SubtitleStreamIndex: settings.SubtitleStreamIndex,
+		SubtitleLanguage:    settings.SubtitleLanguage,
 	})
 	if err != nil {
 		app.serverError(w, err, "failed to create watch room", internalServerErrorMessage)
@@ -424,7 +267,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, audioStreams)
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, settings.audioStreams)
 		if warmErr != nil {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
 			if deleteErr != nil {
@@ -590,7 +433,7 @@ func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err != nil {
-		app.serverError(w, err, "failed to reload watch room after member update", internalServerErrorMessage,
+		app.serverError(w, err, "failed to reload updated watch room", internalServerErrorMessage,
 			"room_id", roomID)
 		return
 	}

@@ -99,29 +99,6 @@ func TestDeduplicateAndFilterUserIDs(t *testing.T) {
 	}
 }
 
-func TestIsValidPlaybackMode(t *testing.T) {
-	tests := []struct {
-		mode  string
-		valid bool
-	}{
-		{"direct", true},
-		{"remux", true},
-		{"1080p_8mbps", true},
-		{"720p_3mbps", true},
-		{"", false},
-		{"unknown", false},
-		{"hls", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.mode, func(t *testing.T) {
-			if got := isValidPlaybackMode(tt.mode); got != tt.valid {
-				t.Errorf("isValidPlaybackMode(%q) = %v, want %v", tt.mode, got, tt.valid)
-			}
-		})
-	}
-}
-
 func createTestRoom(t *testing.T, app *Application, ownerID, movieID int64) database.WatchRoom {
 	t.Helper()
 
@@ -300,34 +277,6 @@ func TestCreateWatchRoom_HTTP_RejectsBadRequests(t *testing.T) {
 				t.Errorf("status = %d, want 400: %s", w.Code, w.Body.String())
 			}
 			tt.validate(t, "createWatchRoom", req, w)
-		})
-	}
-}
-
-func TestDirectPlayAudioSelectionUnambiguous(t *testing.T) {
-	stream := func(isDefault bool) database.AudioStream {
-		return database.AudioStream{IsDefault: isDefault}
-	}
-
-	cases := []struct {
-		name    string
-		streams []database.AudioStream
-		want    bool
-	}{
-		{name: "no streams", streams: nil, want: true},
-		{name: "single stream", streams: []database.AudioStream{stream(false)}, want: true},
-		{name: "multiple streams, no defaults", streams: []database.AudioStream{stream(false), stream(false)}, want: true},
-		{name: "single default on stream 0", streams: []database.AudioStream{stream(true), stream(false)}, want: true},
-		{name: "single default on non-zero index", streams: []database.AudioStream{stream(false), stream(true)}, want: false},
-		{name: "multiple defaults", streams: []database.AudioStream{stream(true), stream(true)}, want: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := directPlayAudioSelectionUnambiguous(tc.streams)
-			if got != tc.want {
-				t.Errorf("directPlayAudioSelectionUnambiguous = %v, want %v", got, tc.want)
-			}
 		})
 	}
 }
