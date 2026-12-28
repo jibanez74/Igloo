@@ -2829,6 +2829,28 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(opened()).toEqual(source(stream, 3600, query)));
     });
 
+    it("waits as long as a busy server says for the window it asks for, not for the last one", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await openMidFilm();
+        const next = { window: 201, start_sec: 590 };
+        const busy = () => act(() => lastVideoPlayerProps.current?.onCapacityBusy?.(30));
+        busy();
+        await act(() => vi.advanceTimersByTimeAsync(20_000));
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+        );
+        busy();
+
+        await act(() => vi.advanceTimersByTimeAsync(20_000));
+        expect(opened()).toEqual(source(next, 600));
+        await act(() => vi.advanceTimersByTimeAsync(10_000));
+        expect(opened()).toEqual(source(next, 600, "&reload=1"));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("asks a busy server for the same window, and gives up though the room moves on", async () => {
       const socket = await openMidFilm();
       const { playback: state } = playback("playback_changed", true, 4000);
@@ -3914,7 +3936,6 @@ describe("WatchRoomPageContent", () => {
     const forward = () =>
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` });
 
-    /** Presses Play on a video that waits for data; settles as an element does. */
     it.each([
       ["a reconnect", 0],
       ["another member's seek in the paused room", 40],

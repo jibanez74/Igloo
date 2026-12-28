@@ -62,6 +62,8 @@ export function useStreamWindow({
   // failed stream's. A reload changes the URL alone.
   useEffect(() => {
     controller.enterWindow(windowKey);
+    // The next source asks for itself: a room can move to one during the wait.
+    return controller.cancelCapacityRetry;
   }, [controller, windowKey, streamUrl]);
 
   useEffect(() => {

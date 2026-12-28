@@ -402,16 +402,6 @@ describe("stream window capacity retry", () => {
     expect(controller.getView().waitingForCapacity).toBe(false);
   });
 
-  it("drops a waiting retry once another source has loaded", () => {
-    const { controller, decisions } = openWindow();
-
-    controller.capacityBusy(5);
-    controller.manifestLoaded();
-    vi.advanceTimersByTime(5_000);
-
-    expect(decisions).toEqual([]);
-  });
-
   it("keeps the notice when a retry opens another window, but not for the viewer's own", () => {
     const { controller, move } = openWindow();
 
