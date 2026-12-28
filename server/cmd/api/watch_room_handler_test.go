@@ -496,7 +496,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpStoresRoomSession(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(roomID)); !ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(roomID, roomWindow(t, app, roomID))); !ok {
 		t.Fatal("expected warmed room HLS session to be stored in cache")
 	}
 	if app.FFmpeg.(*fakeFFmpeg).CallCount() != 1 {
@@ -663,7 +663,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	handler := authenticatedRouter(t, app, ownerID)
 
-	app.HLS.sessions.SetDefault(roomHLSSessionKey(room.ID), &HLSSession{
+	app.HLS.sessions.SetDefault(roomHLSSessionKey(room.ID, 0), &HLSSession{
 		TempDir: "",
 	})
 
@@ -671,7 +671,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 
 	must.Status(t, w, http.StatusOK)
 
-	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(room.ID)); ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(room.ID, 0)); ok {
 		t.Fatal("expected room HLS session cache entry to be removed after delete")
 	}
 }
@@ -812,7 +812,7 @@ func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 	err = json.NewDecoder(w.Body).Decode(&resp)
 	must.NoErr(t, err, "decode response")
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	_, found, err := app.HLS.roomAsset(roomID)
+	_, found, err := app.HLS.roomAsset(roomID, roomWindow(t, app, roomID))
 	if err != nil || !found {
 		t.Fatalf("room session found = %v (%v), want the warmed session", found, err)
 	}

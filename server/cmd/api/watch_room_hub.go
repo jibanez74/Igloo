@@ -51,13 +51,20 @@ type watchRoomSession struct {
 type WatchRoomHub struct {
 	mu       sync.Mutex
 	sessions map[int64]*watchRoomSession
+	// The HLS rooms' windows. Kept while a room is empty: its stream runs on for a
+	// viewer who comes back.
+	streams    map[int64]watchRoomStream
+	lastWindow int64
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
 	closed bool
 }
 
 func NewWatchRoomHub() *WatchRoomHub {
-	return &WatchRoomHub{sessions: make(map[int64]*watchRoomSession)}
+	return &WatchRoomHub{
+		sessions: make(map[int64]*watchRoomSession),
+		streams:  make(map[int64]watchRoomStream),
+	}
 }
 
 func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
@@ -157,8 +164,9 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 // maxPositionSec 0 means unknown. A sender already closed or out of the room
 // changes nothing: its read loop can still deliver a command read after
 // revokeMembers closed it, and the check shares revocation's lock. Only the sender
-// gets its commandID back.
-func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64, commandID *int64) (*watchRoomServerEvent, bool) {
+// gets its commandID back. A place that span, what the room's stream can play,
+// does not hold gets a new stream window in the same event.
+func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64, commandID *int64, span watchRoomStreamSpan) (*watchRoomServerEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -200,6 +208,16 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 		RoomID:   roomID,
 		Playback: &snapshot,
 		Command:  eventType,
+	}
+	stream, streams := hub.streams[roomID]
+	if streams {
+		if span.window != stream.Window {
+			span = stream.emptySpan()
+		}
+		if !span.holds(snapshot.PositionSec) {
+			stream = hub.startStreamLocked(roomID, snapshot.PositionSec)
+		}
+		event.Stream = &stream
 	}
 	broadcastLocked(session, sender, *event)
 	answer := *event
@@ -301,6 +319,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
+	delete(hub.streams, roomID)
 	session, ok := hub.sessions[roomID]
 	if !ok {
 		return nil
@@ -349,12 +368,17 @@ func (hub *WatchRoomHub) Shutdown() {
 
 func (hub *WatchRoomHub) buildSnapshotLocked(roomID int64, session *watchRoomSession, now time.Time) watchRoomServerEvent {
 	playback := session.state.snapshot(now)
-	return watchRoomServerEvent{
+	event := watchRoomServerEvent{
 		Type:             "room_snapshot",
 		RoomID:           roomID,
 		Playback:         &playback,
 		ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
 	}
+	stream, streams := hub.streams[roomID]
+	if streams {
+		event.Stream = &stream
+	}
+	return event
 }
 
 // Built and queued in one lock hold so no playback change reaches the client ahead

@@ -25,6 +25,7 @@ type watchRoomWSTestEvent struct {
 	Type             string                  `json:"type"`
 	RoomID           int64                   `json:"room_id"`
 	Playback         *watchRoomPlaybackState `json:"playback"`
+	Stream           *watchRoomStream        `json:"stream"`
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`

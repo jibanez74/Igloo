@@ -23,8 +23,7 @@ const (
 	// Every segment fetch and keepalive refresh a personal session, so a short
 	// TTL reclaims transcode capacity after a browser closes without a stop.
 	hlsPersonalSessionTTL = 5 * time.Minute
-	// Rooms have no keepalive and always warm from 0; evicting an idle room
-	// would restart playback for everyone.
+	// Evicting an idle room restarts playback for everyone.
 	hlsRoomSessionTTL     = 30 * time.Minute
 	hlsSessionCacheSweep  = 1 * time.Minute
 	hlsStartClampTailSec  = 5
@@ -106,6 +105,29 @@ func (s *HLSSession) actualStartSec() float64 {
 	s.ExitMu.Lock()
 	defer s.ExitMu.Unlock()
 	return s.ActualStartSec
+}
+
+// The requested start until the measured one is known.
+func (s *HLSSession) landedStartSec() float64 {
+	actual := s.actualStartSec()
+	if actual < 0 {
+		return s.StartSec
+	}
+	return actual
+}
+
+// From where to where, in the title, this session's output reaches now.
+func (s *HLSSession) playableSpan() (float64, float64) {
+	start := s.landedStartSec()
+	exited, exitErr := s.exitStatus()
+	if exited && exitErr == nil {
+		return start, max(start, s.DurationSec)
+	}
+	playlist, err := readLiveHLSPlaylist(s.TempDir)
+	if err != nil {
+		return start, start
+	}
+	return start, start + parseHLSPublishedOutput(playlist).totalSec
 }
 
 func (s *HLSSession) measuringActualStart() bool {
@@ -382,16 +404,17 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 	return session, target.key, err
 }
 
+// The room's session of one stream window. The room can move to another window
+// while this one starts: the late one is stopped, and its request asks again.
 func (app *Application) GetOrCreateRoomHLSSession(
 	ctx context.Context,
-	roomID int64,
-	movieID int64,
-	profile string,
-	audioTrack int,
+	room database.WatchRoom,
+	stream watchRoomStream,
 	preloaded *database.Movie,
 	preloadedAudio []database.AudioStream,
 ) (*HLSSession, error) {
-	return app.HLS.getOrCreateRoom(ctx, roomID, func() (*HLSSession, error) {
+	session, err := app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, func() (*HLSSession, error) {
+		startSec := stream.StartSec
 		var source playbackSource
 		if preloaded != nil {
 			source = playbackSourceFromMovie(*preloaded)
@@ -401,22 +424,33 @@ func (app *Application) GetOrCreateRoomHLSSession(
 			}
 		} else {
 			var loadErr error
-			source, _, loadErr = app.loadHLSSourceForSession(ctx, movieRef(movieID), 0)
+			source, startSec, loadErr = app.loadHLSSourceForSession(ctx, movieRef(room.MovieID), startSec)
 			if loadErr != nil {
 				return nil, loadErr
 			}
 		}
 
-		audioTrackCopy := audioTrack
+		audioTrack := int(room.AudioTrack)
 		// Watch rooms always use legacy audio mode: room audio output is a
 		// room-level persisted setting concern, not a query-parameter one.
 		return app.createHLSSession(ctx, &source, hlsSessionRequest{
-			Profile:        profile,
-			AudioTrack:     &audioTrackCopy,
+			Profile:        room.PlaybackMode,
+			AudioTrack:     &audioTrack,
 			PreloadedAudio: preloadedAudio,
+			StartSec:       startSec,
 			IsRoom:         true,
 		}, 0)
 	})
+	if err != nil || stream.Window == watchRoomWholeFilmWindow {
+		return session, err
+	}
+
+	current, _ := app.WatchRoomHub.stream(room.ID)
+	if current.Window != stream.Window {
+		app.HLS.dropRoomWindow(room.ID, stream.Window)
+		return nil, errHLSSessionNotFound
+	}
+	return session, nil
 }
 
 func validateHLSSourceDuration(source playbackSource) error {

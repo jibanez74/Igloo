@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -684,20 +685,59 @@ func (r *hlsSessionRegistry) reclaimIdlePersonal(ownerUserID int64, pool hlsTran
 var errWatchRoomDeleted = errors.New("watch room was deleted")
 
 // The room: prefix never collides with a personal key.
-func roomHLSSessionKey(roomID int64) string {
-	return fmt.Sprintf("room:%d", roomID)
+func roomHLSSessionKey(roomID, window int64) string {
+	return fmt.Sprintf("room:%d:%d", roomID, window)
 }
 
-func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, create func() (*HLSSession, error)) (*HLSSession, error) {
-	session, ok, err := r.liveRoom(roomID)
+func roomTombstoneKey(roomID int64) string {
+	return strconv.FormatInt(roomID, 10)
+}
+
+// Requires roomMu.
+func (r *hlsSessionRegistry) takeRoomLocked(roomID int64, match func(window int64) bool) []*HLSSession {
+	var taken []*HLSSession
+	for key := range r.sessions.Items() {
+		var keyRoomID, window int64
+		_, err := fmt.Sscanf(key, "room:%d:%d", &keyRoomID, &window)
+		if err != nil || keyRoomID != roomID || !match(window) {
+			continue
+		}
+		taken = append(taken, r.deleteLocked(key))
+	}
+	return taken
+}
+
+// The room has moved on from the windows before this one. Their FFmpeg ends
+// first: the new one needs the permit and the CPU. The stream from 0 of clients
+// that know no windows runs on.
+func (r *hlsSessionRegistry) retireOlderRoomWindows(roomID, window int64) {
+	r.roomMu.Lock()
+	older := r.takeRoomLocked(roomID, func(other int64) bool {
+		return other != watchRoomWholeFilmWindow && other < window
+	})
+	r.roomMu.Unlock()
+
+	r.retireDisplaced(older)
+}
+
+func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
+	r.roomMu.Lock()
+	session := r.deleteLocked(roomHLSSessionKey(roomID, window))
+	r.roomMu.Unlock()
+
+	cleanupHLSSession(session)
+}
+
+func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, create func() (*HLSSession, error)) (*HLSSession, error) {
+	session, ok, err := r.liveRoom(roomID, window)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
 		return session, nil
 	}
-	return r.flight(ctx, roomHLSSessionKey(roomID), func() (*HLSSession, error) {
-		existing, found, getErr := r.liveRoom(roomID)
+	return r.flight(ctx, roomHLSSessionKey(roomID, window), func() (*HLSSession, error) {
+		existing, found, getErr := r.liveRoom(roomID, window)
 		if getErr != nil {
 			return nil, getErr
 		}
@@ -713,12 +753,13 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, 
 			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
 		}
 
+		r.retireOlderRoomWindows(roomID, window)
 		created, createErr := create()
 		if createErr != nil {
 			return nil, createErr
 		}
 
-		storeErr := r.storeRoom(roomID, created)
+		storeErr := r.storeRoom(roomID, window, created)
 		if storeErr != nil {
 			return nil, storeErr
 		}
@@ -728,7 +769,7 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID int64, 
 
 // Requires roomMu.
 func (r *hlsSessionRegistry) roomDeletedLocked(roomID int64) bool {
-	_, deleted := r.tombstones.Get(roomHLSSessionKey(roomID))
+	_, deleted := r.tombstones.Get(roomTombstoneKey(roomID))
 	return deleted
 }
 
@@ -739,11 +780,11 @@ func (r *hlsSessionRegistry) markRoomsDeleted(roomIDs []int64) {
 	defer r.roomMu.Unlock()
 
 	for _, roomID := range roomIDs {
-		r.tombstones.SetDefault(roomHLSSessionKey(roomID), struct{}{})
+		r.tombstones.SetDefault(roomTombstoneKey(roomID), struct{}{})
 	}
 }
 
-func (r *hlsSessionRegistry) storeRoom(roomID int64, session *HLSSession) error {
+func (r *hlsSessionRegistry) storeRoom(roomID, window int64, session *HLSSession) error {
 	r.roomMu.Lock()
 	// See hlsPersonalSessionReservation.commit for why shutdown refuses here.
 	shuttingDown := r.shuttingDown()
@@ -758,7 +799,7 @@ func (r *hlsSessionRegistry) storeRoom(roomID int64, session *HLSSession) error 
 		// key would leak its FFmpeg and temp dir. Sweep first, as
 		// reservePersonal does.
 		r.sessions.DeleteExpired()
-		r.sessions.Set(roomHLSSessionKey(roomID), session, hlsRoomSessionTTL)
+		r.sessions.Set(roomHLSSessionKey(roomID, window), session, hlsRoomSessionTTL)
 	}
 	r.roomMu.Unlock()
 
@@ -771,7 +812,7 @@ func (r *hlsSessionRegistry) storeRoom(roomID int64, session *HLSSession) error 
 
 // For segments: no failure check, so a failed session keeps serving what it
 // wrote.
-func (r *hlsSessionRegistry) roomAsset(roomID int64) (*HLSSession, bool, error) {
+func (r *hlsSessionRegistry) roomAsset(roomID, window int64) (*HLSSession, bool, error) {
 	r.roomMu.Lock()
 	defer r.roomMu.Unlock()
 
@@ -779,7 +820,7 @@ func (r *hlsSessionRegistry) roomAsset(roomID int64) (*HLSSession, bool, error) 
 		return nil, false, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
 	}
 
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, window)
 	session := r.get(key)
 	if session == nil {
 		return nil, false, nil
@@ -789,15 +830,25 @@ func (r *hlsSessionRegistry) roomAsset(roomID int64) (*HLSSession, bool, error) 
 	return session, true, nil
 }
 
+// Without refreshing it. Nil for a failed session too: the next manifest request
+// starts another one.
+func (r *hlsSessionRegistry) runningRoom(roomID, window int64) *HLSSession {
+	session := r.get(roomHLSSessionKey(roomID, window))
+	if session == nil || session.failed() {
+		return nil
+	}
+	return session
+}
+
 // A failed room session is dropped so the caller starts a new one; member
 // requests refresh its TTL, so it would never expire.
-func (r *hlsSessionRegistry) liveRoom(roomID int64) (*HLSSession, bool, error) {
-	session, found, err := r.roomAsset(roomID)
+func (r *hlsSessionRegistry) liveRoom(roomID, window int64) (*HLSSession, bool, error) {
+	session, found, err := r.roomAsset(roomID, window)
 	if err != nil || !found || !session.failed() {
 		return session, found, err
 	}
 
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, window)
 	r.roomMu.Lock()
 	evicted := r.get(key) == session
 	if evicted {
@@ -817,14 +868,12 @@ func (r *hlsSessionRegistry) liveRoom(roomID int64) (*HLSSession, bool, error) {
 
 // Tombstones the room, so a start already under way is refused too.
 func (r *hlsSessionRegistry) stopRoom(roomID int64) {
-	key := roomHLSSessionKey(roomID)
-
 	r.roomMu.Lock()
-	r.tombstones.SetDefault(key, struct{}{})
-	session := r.deleteLocked(key)
+	r.tombstones.SetDefault(roomTombstoneKey(roomID), struct{}{})
+	sessions := r.takeRoomLocked(roomID, func(int64) bool { return true })
 	r.roomMu.Unlock()
 
-	cleanupHLSSession(session)
+	cleanupHLSSessions(sessions)
 }
 
 func (r *hlsSessionRegistry) transcodeLimiter(pool hlsTranscodePool) *hlsTranscodeLimiter {

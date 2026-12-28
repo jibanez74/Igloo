@@ -1,0 +1,153 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"igloo/cmd/internal/helpers"
+)
+
+const (
+	hlsRoomWindowQueryParam = "window"
+	// So a short skip back after a far seek stays in the stream.
+	watchRoomStreamRewindSec = 10
+	// A place this close past the written output is reached sooner than a new
+	// stream starts, and nobody has to load one.
+	watchRoomStreamAheadSec = 30.0
+	// Clients that know no windows play a stream from 0, whatever the room's is.
+	watchRoomWholeFilmWindow = int64(0)
+)
+
+// The room's current stream window: one HLS session with a fixed start that
+// every member plays. Windows only grow, across restarts too, so a client never
+// takes a new one for one it knows.
+type watchRoomStream struct {
+	Window   int64 `json:"window"`
+	StartSec int   `json:"start_sec"`
+}
+
+// What a window can play now.
+type watchRoomStreamSpan struct {
+	window   int64
+	startSec float64
+	endSec   float64
+}
+
+func (stream watchRoomStream) emptySpan() watchRoomStreamSpan {
+	start := float64(stream.StartSec)
+	return watchRoomStreamSpan{window: stream.Window, startSec: start, endSec: start}
+}
+
+func (span watchRoomStreamSpan) holds(positionSec float64) bool {
+	return positionSec >= span.startSec && positionSec <= span.endSec+watchRoomStreamAheadSec
+}
+
+// Requires hub.mu.
+func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) watchRoomStream {
+	hub.lastWindow = max(hub.lastWindow+1, time.Now().UnixMilli())
+	stream := watchRoomStream{
+		Window:   hub.lastWindow,
+		StartSec: max(0, int(positionSec)-watchRoomStreamRewindSec),
+	}
+	hub.streams[roomID] = stream
+	return stream
+}
+
+// Requires hub.mu. A room nobody is in is paused at 0.
+func (hub *WatchRoomHub) playbackLocked(roomID int64, now time.Time) watchRoomPlaybackState {
+	session, ok := hub.sessions[roomID]
+	if !ok {
+		return watchRoomPlaybackState{Paused: true, UpdatedAt: now}
+	}
+	return session.state.snapshot(now)
+}
+
+func (hub *WatchRoomHub) positionSec(roomID int64) float64 {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return hub.playbackLocked(roomID, time.Now().UTC()).PositionSec
+}
+
+func (hub *WatchRoomHub) stream(roomID int64) (watchRoomStream, bool) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	stream, ok := hub.streams[roomID]
+	return stream, ok
+}
+
+// The room's window, for a caller that found no session of `idle`: that one
+// stays if it would still start near the room, and is replaced otherwise.
+func (hub *WatchRoomHub) startableStream(roomID int64, idle int64) watchRoomStream {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	playback := hub.playbackLocked(roomID, time.Now().UTC())
+	stream, ok := hub.streams[roomID]
+	if ok && (stream.Window != idle || stream.emptySpan().holds(playback.PositionSec)) {
+		return stream
+	}
+	next := hub.startStreamLocked(roomID, playback.PositionSec)
+	session, connected := hub.sessions[roomID]
+	if ok && connected {
+		broadcastLocked(session, nil, watchRoomServerEvent{
+			Type:     "stream_changed",
+			RoomID:   roomID,
+			Playback: &playback,
+			Stream:   &next,
+		})
+	}
+	return next
+}
+
+// Read before the hub's lock is taken: it can wait for the disk.
+func (app *Application) watchRoomStreamSpan(roomID int64) watchRoomStreamSpan {
+	stream, ok := app.WatchRoomHub.stream(roomID)
+	if !ok {
+		return watchRoomStreamSpan{}
+	}
+	session := app.HLS.runningRoom(roomID, stream.Window)
+	if session == nil {
+		return stream.emptySpan()
+	}
+	start, end := session.playableSpan()
+	return watchRoomStreamSpan{window: stream.Window, startSec: start, endSec: end}
+}
+
+// The window of an HLS room, opened or moved to the room's position when no
+// session serves it.
+func (app *Application) currentWatchRoomStream(roomID int64) watchRoomStream {
+	stream, ok := app.WatchRoomHub.stream(roomID)
+	if ok && app.HLS.runningRoom(roomID, stream.Window) != nil {
+		return stream
+	}
+	return app.WatchRoomHub.startableStream(roomID, stream.Window)
+}
+
+func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	query := r.URL.Query()
+	if !query.Has(hlsRoomWindowQueryParam) {
+		return watchRoomWholeFilmWindow, true
+	}
+	window, err := strconv.ParseInt(query.Get(hlsRoomWindowQueryParam), 10, 64)
+	if err != nil || window <= 0 {
+		helpers.ErrorJSON(w, errors.New("invalid window"), http.StatusBadRequest)
+		return 0, false
+	}
+	return window, true
+}
+
+// Which window answers a manifest request. A request without one gets a stream
+// from 0: the room's own while that starts there, unless one of its own runs.
+func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoomStream, bool) {
+	stream := app.currentWatchRoomStream(roomID)
+	if window != watchRoomWholeFilmWindow {
+		return stream, window == stream.Window
+	}
+	ownRuns := app.HLS.runningRoom(roomID, watchRoomWholeFilmWindow) != nil
+	if stream.StartSec == 0 && !ownRuns {
+		return stream, true
+	}
+	return watchRoomStream{Window: watchRoomWholeFilmWindow}, true
+}

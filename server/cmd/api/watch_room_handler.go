@@ -38,6 +38,10 @@ type watchRoomDetail struct {
 	SubtitleTrack *int64        `json:"subtitle_track"`
 	IsOwner       bool          `json:"is_owner"`
 	CreatedAt     string        `json:"created_at"`
+	// Null when the film's length is unknown.
+	MovieDurationSec *float64 `json:"movie_duration_sec"`
+	// Null in a direct-mode room.
+	Stream *watchRoomStream `json:"stream"`
 }
 
 type createWatchRoomRequest struct {
@@ -194,6 +198,12 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		subtitleTrack = &room.SubtitleTrack.Int64
 	}
 
+	var stream *watchRoomStream
+	if room.PlaybackMode != watchRoomPlaybackModeDirect {
+		current := app.currentWatchRoomStream(roomID)
+		stream = &current
+	}
+
 	detail := watchRoomDetail{
 		ID:            room.ID,
 		MovieID:       room.MovieID,
@@ -206,6 +216,9 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		SubtitleTrack: subtitleTrack,
 		IsOwner:       room.OwnerUserID == userID,
 		CreatedAt:     room.CreatedAt,
+
+		MovieDurationSec: helpers.Float64PtrFromNull(movie.Duration),
+		Stream:           stream,
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"room": detail}})
@@ -424,7 +437,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, audioStreams)
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, app.currentWatchRoomStream(room.ID), &movie, audioStreams)
 		if warmErr != nil {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
 			if deleteErr != nil {
@@ -437,6 +450,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
+			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
 			// shortly.
 			atCapacity := isHLSCapacityError(warmErr)
