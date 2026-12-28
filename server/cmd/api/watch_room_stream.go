@@ -21,8 +21,8 @@ const (
 )
 
 // The room's current stream window: one HLS session with a fixed start that
-// every member plays. Windows only grow, across restarts too, so a client never
-// takes a new one for one it knows.
+// every member plays. Windows only grow, across restarts too unless the clock was
+// set back, so a client never takes a new one for one it knows.
 type watchRoomStream struct {
 	Window   int64 `json:"window"`
 	StartSec int   `json:"start_sec"`
@@ -167,17 +167,16 @@ func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoo
 	return stream, window == stream.Window
 }
 
-// Clients that know no windows stay in the session they have: another one from 0
-// would be written again up to where they are.
+// Clients that know no windows stay in the window they have, also while it starts:
+// another session from 0 would be written again up to where they are.
 func (app *Application) wholeFilmWatchRoomStream(roomID int64) watchRoomStream {
 	window := app.WatchRoomHub.wholeFilmWindow(roomID)
 	if app.HLS.runningRoom(roomID, window) == nil {
-		window = watchRoomWholeFilmWindow
 		stream := app.currentWatchRoomStream(roomID)
 		if stream.StartSec == 0 {
 			window = stream.Window
+			app.WatchRoomHub.setWholeFilmWindow(roomID, window)
 		}
-		app.WatchRoomHub.setWholeFilmWindow(roomID, window)
 	}
 	return watchRoomStream{Window: window}
 }

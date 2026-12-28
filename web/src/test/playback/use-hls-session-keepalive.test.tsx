@@ -225,8 +225,8 @@ describe("useHlsSessionKeepalive", () => {
     },
   );
 
-  // A watch room's stream always starts at 0 and the room sync restores the
-  // position, so its ping may recreate the session.
+  // The server decides where a watch room's stream starts and the room sync
+  // restores the position, so its ping may recreate the session.
   it("keeps the plain manifest ping without a session-lost handler", async () => {
     const fetchMock = vi
       .fn()

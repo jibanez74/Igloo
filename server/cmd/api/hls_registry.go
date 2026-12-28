@@ -715,6 +715,16 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 	cleanupHLSSession(session)
 }
 
+// False when there was none.
+func (r *hlsSessionRegistry) stopOtherRoomWindows(roomID, window int64) bool {
+	r.roomMu.Lock()
+	others := r.takeRoomLocked(roomID, func(other int64) bool { return other != window })
+	r.roomMu.Unlock()
+
+	r.retireDisplaced(others)
+	return len(others) > 0
+}
+
 // plays tells whether the room, or a client of it, still plays a window.
 func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, plays func(window int64) bool, create func() (*HLSSession, error)) (*HLSSession, error) {
 	session, ok, err := r.liveRoom(roomID, window)

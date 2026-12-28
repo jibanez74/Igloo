@@ -414,7 +414,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	preloadedAudio []database.AudioStream,
 ) (*HLSSession, error) {
 	plays := func(window int64) bool { return app.WatchRoomHub.playsWindow(room.ID, window) }
-	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, plays, func() (*HLSSession, error) {
+	start := func() (*HLSSession, error) {
 		startSec := stream.StartSec
 		var source playbackSource
 		if preloaded != nil {
@@ -441,6 +441,16 @@ func (app *Application) GetOrCreateRoomHLSSession(
 			StartSec:       startSec,
 			IsRoom:         true,
 		}, 0)
+	}
+	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, plays, func() (*HLSSession, error) {
+		session, err := start()
+		// The stream of clients that know no windows gives way to the room's.
+		atCapacity := isHLSCapacityError(err)
+		current, _ := app.WatchRoomHub.stream(room.ID)
+		if atCapacity && stream == current && app.HLS.stopOtherRoomWindows(room.ID, stream.Window) {
+			return start()
+		}
+		return session, err
 	})
 }
 

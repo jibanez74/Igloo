@@ -56,7 +56,7 @@ type WatchRoomHub struct {
 	streams    map[int64]watchRoomStream
 	lastWindow int64
 	// The window that clients which name none play, by room: the room's own from
-	// when that started at 0, or watchRoomWholeFilmWindow.
+	// when that started at 0, or watchRoomWholeFilmWindow for a session of theirs.
 	wholeFilm map[int64]int64
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
