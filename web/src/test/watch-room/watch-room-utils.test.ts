@@ -33,8 +33,8 @@ describe("watch-room utilities", () => {
   });
 
   it("names what a settings change changed, by number without the movie's streams", () => {
-    const before = { playback_mode: "direct", audio_track: 0, subtitle_track: null } as const;
-    const after = { playback_mode: "remux", audio_track: 1, subtitle_track: 0 } as const;
+    const before = { playback_mode: "direct", audio_track: 0, subtitle_track: null, version: 1 } as const;
+    const after = { playback_mode: "remux", audio_track: 1, subtitle_track: 0, version: 2 } as const;
     const streams = {
       audio_streams: [audioStream(), audioStream({ language: nullableString("spa") })],
       subtitles: [subtitleStream()],

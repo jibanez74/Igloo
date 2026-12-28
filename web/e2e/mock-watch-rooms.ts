@@ -34,6 +34,7 @@ type Room = {
   mode: string;
   audioTrack: number;
   subtitleTrack: number | null;
+  settingsVersion: number;
   memberIds: number[];
   createdAt: string;
   playback: PlaybackState;
@@ -73,6 +74,13 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
 
   const positionAt = (state: PlaybackState, now: number) =>
     state.paused ? state.positionSec : state.positionSec + (now - state.updatedAt) / 1000;
+
+  const settingsOf = (room: Room) => ({
+    playback_mode: room.mode as WatchRoomType["playback_mode"],
+    audio_track: room.audioTrack,
+    subtitle_track: room.subtitleTrack,
+    version: room.settingsVersion,
+  });
 
   const playbackSnapshot = (room: Room) => {
     const now = Date.now();
@@ -122,6 +130,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
     ...listItem(room, viewerId),
     audio_track: room.audioTrack,
     subtitle_track: room.subtitleTrack,
+    settings_version: room.settingsVersion,
     // Rooms here play the file itself.
     movie_duration_sec: null,
     stream: null,
@@ -211,6 +220,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
         mode: typeof body.mode === "string" ? body.mode : "direct",
         audioTrack: body.audio_track ?? 0,
         subtitleTrack: body.subtitle_track ?? null,
+        settingsVersion: 1,
         memberIds: [userId, ...invited],
         createdAt: new Date().toISOString(),
         playback: { paused: true, positionSec: 0, updatedAt: Date.now() },
@@ -317,14 +327,11 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       room.mode = body.mode;
       room.audioTrack = body.audio_track ?? 0;
       room.subtitleTrack = body.subtitle_track ?? null;
+      room.settingsVersion += 1;
       broadcast(room.id, {
         type: WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED,
         room_id: room.id,
-        settings: {
-          playback_mode: body.mode,
-          audio_track: room.audioTrack,
-          subtitle_track: room.subtitleTrack,
-        },
+        settings: settingsOf(room),
         playback: playbackSnapshot(room),
       });
       deps.sendSuccess(response, { room: detail(room, userId) });
@@ -388,6 +395,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
           type: WATCH_ROOM_EVENT_TYPES.ROOM_SNAPSHOT,
           room_id: room.id,
           playback: playbackSnapshot(room),
+          settings: settingsOf(room),
           connected_user_ids: connectedIds(room.id),
         });
         return;
@@ -487,6 +495,7 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
           type: WATCH_ROOM_EVENT_TYPES.ROOM_SNAPSHOT,
           room_id: room.id,
           playback: playbackSnapshot(room),
+          settings: settingsOf(room),
           connected_user_ids: connectedIds(room.id),
         });
         if (firstConnection) {

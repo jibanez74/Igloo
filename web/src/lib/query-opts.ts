@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, noop, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, noop, queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { AdminUserType, AuthUser } from "@/types/user";
 import type {
@@ -17,6 +17,7 @@ import type {
   PlaylistTracksResponseType,
   SpotifyStatusType,
 } from "@/types/music";
+import { withNewestWatchRoomSettings } from "@/lib/watch-room";
 import type { ApiResponseType, SortOrder } from "@/types/api";
 import type { ContinueWatchingDataType } from "@/types/home";
 import type { DevicesListResponseType } from "@/types/devices";
@@ -830,6 +831,14 @@ export function watchRoomsQueryOpts() {
   return apiQuery<{ rooms: WatchRoomType[] }>([WATCH_ROOMS_KEY], "/api/watch-rooms", STALE_30S);
 }
 
+type RoomAnswer = Awaited<ReturnType<typeof getWatchRoom>>;
+
+function keepNewestSettings(known: RoomAnswer | undefined, read: RoomAnswer): RoomAnswer {
+  if (known?.error !== false || read.error) return read;
+  const room = withNewestWatchRoomSettings(known.data.room, read.data.room);
+  return { ...read, data: { ...read.data, room } };
+}
+
 export function watchRoomQueryOpts(id: number) {
   return queryOptions({
     queryKey: [WATCH_ROOM_KEY, id],
@@ -838,9 +847,12 @@ export function watchRoomQueryOpts(id: number) {
     queryFn: async ({ signal, client, queryKey }) => {
       const res = await getWatchRoom(id, signal);
       if (!res.error || res.status === 403 || res.status === 404) return res;
-      const cached = client.getQueryData<Awaited<ReturnType<typeof getWatchRoom>>>(queryKey);
+      const cached = client.getQueryData<RoomAnswer>(queryKey);
       return cached && !cached.error ? cached : res;
     },
+    // A read can be older than a change of the settings that an event brought.
+    structuralSharing: (known, read) =>
+      replaceEqualDeep(known, keepNewestSettings(known as RoomAnswer, read as RoomAnswer)),
     enabled: id > 0,
     staleTime: freshFor(STALE_30S),
   });
@@ -872,32 +884,26 @@ export async function forgetWatchRoom(
   }
 }
 
+/** Without a stream a room that has one keeps it. Null for settings older than the known ones. */
 export function setWatchRoomSettings(
   queryClient: QueryClient,
   roomId: number,
-  settings: WatchRoomSettingsType,
-  stream: WatchRoomStreamType | null | undefined,
+  { version, ...settings }: WatchRoomSettingsType,
+  stream?: WatchRoomStreamType | null,
 ) {
-  const { playback_mode, audio_track, subtitle_track } = settings;
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
-  const room = queryClient.getQueryData(roomKey);
-  if (room?.error === false) {
-    // A read that is under way can be older.
-    void queryClient.cancelQueries({ queryKey: roomKey, exact: true });
-    queryClient.setQueryData(roomKey, {
-      ...room,
-      data: {
-        ...room.data,
-        room: {
-          ...room.data.room,
-          playback_mode,
-          audio_track,
-          subtitle_track,
-          stream: stream ?? null,
-        },
-      },
-    });
-  }
+  const cached = queryClient.getQueryData(roomKey);
+  if (cached?.error !== false) return null;
+  const { room } = cached.data;
+  if (version < room.settings_version) return null;
+  const changed = {
+    ...room,
+    ...settings,
+    settings_version: version,
+    stream: settings.playback_mode === "direct" ? null : stream ?? room.stream,
+  };
+  queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
+  return changed;
 }
 
 export function setWatchRoomMembers(

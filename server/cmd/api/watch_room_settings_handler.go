@@ -300,10 +300,6 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 
 	app.WatchRoomAuthCache.invalidateRoom(room.ID)
 	streamOutdated := watchRoomStreamOutdated(before, after)
-	app.WatchRoomHub.settingsChanged(room.ID, watchRoomEventSettings{
-		PlaybackMode:  after.PlaybackMode,
-		AudioTrack:    after.AudioTrack,
-		SubtitleTrack: helpers.Int64PtrFromNull(after.SubtitleTrack),
-	}, streamOutdated)
+	app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	return streamOutdated, nil
 }

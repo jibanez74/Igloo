@@ -5,6 +5,9 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 )
 
 const watchRoomPositionDriftFloor = 0.0
@@ -54,10 +57,12 @@ type WatchRoomHub struct {
 	// The HLS rooms' windows. Kept while a room is empty: its stream runs on for a
 	// viewer who comes back.
 	streams    map[int64]watchRoomStream
-	lastWindow int64
+	lastNumber int64
 	// The window that clients which name none play, by room: the room's own from
 	// when that started at 0, or one of theirs.
 	wholeFilm map[int64]int64
+	// What the rooms play, as their rows say, from when a client first asked.
+	settings map[int64]watchRoomEventSettings
 	// The newest of the room's own windows that was started, by room. The older
 	// ones are over for the clients that name them, also while one is kept for
 	// those that do not.
@@ -72,6 +77,7 @@ func NewWatchRoomHub() *WatchRoomHub {
 		sessions:  make(map[int64]*watchRoomSession),
 		streams:   make(map[int64]watchRoomStream),
 		wholeFilm: make(map[int64]int64),
+		settings:  make(map[int64]watchRoomEventSettings),
 		started:   make(map[int64]int64),
 	}
 }
@@ -253,11 +259,38 @@ func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 	})
 }
 
-// The room's clock and play state go on. An outdated stream gives way to a new one
-// at the room's position, or to the file.
-func (hub *WatchRoomHub) settingsChanged(roomID int64, settings watchRoomEventSettings, streamOutdated bool) {
+func watchRoomEventSettingsOf(row database.UpdateWatchRoomSettingsParams) watchRoomEventSettings {
+	return watchRoomEventSettings{
+		PlaybackMode:  row.PlaybackMode,
+		AudioTrack:    row.AudioTrack,
+		SubtitleTrack: helpers.Int64PtrFromNull(row.SubtitleTrack),
+	}
+}
+
+// A room that has none yet gets one, so a restart gives it a larger one.
+func (hub *WatchRoomHub) settingsVersion(room database.WatchRoom) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
+
+	settings, ok := hub.settings[room.ID]
+	if !ok {
+		settings = watchRoomEventSettingsOf(watchRoomSettingsOf(room))
+		settings.Version = hub.nextNumberLocked()
+		hub.settings[room.ID] = settings
+	}
+	return settings.Version
+}
+
+// The room's clock and play state go on. An outdated stream gives way to a new one
+// at the room's position, or to the file.
+func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, streamOutdated bool) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	roomID := row.ID
+	settings := watchRoomEventSettingsOf(row)
+	settings.Version = hub.nextNumberLocked()
+	hub.settings[roomID] = settings
 
 	playback := hub.playbackLocked(roomID, time.Now().UTC())
 	if settings.PlaybackMode == watchRoomPlaybackModeDirect {
@@ -362,6 +395,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 
 	delete(hub.streams, roomID)
 	delete(hub.wholeFilm, roomID)
+	delete(hub.settings, roomID)
 	delete(hub.started, roomID)
 	session, ok := hub.sessions[roomID]
 	if !ok {
@@ -420,6 +454,10 @@ func (hub *WatchRoomHub) buildSnapshotLocked(roomID int64, session *watchRoomSes
 	stream, streams := hub.streams[roomID]
 	if streams {
 		event.Stream = &stream
+	}
+	settings, known := hub.settings[roomID]
+	if known {
+		event.Settings = &settings
 	}
 	return event
 }

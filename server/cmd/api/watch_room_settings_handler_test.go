@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -97,7 +98,7 @@ func TestUpdateWatchRoomSettings_TellsEveryMember(t *testing.T) {
 	readUntilEventType(t, ownerConn, "room_snapshot")
 	guestConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, guest.ID)
 	defer guestConn.Close()
-	readUntilEventType(t, guestConn, "room_snapshot")
+	firstVersion := readUntilEventType(t, guestConn, "room_snapshot").Settings.Version
 	err := guestConn.WriteJSON(map[string]any{"type": "seek", "position_sec": 40})
 	must.NoErr(t, err)
 	changedAt := readUntilEventType(t, guestConn, "playback_changed").Playback.ChangedAt
@@ -126,6 +127,9 @@ func TestUpdateWatchRoomSettings_TellsEveryMember(t *testing.T) {
 	if detail.PlaybackMode != "remux" || detail.AudioTrack != 1 || detail.SubtitleTrack == nil || *detail.SubtitleTrack != 0 {
 		t.Fatalf("response = %+v", detail)
 	}
+	if detail.SettingsVersion <= firstVersion {
+		t.Fatalf("version = %d, want one above the snapshot's %d", detail.SettingsVersion, firstVersion)
+	}
 	if isWatchRoomAuthCached(app, room.ID, guest.ID) {
 		t.Fatal("the guest's cached row kept the old settings")
 	}
@@ -150,6 +154,7 @@ func TestUpdateWatchRoomSettings_TellsEveryMember(t *testing.T) {
 			got.Settings.SubtitleTrack == nil || *got.Settings.SubtitleTrack != 0 {
 			t.Fatalf("settings_changed settings = %+v", got.Settings)
 		}
+		must.Eq(t, "version of the event", got.Settings.Version, detail.SettingsVersion)
 		if got.Playback == nil || got.Playback.PositionSec != 40 || !got.Playback.Paused {
 			t.Fatalf("settings_changed playback = %+v, want the room's own", got.Playback)
 		}
@@ -159,7 +164,11 @@ func TestUpdateWatchRoomSettings_TellsEveryMember(t *testing.T) {
 	}
 
 	// The next message is the subtitle change's: the repeated request sent none.
-	update(body)
+	must.Eq(t, "version after the same request", update(body).SettingsVersion, detail.SettingsVersion)
+	err = guestConn.WriteJSON(map[string]any{"type": "join"})
+	must.NoErr(t, err)
+	snapshot := readUntilEventType(t, guestConn, "room_snapshot")
+	must.Eq(t, "settings of a later snapshot", reflect.DeepEqual(snapshot.Settings, event.Settings), true)
 	update(`{"mode":"remux","audio_track":1}`)
 	next := readUntilEventType(t, guestConn, "settings_changed")
 	if next.Settings.SubtitleTrack != nil {
@@ -227,6 +236,7 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	const body = `{"mode":"remux"}`
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
+	version := app.WatchRoomHub.settingsVersion(room)
 
 	_, err := app.DB.Exec(`UPDATE audio_streams SET stream_index = 4 WHERE movie_id = ?`, movieID)
 	must.NoErr(t, err)
@@ -238,6 +248,10 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
 	_, err = app.verifyWatchRoomStreamPins(context.Background(), loadTestRoom(t, app, room.ID, ownerID))
 	must.NoErr(t, err, "pin check after the repair")
+	repaired := app.WatchRoomHub.settingsVersion(room)
+	if repaired <= version {
+		t.Fatalf("version after the repair = %d, want one above %d", repaired, version)
+	}
 }
 
 func TestChangeWatchRoomSettings_RoomDeletedMeanwhile(t *testing.T) {

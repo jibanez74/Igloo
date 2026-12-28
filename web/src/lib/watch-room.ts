@@ -1,5 +1,6 @@
 import type { MovieTechnicalDetailsResponse } from "@/types/movies";
 import type {
+  WatchRoomDetailType,
   WatchRoomServerEventType,
   WatchRoomSettingsType,
   WatchRoomStreamType,
@@ -43,16 +44,19 @@ export function latestWatchRoomSource(
   return openWatchRoomSource(stream, stream.start_sec);
 }
 
-/** Without a source: the file itself, for a direct room. `repairs` counts as reloads do. */
+/**
+ * Without a source: the file itself, for a direct room. The version of the
+ * settings that a failed player starts again for is another URL, as a reload is.
+ */
 export function watchRoomStreamUrl(
   roomId: number,
   source: WatchRoomSource | null,
-  repairs = 0,
+  restartVersion = 0,
 ) {
   const query = new URLSearchParams();
   if (source) query.set("window", String(source.stream.window));
-  const reloads = repairs + (source?.reloadKey ?? 0);
-  if (reloads > 0) query.set("reload", String(reloads));
+  if (restartVersion > 0) query.set("settings_version", String(restartVersion));
+  if (source && source.reloadKey > 0) query.set("reload", String(source.reloadKey));
 
   const file = source ? "hls/playlist.m3u8" : "stream";
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
@@ -107,6 +111,22 @@ export function watchRoomAnnouncement(
   }
 }
 
+export function watchRoomSettingsOf(room: WatchRoomDetailType): WatchRoomSettingsType {
+  const { playback_mode, audio_track, subtitle_track, settings_version: version } = room;
+  return { playback_mode, audio_track, subtitle_track, version };
+}
+
+/** `incoming`, but for settings older than the known ones. */
+export function withNewestWatchRoomSettings(
+  known: WatchRoomDetailType,
+  incoming: WatchRoomDetailType,
+): WatchRoomDetailType {
+  if (incoming.settings_version >= known.settings_version) return incoming;
+  const { playback_mode, audio_track, subtitle_track, settings_version, stream } = known;
+  return { ...incoming, playback_mode, audio_track, subtitle_track, settings_version, stream };
+}
+
+/** Whether the members can tell the two apart: a repair changes the version alone. */
 export function sameWatchRoomSettings(a: WatchRoomSettingsType, b: WatchRoomSettingsType) {
   return (
     a.playback_mode === b.playback_mode && a.audio_track === b.audio_track &&

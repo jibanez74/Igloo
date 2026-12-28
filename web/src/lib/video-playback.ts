@@ -48,8 +48,8 @@ type SubtitleTrackInfoOptions = {
   techLoaded: boolean;
   subtitleStreams: PlaybackSubtitleType[];
   actualHlsStartSec?: number;
-  /** Changes the URL only, for the player to load the track again. */
-  reloads?: number;
+  /** Of a watch room's settings: with another one the player loads the track again. */
+  settingsVersion?: number;
 };
 
 type RebaseOptions = {
@@ -227,7 +227,7 @@ export function buildSubtitleTrackInfo({
   techLoaded,
   subtitleStreams,
   actualHlsStartSec = 0,
-  reloads = 0,
+  settingsVersion = 0,
 }: SubtitleTrackInfoOptions) {
   if (resolvedSubtitleTrack === null || !techLoaded) return null;
   if (resolvedSubtitleTrack < 0 || resolvedSubtitleTrack >= subtitleStreams.length) {
@@ -241,7 +241,7 @@ export function buildSubtitleTrackInfo({
   // timestamps, so the server shifts them by the session start.
   const params = new URLSearchParams();
   if (actualHlsStartSec > 0) params.set("start", String(actualHlsStartSec));
-  if (reloads > 0) params.set("reload", String(reloads));
+  if (settingsVersion > 0) params.set("settings_version", String(settingsVersion));
   const query = params.size > 0 ? `?${params.toString()}` : "";
   return {
     url: `${mediaApiBasePath(media)}/subtitles/${resolvedSubtitleTrack}/web.vtt${query}`,

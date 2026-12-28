@@ -39,6 +39,8 @@ type watchRoomEventSettings struct {
 	PlaybackMode  string `json:"playback_mode"`
 	AudioTrack    int64  `json:"audio_track"`
 	SubtitleTrack *int64 `json:"subtitle_track"`
+	// Grows with every change, as windows do: the larger one is the newer.
+	Version int64 `json:"version"`
 }
 
 type watchRoomServerEvent struct {

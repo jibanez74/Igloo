@@ -49,16 +49,16 @@ func (span watchRoomStreamSpan) holds(positionSec float64) bool {
 	return positionSec >= span.startSec && positionSec <= span.endSec+watchRoomStreamAheadSec
 }
 
-// Requires hub.mu.
-func (hub *WatchRoomHub) nextWindowLocked() int64 {
-	hub.lastWindow = max(hub.lastWindow+1, time.Now().UnixMilli())
-	return hub.lastWindow
+// For windows and settings. Requires hub.mu.
+func (hub *WatchRoomHub) nextNumberLocked() int64 {
+	hub.lastNumber = max(hub.lastNumber+1, time.Now().UnixMilli())
+	return hub.lastNumber
 }
 
 // Requires hub.mu.
 func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) watchRoomStream {
 	stream := watchRoomStream{
-		Window:   hub.nextWindowLocked(),
+		Window:   hub.nextNumberLocked(),
 		StartSec: max(0, int(positionSec)-watchRoomStreamRewindSec),
 	}
 	hub.streams[roomID] = stream
@@ -103,7 +103,7 @@ func (hub *WatchRoomHub) startWholeFilm(roomID int64, own watchRoomStream) int64
 	if own.StartSec == 0 {
 		hub.wholeFilm[roomID] = own.Window
 	} else if !opened {
-		hub.wholeFilm[roomID] = hub.nextWindowLocked()
+		hub.wholeFilm[roomID] = hub.nextNumberLocked()
 	}
 	return hub.wholeFilm[roomID]
 }
@@ -197,15 +197,31 @@ func (app *Application) watchRoomStreamOf(room database.WatchRoom) *watchRoomStr
 	return &stream
 }
 
-func (app *Application) loadPlayingWatchRoomForRequest(w http.ResponseWriter, r *http.Request) (database.WatchRoom, *watchRoomStream, int64, bool) {
+// A room's row with what the hub knows of it.
+type playingWatchRoom struct {
+	database.WatchRoom
+	stream          *watchRoomStream
+	settingsVersion int64
+}
+
+// Requires watchRoomSettingsMu since the row was read.
+func (app *Application) playingWatchRoomOf(room database.WatchRoom) playingWatchRoom {
+	return playingWatchRoom{
+		WatchRoom:       room,
+		stream:          app.watchRoomStreamOf(room),
+		settingsVersion: app.WatchRoomHub.settingsVersion(room),
+	}
+}
+
+func (app *Application) loadPlayingWatchRoomForRequest(w http.ResponseWriter, r *http.Request) (playingWatchRoom, int64, bool) {
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
 
 	room, userID, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
 	if !ok {
-		return database.WatchRoom{}, nil, 0, false
+		return playingWatchRoom{}, 0, false
 	}
-	return room, app.watchRoomStreamOf(room), userID, true
+	return app.playingWatchRoomOf(room), userID, true
 }
 
 // The room of a manifest request, the window it names and the one that answers it.
@@ -233,7 +249,7 @@ func (app *Application) loadStreamingWatchRoomForRequest(w http.ResponseWriter, 
 	return room, window, stream, true
 }
 
-// The snapshot names the room's stream, so that is there first. A viewer who lost
+// The snapshot names the room's settings and stream, so those are there first. A viewer who lost
 // the room meanwhile is connected all the same, to be told why the socket closes.
 func (app *Application) connectWatchRoomClient(ctx context.Context, client *watchRoomClient) bool {
 	app.watchRoomSettingsMu.RLock()
@@ -241,7 +257,7 @@ func (app *Application) connectWatchRoomClient(ctx context.Context, client *watc
 
 	room, err := app.loadAuthorizedWatchRoom(ctx, client.roomID, client.user.ID)
 	if err == nil {
-		app.watchRoomStreamOf(room)
+		app.playingWatchRoomOf(room)
 	}
 	return app.WatchRoomHub.connect(client.roomID, client)
 }

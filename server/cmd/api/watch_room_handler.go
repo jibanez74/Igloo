@@ -34,8 +34,10 @@ type watchRoomDetail struct {
 	PlaybackMode  string        `json:"playback_mode"`
 	AudioTrack    int64         `json:"audio_track"`
 	SubtitleTrack *int64        `json:"subtitle_track"`
-	IsOwner       bool          `json:"is_owner"`
-	CreatedAt     string        `json:"created_at"`
+	// The version of the three before it.
+	SettingsVersion int64  `json:"settings_version"`
+	IsOwner         bool   `json:"is_owner"`
+	CreatedAt       string `json:"created_at"`
 	// Null when the film's length is unknown.
 	MovieDurationSec *float64 `json:"movie_duration_sec"`
 	// Null in a direct-mode room.
@@ -136,15 +138,15 @@ func (app *Application) GetWatchRooms(w http.ResponseWriter, r *http.Request) {
 // WebSocket upgrade do. Unknown room and non-member both give 403 (ids are
 // guessable); join and delete give 404 for an unknown room per their contract.
 func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
-	room, stream, userID, ok := app.loadPlayingWatchRoomForRequest(w, r)
+	room, userID, ok := app.loadPlayingWatchRoomForRequest(w, r)
 	if !ok {
 		return
 	}
 
-	app.writeWatchRoomDetail(w, r, room, stream, userID)
+	app.writeWatchRoomDetail(w, r, room, userID)
 }
 
-func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room database.WatchRoom, stream *watchRoomStream, userID int64) {
+func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room playingWatchRoom, userID int64) {
 	roomID := room.ID
 
 	movie, err := app.Queries.GetMovieByID(r.Context(), room.MovieID)
@@ -163,20 +165,21 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 	owner, _ := findMemberByID(members, room.OwnerUserID)
 
 	detail := watchRoomDetail{
-		ID:            room.ID,
-		MovieID:       room.MovieID,
-		MovieTitle:    movie.Title,
-		MoviePoster:   helpers.StringPtrFromNull(movie.PosterPath),
-		Owner:         owner,
-		Members:       members,
-		PlaybackMode:  room.PlaybackMode,
-		AudioTrack:    room.AudioTrack,
-		SubtitleTrack: helpers.Int64PtrFromNull(room.SubtitleTrack),
-		IsOwner:       room.OwnerUserID == userID,
-		CreatedAt:     room.CreatedAt,
+		ID:              room.ID,
+		MovieID:         room.MovieID,
+		MovieTitle:      movie.Title,
+		MoviePoster:     helpers.StringPtrFromNull(movie.PosterPath),
+		Owner:           owner,
+		Members:         members,
+		PlaybackMode:    room.PlaybackMode,
+		AudioTrack:      room.AudioTrack,
+		SubtitleTrack:   helpers.Int64PtrFromNull(room.SubtitleTrack),
+		SettingsVersion: room.settingsVersion,
+		IsOwner:         room.OwnerUserID == userID,
+		CreatedAt:       room.CreatedAt,
 
 		MovieDurationSec: helpers.Float64PtrFromNull(movie.Duration),
-		Stream:           stream,
+		Stream:           room.stream,
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"room": detail}})
@@ -447,13 +450,13 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 // deletion.
 func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Request, roomID, userID int64) {
 	app.watchRoomSettingsMu.RLock()
-	room, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
+	row, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
 		ID:     roomID,
 		UserID: userID,
 	})
-	var stream *watchRoomStream
+	var room playingWatchRoom
 	if err == nil {
-		stream = app.watchRoomStreamOf(room)
+		room = app.playingWatchRoomOf(row)
 	}
 	app.watchRoomSettingsMu.RUnlock()
 	if errors.Is(err, sql.ErrNoRows) {
@@ -466,7 +469,7 @@ func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	app.writeWatchRoomDetail(w, r, room, stream, userID)
+	app.writeWatchRoomDetail(w, r, room, userID)
 }
 
 // Returns the users removed and whether anything changed, or

@@ -89,13 +89,13 @@ type UseWatchRoomConnectionOptions = {
   /** The room plays another stream window now, and is at `positionSec`. */
   onStreamChanged: (stream: WatchRoomStreamType, positionSec: number) => void;
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
-  /** Without a stream the room plays the file itself. */
-  onSettingsChanged: (
+  /** False for settings older than those the page has. */
+  onSettings: (
     settings: WatchRoomSettingsType,
     stream: WatchRoomStreamType | undefined,
-  ) => void;
-  /** Member and settings changes before the socket was open never arrived: re-read. */
-  onConnected: () => void;
+  ) => boolean;
+  /** Member changes while the socket was down never arrived: re-read. */
+  onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
 
@@ -126,8 +126,8 @@ export function useWatchRoomConnection({
   onPlayingChange,
   onStreamChanged,
   onMembersChanged,
-  onSettingsChanged,
-  onConnected,
+  onSettings,
+  onReconnected,
   onRoomEnded,
 }: UseWatchRoomConnectionOptions) {
   const socketRef = useRef<WebSocket | null>(null);
@@ -151,6 +151,7 @@ export function useWatchRoomConnection({
   const intentionalCloseRef = useRef(false);
   const socketInstanceIdRef = useRef(0);
   const roomEndHandledRef = useRef(false);
+  const openedOnceRef = useRef(false);
   const pendingPlaybackRef = useRef<QueuedPlayback | null>(null);
   // How far the events handled say the source has loaded: the ready state is
   // ahead of them, and a seek takes it back.
@@ -399,23 +400,19 @@ export function useWatchRoomConnection({
     playback: WatchRoomPlaybackStateType,
   ) => {
     if (!stream || stream.window <= roomWindowRef.current) return false;
-    onStreamChanged(stream, playback.position_sec);
-    // A change of the settings that came while the socket was down: the page goes
-    // on with the file until it has read them.
-    if (roomWindowRef.current === 0) return false;
     roomWindowRef.current = stream.window;
+    onStreamChanged(stream, playback.position_sec);
     return true;
   };
 
-  /** False when the source stays: another subtitle track alone keeps it. */
+  /** The same for settings, which can take the room to the file itself. */
   const enterRoomSettings = (
     stream: WatchRoomStreamType | undefined,
     playback: WatchRoomPlaybackStateType,
   ) => {
-    const { current: known } = roomWindowRef;
-    if (stream ? stream.window <= known : known === 0) return false;
-    roomWindowRef.current = stream?.window ?? 0;
-    if (stream) onStreamChanged(stream, playback.position_sec);
+    if (stream) return enterRoomWindow(stream, playback);
+    if (roomWindowRef.current === 0) return false;
+    roomWindowRef.current = 0;
     return true;
   };
 
@@ -546,8 +543,7 @@ export function useWatchRoomConnection({
         if (event.members) onMembersChanged(event.members);
         return;
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
-        if (event.settings && event.playback) {
-          onSettingsChanged(event.settings, event.stream);
+        if (event.settings && event.playback && onSettings(event.settings, event.stream)) {
           if (enterRoomSettings(event.stream, event.playback)) {
             serverPlaybackRef.current = event.playback;
             await followRoom(event.playback);
@@ -566,9 +562,13 @@ export function useWatchRoomConnection({
     }
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.ROOM_SNAPSHOT) {
-      if (event.playback) {
-        await handleSnapshot(event.playback, connectedIds, event.stream);
-      }
+      const { settings, stream, playback } = event;
+      if (!playback) return;
+      // The other windows are handleSnapshot's: a room put back does not want one.
+      const changesMode = (stream === undefined) !== (roomWindowRef.current === 0);
+      const outdated = settings && !onSettings(settings, changesMode ? stream : undefined);
+      if (settings && !outdated && changesMode) enterRoomSettings(stream, playback);
+      await handleSnapshot(playback, connectedIds, outdated ? undefined : stream);
       return;
     }
 
@@ -655,7 +655,8 @@ export function useWatchRoomConnection({
       stableConnectionTimeoutRef.current = null;
       reconnectAttemptsRef.current = 0;
     }, WATCH_ROOM_STABLE_CONNECTION_MS);
-    onConnected();
+    if (openedOnceRef.current) onReconnected();
+    openedOnceRef.current = true;
     const ws = socketRef.current;
     if (!ws) return;
     awaitsPongRef.current = false;

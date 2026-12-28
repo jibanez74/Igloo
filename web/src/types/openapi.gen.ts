@@ -1966,7 +1966,7 @@ export interface paths {
         get?: never;
         /**
          * Change what a watch room plays
-         * @description Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner.
+         * @description Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings with a larger version. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner.
          */
         put: operations["updateWatchRoomSettings"];
         post?: never;
@@ -4357,6 +4357,11 @@ export interface components {
             created_at: string;
         };
         WatchRoomDetail: {
+            /**
+             * Format: int64
+             * @description The version of playback_mode, audio_track and subtitle_track, as `version` in WatchRoomSettings.
+             */
+            settings_version: number;
             /** Format: int64 */
             id: number;
             /** Format: int64 */
@@ -4469,13 +4474,18 @@ export interface components {
             changed_at?: string;
         };
         WatchRoomSettings: {
+            /**
+             * Format: int64
+             * @description Grows with every change of the room's settings, a repair included, which leaves the other fields as they were. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one, and with a larger one loads its subtitles again, and its source too if the mode, the audio track or the stream window differs or its player has failed. It also grows when the server restarts, unless the clock was set back.
+             */
+            version: number;
             playback_mode: components["schemas"]["PlaybackMode"];
             /** Format: int64 */
             audio_track: number;
             /** Format: int64 */
             subtitle_track: number | null;
         };
-        /** @description Server JSON message. room_snapshot carries playback, connected_user_ids and, in an HLS room, stream; playback_changed carries playback, the command that caused it, in an HLS room the stream that holds the new position and, for the sender of a command with a command_id, that id; stream_changed carries playback and stream; member_joined and member_left carry member and connected_user_ids; members_changed carries members; settings_changed carries settings, playback and, in an HLS room, stream; room_deleted, room_access_revoked and pong carry only type and room_id. */
+        /** @description Server JSON message. room_snapshot carries playback, settings, connected_user_ids and, in an HLS room, stream; playback_changed carries playback, the command that caused it, in an HLS room the stream that holds the new position and, for the sender of a command with a command_id, that id; stream_changed carries playback and stream; member_joined and member_left carry member and connected_user_ids; members_changed carries members; settings_changed carries settings, playback and, in an HLS room, stream; room_deleted, room_access_revoked and pong carry only type and room_id. */
         WatchRoomServerEvent: {
             /** @enum {string} */
             type: "room_snapshot" | "playback_changed" | "stream_changed" | "member_joined" | "member_left" | "members_changed" | "settings_changed" | "room_deleted" | "room_access_revoked" | "pong";

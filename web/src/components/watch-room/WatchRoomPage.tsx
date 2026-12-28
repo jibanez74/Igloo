@@ -50,6 +50,7 @@ import {
   openWatchRoomSource,
   sameWatchRoomSettings,
   watchRoomSettingsNotice,
+  watchRoomSettingsOf,
   watchRoomStreamConflicted,
   watchRoomStreamUrl,
   type WatchRoomSource,
@@ -91,8 +92,6 @@ import type {
   WatchRoomStreamType,
 } from "@/types/watch-rooms";
 
-const ROOM_READ_RETRY_MS = 1000;
-const ROOM_READ_MAX_RETRY_MS = 16_000;
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
   "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host can choose the playback settings again to go on.";
@@ -120,10 +119,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // be older.
   const [namedSource, setNamedSource] = useState<WatchRoomSource | null>(null);
   const [measuredStart, setMeasuredStart] = useState<{ window: number; sec: number } | null>(null);
-  // How often a failed player was started again for a change of the settings.
-  const [repairs, setRepairs] = useState(0);
-  const [subtitleReloads, setSubtitleReloads] = useState(0);
-  const [connections, setConnections] = useState(0);
+  // With the newest settings. The cache tells its observers a moment later, when
+  // the page has their stream window already.
+  const [changedRoom, setChangedRoom] = useState<WatchRoomDetailType | null>(null);
+  // The version of the settings that a failed player was started again for, and
+  // the one that the player's source was started with.
+  const [restartVersion, setRestartVersion] = useState(0);
+  const startedVersionRef = useRef(0);
+  const knownSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
@@ -143,17 +146,24 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const { data, isPending, isError } = useQuery(watchRoomQueryOpts(roomId));
   const { data: authUserData } = useQuery(authUserQueryOpts());
   const selfUserId = authUserFrom(authUserData)?.id ?? null;
-  const room = data?.error === false ? data.data.room : null;
+  const cachedRoom = data?.error === false ? data.data.room : null;
+  const knowsNewer =
+    cachedRoom !== null && changedRoom !== null &&
+    changedRoom.settings_version > cachedRoom.settings_version;
+  const room = knowsNewer ? changedRoom : cachedRoom;
   const currentRoomId = room?.id ?? null;
   const movieTitle = room?.movie_title ?? "";
   const isHlsRoom = room ? room.playback_mode !== "direct" : false;
   const roomStream = room?.stream;
+  const settingsVersion = room?.settings_version ?? 0;
   const source = isHlsRoom ? latestWatchRoomSource(namedSource, roomStream) : null;
   const streamWindowId = source?.stream.window ?? 0;
-  const streamUrl = room ? watchRoomStreamUrl(room.id, source, repairs) : "";
+  const streamUrl = room ? watchRoomStreamUrl(room.id, source, restartVersion) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
   // while the server has no capacity gets new ones, and would never give up.
-  const streamWindowKey = room ? `${room.id}:${room.playback_mode}:${room.audio_track}` : "";
+  const streamWindowKey = room
+    ? `${room.id}:${room.playback_mode}:${room.audio_track}:${restartVersion}`
+    : "";
   // A copied stream still being written knows only its own end.
   const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHlsRoom,
@@ -170,9 +180,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   });
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
-  // An answer asked for before the last of them is older than it.
-  const settingsChangesRef = useRef(0);
-  const announceSettings = async (settings: WatchRoomSettingsType, before: WatchRoomDetailType) => {
+  const announceSettings = async (
+    before: WatchRoomSettingsType,
+    settings: WatchRoomSettingsType,
+  ) => {
     const session = sessionStamp();
     const tech = await queryClient.query({ ...techDetailsOpts, staleTime: "static" });
     if (sessionEndedSince(session)) return;
@@ -215,8 +226,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       });
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onSettingsChanged: (settings, stream) => applySettings(settings, stream),
-    onConnected: () => setConnections(prev => prev + 1),
+    onSettings: (settings, stream) => takeSettings(settings, stream),
+    onReconnected: () => {
+      const session = sessionStamp();
+      void getWatchRoom(roomId).then(res => {
+        if (sessionEndedSince(session) || res.error) return;
+        setWatchRoomMembers(queryClient, roomId, res.data.room.members);
+      });
+    },
     // Drop it from the cache so Home and the loader cannot offer it again.
     onRoomEnded: reason => {
       if (reason === "deleted") {
@@ -228,100 +245,72 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
   });
 
-  // For answers that come later than the render that asked. A refused play is no
-  // fault of the source.
-  const playerFailedRef = useRef(false);
-  useEffect(() => {
-    playerFailedRef.current = playbackError !== null && playbackError !== PLAY_REFUSED_MESSAGE;
-  }, [playbackError]);
+  const noteSourceStart = useEffectEvent(() => {
+    startedVersionRef.current = settingsVersion;
+  });
+  useEffect(() => noteSourceStart(), [streamUrl]);
 
-  /** The member's own player may have failed on what the room played before. */
-  const applySettings = (
-    settings: WatchRoomSettingsType,
-    stream: WatchRoomStreamType | null | undefined,
-  ) => {
-    settingsChangesRef.current += 1;
-    const cached = queryClient.getQueryData(watchRoomQueryOpts(roomId).queryKey);
-    if (cached?.error !== false) return;
-    const { room: before } = cached.data;
-    setWatchRoomSettings(queryClient, roomId, settings, stream);
-    // The same number can be a track of another file now, as after a repair.
-    setSubtitleReloads(prev => prev + 1);
-    if (sameWatchRoomSettings(before, settings)) {
-      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
-    } else {
-      void announceSettings(settings, before);
-    }
-    if (!playerFailedRef.current) return;
-    setPlaybackError(null);
-    setRepairs(prev => prev + 1);
+  /** Once for each newer version of the settings: false when there is none. */
+  const restartFailedPlayer = () => {
+    if (settingsVersion <= startedVersionRef.current) return false;
+    setRestartVersion(settingsVersion);
+    return true;
   };
 
-  const catchUpWithRoom = useEffectEvent((current: WatchRoomDetailType, changesSeen: number) => {
-    setWatchRoomMembers(queryClient, roomId, current.members);
-    if (!room || changesSeen !== settingsChangesRef.current) return;
-    // The same choice can be a repair, which only a failed player needs.
-    const missed = !sameWatchRoomSettings(room, current) || playerFailedRef.current;
-    if (missed) applySettings(current, current.stream);
+  // Whatever brought them: an event, a snapshot, a read or the answer to a save.
+  const noteSettings = useEffectEvent(() => {
+    const before = knownSettingsRef.current;
+    const settings = room && watchRoomSettingsOf(room);
+    knownSettingsRef.current = settings;
+    if (!before || !settings) return;
+    if (sameWatchRoomSettings(before, settings)) {
+      // A repair: the same numbers can be tracks of another file now.
+      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
+    } else {
+      void announceSettings(before, settings);
+    }
+    // A refused play is no fault of the source.
+    if (playbackError === null || playbackError === PLAY_REFUSED_MESSAGE) return;
+    setPlaybackError(null);
+    restartFailedPlayer();
   });
+  useEffect(() => noteSettings(), [settingsVersion]);
 
-  // Nothing else tells of a change that came while there was no connection, so a
-  // read that fails is tried again.
-  useEffect(() => {
-    if (connections === 0) return;
-    const session = sessionStamp();
-    let cancelled = false;
-    let retryTimeout: number | undefined;
-    const readRoom = async (retryDelayMs: number) => {
-      const changesSeen = settingsChangesRef.current;
-      const res = await getWatchRoom(roomId);
-      if (cancelled || sessionEndedSince(session)) return;
-      if (!res.error) {
-        catchUpWithRoom(res.data.room, changesSeen);
-        return;
-      }
-      const nextDelayMs = Math.min(retryDelayMs * 2, ROOM_READ_MAX_RETRY_MS);
-      retryTimeout = window.setTimeout(() => void readRoom(nextDelayMs), retryDelayMs);
-    };
-    void readRoom(ROOM_READ_RETRY_MS);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(retryTimeout);
-    };
-  }, [connections, roomId]);
+  const takeSettings = (settings: WatchRoomSettingsType, stream?: WatchRoomStreamType | null) => {
+    const changed = setWatchRoomSettings(queryClient, roomId, settings, stream);
+    if (changed) setChangedRoom(changed);
+    return changed !== null;
+  };
+  const takeRoomSettings = (current: WatchRoomDetailType) =>
+    takeSettings(watchRoomSettingsOf(current), current.stream);
 
   const saveSettings = async ({ mode, audioTrack, subtitleTrack: track }: PlaybackSettings) => {
     const session = sessionStamp();
-    const changesSeen = settingsChangesRef.current;
     const res = await updateWatchRoomSettings(roomId, {
       mode,
       audio_track: audioTrack,
       subtitle_track: track,
     });
-    const newest = changesSeen === settingsChangesRef.current;
-    if (!res.error && newest && !sessionEndedSince(session)) {
-      applySettings(res.data.room, res.data.room.stream);
-    }
+    if (!res.error && !sessionEndedSince(session)) takeRoomSettings(res.data.room);
     return res;
   };
 
   // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
   // the stream route.
   const handlePlayerError = (message: string) => {
+    if (restartFailedPlayer()) return;
     setPlaybackError(message);
     if (!room) return;
-    const changesSeen = settingsChangesRef.current;
-    void watchRoomStreamConflicted(streamUrl, room.playback_mode).then(
-      conflicted => {
-        if (!conflicted || changesSeen !== settingsChangesRef.current) return;
-        setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
-        // For the host to choose among the tracks of the new file.
-        void queryClient.invalidateQueries({
-          queryKey: techDetailsOpts.queryKey,
-          refetchType: "all",
-        });
-      },
-    );
+    const failedVersion = startedVersionRef.current;
+    void watchRoomStreamConflicted(streamUrl, room.playback_mode).then(conflicted => {
+      if (!conflicted || failedVersion !== startedVersionRef.current) return;
+      setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
+      // For the host to choose among the tracks of the new file.
+      void queryClient.invalidateQueries({
+        queryKey: techDetailsOpts.queryKey,
+        refetchType: "all",
+      });
+    });
   };
 
   const subtitleTrack = room
@@ -332,7 +321,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         subtitleStreams,
         actualHlsStartSec:
           measuredStart?.window === streamWindowId ? measuredStart.sec : source?.stream.start_sec,
-        reloads: subtitleReloads,
+        settingsVersion,
       })
     : null;
 
@@ -354,6 +343,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const session = sessionStamp();
     const res = await getWatchRoom(roomId);
     if (sessionEndedSince(session)) return;
+    if (!res.error) takeRoomSettings(res.data.room);
     reopenSource(res.error ? null : res.data.room.stream);
   };
 
@@ -370,7 +360,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (decision.kind === "reload") {
         if (decision.atSec === null) reopenSource(null);
         else void recoverStream();
-      } else if (decision.kind === "give-up") {
+      } else if (decision.kind === "give-up" && !restartFailedPlayer()) {
         setPlaybackError(
           decision.cause === "session-lost"
             ? "The playback session expired. Reload to keep watching."

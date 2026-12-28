@@ -1551,7 +1551,7 @@ describe("WatchRoomPageContent", () => {
 
     await waitFor(() => {
       expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({
-        url: "/api/movies/22/subtitles/1/web.vtt",
+        url: "/api/movies/22/subtitles/1/web.vtt?settings_version=1",
         srclang: "es",
       });
     });
@@ -2731,17 +2731,19 @@ describe("WatchRoomPageContent", () => {
       busy();
 
       expect(await screen.findByRole("alert")).toHaveTextContent(/transcoding limit/);
-      // For the socket alone.
-      expect(getWatchRoomMock).toHaveBeenCalledOnce();
+      expect(getWatchRoomMock).not.toHaveBeenCalled();
     });
 
     it("puts a forgotten room back without a look at the window that was made for its start", async () => {
       const socket = await openMidFilm();
 
+      // A server that started again numbers the settings anew.
+      const settings = {
+        playback_mode: "remux", audio_track: 0, subtitle_track: null, version: 2,
+      };
+      const stream = { window: 201, start_sec: 0 };
       await act(async () =>
-        socket.emitMessage(
-          forgottenRoom({ connected_user_ids: [2], stream: { window: 201, start_sec: 0 } }),
-        ),
+        socket.emitMessage(forgottenRoom({ connected_user_ids: [2], stream, settings })),
       );
       expect(sent(socket)).toEqual([{ type: "pause", position_sec: 3600 }]);
       expect(opened()).toEqual(source(LATE, 3590));
@@ -2790,12 +2792,12 @@ describe("WatchRoomPageContent", () => {
       );
       await openMidFilm({ ...midFilmRoom(), subtitle_track: 0 });
       await waitFor(() =>
-        expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3590$/),
+        expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3590&/),
       );
 
       act(() => lastVideoPlayerProps.current?.onActualStart?.(3588.5));
 
-      expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3588.5$/);
+      expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3588.5&/);
     });
   });
 
@@ -4441,8 +4443,9 @@ describe("WatchRoomPageContent", () => {
         { id: 1, name: "Room Owner", avatar: null },
         { id: 3, name: "New Guest", avatar: null },
       ];
-      const { queryClient, socket } = await openRoom();
       getWatchRoomMock.mockResolvedValue(apiSuccess({ room: guestRoom({ members }) }));
+      const { queryClient, socket } = await openRoom();
+      expect(getWatchRoomMock).not.toHaveBeenCalled();
 
       await dropAndReconnect(socket);
       await waitForSocket(2);
@@ -4450,7 +4453,7 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => {
         expect(roomMembers(queryClient)).toEqual(members);
       });
-      expect(getWatchRoomMock).toHaveBeenLastCalledWith(7);
+      expect(getWatchRoomMock).toHaveBeenCalledWith(7);
     });
 
     // A re-read that fails for a moment must not replace the loaded room with
@@ -4625,14 +4628,39 @@ describe("WatchRoomPageContent", () => {
         { user: null },
       );
 
-    async function openRoom(room = guestRoom()) {
+    /** The room's page opens with version 1. */
+    const settingsOf = (settings: Record<string, unknown>) => ({
+      playback_mode: "direct",
+      audio_track: 0,
+      subtitle_track: null,
+      version: 2,
+      ...settings,
+    });
+    const snapshot = (extra: Record<string, unknown> = {}) =>
+      playback("room_snapshot", true, 30, { connected_user_ids: [1, 2], ...extra });
+
+    async function openRoom(room = guestRoom(), firstSnapshot = snapshot()) {
       stubMovie();
       renderRoomPage(room);
       const socket = await waitForSocketAndVideo();
       await act(async () => {
-        socket.emitMessage(playback("room_snapshot", true, 30, { connected_user_ids: [1, 2] }));
+        socket.emitMessage(firstSnapshot);
       });
       return socket;
+    }
+
+    /** With the answer that says that the file's tracks changed. */
+    async function failPlayer() {
+      const { onError } = lastVideoPlayerProps.current as unknown as {
+        onError: (message: string) => void;
+      };
+      const { fetch: others } = globalThis;
+      const conflict = async (...args: Parameters<typeof fetch>) =>
+        String(args[0]).startsWith("/api/watch-rooms/7/")
+          ? new Response(null, { status: 409 })
+          : others(...args);
+      vi.stubGlobal("fetch", vi.fn(conflict));
+      await act(async () => onError("Stream error"));
     }
 
     const settingsChanged = (
@@ -4641,7 +4669,7 @@ describe("WatchRoomPageContent", () => {
     ) => ({
       type: "settings_changed",
       room_id: 7,
-      settings: { playback_mode: "direct", audio_track: 0, subtitle_track: null, ...settings },
+      settings: settingsOf(settings),
       stream,
       playback: { paused: true, position_sec: 30, updated_at: "2026-04-18T12:00:00Z" },
     });
@@ -4708,41 +4736,46 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe(src);
     });
 
-    // The tracks the file has now are pinned to the same choice, so only the
-    // failed player tells the members apart.
-    it("starts a failed player again when the owner repairs the room", async () => {
-      const socket = await openRoom();
-      const { onError } = lastVideoPlayerProps.current as unknown as {
-        onError: (message: string) => void;
-      };
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
-      act(() => onError("Stream error"));
-      expect(await screen.findByText(/file changed since the room was made/i)).toBeVisible();
-      const src = lastVideoPlayerProps.current?.src;
-
-      await act(async () => {
-        socket.emitMessage(settingsChanged({}));
-      });
-
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(lastVideoPlayerProps.current?.src).not.toBe(src);
-      expect(showInfoMock).not.toHaveBeenCalled();
-    });
-
-    it("loads the subtitles again after a repair, and leaves a healthy picture alone", async () => {
+    // A repair pins the same choice to the tracks that the file has now: only the
+    // version tells of it.
+    it.each([
+      { version: 1, player: "healthy", restarts: false, loadsSubtitles: false },
+      { version: 1, player: "failed", restarts: false, loadsSubtitles: false },
+      { version: 2, player: "healthy", restarts: false, loadsSubtitles: true },
+      { version: 2, player: "failed", restarts: true, loadsSubtitles: true },
+    ])("the same settings with version $version, $player player", async expected => {
+      const { version, player, restarts, loadsSubtitles } = expected;
       const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
       const track = () => lastVideoPlayerProps.current?.subtitleTrack;
       await waitFor(() => expect(track()).toMatchObject({ srclang: "es" }));
+      if (player === "failed") await failPlayer();
       const { src } = lastVideoPlayerProps.current!;
       const { url } = track()!;
 
       await act(async () => {
-        socket.emitMessage(settingsChanged({ subtitle_track: 0 }));
+        socket.emitMessage(settingsChanged({ subtitle_track: 0, version }));
       });
 
-      expect(track()?.url).toContain("/subtitles/0/web.vtt");
-      expect(track()?.url).not.toBe(url);
-      expect(lastVideoPlayerProps.current?.src).toBe(src);
+      expect(lastVideoPlayerProps.current?.src !== src).toBe(restarts);
+      expect(track()?.url !== url).toBe(loadsSubtitles);
+      const failure = screen.queryByText(/file changed since the room was made/i);
+      expect(failure !== null).toBe(player === "failed" && !restarts);
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
+
+    it("starts a player that fails only after a repair again, once", async () => {
+      const socket = await openRoom();
+      await act(async () => {
+        socket.emitMessage(settingsChanged({}));
+      });
+      const { src } = lastVideoPlayerProps.current!;
+
+      await failPlayer();
+      expect(lastVideoPlayerProps.current?.src).not.toBe(src);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      await failPlayer();
+      expect(screen.getByRole("alert")).toBeVisible();
     });
 
     it("ignores a tracks-changed answer that the repair overtook", async () => {
@@ -4784,7 +4817,9 @@ describe("WatchRoomPageContent", () => {
 
     it("saves the owner's choice and says so once, by answer or event", async () => {
       const saved = { playback_mode: "720p_3mbps", audio_track: 0, subtitle_track: 0 } as const;
-      updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom(saved)));
+      updateWatchRoomSettingsMock.mockResolvedValue(
+        roomEnvelope(buildRoom({ ...saved, settings_version: 2 })),
+      );
       const socket = await saveAsOwner("720p_3mbps");
 
       expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(7, {
@@ -4840,11 +4875,11 @@ describe("WatchRoomPageContent", () => {
       const socket = await saveAsOwner("720p_3mbps");
       await act(async () => {
         socket.emitMessage(settingsChanged({ playback_mode: "720p_3mbps" }, STREAM));
-        socket.emitMessage(settingsChanged({}));
+        socket.emitMessage(settingsChanged({ version: 3 }));
       });
 
       await act(async () => {
-        answer.resolve(roomEnvelope(buildRoom({ playback_mode: "720p_3mbps" })));
+        answer.resolve(roomEnvelope(buildRoom({ playback_mode: "720p_3mbps", settings_version: 2 })));
       });
 
       expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
@@ -4863,72 +4898,45 @@ describe("WatchRoomPageContent", () => {
     });
 
     // The page can open from details that were read before the change.
-    it("catches up on its first connection with a change it missed", async () => {
-      const remux = guestRoom({ playback_mode: "remux", stream: STREAM });
-      getWatchRoomMock.mockResolvedValue(roomEnvelope(remux));
+    it("takes a change it missed from its first snapshot", async () => {
+      const settings = settingsOf({ playback_mode: "remux" });
+      await openRoom(guestRoom(), snapshot({ settings, stream: STREAM }));
 
-      await openRoom();
-
+      expect(lastVideoPlayerProps.current?.src).toBe(
+        "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
+      );
       await waitFor(() => {
-        expect(lastVideoPlayerProps.current?.src).toBe(
-          "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
-        );
-      });
-    });
-
-    it("starts a failed player again after a reconnect: the repair changes no setting", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      const socket = await openRoom();
-      const { src, onError } = lastVideoPlayerProps.current as unknown as {
-        src: string;
-        onError: (message: string) => void;
-      };
-      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
-      act(() => onError("Stream error"));
-      expect(await screen.findByText(/file changed since the room was made/i)).toBeVisible();
-      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom()));
-
-      await dropAndReconnect(socket);
-      await waitForSocket(2);
-
-      await waitFor(() => expect(lastVideoPlayerProps.current?.src).not.toBe(src));
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(showInfoMock).not.toHaveBeenCalled();
-    });
-
-    it("catches up after a reconnect with a change it missed, also when the first read fails", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      const details = deferred<unknown>();
-      getWatchRoomMock.mockReturnValue(details.promise);
-      const socket = await openRoom();
-
-      await dropAndReconnect(socket);
-      const reconnected = await waitForSocket(2);
-      await act(async () => {
-        reconnected.emitMessage(
-          playback("room_snapshot", true, 30, { connected_user_ids: [1, 2], stream: STREAM }),
-        );
-      });
-      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom({ playback_mode: "remux" })));
-      await act(async () => {
-        details.resolve(apiFailure("bad gateway", 502));
-      });
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-
-      await waitFor(() => {
-        expect(lastVideoPlayerProps.current?.src).toBe(
-          "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
-        );
-      });
-      await waitFor(() => {
-        expect(showInfoMock).toHaveBeenCalledWith(
+        expect(showInfoMock).toHaveBeenCalledExactlyOnceWith(
           "Room playback changed",
           "Quality changed to Original video, adjusted audio.",
         );
       });
+    });
+
+    it("takes a change it missed from the snapshot after a reconnect", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const socket = await openRoom(
+        guestRoom({ playback_mode: "remux", stream: STREAM }),
+        snapshot({ stream: STREAM }),
+      );
+
+      await dropAndReconnect(socket);
+      const reconnected = await waitForSocket(2);
+      await act(async () => {
+        reconnected.emitMessage(snapshot({ settings: settingsOf({}) }));
+      });
+      await loadSource(0);
+
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(mockVideoController.currentTime).toBe(30);
+    });
+
+    it("follows the room, not the settings, of a snapshot from before the last change", async () => {
+      const settings = settingsOf({ playback_mode: "remux", version: 1 });
+      await openRoom(guestRoom({ settings_version: 2 }), snapshot({ settings, stream: STREAM }));
+
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(mockVideoController.currentTime).toBe(30);
     });
   });
 });
