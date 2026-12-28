@@ -143,8 +143,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const source = isHlsRoom ? latestWatchRoomSource(namedSource, roomStream) : null;
   const streamWindowId = source?.stream.window ?? 0;
   const streamUrl = room ? watchRoomStreamUrl(room.id, source, repairs) : "";
-  // Reload changes only the URL, so a rebuild cannot replenish the budgets.
-  const streamWindowKey = room ? `${room.id}:${room.playback_mode}:${streamWindowId}` : "";
+  // Another window changes only the URL, as a reload does: a room that plays on
+  // while the server has no capacity gets new ones, and would never give up.
+  const streamWindowKey = room ? `${room.id}:${room.playback_mode}:${room.audio_track}` : "";
   // A copied stream still being written knows only its own end.
   const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHlsRoom,
@@ -289,14 +290,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       })
     : null;
 
-  // The room can have moved on from the window that failed.
-  const reopenStream = async () => {
+  const reopenSource = (stream: WatchRoomStreamType | null) => {
     const video = videoRef.current;
     const openAtSec = video ? viewerSec(video) : 0;
-    const session = sessionStamp();
-    const res = await getWatchRoom(roomId);
-    if (sessionEndedSince(session)) return;
-    const stream = res.error ? null : res.data.room.stream;
     setNamedSource(named => {
       const known = latestWatchRoomSource(named, roomStream);
       const newest = latestWatchRoomSource(known, stream);
@@ -305,6 +301,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (newest.stream.window !== streamWindowId) return newest;
       return { ...newest, openAtSec, reloadKey: newest.reloadKey + 1 };
     });
+  };
+
+  // The room can have moved on from the window that failed.
+  const recoverStream = async () => {
+    const session = sessionStamp();
+    const res = await getWatchRoom(roomId);
+    if (sessionEndedSince(session)) return;
+    reopenSource(res.error ? null : res.data.room.stream);
   };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
@@ -318,7 +322,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     active: !playbackError,
     onDecision: (decision) => {
       if (decision.kind === "reload") {
-        void reopenStream();
+        if (decision.atSec === null) reopenSource(null);
+        else void recoverStream();
       } else if (decision.kind === "give-up") {
         setPlaybackError(
           decision.cause === "session-lost"

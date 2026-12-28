@@ -301,9 +301,9 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 	return nil
 }
 
-// A stream from 0 that was still starting when the settings changed was not there
-// to be retired, and its window tells nothing: ends it when `room`, which it was
-// started for, is no longer what the room plays.
+// The window of a stream from 0 does not tell one that was still starting when the
+// settings changed, and so was not there to be retired: ends it when `room`, which
+// it was started for, is no longer what the room plays.
 func (app *Application) dropOutdatedWholeFilm(ctx context.Context, room database.WatchRoom) error {
 	now, err := app.loadAuthorizedWatchRoom(ctx, room.ID, room.OwnerUserID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

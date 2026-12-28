@@ -707,15 +707,6 @@ func (r *hlsSessionRegistry) takeRoomLocked(roomID int64, match func(window int6
 	return taken
 }
 
-// The room has moved on from the windows before this one. Their FFmpeg ends
-// first: the new one needs the permit and the CPU. The stream from 0 of clients
-// that know no windows runs on.
-func (r *hlsSessionRegistry) retireOlderRoomWindows(roomID, window int64) {
-	r.retireRoomWindows(roomID, func(other int64) bool {
-		return other != watchRoomWholeFilmWindow && other < window
-	})
-}
-
 func (r *hlsSessionRegistry) retireRoomWindows(roomID int64, match func(window int64) bool) {
 	r.roomMu.Lock()
 	taken := r.takeRoomLocked(roomID, match)
@@ -732,7 +723,8 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 	cleanupHLSSession(session)
 }
 
-func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, create func() (*HLSSession, error)) (*HLSSession, error) {
+// plays tells whether the room, or a client of it, still plays a window.
+func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, plays func(window int64) bool, create func() (*HLSSession, error)) (*HLSSession, error) {
 	session, ok, err := r.liveRoom(roomID, window)
 	if err != nil {
 		return nil, err
@@ -752,12 +744,17 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		// deletion meanwhile must not start FFmpeg.
 		r.roomMu.Lock()
 		deleted := r.roomDeletedLocked(roomID)
+		var left []*HLSSession
+		if !deleted {
+			left = r.takeRoomLocked(roomID, func(other int64) bool { return !plays(other) })
+		}
 		r.roomMu.Unlock()
 		if deleted {
 			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
 		}
 
-		r.retireOlderRoomWindows(roomID, window)
+		// First: the new FFmpeg needs their permit and the CPU.
+		r.retireDisplaced(left)
 		created, createErr := create()
 		if createErr != nil {
 			return nil, createErr
@@ -766,6 +763,12 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		storeErr := r.storeRoom(roomID, window, created)
 		if storeErr != nil {
 			return nil, storeErr
+		}
+		// Once stored, since the next window's start only stops what is. The
+		// request that started this one can be gone.
+		if !plays(window) {
+			r.dropRoomWindow(roomID, window)
+			return nil, errHLSSessionNotFound
 		}
 		return created, nil
 	})

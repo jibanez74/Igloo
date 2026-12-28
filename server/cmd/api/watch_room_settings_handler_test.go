@@ -315,24 +315,32 @@ func TestUpdateWatchRoomSettings_MovesTheRoomToAnotherStream(t *testing.T) {
 	}
 }
 
-// The stream from 0 has no window that tells it from one of the new settings.
+// For clients that know no windows, whether they share the room's own stream or
+// have one of their own.
 func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T) {
-	s := newStreamRoomTest(t)
-	started, proceed := make(chan struct{}, 1), make(chan struct{})
-	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
-	s.detail()
-	s.command("seek", 3600)
+	for _, roomSec := range []float64{0, 3600} {
+		t.Run(fmt.Sprintf("room at %v", roomSec), func(t *testing.T) {
+			s := newStreamRoomTest(t)
+			started, proceed := make(chan struct{}, 1), make(chan struct{})
+			s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
+			s.detail()
+			s.command("seek", roomSec)
 
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", s.room.ID)
-		answered <- serveRequest(t, s.handler, http.MethodGet, path, "")
-	}()
-	<-started
-	s.saveSettings(`{"mode":"720p_3mbps"}`)
-	close(proceed)
+			answered := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				recorder := httptest.NewRecorder()
+				path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", s.room.ID)
+				s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+				answered <- recorder
+			}()
+			<-started
+			s.saveSettings(`{"mode":"720p_3mbps"}`)
+			close(proceed)
 
-	must.Status(t, <-answered, http.StatusNotFound)
-	s.manifest("", http.StatusOK)
-	assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
+			must.Status(t, <-answered, http.StatusNotFound)
+			must.Eq(t, "sessions left of the old settings", s.app.HLS.sessions.ItemCount(), 0)
+			s.manifest("", http.StatusOK)
+			assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
+		})
+	}
 }

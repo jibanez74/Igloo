@@ -636,7 +636,7 @@ func TestHLSRegistryShutdown_RefusesInFlightCreation(t *testing.T) {
 		{
 			name: "room",
 			create: func(r *hlsSessionRegistry, start hlsSessionStart) error {
-				_, err := r.getOrCreateRoom(context.Background(), 7, 0, func() (*HLSSession, error) { return start(context.Background(), 0) })
+				_, err := r.getOrCreateRoom(context.Background(), 7, 0, playsAnyWindow, func() (*HLSSession, error) { return start(context.Background(), 0) })
 				return err
 			},
 		},
@@ -679,7 +679,7 @@ func TestHLSRegistryGetOrCreateRoom_StoppedRoomRefusesCreation(t *testing.T) {
 	r.stopRoom(7)
 
 	created := false
-	_, err := r.getOrCreateRoom(t.Context(), 7, 0, func() (*HLSSession, error) {
+	_, err := r.getOrCreateRoom(t.Context(), 7, 0, playsAnyWindow, func() (*HLSSession, error) {
 		created = true
 		return &HLSSession{IsRoom: true}, nil
 	})
@@ -704,7 +704,7 @@ func TestHLSRegistryGetOrCreateRoom_DeletedDuringFailedTeardownRefusesCreation(t
 	var created atomic.Bool
 	result := make(chan error, 1)
 	go func() {
-		_, err := r.getOrCreateRoom(context.Background(), roomID, 0, func() (*HLSSession, error) {
+		_, err := r.getOrCreateRoom(context.Background(), roomID, 0, playsAnyWindow, func() (*HLSSession, error) {
 			created.Store(true)
 			return &HLSSession{IsRoom: true, TempDir: t.TempDir()}, nil
 		})

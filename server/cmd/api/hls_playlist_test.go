@@ -1043,6 +1043,8 @@ func TestHLSManifest_AnswersAPlayFromTheBeginningAtItsFirstSegment(t *testing.T)
 	}
 }
 
+func atTen() float64 { return 10 }
+
 func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 	const early = "#EXTINF:4,\nsegment_0.m4s\n"
 	const reached = early + "#EXTINF:10,\nsegment_1.m4s\n#EXTINF:10,\nsegment_2.m4s\n"
@@ -1067,7 +1069,7 @@ func TestAwaitPlayPosition_StopsWaiting(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.session.TempDir = t.TempDir()
-			playlist, err := awaitPlayPosition(tt.ctx, tt.session, tt.playlist, 10, "/", "?a")
+			playlist, err := awaitPlayPosition(tt.ctx, tt.session, tt.playlist, atTen, "/", "?a")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -1084,7 +1086,7 @@ func TestAwaitPlayPosition_AnswersWithWhatItHasWhenTheOutputCannotBeRead(t *test
 	session := &HLSSession{TempDir: t.TempDir(), StartedAt: time.Now().Add(4*hlsSegmentPoll - hlsLivePlaylistWait)}
 
 	asked := time.Now()
-	playlist, err := awaitPlayPosition(t.Context(), session, early, 10, "/", "?a")
+	playlist, err := awaitPlayPosition(t.Context(), session, early, atTen, "/", "?a")
 	must.NoErr(t, err)
 	must.Eq(t, "playlist", playlist, early)
 	if waited := time.Since(asked); waited < 2*hlsSegmentPoll || waited > hlsLivePlaylistWait/2 {
