@@ -2295,6 +2295,26 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(from);
     });
 
+    it("keeps the picture on a far seek where the browser gives the stream no length", async () => {
+      mockVideoController.duration = Infinity;
+      renderRoomPage(copiedRoom());
+      const socket = await waitForSocketAndVideo();
+      Object.defineProperty(mockVideoController.element, "seekable", {
+        configurable: true,
+        value: { length: 1, start: () => 0, end: () => 80 },
+      });
+      socket.emitMessage(playback("room_snapshot", true, 75));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 85 }]));
+      expect(mockVideoController.currentTime).toBe(75);
+      expect(readout()).toBe("1:25");
+    });
+
     // The browser starts a play at the end of a finished stream over.
     const stubRestart = () =>
       stubPlay(async () => {
