@@ -17,7 +17,7 @@ import (
 	"igloo/cmd/internal/must"
 )
 
-// A remux room with one viewer connected. Each FFmpeg has published the four
+// A room with one viewer connected. Each FFmpeg has published the four
 // segments of four seconds of the fixture and keeps running.
 type streamRoomTest struct {
 	t       *testing.T
@@ -29,6 +29,11 @@ type streamRoomTest struct {
 }
 
 func newStreamRoomTest(t *testing.T) *streamRoomTest {
+	t.Helper()
+	return newStreamRoomTestInMode(t, helpers.HLS_PROFILE_REMUX)
+}
+
+func newStreamRoomTestInMode(t *testing.T, mode string) *streamRoomTest {
 	t.Helper()
 	app := setupTestApp(t)
 	running := hlsRunPlan(safeRemuxFixture)
@@ -45,7 +50,7 @@ func newStreamRoomTest(t *testing.T) *streamRoomTest {
 		app.Wait.Wait()
 	})
 	handler := authenticatedRouter(t, app, 42)
-	room := createTestRoomWithMode(t, app, 42, insertTestHLSMovieFixture(t, app, "h264", 1080), helpers.HLS_PROFILE_REMUX)
+	room := createTestRoomWithMode(t, app, 42, insertTestHLSMovieFixture(t, app, "h264", 1080), mode)
 	addMembersToRoom(t, app, room.ID, 42)
 	viewer := newWatchRoomClient(nil, room.ID, userSummary{ID: 42})
 	must.Eq(t, "connected", app.WatchRoomHub.connect(room.ID, viewer), true)
@@ -260,6 +265,30 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
 	asset := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s", s.room.ID)
 	serveOpenAPIExchange(t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, asset, nil), http.StatusOK)
+	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
+}
+
+// Also when the room moves on before their first session is published.
+func TestWatchRoomStream_WithoutAWindowKeepsItsStreamWhileThatStarts(t *testing.T) {
+	s := newStreamRoomTest(t)
+	first := s.detail().Stream
+	for _, positionSec := range []float64{0, 3600} {
+		s.command("seek", positionSec)
+		stream, _ := s.app.requestedWatchRoomStream(s.room.ID, watchRoomWholeFilmWindow)
+		must.Eq(t, "stream", stream, *first)
+	}
+}
+
+func TestWatchRoomStream_WithoutAWindowGivesWayOnAFullPool(t *testing.T) {
+	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
+	s.app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	s.detail()
+	s.manifest("", http.StatusOK)
+
+	next := s.command("seek", 3600).Stream
+	s.window(next.Window, http.StatusOK)
+	s.manifest("", http.StatusServiceUnavailable)
+	s.window(next.Window, http.StatusOK)
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 

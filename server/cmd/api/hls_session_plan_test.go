@@ -714,7 +714,7 @@ func TestCreateHLSSession_ThrottleFollowsConfig(t *testing.T) {
 	}{
 		{"enabled", true, false, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), true},
 		{"disabled", false, false, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), false},
-		// Rooms never rebase a seek into a new session.
+		// A room keeps all the output its members can seek in.
 		{"room", true, true, helpers.HLS_PROFILE_720P_3MBPS, hlsRunPlan(transcodeFixture), false},
 		// Media3 flags a live playlist that stops growing as stuck.
 		{"remux", true, false, helpers.HLS_PROFILE_REMUX, hlsRunPlan(safeRemuxFixture), false},

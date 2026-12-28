@@ -1,5 +1,5 @@
 import { expect, test, type BrowserIssues } from "./e2e-test";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Response } from "@playwright/test";
 
 import {
   intEnv,
@@ -332,11 +332,25 @@ test.describe("Watch room HLS playback with real media", () => {
 
         const filmSec = Number(await seekBar(ownerPage).getAttribute("max"));
         for (const target of [Math.floor(filmSec / 2), 0]) {
+          const startSec = (response: Response) =>
+            Number(response.headers()["x-igloo-actual-start"] ?? NaN);
+          const opened = pages.map(page =>
+            page.waitForResponse(
+              response => Math.abs(startSec(response) - target) < 30,
+              { timeout: env.responseTimeoutMs },
+            ),
+          );
           await seekBar(ownerPage).fill(String(target));
-          for (const page of pages) {
+          for (const [index, page] of pages.entries()) {
+            const streamStartSec = startSec(await opened[index]);
             await expectPlayingNear(page, target, env.responseTimeoutMs);
             // The element's clock starts with its stream.
-            expect(await videoCurrentTime(page)).toBeLessThan(60);
+            await expect
+              .poll(async () => {
+                const playedSec = streamStartSec + (await videoCurrentTime(page));
+                return Math.abs(playedSec - Number(await seekBar(page).inputValue()));
+              })
+              .toBeLessThan(2);
           }
         }
       } finally {

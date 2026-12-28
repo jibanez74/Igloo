@@ -707,12 +707,14 @@ func (r *hlsSessionRegistry) takeRoomLocked(roomID int64, match func(window int6
 	return taken
 }
 
-func (r *hlsSessionRegistry) retireRoomWindows(roomID int64, match func(window int64) bool) {
+// False when there was none.
+func (r *hlsSessionRegistry) retireRoomWindows(roomID int64, match func(window int64) bool) bool {
 	r.roomMu.Lock()
 	taken := r.takeRoomLocked(roomID, match)
 	r.roomMu.Unlock()
 
 	r.retireDisplaced(taken)
+	return len(taken) > 0
 }
 
 func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
