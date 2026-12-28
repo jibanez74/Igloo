@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
+import type { ComponentType, RefObject } from "react";
 import { describe, expect, it, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 import { WatchRoomPage as WatchRoomPageContent } from "@/components/watch-room/WatchRoomPage";
 import { Route as WatchRoomRoute } from "@/routes/_auth/_session/watch-rooms/$id";
@@ -22,7 +22,7 @@ import {
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
 } from "@/lib/constants";
-import type { WatchRoomDetailType } from "@/types/watch-rooms";
+import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
 import {
@@ -52,6 +52,7 @@ const showInfoMock = vi.fn();
 const showSuccessMock = vi.fn();
 
 type MockVideoPlayerProps = {
+  ref?: RefObject<{ originSec: () => number } | null>;
   videoRef: { current: HTMLVideoElement | null };
   title: string;
   src?: string;
@@ -64,6 +65,9 @@ type MockVideoPlayerProps = {
   onSessionLost?: (currentTime: number) => void;
   onCapacityBusy?: (retryAfterSec: number) => void;
   onStreamLength?: (sec: number) => void;
+  onActualStart?: (sec: number) => void;
+  startSec?: number;
+  sessionStartSec?: number;
   subtitleTrack?: { url: string; label: string; srclang: string } | null;
 };
 
@@ -84,6 +88,10 @@ const mockVideoController = {
   seeks: 0,
   /** As browsers do; off, a test's duration need not fit its positions. */
   clampsSeeks: false,
+  /** Where the loaded stream starts in the film. */
+  originSec: 0,
+  /** Set up once: a re-render keeps what a test stubbed. */
+  known: new WeakSet<HTMLVideoElement>(),
   onPlay: undefined as (() => void) | undefined,
   onPause: undefined as (() => void) | undefined,
   onEnded: undefined as (() => void) | undefined,
@@ -100,6 +108,7 @@ const mockVideoController = {
     this.pauseCalls = 0;
     this.seeks = 0;
     this.clampsSeeks = false;
+    this.originSec = 0;
     this.onPlay = undefined;
     this.onPause = undefined;
     this.onEnded = undefined;
@@ -109,6 +118,7 @@ const mockVideoController = {
 
   attach(node: HTMLVideoElement | null, props: MockVideoPlayerProps) {
     props.videoRef.current = node;
+    if (props.ref) props.ref.current = { originSec: () => this.originSec };
 
     if (!node) {
       this.element = null;
@@ -121,6 +131,8 @@ const mockVideoController = {
     this.onEnded = props.onEnded;
     this.onTimeUpdate = props.onTimeUpdate;
     this.onDurationChange = props.onDurationChange;
+    if (this.known.has(node)) return;
+    this.known.add(node);
 
     Object.defineProperty(node, "readyState", {
       configurable: true,
@@ -1739,13 +1751,15 @@ describe("WatchRoomPageContent", () => {
   });
 
   describe("in a copied stream that has not reached the room yet", () => {
+    const copiedRoom = () => guestRoom({ playback_mode: "remux", movie_duration_sec: 600 });
+
     const reportLength = (sec: number) =>
       act(() => lastVideoPlayerProps.current?.onStreamLength?.(sec));
 
     const waitAtStreamEnd = async (paused: boolean) => {
       mockVideoController.duration = 80;
       mockVideoController.clampsSeeks = true;
-      renderRoomPage(guestRoom({ playback_mode: "remux" }));
+      renderRoomPage(copiedRoom());
       await screen.findByTestId("video-player");
       reportLength(Infinity);
       const socket = await waitForSocket();
@@ -1873,7 +1887,7 @@ describe("WatchRoomPageContent", () => {
 
     it("pauses the room where it is while a reloaded stream catches up", async () => {
       mockVideoController.duration = 600;
-      renderRoomPage(guestRoom({ playback_mode: "remux" }));
+      renderRoomPage(copiedRoom());
       await screen.findByTestId("video-player");
       const socket = await waitForSocket();
       socket.emitMessage(playback("playback_changed", false, 300));
@@ -1936,7 +1950,7 @@ describe("WatchRoomPageContent", () => {
     const notice = () => screen.queryByText(CATCHING_UP, { selector: "p" });
     const spoken = () =>
       screen.getAllByTestId("live-announcer").filter(node => node.textContent === CATCHING_UP);
-    const readout = () => screen.getByText(/^\d+:\d\d( \/ \d+:\d\d)?$/).textContent;
+    const readout = () => screen.getByText(/^\d+:\d\d \/ 10:00$/).textContent?.split(" / ")[0];
     const pastNoticeDelay = () =>
       act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS));
 
@@ -2046,7 +2060,6 @@ describe("WatchRoomPageContent", () => {
         expect(spoken()).toHaveLength(0);
         expect(screen.getByRole("button", { name: "Play playback" })).toBeInTheDocument();
         const shown = readout();
-        expect(shown).toMatch(/ \/ 1:20$/);
         await act(() => vi.advanceTimersByTimeAsync(3000));
         expect(readout()).toBe(shown);
       } finally {
@@ -2054,25 +2067,14 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
-    it("shows the room's time without a total while it waits, and the bar as the stream is", async () => {
+    it("shows the room's time and the film's length, however far the stream is written", async () => {
       await waitAtStreamEnd(true);
       act(() => mockVideoController.onDurationChange?.(80));
 
       expect(readout()).toBe("2:58");
       const bar = screen.getByTestId("progress-bar");
       expect(bar).toHaveAttribute("data-current-time", "178");
-      expect(bar).toHaveAttribute("data-duration", "80");
-
-      growStream(120);
-      act(() => mockVideoController.onDurationChange?.(120));
-      await waitFor(() => expect(mockVideoController.currentTime).toBe(120));
-      expect(readout()).toBe("2:58");
-      expect(bar).toHaveAttribute("data-duration", "120");
-
-      growStream(220);
-      act(() => mockVideoController.onDurationChange?.(220));
-      await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
-      expect(readout()).toBe("2:58 / 3:40");
+      expect(bar).toHaveAttribute("data-duration", "600");
     });
 
     it("counts the time on with a playing room while it waits", async () => {
@@ -2092,8 +2094,8 @@ describe("WatchRoomPageContent", () => {
         expect(shownSec() - before).toBeGreaterThanOrEqual(5);
         expect(shownSec() - before).toBeLessThan(8);
         expect(mockVideoController.currentTime).toBe(80);
-        // The seek bar does not run on with the room: its keys count from its value.
-        expect(screen.getByTestId("progress-bar")).toHaveAttribute("data-current-time", "178");
+        const barSec = Number(screen.getByTestId("progress-bar").dataset.currentTime);
+        expect(barSec - before).toBeGreaterThanOrEqual(5);
 
         const beforeSkip = shownSec();
         act(() => void pressKey("ArrowRight"));
@@ -2268,21 +2270,24 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBe(target));
     });
 
-    it("does not let a fast-forward past the end of a stream it is not waiting in", async () => {
-      mockVideoController.duration = 80;
+    it.each([
+      ["past what is written of the stream", 75, 85],
+      ["no further than the film", 595, 600],
+    ])("fast-forwards %s", async (_where, from, target) => {
+      mockVideoController.duration = from + 1;
       mockVideoController.clampsSeeks = true;
-      renderRoomPage(guestRoom({ playback_mode: "remux" }));
+      renderRoomPage(copiedRoom());
       await screen.findByTestId("video-player");
       reportLength(Infinity);
       const socket = await waitForSocket();
-      socket.emitMessage(playback("room_snapshot", true, 75));
-      await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
+      socket.emitMessage(playback("room_snapshot", true, from));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(from));
 
       fireEvent.click(
         screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
       );
 
-      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 80 }]));
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
     });
 
     // The browser starts a play at the end of a finished stream over.
@@ -2296,7 +2301,7 @@ describe("WatchRoomPageContent", () => {
     const openFinishedFilm = async () => {
       mockVideoController.duration = 100;
       mockVideoController.clampsSeeks = true;
-      renderRoomPage(guestRoom({ playback_mode: "remux" }));
+      renderRoomPage(copiedRoom());
       await screen.findByTestId("video-player");
       reportLength(100);
       return waitForSocket();
@@ -2444,6 +2449,240 @@ describe("WatchRoomPageContent", () => {
       socket.emitMessage(forgottenRoom({ connected_user_ids: [2] }));
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "pause", position_sec: 178 }]));
+    });
+  });
+
+  describe("in a stream that starts in the middle of the film", () => {
+    const LATE = { window: 200, start_sec: 3590 };
+    const midFilmRoom = (stream: WatchRoomStreamType = LATE) =>
+      guestRoom({ playback_mode: "remux", movie_duration_sec: 7200, stream });
+    const opened = () => {
+      const { src, startSec, sessionStartSec } = lastVideoPlayerProps.current!;
+      return { src, startSec, sessionStartSec };
+    };
+    const source = (stream: WatchRoomStreamType, startSec: number, query = "") => ({
+      src: `/api/watch-rooms/7/hls/playlist.m3u8?window=${stream.window}${query}`,
+      startSec,
+      sessionStartSec: stream.start_sec,
+    });
+
+    /** What a new source leaves: the element empty and paused, then loaded. */
+    const loadSource = async (originSec: number) => {
+      mockVideoController.paused = true;
+      emptyMedia();
+      mockVideoController.currentTime = 0;
+      mockVideoController.originSec = originSec;
+      await act(async () => mockVideoController.setReadyState(4));
+    };
+
+    /** The room is paused at 1:00:00, in a stream that starts at 59:48. */
+    const openMidFilm = async (room = midFilmRoom()) => {
+      mockVideoController.duration = 60;
+      mockVideoController.originSec = 3588;
+      renderRoomPage(room);
+      await screen.findByTestId("video-player");
+      const socket = await waitForSocket();
+      await act(async () =>
+        socket.emitMessage(
+          playback("room_snapshot", true, 3600, { connected_user_ids: [1, 2], stream: LATE }),
+        ),
+      );
+      return socket;
+    };
+
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const rewind = `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`;
+
+    it("opens the room's window and keeps to the film's time", async () => {
+      const socket = await openMidFilm();
+
+      expect(opened()).toEqual(source(LATE, 3590));
+      expect(mockVideoController.currentTime).toBe(12);
+      const bar = screen.getByTestId("progress-bar");
+      expect(bar).toHaveAttribute("data-current-time", "3600");
+      expect(bar).toHaveAttribute("data-duration", "7200");
+
+      press(rewind);
+
+      expect(mockVideoController.currentTime).toBe(12 - MOVIE_SEEK_STEP_SEC);
+      await waitFor(() =>
+        expect(sent(socket)).toEqual([{ type: "seek", position_sec: 3600 - MOVIE_SEEK_STEP_SEC }]),
+      );
+    });
+
+    it("follows another member's far seek into its window", async () => {
+      const socket = await openMidFilm();
+      const next = { window: 201, start_sec: 590 };
+
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", false, 600, { stream: next })),
+      );
+      expect(opened()).toEqual(source(next, 600));
+      expect(mockVideoController.currentTime).toBe(12);
+      expect(mockVideoController.playCalls).toBe(0);
+
+      await loadSource(588);
+
+      expect(mockVideoController.playCalls).toBe(1);
+      expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(12);
+      expect(mockVideoController.currentTime).toBeLessThan(14);
+    });
+
+    it("counts a press from the room while its next window loads, and says that it waits", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await openMidFilm();
+        const next = { window: 201, start_sec: 590 };
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+        );
+        await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS));
+        expect(screen.getByText("Catching up with the room…", { selector: "p" })).toBeVisible();
+
+        press(rewind);
+        await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS));
+
+        const target = 600 - MOVIE_SEEK_STEP_SEC;
+        expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]);
+        await loadSource(588);
+        expect(mockVideoController.currentTime).toBe(target - 588);
+        expect(screen.queryByText("Catching up with the room…", { selector: "p" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the picture on a seek before the stream until the answer names its window", async () => {
+      const socket = await openMidFilm();
+
+      pressKey("Home");
+
+      expect(mockVideoController.currentTime).toBe(12);
+      expect(await screen.findByText(/^0:00:00 \/ 2:00:00$/)).toBeInTheDocument();
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 0 }]));
+      const next = { window: 201, start_sec: 0 };
+      const command_id = sentCommands(socket).at(-1)?.id;
+      await act(async () =>
+        socket.emitMessage(
+          playback("playback_changed", true, 0, { command_id, stream: next }),
+        ),
+      );
+      expect(opened()).toEqual(source(next, 0));
+      await loadSource(0);
+      expect(mockVideoController.currentTime).toBe(0);
+    });
+
+    it("starts the film over from its end in the window the room answers with", async () => {
+      const socket = await openMidFilm();
+      mockVideoController.currentTime = 60;
+      act(() => mockVideoController.onEnded?.());
+      expect(sent(socket)).toEqual([{ type: "pause", position_sec: 3648 }]);
+
+      press("Play playback");
+
+      await waitFor(() => expect(lastSent(socket)).toEqual({ type: "play", position_sec: 0 }));
+      expect(mockVideoController.currentTime).toBe(60);
+      const next = { window: 201, start_sec: 0 };
+      const command_id = sentCommands(socket).at(-1)?.id;
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", false, 0, { command_id, stream: next })),
+      );
+      expect(opened()).toEqual(source(next, 0));
+      await loadSource(0);
+      expect(mockVideoController.playCalls).toBe(1);
+      expect(mockVideoController.currentTime).toBeLessThan(2);
+    });
+
+    it("moves to a window the server opened by itself, and says nothing", async () => {
+      const socket = await openMidFilm();
+      const next = { window: 201, start_sec: 3990 };
+      const { playback: state } = playback("playback_changed", true, 4000);
+
+      await act(async () =>
+        socket.emitMessage({ type: "stream_changed", room_id: 7, playback: state, stream: next }),
+      );
+
+      expect(opened()).toEqual(source(next, 4000));
+      for (const announcer of screen.getAllByTestId("live-announcer")) {
+        expect(announcer).toBeEmptyDOMElement();
+      }
+      await loadSource(3988);
+      expect(mockVideoController.currentTime).toBe(12);
+    });
+
+    it.each([
+      ["the room's present window when it left the one that failed", { window: 202, start_sec: 90 }, ""],
+      ["the same window again when the room is still there", LATE, "&reload=1"],
+    ])("reopens %s", async (_what, stream, query) => {
+      await openMidFilm();
+      getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(stream) }));
+
+      act(() => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+
+      await waitFor(() => expect(opened()).toEqual(source(stream, 3600, query)));
+    });
+
+    it("puts a forgotten room back without a look at the window that was made for its start", async () => {
+      const socket = await openMidFilm();
+
+      await act(async () =>
+        socket.emitMessage(
+          forgottenRoom({ connected_user_ids: [2], stream: { window: 201, start_sec: 0 } }),
+        ),
+      );
+      expect(sent(socket)).toEqual([{ type: "pause", position_sec: 3600 }]);
+      expect(opened()).toEqual(source(LATE, 3590));
+
+      const next = { window: 202, start_sec: 3590 };
+      const command_id = sentCommands(socket).at(-1)?.id;
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", true, 3600, { command_id, stream: next })),
+      );
+      expect(opened()).toEqual(source(next, 3600));
+    });
+
+    it("asks for a stream that holds the start of a room whose last viewers left theirs", async () => {
+      mockVideoController.originSec = 3588;
+      renderRoomPage(midFilmRoom());
+      const socket = await waitForSocket();
+
+      await act(async () =>
+        socket.emitMessage(forgottenRoom({ connected_user_ids: [2], stream: LATE })),
+      );
+
+      expect(sent(socket)).toEqual([{ type: "seek", position_sec: 0 }]);
+    });
+
+    // The stream starts at the key frame before the window's start.
+    it("sends nothing on coming to a room between the key frame and the window's start", async () => {
+      mockVideoController.originSec = 3588;
+      renderRoomPage(midFilmRoom());
+      const socket = await waitForSocket();
+
+      await act(async () =>
+        socket.emitMessage(
+          playback("room_snapshot", true, 3589, { connected_user_ids: [1, 2], stream: LATE }),
+        ),
+      );
+
+      expect(mockVideoController.currentTime).toBe(1);
+      expect(sent(socket)).toEqual([]);
+    });
+
+    it("shifts the subtitles by the start the server measured", async () => {
+      const details = movieTechnicalDetails({ subtitles: [subtitleStream()] });
+      stubApi(
+        { "/api/movies/22/technical-details": () => jsonResponse(apiSuccess(details)) },
+        { user: null },
+      );
+      await openMidFilm({ ...midFilmRoom(), subtitle_track: 0 });
+      await waitFor(() =>
+        expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3590$/),
+      );
+
+      act(() => lastVideoPlayerProps.current?.onActualStart?.(3588.5));
+
+      expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3588.5$/);
     });
   });
 

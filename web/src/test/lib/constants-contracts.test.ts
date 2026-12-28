@@ -158,6 +158,7 @@ describe("constants contracts", () => {
     expect(Object.values(WATCH_ROOM_EVENT_TYPES)).toEqual([
       "room_snapshot",
       "playback_changed",
+      "stream_changed",
       "member_joined",
       "member_left",
       "members_changed",

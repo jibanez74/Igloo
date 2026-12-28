@@ -30,8 +30,8 @@ type StreamWindowOptions = {
   active: boolean;
   onDecision: (decision: StreamWindowDecision) => void;
   /**
-   * Omitted in a watch room: its stream keeps the room's mode and start, the
-   * room sync restores the position, and the session belongs to the room.
+   * Omitted in a watch room: the server moves its stream, the room sync
+   * restores the position, and the session belongs to the room.
    */
   viewer?: ViewerStream;
 };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  openWatchRoomSource,
   watchRoomAnnouncement,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
@@ -7,10 +8,12 @@ import {
 import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
-  it("builds direct and HLS stream URLs from the room playback mode", () => {
-    expect(watchRoomStreamUrl(7, "direct")).toBe("/api/watch-rooms/7/stream");
-    expect(watchRoomStreamUrl(7, "720p_3mbps")).toBe(
-      "/api/watch-rooms/7/hls/playlist.m3u8",
+  it("builds direct and HLS stream URLs", () => {
+    expect(watchRoomStreamUrl(7, null)).toBe("/api/watch-rooms/7/stream");
+    const source = openWatchRoomSource({ window: 12, start_sec: 90 }, 100);
+    expect(watchRoomStreamUrl(7, source)).toBe("/api/watch-rooms/7/hls/playlist.m3u8?window=12");
+    expect(watchRoomStreamUrl(7, { ...source, reloadKey: 2 })).toBe(
+      "/api/watch-rooms/7/hls/playlist.m3u8?window=12&reload=2",
     );
   });
 

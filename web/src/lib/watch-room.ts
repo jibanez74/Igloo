@@ -1,17 +1,41 @@
-import type { WatchRoomServerEventType } from "@/types/watch-rooms";
+import type { WatchRoomServerEventType, WatchRoomStreamType } from "@/types/watch-rooms";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
 
-/**
- * `reloadKey` only changes the `src` identity, so the player rebuilds hls.js
- * after a lost session; the server ignores it.
- */
-export function watchRoomStreamUrl(roomId: number, playbackMode: string, reloadKey = 0) {
-  if (playbackMode === "direct") {
-    return `/api/watch-rooms/${roomId}/stream`;
-  }
+/** An HLS room's stream as this member's player opens it. */
+export type WatchRoomSource = {
+  stream: WatchRoomStreamType;
+  /** Where in the film the player starts, fixed while the source is loaded. */
+  openAtSec: number;
+  /**
+   * Only changes the `src` identity, so the player rebuilds hls.js after a lost
+   * session; the server ignores it.
+   */
+  reloadKey: number;
+};
 
-  const query = reloadKey > 0 ? `?reload=${reloadKey}` : "";
-  return `/api/watch-rooms/${roomId}/hls/playlist.m3u8${query}`;
+export function openWatchRoomSource(
+  stream: WatchRoomStreamType,
+  openAtSec: number,
+): WatchRoomSource {
+  return { stream, openAtSec, reloadKey: 0 };
+}
+
+/** The room only moves on to larger windows, and its details can be older. */
+export function latestWatchRoomSource(
+  source: WatchRoomSource | null,
+  stream: WatchRoomStreamType | null | undefined,
+): WatchRoomSource | null {
+  if (!stream || (source && source.stream.window >= stream.window)) return source;
+  return openWatchRoomSource(stream, stream.start_sec);
+}
+
+/** Without a source: the file itself, for a direct room. */
+export function watchRoomStreamUrl(roomId: number, source: WatchRoomSource | null) {
+  if (!source) return `/api/watch-rooms/${roomId}/stream`;
+
+  const { stream, reloadKey } = source;
+  const reload = reloadKey > 0 ? `&reload=${reloadKey}` : "";
+  return `/api/watch-rooms/${roomId}/hls/playlist.m3u8?window=${stream.window}${reload}`;
 }
 
 // In development Vite proxies /api, the socket included.
