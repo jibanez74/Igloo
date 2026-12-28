@@ -1,5 +1,5 @@
 import { expect, test, type BrowserIssues } from "./e2e-test";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Response } from "@playwright/test";
 
 import {
   intEnv,
@@ -315,18 +315,27 @@ test.describe("Watch room HLS playback with real media", () => {
         const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
         const filmSec = Number(await seekBar(ownerPage).getAttribute("max"));
         for (const target of [Math.floor(filmSec / 2), 0]) {
+          const startSec = (response: Response) =>
+            Number(response.headers()["x-igloo-actual-start"] ?? NaN);
+          const opened = pages.map(page =>
+            page.waitForResponse(
+              response => Math.abs(startSec(response) - target) < 30,
+              { timeout: env.responseTimeoutMs },
+            ),
+          );
           await seekBar(ownerPage).fill(String(target));
-          for (const page of pages) {
+          for (const [index, page] of pages.entries()) {
+            const streamStartSec = startSec(await opened[index]);
             // The bar tells the film's time; the element's clock starts with its stream.
             await expect
               .poll(
                 async () => {
-                  const shown = Number(await seekBar(page).inputValue()) - target;
-                  const inStream = await videoCurrentTime(page);
+                  const shownSec = Number(await seekBar(page).inputValue());
+                  const playedSec = streamStartSec + (await videoCurrentTime(page));
                   const loaded = await page.locator("video").evaluate(
                     video => video instanceof HTMLVideoElement && video.readyState >= 3,
                   );
-                  return loaded && inStream < 60 && shown > 2 && shown < 60;
+                  return loaded && playedSec > target + 2 && Math.abs(playedSec - shownSec) < 2;
                 },
                 { timeout: env.responseTimeoutMs },
               )
