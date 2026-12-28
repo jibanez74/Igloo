@@ -268,7 +268,7 @@ func watchRoomEventSettingsOf(row database.UpdateWatchRoomSettingsParams) watchR
 }
 
 // A room that has none yet gets one, so a restart gives it a larger one.
-func (hub *WatchRoomHub) settingsVersion(room database.WatchRoom) int64 {
+func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSettings {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -276,9 +276,10 @@ func (hub *WatchRoomHub) settingsVersion(room database.WatchRoom) int64 {
 	if !ok {
 		settings = watchRoomEventSettingsOf(watchRoomSettingsOf(room))
 		settings.Version = hub.nextNumberLocked()
+		settings.streamVersion = settings.Version
 		hub.settings[room.ID] = settings
 	}
-	return settings.Version
+	return settings
 }
 
 // The room's clock and play state go on. An outdated stream gives way to a new one
@@ -291,6 +292,10 @@ func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsPar
 	roomID := row.ID
 	settings := watchRoomEventSettingsOf(row)
 	settings.Version = hub.nextNumberLocked()
+	settings.streamVersion = hub.settings[roomID].streamVersion
+	if streamOutdated {
+		settings.streamVersion = settings.Version
+	}
 	hub.settings[roomID] = settings
 
 	playback := hub.playbackLocked(roomID, time.Now().UTC())

@@ -93,17 +93,18 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 	// First, so error answers are no-store too.
 	w.Header().Set("Cache-Control", "no-store")
 
-	room, window, stream, ok := app.loadStreamingWatchRoomForRequest(w, r)
+	request, ok := app.loadWatchRoomStreamRequest(w, r)
 	if !ok {
 		return
 	}
+	room, window := request.room, request.window
 
 	audioStreams, pinErr := app.verifyWatchRoomStreamPins(r.Context(), room)
 	if app.rejectDriftedWatchRoom(w, room, pinErr) {
 		return
 	}
 
-	session, err := app.GetOrCreateRoomHLSSession(r.Context(), room, stream, nil, audioStreams)
+	session, err := app.requestedWatchRoomSession(r.Context(), request, audioStreams)
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
@@ -125,7 +126,7 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 	assetParams := hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: window}
 	followsWindows := window != watchRoomWholeFilmWindow
 	if !followsWindows {
-		assetParams.RoomWholeFilm = stream.Window
+		assetParams.RoomWholeFilm = session.RoomWindow
 	}
 	querySuffix := buildHLSAssetQuerySuffix(assetParams)
 

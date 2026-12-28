@@ -495,7 +495,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			started, proceed := make(chan struct{}, 1), make(chan struct{})
 			warmUp := hlsRunPlan(safeRemuxFixture)
 			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, tt.warmUpErr
-			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp}}
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
 			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
 			handler := authenticatedRouter(t, app, owner.ID)
@@ -515,8 +515,8 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			close(proceed)
 
 			must.Status(t, <-created, http.StatusCreated)
-			_, err = app.Queries.GetWatchRoomByID(t.Context(), rooms[0].ID)
-			must.NoErr(t, err, "room after the warm-up")
+			manifest := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", rooms[0].ID, roomWindow(t, app, rooms[0].ID))
+			must.Status(t, serveRequest(t, handler, http.MethodGet, manifest, ""), http.StatusOK)
 		})
 	}
 }

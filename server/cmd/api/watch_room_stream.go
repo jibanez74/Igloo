@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -93,15 +94,17 @@ func (hub *WatchRoomHub) wholeFilmWindow(roomID int64) int64 {
 	return hub.wholeFilm[roomID]
 }
 
-// For a caller that found no session of the window: the room's own does while it
-// starts at 0. Another one is never shared with a session of older settings.
-func (hub *WatchRoomHub) startWholeFilm(roomID int64, own watchRoomStream) int64 {
+// Chosen and recorded in one step, for a caller that found no session of these
+// clients: the room's own window while that starts at 0, else the one they had.
+// One of theirs is never shared with a session of older settings.
+func (hub *WatchRoomHub) startWholeFilm(roomID int64) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
+	stream, ok := hub.streams[roomID]
 	_, opened := hub.wholeFilm[roomID]
-	if own.StartSec == 0 {
-		hub.wholeFilm[roomID] = own.Window
+	if ok && stream.StartSec == 0 {
+		hub.wholeFilm[roomID] = stream.Window
 	} else if !opened {
 		hub.wholeFilm[roomID] = hub.nextNumberLocked()
 	}
@@ -217,7 +220,7 @@ func (app *Application) playingWatchRoomOf(room database.WatchRoom) playingWatch
 	return playingWatchRoom{
 		WatchRoom:       room,
 		stream:          app.watchRoomStreamOf(room),
-		settingsVersion: app.WatchRoomHub.settingsVersion(room),
+		settingsVersion: app.WatchRoomHub.settingsOf(room).Version,
 	}
 }
 
@@ -232,29 +235,41 @@ func (app *Application) loadPlayingWatchRoomForRequest(w http.ResponseWriter, r 
 	return app.playingWatchRoomOf(room), userID, true
 }
 
-// The room of a manifest request, the window it names and the one that answers it.
-func (app *Application) loadStreamingWatchRoomForRequest(w http.ResponseWriter, r *http.Request) (room database.WatchRoom, window int64, stream watchRoomStream, ok bool) {
+// A manifest request for an HLS room.
+type watchRoomStreamRequest struct {
+	room   database.WatchRoom
+	window int64
+	// The room's own; unset for clients that know no windows.
+	stream        watchRoomStream
+	streamVersion int64
+}
+
+func (app *Application) loadWatchRoomStreamRequest(w http.ResponseWriter, r *http.Request) (watchRoomStreamRequest, bool) {
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
 
-	room, _, ok = app.loadAuthorizedWatchRoomForRequest(w, r)
+	room, _, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
 	if !ok {
-		return room, window, stream, false
+		return watchRoomStreamRequest{}, false
 	}
 	if room.PlaybackMode == watchRoomPlaybackModeDirect {
 		helpers.ErrorJSON(w, errors.New("this room uses direct playback"), http.StatusBadRequest)
-		return room, window, stream, false
+		return watchRoomStreamRequest{}, false
 	}
-	window, ok = parseWatchRoomWindow(w, r)
+	window, ok := parseWatchRoomWindow(w, r)
 	if !ok {
-		return room, window, stream, false
+		return watchRoomStreamRequest{}, false
 	}
-	stream, ok = app.requestedWatchRoomStream(room.ID, window)
-	if !ok {
+	request := watchRoomStreamRequest{room: room, window: window, streamVersion: app.WatchRoomHub.settingsOf(room).streamVersion}
+	if window == watchRoomWholeFilmWindow {
+		return request, true
+	}
+	request.stream = app.currentWatchRoomStream(room.ID)
+	if window != request.stream.Window {
 		writeHLSSessionError(w, errHLSSessionNotFound)
-		return room, window, stream, false
+		return watchRoomStreamRequest{}, false
 	}
-	return room, window, stream, true
+	return request, true
 }
 
 // The snapshot names the room's settings and stream, so those are there first. A
@@ -284,21 +299,41 @@ func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) 
 	return window, true
 }
 
-// Which window answers a manifest request.
-func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoomStream, bool) {
-	if window == watchRoomWholeFilmWindow {
-		return app.wholeFilmWatchRoomStream(roomID), true
+func (app *Application) requestedWatchRoomSession(ctx context.Context, request watchRoomStreamRequest, audioStreams []database.AudioStream) (*HLSSession, error) {
+	if request.window == watchRoomWholeFilmWindow {
+		return app.wholeFilmWatchRoomSession(ctx, request, audioStreams)
 	}
-	stream := app.currentWatchRoomStream(roomID)
-	return stream, window == stream.Window
+	return app.GetOrCreateRoomHLSSession(ctx, request.room, request.stream, nil, audioStreams)
 }
 
-// Clients that know no windows stay in the window they have, also while it starts:
-// another session from 0 would be written again up to where they are.
-func (app *Application) wholeFilmWatchRoomStream(roomID int64) watchRoomStream {
-	window := app.WatchRoomHub.wholeFilmWindow(roomID)
-	if app.HLS.runningRoom(roomID, window) == nil {
-		window = app.WatchRoomHub.startWholeFilm(roomID, app.currentWatchRoomStream(roomID))
+// Clients that know no windows stay in the one they have while its session starts
+// or runs: another from 0 would be written again up to where they are. One flight
+// for all of them, so none chooses while the session of another's choice starts.
+func (app *Application) wholeFilmWatchRoomSession(ctx context.Context, request watchRoomStreamRequest, audioStreams []database.AudioStream) (*HLSSession, error) {
+	key := fmt.Sprintf("room:%d:whole-film:%d", request.room.ID, request.streamVersion)
+	return app.HLS.flight(ctx, key, func() (*HLSSession, error) {
+		window, ok := app.wholeFilmWatchRoomWindow(request)
+		if !ok {
+			return nil, errHLSSessionNotFound
+		}
+		return app.GetOrCreateRoomHLSSession(ctx, request.room, watchRoomStream{Window: window}, nil, audioStreams)
+	})
+}
+
+// False when the room has other settings than the request was read with.
+func (app *Application) wholeFilmWatchRoomWindow(request watchRoomStreamRequest) (int64, bool) {
+	app.watchRoomSettingsMu.RLock()
+	defer app.watchRoomSettingsMu.RUnlock()
+
+	roomID := request.room.ID
+	if app.WatchRoomHub.settingsOf(request.room).streamVersion != request.streamVersion {
+		return 0, false
 	}
-	return watchRoomStream{Window: window}
+	window := app.WatchRoomHub.wholeFilmWindow(roomID)
+	if app.HLS.runningRoom(roomID, window) != nil {
+		return window, true
+	}
+	// Opens the room's window if it has none.
+	app.currentWatchRoomStream(roomID)
+	return app.WatchRoomHub.startWholeFilm(roomID), true
 }

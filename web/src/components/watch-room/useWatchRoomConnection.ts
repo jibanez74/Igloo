@@ -896,19 +896,21 @@ export function useWatchRoomConnection({
     }
   };
 
-  /** Rejects as `play()` does; the room is told only once the video plays. */
+  /**
+   * Rejects as `play()` does. The room is told once the video plays, or at once
+   * when that takes another source.
+   */
   const play = async (video: HTMLVideoElement) => {
     const press = { reconnecting: connectionState === "reconnecting" };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
     const awaySec = roomAwaySec(video);
-    const over =
-      isFilmEnd(video, elementSec(video)) && (awaySec !== null || !changesWindow());
+    const over = isFilmEnd(video, elementSec(video));
     const startSec = awaySec ?? (over ? 0 : elementSec(video));
     const move = pictureMove(video, startSec, !pendingPlaybackRef.current?.room.unanswered);
     // The old picture does not play for a room elsewhere in the film. Browsers
     // would also start an ended one over, at the start of its own stream.
-    if (move === "wait" || (over && move !== "go")) {
+    if (move === "wait" || (move === "reload" && awaySec !== null)) {
       waitingPlayRef.current = null;
       sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, startSec);
       return;
@@ -920,13 +922,22 @@ export function useWatchRoomConnection({
     try {
       await video.play();
     } catch (error) {
-      if (waitingPlayRef.current === press) waitingPlayRef.current = null;
-      throw error;
+      // The next window's source ended the wait, not the press.
+      const outlived = changesWindow() && isInterruptedPlayError(error);
+      if (!outlived) {
+        if (waitingPlayRef.current === press) waitingPlayRef.current = null;
+        throw error;
+      }
     }
     // The room's state won while the video loaded.
     if (waitingPlayRef.current !== press) return;
     waitingPlayRef.current = null;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, playheadSec(video));
+  };
+
+  const pause = (positionSec: number) => {
+    waitingPlayRef.current = null;
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, positionSec);
   };
 
   const seek = (video: HTMLVideoElement, sec: number) => {
@@ -960,8 +971,8 @@ export function useWatchRoomConnection({
     // Nothing is coming once the stream has failed.
     catchingUpWith: playbackError ? null : catchingUpWith,
     closeRoomConnection,
-    sendPlaybackEvent,
     play,
+    pause,
     seek,
     ended,
     playheadSec,

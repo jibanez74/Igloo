@@ -500,6 +500,22 @@ function stubPlay(play: () => Promise<void>) {
   return video;
 }
 
+/** A Play whose video has no data yet: the element waits. */
+async function pressPlayWithoutData() {
+  const started = deferred<void>();
+  const video = stubPlay(() => {
+    mockVideoController.paused = false;
+    return started.promise;
+  });
+  const pause = vi.fn(() => {
+    mockVideoController.paused = true;
+    started.reject(new DOMException("interrupted by pause()", "AbortError"));
+  });
+  Object.defineProperty(video, "pause", { configurable: true, value: pause });
+  await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+  return { started, pause };
+}
+
 const loadMedia = () => act(() => mockVideoController.setReadyState(4));
 
 const emptyMedia = () =>
@@ -2707,6 +2723,70 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.playCalls).toBe(0);
     });
 
+    it("tells the room of a Play pressed while its next window loads, and leaves the old picture", async () => {
+      const socket = await openMidFilm();
+      const next = { window: 201, start_sec: 590 };
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+      );
+
+      await act(async () => press("Play playback"));
+
+      expect(sent(socket)).toEqual([{ type: "play", position_sec: 600 }]);
+      expect(mockVideoController.playCalls).toBe(0);
+      await loadSource(588);
+      expect(mockVideoController.playCalls).toBe(1);
+    });
+
+    describe("with a Play still waiting for data", () => {
+      const next = { window: 201, start_sec: 0 };
+
+      const waitToPlay = async () => {
+        const socket = await openMidFilm();
+        return { socket, ...(await pressPlayWithoutData()) };
+      };
+
+      it.each(["another member", "this viewer"])(
+        "plays in the window that a far seek by %s opens",
+        async who => {
+          const { socket, started } = await waitToPlay();
+          let answers = {};
+          if (who === "this viewer") {
+            pressKey("Home");
+            await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 0 }]));
+            answers = { command_id: sentCommands(socket).at(-1)?.id };
+          }
+          await act(async () =>
+            socket.emitMessage(
+              playback("playback_changed", true, 0, { ...answers, stream: next }),
+            ),
+          );
+          // The next source takes the element from the old one.
+          mockVideoController.paused = true;
+          await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+
+          expect(lastSent(socket)).toEqual({ type: "play", position_sec: 0 });
+          const video = stubPlay(async () => {
+            mockVideoController.paused = false;
+          });
+          await loadSource(0);
+          expect(video.play).toHaveBeenCalled();
+        },
+      );
+
+      it("takes the viewer's own Pause before that window has loaded", async () => {
+        const { socket, pause } = await waitToPlay();
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 0, { stream: next })),
+        );
+
+        await act(async () => press("Play playback"));
+
+        expect(pause).toHaveBeenCalled();
+        expect(sent(socket)).toEqual([{ type: "pause", position_sec: 0 }]);
+      });
+    });
+
     it("moves to a window the server opened by itself, and says nothing", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 3990 };
@@ -3842,21 +3922,6 @@ describe("WatchRoomPageContent", () => {
       screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` });
 
     /** Presses Play on a video that waits for data; settles as an element does. */
-    async function pressPlayWithoutData() {
-      const started = deferred<void>();
-      const video = stubPlay(() => {
-        mockVideoController.paused = false;
-        return started.promise;
-      });
-      const pause = vi.fn(() => {
-        mockVideoController.paused = true;
-        started.reject(new DOMException("interrupted by pause()", "AbortError"));
-      });
-      Object.defineProperty(video, "pause", { configurable: true, value: pause });
-      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
-      return { started, pause };
-    }
-
     it.each([
       ["a reconnect", 0],
       ["another member's seek in the paused room", 40],

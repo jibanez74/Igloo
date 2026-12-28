@@ -41,6 +41,8 @@ type watchRoomEventSettings struct {
 	SubtitleTrack *int64 `json:"subtitle_track"`
 	// Grows with every change, as windows do: the larger one is the newer.
 	Version int64 `json:"version"`
+	// The version that the room's streams are for: other subtitles alone leave it.
+	streamVersion int64
 }
 
 type watchRoomServerEvent struct {

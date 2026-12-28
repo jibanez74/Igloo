@@ -232,7 +232,7 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	const body = `{"mode":"remux"}`
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
-	version := app.WatchRoomHub.settingsVersion(room)
+	version := app.WatchRoomHub.settingsOf(room).Version
 
 	_, err := app.DB.Exec(`UPDATE audio_streams SET stream_index = 4 WHERE movie_id = ?`, movieID)
 	must.NoErr(t, err)
@@ -244,7 +244,7 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
 	_, err = app.verifyWatchRoomStreamPins(context.Background(), loadTestRoom(t, app, room.ID, ownerID))
 	must.NoErr(t, err, "pin check after the repair")
-	repaired := app.WatchRoomHub.settingsVersion(room)
+	repaired := app.WatchRoomHub.settingsOf(room).Version
 	if repaired <= version {
 		t.Fatalf("version after the repair = %d, want one above %d", repaired, version)
 	}
@@ -357,4 +357,15 @@ func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T
 			assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
 		})
 	}
+}
+
+func TestUpdateWatchRoomSettings_StartsNoStreamFromZeroForOlderSettings(t *testing.T) {
+	s := newStreamRoomTest(t)
+	read := watchRoomStreamRequest{room: s.room, streamVersion: s.app.WatchRoomHub.settingsOf(s.room).streamVersion}
+	s.saveSettings(`{"mode":"720p_3mbps"}`)
+
+	_, err := s.app.requestedWatchRoomSession(t.Context(), read, nil)
+	must.Eq(t, "refused", errors.Is(err, errHLSSessionNotFound), true)
+	s.manifest("", http.StatusOK)
+	assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_720P_3MBPS)
 }

@@ -65,9 +65,10 @@ type HLSSession struct {
 	FinalPlaylist string
 	// ExitMu guards Exited, ExitErr, ExpectedStop, FinalPlaylist and
 	// ActualStartSec.
-	ExitMu    sync.Mutex
-	IsRoom    bool
-	CopyVideo bool // true when FFmpeg uses -c:v copy for the effective session profile
+	ExitMu     sync.Mutex
+	IsRoom     bool
+	RoomWindow int64
+	CopyVideo  bool // true when FFmpeg uses -c:v copy for the effective session profile
 	// TranscodePool is the limiter holding the video permit (none when copied);
 	// source of truth for permit ownership and idle reclaim.
 	TranscodePool       hlsTranscodePool
@@ -449,6 +450,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, windows, func() (*HLSSession, error) {
 		session, err := start()
 		if err == nil {
+			session.RoomWindow = stream.Window
 			app.WatchRoomHub.markStarted(room.ID, stream.Window)
 		}
 		return session, err
