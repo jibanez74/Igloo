@@ -2298,9 +2298,28 @@ describe("WatchRoomPageContent", () => {
         screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
       );
 
-      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
       // The picture stays until the answer says how to get there.
+      await act(async () => mockVideoController.element?.dispatchEvent(new Event("canplay")));
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
       expect(mockVideoController.currentTime).toBe(from);
+    });
+
+    it("keeps the picture when a Play follows a far seek at once", async () => {
+      mockVideoController.duration = 80;
+      renderRoomPage(copiedRoom());
+      await screen.findByTestId("video-player");
+      reportLength(Infinity);
+      const socket = await waitForSocket();
+      socket.emitMessage(playback("room_snapshot", true, 75));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 85 }]));
+      expect(mockVideoController.currentTime).toBe(75);
     });
 
     it("waits for the stream to grow where the browser gives it no length", async () => {
@@ -2663,6 +2682,22 @@ describe("WatchRoomPageContent", () => {
         expect(announcer).toBeEmptyDOMElement();
       }
       await loadSource(3988);
+      expect(mockVideoController.currentTime).toBe(12);
+    });
+
+    it("follows the event of a window it opened from the room's details", async () => {
+      const socket = await openMidFilm();
+      const next = { window: 201, start_sec: 3990 };
+      getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(next) }));
+      act(() => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+      await waitFor(() => expect(opened()).toEqual(source(next, 3600)));
+
+      const { playback: state } = playback("playback_changed", true, 4000);
+      await act(async () =>
+        socket.emitMessage({ type: "stream_changed", room_id: 7, playback: state, stream: next }),
+      );
+      await loadSource(3988);
+
       expect(mockVideoController.currentTime).toBe(12);
     });
 
