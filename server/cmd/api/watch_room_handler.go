@@ -251,7 +251,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, *stream, &movie, settings.audioStreams)
 		rolledBack, deleteErr := false, error(nil)
 		if warmErr != nil {
-			rolledBack, deleteErr = app.rollBackWatchRoom(context.Background(), room.ID, stream.Window)
+			rolledBack, deleteErr = app.rollBackWatchRoom(room.ID, stream.Window)
 		}
 		if deleteErr != nil {
 			app.Logger.Error(
@@ -264,7 +264,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if rolledBack {
-			// A member can have opened the next window since.
+			// Another request can have started the stream after all.
 			app.HLS.stopRoom(room.ID)
 			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
@@ -283,21 +283,6 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
-}
-
-// False when the room has left the window whose start failed, and stays: its members
-// can be there already. One sought, or its owner changed the mode or audio, also while a
-// client that knows no windows still waits for this one. No save comes between.
-func (app *Application) rollBackWatchRoom(ctx context.Context, roomID, window int64) (bool, error) {
-	app.watchRoomSettingsMu.Lock()
-	defer app.watchRoomSettingsMu.Unlock()
-
-	current, _ := app.WatchRoomHub.stream(roomID)
-	movedOn := current.Window != window
-	if movedOn {
-		return false, nil
-	}
-	return true, app.deleteWatchRoom(ctx, roomID)
 }
 
 // The stream belongs to these settings: no change of them comes between. Nil for a
@@ -344,6 +329,27 @@ func (app *Application) insertWatchRoom(ctx context.Context, ownerID, movieID in
 		return database.WatchRoom{}, nil, fmt.Errorf("commit: %w", err)
 	}
 	return room, app.watchRoomStreamOf(room), nil
+}
+
+// Deletes a room whose first stream failed, unless it has moved on from that window:
+// an invited member can be there already and take the room elsewhere, or the owner
+// change its mode or audio, also while a client that knows no windows still waits for
+// the stream. The settings lock keeps a save out until the row is gone, the hub every
+// command. The room's sessions and its place in the hub are left to the caller.
+func (app *Application) rollBackWatchRoom(roomID, firstWindow int64) (bool, error) {
+	app.watchRoomSettingsMu.Lock()
+	defer app.watchRoomSettingsMu.Unlock()
+
+	over := app.WatchRoomHub.endInWindow(roomID, firstWindow)
+	if !over {
+		return false, nil
+	}
+	err := app.deleteWatchRoom(context.Background(), roomID)
+	if err != nil {
+		app.WatchRoomHub.keepRoom(roomID)
+		return false, err
+	}
+	return true, nil
 }
 
 func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {

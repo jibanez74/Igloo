@@ -62,6 +62,13 @@ type UnansweredPress = {
   socket: WebSocket | null;
 };
 
+type WaitingPlay = {
+  /** Pressed while the page said that presses do not reach the room. */
+  reconnecting: boolean;
+  /** Nothing to wait for in this source: it plays, or another one has to. */
+  due: boolean;
+};
+
 /**
  * `reconnecting`: presses move only this player; the room's state wins after.
  * One the room had not answered when the link broke is sent again.
@@ -151,10 +158,10 @@ export function useWatchRoomConnection({
   // What the server last said, never this viewer's own press: another
   // `changed_at` after a reconnect means that the room changed meanwhile.
   const serverPlaybackRef = useRef<WatchRoomPlaybackStateType | null>(null);
-  // A Play the room gets once the video starts. Another member's Pause undoes
+  // A Play the room gets from `settleWaitingPlay`. Another member's Pause undoes
   // it, and so does a reconnect if the room changed meanwhile or the page said
   // that presses do not reach the room.
-  const waitingPlayRef = useRef<{ reconnecting: boolean } | null>(null);
+  const waitingPlayRef = useRef<WaitingPlay | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const intentionalCloseRef = useRef(false);
   const socketInstanceIdRef = useRef(0);
@@ -171,6 +178,9 @@ export function useWatchRoomConnection({
   // source has loaded.
   const roomWindowRef = useRef(0);
   const loadedWindowRef = useRef<number | null>(null);
+  // The window of the last playback state from the room. The room's details can
+  // name the next one first, without a position.
+  const placedWindowRef = useRef(0);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
 
@@ -285,7 +295,10 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     const room = pendingPlaybackRef.current?.room;
     const behind = !!video && !!room && roomAwaySec(video) !== null;
-    setCatchingUpWith(!behind ? null : room.state.paused ? "paused" : "playing");
+    // So that the controls offer the Pause that takes it back.
+    const owesPlay = !!video?.paused && waitingPlayRef.current?.due === true;
+    if (owesPlay) setCatchingUpWith("playing");
+    else setCatchingUpWith(!behind ? null : room.state.paused ? "paused" : "playing");
   };
 
   const applyPlaybackState = useEffectEvent(
@@ -391,21 +404,16 @@ export function useWatchRoomConnection({
     }
   });
 
-  const followRoom = useEffectEvent(async (
-    playback: WatchRoomPlaybackStateType,
-    unanswered = false,
-  ) => {
-    const room = { state: playback, receivedAt: Date.now(), unanswered };
-    pendingPlaybackRef.current = { room };
-    roomPlaybackRef.current = room;
-    await flushPendingPlayback();
-  });
+  /** The room is where `roomPlaybackRef` says, in the window the page is on. */
+  const knowsRoomPlace = () => placedWindowRef.current === roomWindowRef.current;
 
   /** True when the room left the window this member plays or loads. */
   const enterRoomWindow = (
     stream: WatchRoomStreamType | undefined,
     playback: WatchRoomPlaybackStateType,
   ) => {
+    // A direct room has none.
+    placedWindowRef.current = stream?.window ?? roomWindowRef.current;
     if (!stream || stream.window <= roomWindowRef.current) return false;
     roomWindowRef.current = stream.window;
     onStreamChanged(stream, playback.position_sec);
@@ -418,6 +426,7 @@ export function useWatchRoomConnection({
     playback: WatchRoomPlaybackStateType,
   ) => {
     if (stream) return enterRoomWindow(stream, playback);
+    placedWindowRef.current = 0;
     if (roomWindowRef.current === 0) return false;
     roomWindowRef.current = 0;
     return true;
@@ -427,12 +436,14 @@ export function useWatchRoomConnection({
     type: WatchRoomPlaybackEventType,
     positionSec: number,
     pressedAt = Date.now(),
+    placed = true,
   ) => {
     const socket = socketRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return false;
     lastCommandIdRef.current += 1;
     const id = lastCommandIdRef.current;
-    socket.send(JSON.stringify({ type, position_sec: positionSec, command_id: id }));
+    const position_sec = placed ? positionSec : undefined;
+    socket.send(JSON.stringify({ type, position_sec, command_id: id }));
     unansweredPressRef.current = { type, positionSec, pressedAt, id, socket };
     return true;
   };
@@ -443,7 +454,9 @@ export function useWatchRoomConnection({
     press: RoomPlaybackSnapshot,
     pressedAt?: number,
   ) => {
-    const sent = sendCommand(type, press.state.position_sec, pressedAt);
+    // Without a position the room pauses where it is.
+    const placed = type !== WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE || knowsRoomPlace();
+    const sent = sendCommand(type, press.state.position_sec, pressedAt, placed);
     if (sent) startClock(press);
   };
 
@@ -464,6 +477,96 @@ export function useWatchRoomConnection({
     if (room) return projectedPosition(room);
     return video ? elementSec(video) : 0;
   };
+
+  /**
+   * The press is the room's state now. A source not loaded far enough takes it
+   * once it is: the element drops a seek before its metadata and plays only
+   * with data, and the echo may never come. The same goes for a stream that
+   * does not have the place. A paused one that has played was paused by its
+   * viewer alone, and stays so.
+   */
+  const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
+    let paused = roomPlaybackRef.current?.state.paused ?? true;
+    if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
+    if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
+    const video = videoRef.current;
+    const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
+    const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
+    const away = !!video && pictureMove(video, positionSec, false) !== "go";
+    // The stream can grow to the place before the answer comes.
+    waitsForStreamRef.current = away;
+    const held = away || (!!video && (owesPlay || sourceReady(video) < needed));
+    const press = {
+      state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
+      receivedAt: Date.now(),
+      held,
+      unanswered: true,
+    };
+    roomPlaybackRef.current = press;
+    pendingPlaybackRef.current = held ? { room: press } : null;
+    return press;
+  };
+
+  /** A seek waits for the next one, so a scrub reaches the room once. */
+  const sendPlaybackEvent = (type: WatchRoomPlaybackEventType, positionSec: number) => {
+    const press = rememberPress(type, positionSec);
+    noteCatchUp();
+    const isSeek = type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK;
+    clearTimeoutRef(seekTimeoutRef);
+
+    // Offline, only a seek leaves an unanswered press to be sent: it goes out
+    // from where the player then is.
+    if (socketRef.current?.readyState !== WebSocket.OPEN) {
+      const unanswered = unansweredPressRef.current;
+      unansweredPressRef.current = isSeek && unanswered ? { ...unanswered, positionSec } : null;
+      return;
+    }
+
+    if (!isSeek) {
+      sendPress(type, press);
+      return;
+    }
+
+    unansweredPressRef.current = {
+      type,
+      positionSec,
+      pressedAt: Date.now(),
+      socket: socketRef.current,
+    };
+    seekTimeoutRef.current = window.setTimeout(() => {
+      seekTimeoutRef.current = null;
+      // Sent with the age it has: a command followed meanwhile made it too old to send again.
+      sendPress(type, press, unansweredPressRef.current?.pressedAt);
+    }, WATCH_ROOM_SEEK_COALESCE_MS);
+  };
+
+  /**
+   * The only way out for a waiting Play that nobody took back. It waits for the
+   * video, and then for a position in the window the page is on: an older one
+   * would take the room back to before another member's far seek.
+   */
+  const settleWaitingPlay = (positionSec: number) => {
+    if (!waitingPlayRef.current?.due) return;
+    if (!knowsRoomPlace()) {
+      noteCatchUp();
+      return;
+    }
+    waitingPlayRef.current = null;
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, positionSec);
+  };
+
+  const followRoom = useEffectEvent(async (
+    playback: WatchRoomPlaybackStateType,
+    unanswered = false,
+  ) => {
+    const room = { state: playback, receivedAt: Date.now(), unanswered };
+    pendingPlaybackRef.current = { room };
+    roomPlaybackRef.current = room;
+    const flushed = flushPendingPlayback();
+    // The answer to this viewer's own press is still to come, and is followed too.
+    if (unansweredPressRef.current === null) settleWaitingPlay(playback.position_sec);
+    await flushed;
+  });
 
   const handleSnapshot = useEffectEvent(async (
     playback: WatchRoomPlaybackStateType,
@@ -521,7 +624,7 @@ export function useWatchRoomConnection({
       return;
     }
 
-    enterRoomWindow(stream, playback);
+    if (!outdated) enterRoomWindow(stream, playback);
     // The stream outlives a room its last viewer left. A command at the room's
     // own position moves it there. Not with others here: the first one back can
     // be about to put the room where it was.
@@ -561,7 +664,10 @@ export function useWatchRoomConnection({
         return;
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
         if (event.settings && event.playback && onSettings(event.settings, event.stream)) {
-          if (enterRoomSettings(event.stream, event.playback)) {
+          const knewPlace = knowsRoomPlace();
+          const moved = enterRoomSettings(event.stream, event.playback);
+          // The page can have the window already, from the room's details.
+          if (moved || (!knewPlace && knowsRoomPlace())) {
             // A press on its way takes the room from there to its own place.
             const pressed = unansweredPressRef.current && roomPlaybackRef.current;
             if (pressed) pendingPlaybackRef.current = { room: pressed };
@@ -618,6 +724,8 @@ export function useWatchRoomConnection({
       const roomPlayedOn = !playback.paused && roomPlaybackRef.current?.state.paused === false;
       if (!moved && pausedAlone && roomPlayedOn) {
         roomPlaybackRef.current = { state: playback, receivedAt: Date.now() };
+        // A held press goes on to the written end as the stream grows.
+        if (pendingPlaybackRef.current) pendingPlaybackRef.current.room.unanswered = false;
         return;
       }
       await followRoom(playback);
@@ -840,68 +948,6 @@ export function useWatchRoomConnection({
     handleGrowth();
   }, [streamLengthSec]);
 
-  /**
-   * The press is the room's state now. A source not loaded far enough takes it
-   * once it is: the element drops a seek before its metadata and plays only
-   * with data, and the echo may never come. The same goes for a stream that
-   * does not have the place. A paused one that has played was paused by its
-   * viewer alone, and stays so.
-   */
-  const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
-    let paused = roomPlaybackRef.current?.state.paused ?? true;
-    if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
-    if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
-    const video = videoRef.current;
-    const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
-    const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
-    const away = !!video && pictureMove(video, positionSec, false) !== "go";
-    // The stream can grow to the place before the answer comes.
-    waitsForStreamRef.current = away;
-    const held = away || (!!video && (owesPlay || sourceReady(video) < needed));
-    const press = {
-      state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
-      receivedAt: Date.now(),
-      held,
-      unanswered: true,
-    };
-    roomPlaybackRef.current = press;
-    pendingPlaybackRef.current = held ? { room: press } : null;
-    return press;
-  };
-
-  /** A seek waits for the next one, so a scrub reaches the room once. */
-  const sendPlaybackEvent = (type: WatchRoomPlaybackEventType, positionSec: number) => {
-    const press = rememberPress(type, positionSec);
-    noteCatchUp();
-    const isSeek = type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK;
-    clearTimeoutRef(seekTimeoutRef);
-
-    // Offline, only a seek leaves an unanswered press to be sent: it goes out
-    // from where the player then is.
-    if (socketRef.current?.readyState !== WebSocket.OPEN) {
-      const unanswered = unansweredPressRef.current;
-      unansweredPressRef.current = isSeek && unanswered ? { ...unanswered, positionSec } : null;
-      return;
-    }
-
-    if (!isSeek) {
-      sendPress(type, press);
-      return;
-    }
-
-    unansweredPressRef.current = {
-      type,
-      positionSec,
-      pressedAt: Date.now(),
-      socket: socketRef.current,
-    };
-    seekTimeoutRef.current = window.setTimeout(() => {
-      seekTimeoutRef.current = null;
-      // Sent with the age it has: a command followed meanwhile made it too old to send again.
-      sendPress(type, press, unansweredPressRef.current?.pressedAt);
-    }, WATCH_ROOM_SEEK_COALESCE_MS);
-  };
-
   // So the press starts from the room's position, not the element's.
   const syncToPendingPlayback = (video: HTMLVideoElement) => {
     const pending = pendingPlaybackRef.current;
@@ -921,7 +967,7 @@ export function useWatchRoomConnection({
    * when that takes another source.
    */
   const play = async (video: HTMLVideoElement) => {
-    const press = { reconnecting: connectionState === "reconnecting" };
+    const press = { reconnecting: connectionState === "reconnecting", due: false };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
     const awaySec = roomAwaySec(video);
@@ -931,8 +977,8 @@ export function useWatchRoomConnection({
     // The old picture does not play for a room elsewhere in the film. Browsers
     // would also start an ended one over, at the start of its own stream.
     if (move === "wait" || (move === "reload" && awaySec !== null)) {
-      waitingPlayRef.current = null;
-      sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, startSec);
+      press.due = true;
+      settleWaitingPlay(startSec);
       return;
     }
     if (over) {
@@ -951,8 +997,8 @@ export function useWatchRoomConnection({
     }
     // The room's state won while the video loaded.
     if (waitingPlayRef.current !== press) return;
-    waitingPlayRef.current = null;
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, playheadSec(video));
+    press.due = true;
+    settleWaitingPlay(playheadSec(video));
   };
 
   const pause = (positionSec: number) => {

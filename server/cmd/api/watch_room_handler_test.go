@@ -570,6 +570,83 @@ func TestCreateWatchRoom_HTTP_KeepsARoomWhoseSettingsAreBeingSaved(t *testing.T)
 	loadTestRoom(t, app, rooms[0].ID, owner.ID)
 }
 
+// The room's fate is decided, but its row is still there: the test holds the only
+// database connection that the deletion waits for.
+func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		deletionFail bool
+	}{
+		{"the row is deleted", false},
+		{"the deletion fails", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			started, proceed := make(chan struct{}, 1), make(chan struct{})
+			warmUp := hlsRunPlan(safeRemuxFixture)
+			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, errors.New("broken file")
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
+			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+			handler := authenticatedRouter(t, app, owner.ID)
+			if tt.deletionFail {
+				_, err := app.DB.ExecContext(t.Context(), `CREATE TRIGGER keep_rooms BEFORE DELETE ON watch_rooms
+					BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+				must.NoErr(t, err)
+			}
+
+			created := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
+				recorder := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
+				handler.ServeHTTP(recorder, request)
+				created <- recorder
+			}()
+			<-started
+			rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+			must.NoErr(t, err)
+			roomID := rooms[0].ID
+			first := roomWindow(t, app, roomID)
+			member := newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
+			must.Eq(t, "connected", app.WatchRoomHub.connect(roomID, member), true)
+			// Far from the window's start, and still in it.
+			written := watchRoomStreamSpan{window: first, endSec: 7200}
+			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, 7200, nil, written)
+
+			connection, err := app.DB.Conn(t.Context())
+			must.NoErr(t, err)
+			waiting := app.DB.Stats().WaitCount
+			close(proceed)
+			giveUp := time.Now().Add(5 * time.Second)
+			for app.DB.Stats().WaitCount == waiting && time.Now().Before(giveUp) {
+				time.Sleep(time.Millisecond)
+			}
+			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			stream := app.currentWatchRoomStream(roomID)
+			must.NoErr(t, connection.Close())
+
+			must.Status(t, <-created, http.StatusInternalServerError)
+			must.Eq(t, "seek accepted", accepted, false)
+			must.Eq(t, "window", stream.Window, first)
+			rooms, err = app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+			must.NoErr(t, err)
+			must.Eq(t, "room is still there", len(rooms) == 1, tt.deletionFail)
+			if !tt.deletionFail {
+				return
+			}
+			// The member's client reconnects and sends its seek again.
+			must.Eq(t, "disconnected", member.closed(), true)
+			member = newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
+			must.Eq(t, "connected again", app.WatchRoomHub.connect(roomID, member), true)
+			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			must.Eq(t, "seek accepted again", accepted, true)
+			next := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", roomID, roomWindow(t, app, roomID))
+			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)
+		})
+	}
+}
+
 // A room start never parks for a transcode permit, so a busy server refuses it at
 // once. That must not look like a broken file, which gives no reason to try again.
 func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
