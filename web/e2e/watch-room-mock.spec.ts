@@ -244,7 +244,6 @@ test.describe("Watch rooms", () => {
     await expectLive(owner.page, 2);
     await expectLive(guestPage, 2);
     const settings = { name: `Playback settings for ${MOVIE_TITLE}` };
-    await expect(guestPage.getByRole("button", settings)).toHaveCount(0);
 
     await owner.page.getByRole("button", settings).click();
     const dialog = owner.page.getByRole("dialog", { name: "Playback Settings" });

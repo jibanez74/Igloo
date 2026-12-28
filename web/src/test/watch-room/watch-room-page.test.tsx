@@ -2665,7 +2665,8 @@ describe("WatchRoomPageContent", () => {
       busy();
 
       expect(await screen.findByRole("alert")).toHaveTextContent(/transcoding limit/);
-      expect(getWatchRoomMock).not.toHaveBeenCalled();
+      // For the socket alone.
+      expect(getWatchRoomMock).toHaveBeenCalledOnce();
     });
 
     it("puts a forgotten room back without a look at the window that was made for its start", async () => {
@@ -4374,9 +4375,8 @@ describe("WatchRoomPageContent", () => {
         { id: 1, name: "Room Owner", avatar: null },
         { id: 3, name: "New Guest", avatar: null },
       ];
-      getWatchRoomMock.mockResolvedValue(apiSuccess({ room: guestRoom({ members }) }));
       const { queryClient, socket } = await openRoom();
-      expect(getWatchRoomMock).not.toHaveBeenCalled();
+      getWatchRoomMock.mockResolvedValue(apiSuccess({ room: guestRoom({ members }) }));
 
       await dropAndReconnect(socket);
       await waitForSocket(2);
@@ -4384,7 +4384,7 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => {
         expect(roomMembers(queryClient)).toEqual(members);
       });
-      expect(getWatchRoomMock).toHaveBeenCalledWith(7);
+      expect(getWatchRoomMock).toHaveBeenLastCalledWith(7);
     });
 
     // A re-read that fails for a moment must not replace the loaded room with
@@ -4745,6 +4745,40 @@ describe("WatchRoomPageContent", () => {
       });
       expect(screen.getByRole("dialog", { name: "Playback Settings" })).toBeVisible();
       expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
+    });
+
+    // The page can open from details that were read before the change.
+    it("catches up on its first connection with a change it missed", async () => {
+      const remux = guestRoom({ playback_mode: "remux", stream: STREAM });
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(remux));
+
+      await openRoom();
+
+      await waitFor(() => {
+        expect(lastVideoPlayerProps.current?.src).toBe(
+          "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
+        );
+      });
+    });
+
+    it("starts a failed player again after a reconnect: the repair changes no setting", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const socket = await openRoom();
+      const { src, onError } = lastVideoPlayerProps.current as unknown as {
+        src: string;
+        onError: (message: string) => void;
+      };
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
+      act(() => onError("Stream error"));
+      expect(await screen.findByText(/file changed since the room was made/i)).toBeVisible();
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom()));
+
+      await dropAndReconnect(socket);
+      await waitForSocket(2);
+
+      await waitFor(() => expect(lastVideoPlayerProps.current?.src).not.toBe(src));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(showInfoMock).not.toHaveBeenCalled();
     });
 
     it("catches up after a reconnect with a change it missed", async () => {

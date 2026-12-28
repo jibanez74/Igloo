@@ -758,6 +758,9 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		// First: the new FFmpeg needs their permit and the CPU.
 		r.retireDisplaced(left)
 		created, createErr := create()
+		if createErr != nil && !plays(window) {
+			return nil, errHLSSessionNotFound
+		}
 		if createErr != nil {
 			return nil, createErr
 		}

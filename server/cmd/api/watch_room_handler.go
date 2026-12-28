@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -230,52 +231,15 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	tx, err := app.DB.BeginTx(r.Context(), nil)
-	if err != nil {
-		app.serverError(w, err, "failed to begin transaction for watch room creation", internalServerErrorMessage)
-		return
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-
-	room, err := qtx.CreateWatchRoom(r.Context(), database.CreateWatchRoomParams{
-		OwnerUserID:         userID,
-		MovieID:             req.MovieID,
-		PlaybackMode:        settings.PlaybackMode,
-		AudioTrack:          settings.AudioTrack,
-		SubtitleTrack:       settings.SubtitleTrack,
-		AudioStreamIndex:    settings.AudioStreamIndex,
-		AudioLanguage:       settings.AudioLanguage,
-		SubtitleStreamIndex: settings.SubtitleStreamIndex,
-		SubtitleLanguage:    settings.SubtitleLanguage,
-	})
+	room, stream, err := app.insertWatchRoom(r.Context(), userID, movie.ID, invitedIDs, settings)
 	if err != nil {
 		app.serverError(w, err, "failed to create watch room", internalServerErrorMessage)
 		return
 	}
 
-	for _, memberID := range append([]int64{userID}, invitedIDs...) {
-		err = qtx.AddWatchRoomMember(r.Context(), database.AddWatchRoomMemberParams{
-			RoomID: room.ID,
-			UserID: memberID,
-		})
-		if err != nil {
-			app.serverError(w, err, "failed to add watch room member", internalServerErrorMessage,
-				"room_id", room.ID, "user_id", memberID)
-			return
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
-		app.serverError(w, err, "failed to commit watch room transaction", internalServerErrorMessage)
-		return
-	}
-
-	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, app.currentWatchRoomStream(room.ID), &movie, settings.audioStreams)
-		// An invited member can be there already and take the room elsewhere.
+	if stream != nil {
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, *stream, &movie, settings.audioStreams)
+		// Its members can be there already: one sought, or its owner changed the settings.
 		movedOn := errors.Is(warmErr, errHLSSessionNotFound)
 		if warmErr != nil && !movedOn {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
@@ -306,6 +270,52 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
+}
+
+// The stream belongs to these settings: no change of them comes between. Nil for a
+// direct room. The lock is taken first, as whoever waits for it to change settings
+// needs the database's only connection next.
+func (app *Application) insertWatchRoom(ctx context.Context, ownerID, movieID int64, invitedIDs []int64, settings watchRoomSettings) (database.WatchRoom, *watchRoomStream, error) {
+	app.watchRoomSettingsMu.RLock()
+	defer app.watchRoomSettingsMu.RUnlock()
+
+	tx, err := app.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return database.WatchRoom{}, nil, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	qtx := app.Queries.WithTx(tx)
+	room, err := qtx.CreateWatchRoom(ctx, database.CreateWatchRoomParams{
+		OwnerUserID:         ownerID,
+		MovieID:             movieID,
+		PlaybackMode:        settings.PlaybackMode,
+		AudioTrack:          settings.AudioTrack,
+		SubtitleTrack:       settings.SubtitleTrack,
+		AudioStreamIndex:    settings.AudioStreamIndex,
+		AudioLanguage:       settings.AudioLanguage,
+		SubtitleStreamIndex: settings.SubtitleStreamIndex,
+		SubtitleLanguage:    settings.SubtitleLanguage,
+	})
+	if err != nil {
+		return database.WatchRoom{}, nil, err
+	}
+
+	for _, memberID := range append([]int64{ownerID}, invitedIDs...) {
+		err = qtx.AddWatchRoomMember(ctx, database.AddWatchRoomMemberParams{
+			RoomID: room.ID,
+			UserID: memberID,
+		})
+		if err != nil {
+			return database.WatchRoom{}, nil, fmt.Errorf("add member %d: %w", memberID, err)
+		}
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return database.WatchRoom{}, nil, fmt.Errorf("commit: %w", err)
+	}
+	return room, app.watchRoomStreamOf(room), nil
 }
 
 func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {

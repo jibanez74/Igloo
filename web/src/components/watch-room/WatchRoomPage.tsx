@@ -163,7 +163,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
   // An answer asked for before the last of them is older than it.
-  const settingsEventsRef = useRef(0);
+  const settingsChangesRef = useRef(0);
   const announceSettings = async (settings: WatchRoomSettingsType, before: WatchRoomDetailType) => {
     const session = sessionStamp();
     const tech = await queryClient.query({ ...techDetailsOpts, staleTime: "static" });
@@ -196,7 +196,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     streamWindow: streamWindowId,
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
-    streamLengthSec,
+    streamLengthSec: isHlsRoom ? streamLengthSec : 0,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -207,21 +207,18 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       });
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onSettingsChanged: (settings, stream) => {
-      settingsEventsRef.current += 1;
-      applySettings(settings, stream);
-    },
-    onReconnected: () => {
+    onSettingsChanged: (settings, stream) => applySettings(settings, stream),
+    onConnected: () => {
       const session = sessionStamp();
-      const settingsEvents = settingsEventsRef.current;
+      const changesSeen = settingsChangesRef.current;
       void getWatchRoom(roomId).then(res => {
         if (sessionEndedSince(session) || res.error) return;
         const { room: current } = res.data;
         setWatchRoomMembers(queryClient, roomId, current.members);
-        const missed = !!room && !sameWatchRoomSettings(room, current);
-        if (missed && settingsEvents === settingsEventsRef.current) {
-          applySettings(current, current.stream);
-        }
+        if (!room || changesSeen !== settingsChangesRef.current) return;
+        // The same choice can be a repair, which only a failed player needs.
+        const missed = !sameWatchRoomSettings(room, current) || playbackErrorRef.current !== null;
+        if (missed) applySettings(current, current.stream);
       });
     },
     // Drop it from the cache so Home and the loader cannot offer it again.
@@ -235,30 +232,37 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
   });
 
+  // For answers that come later than the render that asked.
+  const playbackErrorRef = useRef(playbackError);
+  useEffect(() => {
+    playbackErrorRef.current = playbackError;
+  }, [playbackError]);
+
   /** The member's own player may have failed on what the room played before. */
   const applySettings = (
     settings: WatchRoomSettingsType,
     stream: WatchRoomStreamType | null | undefined,
   ) => {
+    settingsChangesRef.current += 1;
     const cached = queryClient.getQueryData(watchRoomQueryOpts(roomId).queryKey);
     if (cached?.error !== false) return;
     const { room: before } = cached.data;
     setWatchRoomSettings(queryClient, roomId, settings, stream);
     if (!sameWatchRoomSettings(before, settings)) void announceSettings(settings, before);
-    if (!playbackError) return;
+    if (playbackErrorRef.current === null) return;
     setPlaybackError(null);
     setRepairs(prev => prev + 1);
   };
 
   const saveSettings = async ({ mode, audioTrack, subtitleTrack: track }: PlaybackSettings) => {
     const session = sessionStamp();
-    const eventsSeen = settingsEventsRef.current;
+    const changesSeen = settingsChangesRef.current;
     const res = await updateWatchRoomSettings(roomId, {
       mode,
       audio_track: audioTrack,
       subtitle_track: track,
     });
-    const newest = eventsSeen === settingsEventsRef.current;
+    const newest = changesSeen === settingsChangesRef.current;
     if (!res.error && newest && !sessionEndedSince(session)) {
       applySettings(res.data.room, res.data.room.stream);
     }
@@ -270,11 +274,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const handlePlayerError = (message: string) => {
     setPlaybackError(message);
     if (!room) return;
-    const settingsEvents = settingsEventsRef.current;
+    const changesSeen = settingsChangesRef.current;
     void watchRoomStreamConflicted(streamUrl, room.playback_mode).then(
       conflicted => {
-        const repaired = settingsEvents !== settingsEventsRef.current;
-        if (conflicted && !repaired) setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
+        if (!conflicted || changesSeen !== settingsChangesRef.current) return;
+        setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
+        // For the host to choose among the tracks of the new file.
+        void queryClient.invalidateQueries({
+          queryKey: techDetailsOpts.queryKey,
+          refetchType: "all",
+        });
       },
     );
   };

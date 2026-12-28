@@ -91,8 +91,8 @@ type UseWatchRoomConnectionOptions = {
     settings: WatchRoomSettingsType,
     stream: WatchRoomStreamType | undefined,
   ) => void;
-  /** Member and settings changes while the socket was down never arrived: re-read. */
-  onReconnected: () => void;
+  /** Member and settings changes before the socket was open never arrived: re-read. */
+  onConnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
 
@@ -124,7 +124,7 @@ export function useWatchRoomConnection({
   onStreamChanged,
   onMembersChanged,
   onSettingsChanged,
-  onReconnected,
+  onConnected,
   onRoomEnded,
 }: UseWatchRoomConnectionOptions) {
   const socketRef = useRef<WebSocket | null>(null);
@@ -148,7 +148,6 @@ export function useWatchRoomConnection({
   const intentionalCloseRef = useRef(false);
   const socketInstanceIdRef = useRef(0);
   const roomEndHandledRef = useRef(false);
-  const openedOnceRef = useRef(false);
   const pendingPlaybackRef = useRef<QueuedPlayback | null>(null);
   // How far the events handled say the source has loaded: the ready state is
   // ahead of them, and a seek takes it back.
@@ -648,8 +647,7 @@ export function useWatchRoomConnection({
       stableConnectionTimeoutRef.current = null;
       reconnectAttemptsRef.current = 0;
     }, WATCH_ROOM_STABLE_CONNECTION_MS);
-    if (openedOnceRef.current) onReconnected();
-    openedOnceRef.current = true;
+    onConnected();
     const ws = socketRef.current;
     if (!ws) return;
     awaitsPongRef.current = false;

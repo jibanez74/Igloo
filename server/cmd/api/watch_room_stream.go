@@ -206,17 +206,17 @@ func (app *Application) loadStreamingWatchRoomForRequest(w http.ResponseWriter, 
 	return room, window, stream, true
 }
 
-// The snapshot names the room's stream, so that is there first.
+// The snapshot names the room's stream, so that is there first. A viewer who lost
+// the room meanwhile is connected all the same, to be told why the socket closes.
 func (app *Application) connectWatchRoomClient(ctx context.Context, client *watchRoomClient) bool {
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
 
 	room, err := app.loadAuthorizedWatchRoom(ctx, client.roomID, client.user.ID)
-	if err != nil {
-		return false
+	if err == nil {
+		app.watchRoomStreamOf(room)
 	}
-	app.watchRoomStreamOf(room)
-	return app.WatchRoomHub.connect(room.ID, client)
+	return app.WatchRoomHub.connect(client.roomID, client)
 }
 
 // Until the next window runs, its members still play what is left of this one.
