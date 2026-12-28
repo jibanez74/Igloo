@@ -2361,6 +2361,27 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(85));
     });
 
+    it("goes to the stream's end and on once the answer to a held Play keeps the stream", async () => {
+      mockVideoController.duration = 80;
+      mockVideoController.clampsSeeks = true;
+      renderRoomPage(copiedRoom());
+      await screen.findByTestId("video-player");
+      reportLength(Infinity);
+      const socket = await waitForSocket();
+      await act(async () => socket.emitMessage(playback("room_snapshot", false, 75)));
+      await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+      await act(async () => socket.emitMessage(answer(socket, true, 75)));
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      await act(async () => socket.emitMessage(answer(socket, false, 85)));
+
+      growStream(82);
+
+      expect(mockVideoController.currentTime).toBe(82);
+    });
+
     it("keeps the picture on a far seek that a lost link has the page send again", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
@@ -2799,6 +2820,132 @@ describe("WatchRoomPageContent", () => {
 
         expect(pause).toHaveBeenCalled();
         expect(sent(socket)).toEqual([{ type: "pause", position_sec: 0 }]);
+      });
+    });
+
+    // Its number comes over HTTP, after a 404, and its position over the socket.
+    describe("with a Play in a window whose position it does not know yet", () => {
+      const next = { window: 201, start_sec: 590 };
+
+      const learnWindow = async () => {
+        getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(next) }));
+        act(() => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+        await waitFor(() => expect(opened()).toEqual(source(next, 3600)));
+      };
+
+      const pressPlayThenLearnWindow = async () => {
+        const { started } = await pressPlayWithoutData();
+        await learnWindow();
+        mockVideoController.paused = true;
+        await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+      };
+
+      it.each([
+        ["pressed before it learned of the window", () => pressPlayThenLearnWindow()],
+        [
+          "pressed after that",
+          async () => {
+            await learnWindow();
+            await loadSource(588);
+            await act(async () => press("Play playback"));
+          },
+        ],
+      ])("sends one %s with the position that comes", async (_when, pressPlay) => {
+        const socket = await openMidFilm();
+        await pressPlay();
+        expect(sent(socket)).toEqual([]);
+        expect(screen.getByRole("button", { name: "Pause playback" })).toBeVisible();
+
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+        );
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 600 }]);
+      });
+
+      it("keeps it while the link is down", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          const first = await openMidFilm();
+          const { started } = await pressPlayWithoutData();
+          await act(async () => first.serverClose());
+          await learnWindow();
+          mockVideoController.paused = true;
+          await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+          await act(() => vi.advanceTimersByTimeAsync(1000));
+          const socket = await waitForSocket(2);
+          expect(sent(socket)).toEqual([]);
+
+          await act(async () =>
+            socket.emitMessage(
+              playback("room_snapshot", true, 3600, { connected_user_ids: [1, 2], stream: next }),
+            ),
+          );
+
+          expect(sent(socket)).toEqual([{ type: "play", position_sec: 3600 }]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("lets another member's Pause take it back", async () => {
+        const socket = await openMidFilm();
+        await pressPlayThenLearnWindow();
+
+        await act(async () =>
+          socket.emitMessage(
+            playback("playback_changed", true, 600, { command: "pause", stream: next }),
+          ),
+        );
+
+        expect(sent(socket)).toEqual([]);
+        expect(screen.getByRole("button", { name: "Play playback" })).toBeVisible();
+      });
+
+      it("takes it back with the viewer's own Pause, which leaves the room where it is", async () => {
+        const socket = await openMidFilm();
+        await pressPlayThenLearnWindow();
+
+        await act(async () => press("Pause playback"));
+        expect(sent(socket)).toEqual([{ type: "pause" }]);
+
+        await act(async () => socket.emitMessage(answer(socket, true, 600)));
+        expect(sent(socket)).toEqual([{ type: "pause" }]);
+      });
+
+      it("sends it after the viewer's own seek, from there", async () => {
+        const socket = await openMidFilm();
+        await pressPlayThenLearnWindow();
+        pressKey("Home");
+        await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 0 }]));
+
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+        );
+        expect(sent(socket)).toHaveLength(1);
+        const command_id = sentCommands(socket).at(-1)?.id;
+        const last = { window: 202, start_sec: 0 };
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 0, { command_id, stream: last })),
+        );
+
+        expect(lastSent(socket)).toEqual({ type: "play", position_sec: 0 });
+      });
+
+      it("keeps it until the room's first state names a position", async () => {
+        mockVideoController.originSec = 3588;
+        renderRoomPage(midFilmRoom());
+        const socket = await waitForSocket();
+        await act(async () => press("Play playback"));
+        expect(sent(socket)).toEqual([]);
+
+        await act(async () =>
+          socket.emitMessage(
+            playback("room_snapshot", true, 3600, { connected_user_ids: [1, 2], stream: LATE }),
+          ),
+        );
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 3600 }]);
       });
     });
 
