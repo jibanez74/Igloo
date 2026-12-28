@@ -722,6 +722,8 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 type roomWindows struct {
 	// The room, or a client of it, still plays a window.
 	plays func(window int64) bool
+	// A window's session is over once the wanted one starts.
+	replaced func(window int64) bool
 	// A window's session ends when the server has no capacity for the wanted one.
 	givesWay func(window int64) bool
 }
@@ -778,7 +780,7 @@ func (r *hlsSessionRegistry) startRoom(roomID, window int64, windows roomWindows
 	deleted := r.roomDeletedLocked(roomID)
 	var left []*HLSSession
 	if !deleted {
-		left = r.takeRoomLocked(roomID, func(other int64) bool { return !windows.plays(other) })
+		left = r.takeRoomLocked(roomID, windows.replaced)
 	}
 	r.roomMu.Unlock()
 	if deleted {

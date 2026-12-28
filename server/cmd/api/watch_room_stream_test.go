@@ -89,6 +89,12 @@ func (s *streamRoomTest) window(window int64, status int) *httptest.ResponseReco
 	return s.manifest(fmt.Sprintf("?window=%d", window), status)
 }
 
+func (s *streamRoomTest) file(query string, status int) {
+	s.t.Helper()
+	path := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s%s", s.room.ID, query)
+	serveOpenAPIExchange(s.t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, path, nil), status)
+}
+
 // The events the viewer got since the last call.
 func (s *streamRoomTest) events() []watchRoomServerEvent {
 	s.t.Helper()
@@ -257,29 +263,24 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	before := s.manifest("", http.StatusOK)
 	must.Eq(t, "a window in its URLs", strings.Contains(before.Body.String(), "window="), false)
 
-	file := func(query string, status int) {
-		t.Helper()
-		path := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s%s", s.room.ID, query)
-		serveOpenAPIExchange(t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, path, nil), status)
-	}
 	namesFirst := fmt.Sprintf("?window=%d", first.Window)
 
 	next := s.command("seek", 3600).Stream
-	file(namesFirst, http.StatusOK)
+	s.file(namesFirst, http.StatusOK)
 	must.Eq(t, "playlist after a far seek", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
 	must.Eq(t, "sessions while only they play", len(s.fake.Calls()), 1)
 
 	s.fake.plans[1].StartErr = errors.New("no FFmpeg")
 	s.window(next.Window, http.StatusInternalServerError)
-	file(namesFirst, http.StatusOK)
+	s.file(namesFirst, http.StatusOK)
 
 	s.window(next.Window, http.StatusOK)
 	s.window(first.Window, http.StatusNotFound)
 	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
-	file("", http.StatusOK)
-	file(namesFirst, http.StatusNotFound)
+	s.file("", http.StatusOK)
+	s.file(namesFirst, http.StatusNotFound)
 	s.command("seek", 7000)
-	file(namesFirst, http.StatusNotFound)
+	s.file(namesFirst, http.StatusNotFound)
 	must.Eq(t, "sessions", len(s.fake.Calls()), 3)
 }
 
@@ -354,6 +355,21 @@ func TestWatchRoomStream_OnlyTheOlderClientsStreamGivesWay(t *testing.T) {
 	must.Eq(t, "the room's window to a late one", hub.givesWay(s.room.ID, current, late), false)
 	must.Eq(t, "to the room's window", hub.givesWay(s.room.ID, oldest, current), true)
 	must.Eq(t, "a late one to the room's window", hub.givesWay(s.room.ID, late, current), false)
+}
+
+// Members play what is left of the last window until the next one is requested.
+func TestWatchRoomStream_WithoutAWindowEndsNoOtherStream(t *testing.T) {
+	s := newStreamRoomTest(t)
+	s.detail()
+	last := s.command("seek", 3600).Stream
+	namesLast := fmt.Sprintf("?window=%d", last.Window)
+	s.window(last.Window, http.StatusOK)
+	next := s.command("seek", 7000).Stream
+
+	s.manifest("", http.StatusOK)
+	s.file(namesLast, http.StatusOK)
+	s.window(next.Window, http.StatusOK)
+	s.file(namesLast, http.StatusNotFound)
 }
 
 func TestWatchRoomStream_WithoutAWindowCoversTheFilmFromZero(t *testing.T) {

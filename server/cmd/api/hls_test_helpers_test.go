@@ -604,6 +604,7 @@ func liveHLSPlaylist(durations ...float64) string {
 
 var playsAnyWindow = roomWindows{
 	plays:    func(int64) bool { return true },
+	replaced: func(int64) bool { return false },
 	givesWay: func(int64) bool { return false },
 }
 
