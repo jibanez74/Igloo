@@ -236,7 +236,7 @@ test.describe("Watch rooms", () => {
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
     const { page: guestPage } = await guestViewer(browser, guest);
     for (const page of [owner.page, guestPage]) {
-      await page.route("**/subtitles/0/web.vtt", route =>
+      await page.route("**/subtitles/0/web.vtt?*", route =>
         route.fulfill({ contentType: "text/vtt", body: "WEBVTT\n" }),
       );
       await page.goto(`/watch-rooms/${roomId}`);
