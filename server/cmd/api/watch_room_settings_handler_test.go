@@ -271,6 +271,9 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID)
+			// The scan's own hook, after its commit, is not here yet.
+			_, err := app.movieStreamsFor(t.Context(), movieID)
+			must.NoErr(t, err)
 
 			app.watchRoomSettingsMu.RLock()
 			saved := make(chan *httptest.ResponseRecorder, 1)
@@ -286,7 +289,7 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 					t.Fatal("the save never waited for the settings")
 				}
 			}
-			_, err := app.DB.Exec(tt.scan, movieID)
+			_, err = app.DB.Exec(tt.scan, movieID)
 			app.watchRoomSettingsMu.RUnlock()
 			must.NoErr(t, err)
 

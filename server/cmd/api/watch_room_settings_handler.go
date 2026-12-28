@@ -262,6 +262,7 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
+	var movieID int64
 	var before, after database.UpdateWatchRoomSettingsParams
 	// With the write, as a scan can replace the movie's tracks at any time.
 	err := app.inTx(ctx, func(qtx *database.Queries) error {
@@ -269,7 +270,8 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		if err != nil {
 			return err
 		}
-		movie, err := qtx.GetMovieByID(ctx, room.MovieID)
+		movieID = room.MovieID
+		movie, err := qtx.GetMovieByID(ctx, movieID)
 		if err != nil {
 			return err
 		}
@@ -292,6 +294,8 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(owner.ID)
+	// A scan drops the tracks that the pins are checked against only after its commit.
+	app.MovieStreamsCache.invalidate(movieStreamsKey(movieID))
 	streamOutdated := watchRoomStreamOutdated(before, after)
 	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	if !streamOutdated {
