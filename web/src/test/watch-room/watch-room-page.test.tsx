@@ -4777,6 +4777,18 @@ describe("WatchRoomPageContent", () => {
       await act(async () => onError("Stream error"));
     }
 
+    /** Until the page has read the answer and done what follows from it. */
+    async function answerInFull(read: ReturnType<typeof deferred<Response>>, answer: Promise<Response>) {
+      const response = await answer;
+      const body = vi.spyOn(response, "json");
+      await act(async () => {
+        read.resolve(response);
+        await vi.waitFor(() => expect(body).toHaveBeenCalled());
+        await body.mock.results[0].value;
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    }
+
     const settingsChanged = (
       settings: Record<string, unknown>,
       stream?: WatchRoomStreamType,
@@ -4896,18 +4908,38 @@ describe("WatchRoomPageContent", () => {
       expect(reads).toHaveLength(2);
 
       const french = subtitleStream({ stream_index: 3, language: nullableString("fra") });
-      const stale = movieTechnicalDetails({ subtitles: [subtitleStream()] });
+      const stale = jsonResponse(
+        apiSuccess(movieTechnicalDetails({ subtitles: [subtitleStream()] })),
+      );
       await act(async () =>
         reads[1].resolve(jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles: [french] })))),
       );
       await waitFor(() => expect(srclang()).toBe("fr"));
-      await act(async () => {
-        reads[0].resolve(jsonResponse(apiSuccess(stale)));
-        // Its body is read and stored by then.
-        await new Promise(resolve => setTimeout(resolve, 20));
-      });
+      await answerInFull(reads[0], stale);
 
       expect(srclang()).toBe("fr");
+    });
+
+    it("tells of two quick changes in one notice, whichever read ends last", async () => {
+      const socket = await openRoom();
+      const reads = [deferred<Response>(), deferred<Response>()];
+      const fetches = vi.fn<() => Promise<Response>>();
+      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
+      vi.stubGlobal("fetch", fetches);
+      const quality = { playback_mode: "remux" } as const;
+      await act(async () => socket.emitMessage(settingsChanged(quality, STREAM)));
+      await act(async () =>
+        socket.emitMessage(settingsChanged({ ...quality, audio_track: 1, version: 3 }, STREAM)),
+      );
+
+      const tracks = () => jsonResponse(apiSuccess(movieTechnicalDetails()));
+      await answerInFull(reads[1], tracks());
+      await answerInFull(reads[0], tracks());
+
+      expect(showInfoMock).toHaveBeenCalledExactlyOnceWith(
+        "Room playback changed",
+        expect.stringMatching(/^Quality changed to .+ Audio changed to .+/),
+      );
     });
 
     // A repair pins the same choice to the tracks that the file has now: only the

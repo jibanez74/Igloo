@@ -129,6 +129,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
   const knownSettingsRef = useRef<WatchRoomSettingsType | null>(null);
+  // What the last notice told of.
+  const announcedSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
@@ -182,21 +184,21 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   });
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
-  const announceSettings = async (
-    before: WatchRoomSettingsType,
-    settings: WatchRoomSettingsType,
-  ) => {
+  const announceSettings = async (settings: WatchRoomSettingsType) => {
     const session = sessionStamp();
+    const outdated = () =>
+      sessionEndedSince(session) || knownSettingsRef.current?.version !== settings.version;
     // The file can be another one since this page read its tracks. Without an
     // answer the player goes on with those.
     const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
     const { queryKey } = techDetailsOpts;
-    const overtaken = knownSettingsRef.current?.version !== settings.version;
-    const forPlayer = !tech.error && !overtaken;
     // One that began before would undo this answer.
-    if (forPlayer) await queryClient.cancelQueries({ queryKey });
-    if (sessionEndedSince(session)) return;
-    if (forPlayer) queryClient.setQueryData(queryKey, tech);
+    if (!tech.error && !outdated()) await queryClient.cancelQueries({ queryKey });
+    const before = announcedSettingsRef.current;
+    // The notice of the newer settings names these changes too.
+    if (!before || outdated()) return;
+    announcedSettingsRef.current = settings;
+    if (!tech.error) queryClient.setQueryData(queryKey, tech);
     const streams = tech.error ? undefined : tech.data;
     const notice = watchRoomSettingsNotice(before, settings, streams);
     if (notice) showInfo("Room playback changed", notice);
@@ -271,8 +273,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const before = knownSettingsRef.current;
     const settings = room && watchRoomSettingsOf(room);
     knownSettingsRef.current = settings;
+    if (!before) announcedSettingsRef.current = settings;
     if (!before || !settings) return;
-    void announceSettings(before, settings);
+    void announceSettings(settings);
     // A refused play is no fault of the source.
     if (playbackError === null || playbackError === PLAY_REFUSED_MESSAGE) return;
     setPlaybackError(null);
