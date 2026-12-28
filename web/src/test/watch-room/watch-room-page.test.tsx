@@ -4963,6 +4963,34 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
+    it("leaves the tracks to the page that follows it", async () => {
+      stubMovie();
+      const { queryClient, unmount } = renderRoomPage(guestRoom({ subtitle_track: 0 }));
+      const socket = await waitForSocketAndVideo();
+      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
+      await waitFor(() => expect(srclang()).toBe("es"));
+      const reads = [deferred<Response>(), deferred<Response>()];
+      const fetches = vi.fn<() => Promise<Response>>();
+      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
+      vi.stubGlobal("fetch", fetches);
+      const settings = { playback_mode: "remux", audio_track: 1, subtitle_track: 0 };
+      await act(async () => socket.emitMessage(settingsChanged(settings, STREAM)));
+
+      unmount();
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+      await waitFor(() => expect(fetches).toHaveBeenCalledTimes(2));
+      const tracks = (language: string) =>
+        jsonResponse(apiSuccess(movieTechnicalDetails({
+          subtitles: [subtitleStream({ language: nullableString(language) })],
+        })));
+      await answerInFull(reads[1], tracks("fra"));
+      await waitFor(() => expect(srclang()).toBe("fr"));
+      await answerInFull(reads[0], tracks("eng"));
+
+      expect(srclang()).toBe("fr");
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
+
     // A repair pins the same choice to the tracks that the file has now: only the
     // version tells of it.
     it.each([

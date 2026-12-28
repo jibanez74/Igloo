@@ -188,10 +188,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const session = sessionStamp();
     const outdated = () =>
       sessionEndedSince(session) || knownSettingsRef.current?.version !== settings.version;
-    // The file can be another one since this page read its tracks. Without an
-    // answer the player goes on with those.
-    const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
     const { queryKey } = techDetailsOpts;
+    // The file can be another one since this page read its tracks. Without an
+    // answer the player goes on with those, and the next page reads them again.
+    void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+    const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
     // One that began before would undo this answer.
     if (!tech.error && !outdated()) await queryClient.cancelQueries({ queryKey });
     const before = announcedSettingsRef.current;
@@ -282,6 +283,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     restartFailedPlayer();
   });
   useEffect(() => noteSettings(), [settingsVersion]);
+  // A notice still on its way ends with the page.
+  useEffect(() => () => {
+    knownSettingsRef.current = null;
+  }, []);
 
   const takeSettings = (settings: WatchRoomSettingsType, stream?: WatchRoomStreamType | null) => {
     const changed = setWatchRoomSettings(queryClient, roomId, settings, stream);
