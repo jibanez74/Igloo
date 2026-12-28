@@ -259,42 +259,51 @@ func watchRoomStreamOutdated(before, after database.UpdateWatchRoomSettingsParam
 		before.AudioLanguage != after.AudioLanguage
 }
 
-// sql.ErrNoRows when the room was deleted meanwhile. One change at a time, so the
-// members hear them in the order the database took them.
 func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) error {
+	streamOutdated, err := app.storeWatchRoomSettings(ctx, owner, settings)
+	if err != nil {
+		return err
+	}
+	if streamOutdated {
+		// Without the lock: every room would wait for this FFmpeg to end.
+		app.HLS.stopRoomWindows(owner.ID, func(window int64) bool {
+			return !app.WatchRoomHub.playsWindow(owner.ID, window)
+		})
+	}
+	return nil
+}
+
+// Whether the room left its stream; sql.ErrNoRows when it was deleted meanwhile.
+// One change at a time, so the members hear them in the order the database took them.
+func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) (bool, error) {
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
 	room, err := app.Queries.GetWatchRoomForMember(ctx, owner)
 	if err != nil {
-		return err
+		return false, err
 	}
 	before := watchRoomSettingsOf(room)
 	after := settings.UpdateWatchRoomSettingsParams
 	after.ID = room.ID
 	if before == after {
-		return nil
+		return false, nil
 	}
 
 	updated, err := app.Queries.UpdateWatchRoomSettings(ctx, after)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if updated == 0 {
-		return sql.ErrNoRows
+		return false, sql.ErrNoRows
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(room.ID)
-	outdated := watchRoomStreamOutdated(before, after)
+	streamOutdated := watchRoomStreamOutdated(before, after)
 	app.WatchRoomHub.settingsChanged(room.ID, watchRoomEventSettings{
 		PlaybackMode:  after.PlaybackMode,
 		AudioTrack:    after.AudioTrack,
 		SubtitleTrack: helpers.Int64PtrFromNull(after.SubtitleTrack),
-	}, outdated)
-	if outdated {
-		app.HLS.stopRoomWindows(room.ID, func(window int64) bool {
-			return !app.WatchRoomHub.playsWindow(room.ID, window)
-		})
-	}
-	return nil
+	}, streamOutdated)
+	return streamOutdated, nil
 }

@@ -63,6 +63,9 @@ type UnansweredPress = {
  */
 export type WatchRoomConnectionState = "connecting" | "live" | "reconnecting";
 
+export const PLAY_REFUSED_MESSAGE =
+  "Playback sync is waiting for browser permission. Press play to continue syncing with the room.";
+
 /** What the room does while this member's stream has yet to reach it. */
 type WatchRoomCatchUp = "playing" | "paused" | null;
 
@@ -335,9 +338,7 @@ export function useWatchRoomConnection({
         // source failed (the error event reports it).
         const refused = !isInterruptedPlayError(error) && !isSourceFailurePlayError(error);
         if (refused) {
-          setPlaybackError(
-            "Playback sync is waiting for browser permission. Press play to continue syncing with the room.",
-          );
+          setPlaybackError(PLAY_REFUSED_MESSAGE);
         }
         return false;
       }

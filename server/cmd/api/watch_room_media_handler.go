@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"igloo/cmd/internal/database"
@@ -14,7 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// The movie file was replaced and rescanned since the room was created.
+// The movie file was replaced and rescanned since the room's settings were chosen.
 var errWatchRoomStreamDrift = errors.New("this room's movie file was replaced and its selected tracks changed; the room owner must choose its playback settings again")
 
 // NULL pin (no audio) skips the check. Streams come from MovieStreamsCache since
@@ -121,14 +122,18 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 
 	baseURL := strings.TrimSuffix(r.URL.Path, helpers.HLS_PLAYLIST_FILENAME)
 	audioTrack := int(room.AudioTrack)
-	querySuffix := buildHLSAssetQuerySuffix(hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: window})
+	assetParams := hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: window}
+	followsWindows := window != watchRoomWholeFilmWindow
+	if !followsWindows {
+		assetParams.RoomWholeFilm = stream.Window
+	}
+	querySuffix := buildHLSAssetQuerySuffix(assetParams)
 
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 	if err == nil {
 		session.awaitActualStart(r.Context(), hlsActualStartWait)
 
 		// A member plays from the room's position, not from the window's start.
-		followsWindows := window != watchRoomWholeFilmWindow
 		if followsWindows && session.CopyVideo {
 			playOffsetSec := func() float64 {
 				return max(0, app.WatchRoomHub.positionSec(room.ID)-session.StartSec)
@@ -180,6 +185,13 @@ func (app *Application) WatchRoomHLSSegment(w http.ResponseWriter, r *http.Reque
 	}
 	if !namesWindow {
 		window = app.WatchRoomHub.wholeFilmWindow(room.ID)
+		// A playlist from before the settings changed is of another stream.
+		issuedFor := r.URL.Query().Get(hlsRoomWholeFilmQueryParam)
+		outdated := issuedFor != "" && issuedFor != strconv.FormatInt(window, 10)
+		if outdated {
+			helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
+			return
+		}
 	}
 
 	session, found, err := app.HLS.roomAsset(room.ID, window)

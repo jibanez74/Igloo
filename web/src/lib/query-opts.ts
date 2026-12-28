@@ -882,6 +882,8 @@ export function setWatchRoomSettings(
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
   const room = queryClient.getQueryData(roomKey);
   if (room?.error === false) {
+    // A read that is under way can be older.
+    void queryClient.cancelQueries({ queryKey: roomKey, exact: true });
     queryClient.setQueryData(roomKey, {
       ...room,
       data: {

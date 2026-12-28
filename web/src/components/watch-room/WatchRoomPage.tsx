@@ -77,7 +77,11 @@ import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
 import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
-import { useWatchRoomConnection, type WatchRoomConnectionState } from "./useWatchRoomConnection";
+import {
+  PLAY_REFUSED_MESSAGE,
+  useWatchRoomConnection,
+  type WatchRoomConnectionState,
+} from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
 import type { PlaybackSettings } from "@/types/playback";
 import type {
@@ -217,7 +221,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         setWatchRoomMembers(queryClient, roomId, current.members);
         if (!room || changesSeen !== settingsChangesRef.current) return;
         // The same choice can be a repair, which only a failed player needs.
-        const missed = !sameWatchRoomSettings(room, current) || playbackErrorRef.current !== null;
+        const missed = !sameWatchRoomSettings(room, current) || playerFailedRef.current;
         if (missed) applySettings(current, current.stream);
       });
     },
@@ -232,10 +236,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
   });
 
-  // For answers that come later than the render that asked.
-  const playbackErrorRef = useRef(playbackError);
+  // For answers that come later than the render that asked. A refused play is no
+  // fault of the source.
+  const playerFailedRef = useRef(false);
   useEffect(() => {
-    playbackErrorRef.current = playbackError;
+    playerFailedRef.current = playbackError !== null && playbackError !== PLAY_REFUSED_MESSAGE;
   }, [playbackError]);
 
   /** The member's own player may have failed on what the room played before. */
@@ -249,7 +254,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const { room: before } = cached.data;
     setWatchRoomSettings(queryClient, roomId, settings, stream);
     if (!sameWatchRoomSettings(before, settings)) void announceSettings(settings, before);
-    if (playbackErrorRef.current === null) return;
+    if (!playerFailedRef.current) return;
     setPlaybackError(null);
     setRepairs(prev => prev + 1);
   };

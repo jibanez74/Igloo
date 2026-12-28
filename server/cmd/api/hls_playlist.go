@@ -204,6 +204,7 @@ type hlsAssetQueryParams struct {
 	PlaybackSession string
 	Reload          string
 	RoomWindow      int64
+	RoomWholeFilm   int64
 }
 
 func buildHLSAssetQuerySuffix(query hlsAssetQueryParams) string {
@@ -230,6 +231,9 @@ func buildHLSAssetQuerySuffix(query hlsAssetQueryParams) string {
 	}
 	if query.RoomWindow > 0 {
 		params.Set(hlsRoomWindowQueryParam, strconv.FormatInt(query.RoomWindow, 10))
+	}
+	if query.RoomWholeFilm > 0 {
+		params.Set(hlsRoomWholeFilmQueryParam, strconv.FormatInt(query.RoomWholeFilm, 10))
 	}
 	if len(params) == 0 {
 		return ""

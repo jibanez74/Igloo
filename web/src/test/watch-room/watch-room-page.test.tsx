@@ -4577,7 +4577,7 @@ describe("WatchRoomPageContent", () => {
     const spanish = { language: nullableString("spa") };
     const STREAM = { window: 201, start_sec: 20 };
 
-    async function openRoom(room = guestRoom()) {
+    const stubMovie = () =>
       stubApi(
         {
           "/api/movies/22/technical-details": movieTechnicalDetails({
@@ -4589,6 +4589,9 @@ describe("WatchRoomPageContent", () => {
         },
         { user: null },
       );
+
+    async function openRoom(room = guestRoom()) {
+      stubMovie();
       renderRoomPage(room);
       const socket = await waitForSocketAndVideo();
       await act(async () => {
@@ -4715,14 +4718,14 @@ describe("WatchRoomPageContent", () => {
       expect(screen.queryByRole("button", settingsButton)).not.toBeInTheDocument();
     });
 
-    async function saveAsOwner() {
+    async function saveAsOwner(mode?: string) {
       prefersCoarse.value = true;
       const user = userEvent.setup();
       const socket = await openRoom(buildRoom());
       await user.click(screen.getByRole("button", settingsButton));
       const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
       await waitFor(() => expect(within(dialog).getByLabelText("Playback")).toBeEnabled());
-      await user.selectOptions(within(dialog).getByLabelText("Playback"), "720p_3mbps");
+      if (mode) await user.selectOptions(within(dialog).getByLabelText("Playback"), mode);
       await user.selectOptions(within(dialog).getByLabelText("Subtitles"), "0");
       await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
       return socket;
@@ -4731,7 +4734,7 @@ describe("WatchRoomPageContent", () => {
     it("saves the owner's choice and says so once, by answer or event", async () => {
       const saved = { playback_mode: "720p_3mbps", audio_track: 0, subtitle_track: 0 } as const;
       updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom(saved)));
-      const socket = await saveAsOwner();
+      const socket = await saveAsOwner("720p_3mbps");
 
       expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(7, {
         mode: "720p_3mbps",
@@ -4750,10 +4753,40 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
+    // This browser says that it cannot play the file itself.
+    it("keeps the room's quality when the owner changes only the subtitles", async () => {
+      updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom({ subtitle_track: 0 })));
+      await saveAsOwner();
+      expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(7, {
+        mode: "direct",
+        audio_track: 0,
+        subtitle_track: 0,
+      });
+    });
+
+    it("does not let a read that was under way undo a change", async () => {
+      const older = deferred<unknown>();
+      const remux = guestRoom({ playback_mode: "remux", stream: STREAM });
+      stubMovie();
+      const { queryClient } = renderRoomPage(remux);
+      const socket = await waitForSocketAndVideo();
+      getWatchRoomMock.mockReturnValue(older.promise);
+      void queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged({}));
+      });
+      await act(async () => {
+        older.resolve(roomEnvelope(remux));
+      });
+
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+    });
+
     it("keeps a newer change that came before the answer to the owner's own", async () => {
       const answer = deferred<unknown>();
       updateWatchRoomSettingsMock.mockReturnValue(answer.promise);
-      const socket = await saveAsOwner();
+      const socket = await saveAsOwner("720p_3mbps");
       await act(async () => {
         socket.emitMessage(settingsChanged({ playback_mode: "720p_3mbps" }, STREAM));
         socket.emitMessage(settingsChanged({}));
@@ -4769,7 +4802,7 @@ describe("WatchRoomPageContent", () => {
     it("keeps the dialog and the room when the save is refused", async () => {
       const refused = apiFailure("direct playback is only available for MP4 movies", 400);
       updateWatchRoomSettingsMock.mockResolvedValue(refused);
-      await saveAsOwner();
+      await saveAsOwner("720p_3mbps");
 
       await waitFor(() => {
         expect(showActionFailedMock).toHaveBeenCalledWith("change the playback settings", refused);

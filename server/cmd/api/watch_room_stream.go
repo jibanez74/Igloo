@@ -13,6 +13,9 @@ import (
 
 const (
 	hlsRoomWindowQueryParam = "window"
+	// The window in the asset URLs of clients that know none, which can go on when
+	// the room has left it.
+	hlsRoomWholeFilmQueryParam = "whole_film"
 	// So a short skip back after a far seek stays in the stream.
 	watchRoomStreamRewindSec = 10
 	// A place this close past the written output is reached sooner than a new

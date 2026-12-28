@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"igloo/cmd/internal/database"
@@ -313,6 +314,24 @@ func TestUpdateWatchRoomSettings_MovesTheRoomToAnotherStream(t *testing.T) {
 	if stream := s.command("seek", 30).Stream; stream != nil {
 		t.Fatalf("a seek in a direct room named stream %+v", stream)
 	}
+}
+
+// A playlist without a window never says that the room went on: its files must not
+// become those of the next one.
+func TestUpdateWatchRoomSettings_EndsTheFilesOfAPlaylistWithoutAWindow(t *testing.T) {
+	s := newStreamRoomTest(t)
+	file := func(status int) string {
+		t.Helper()
+		_, rest, _ := strings.Cut(s.manifest("", http.StatusOK).Body.String(), "/hls/segment_0.m4s")
+		query, _, _ := strings.Cut(rest, "\n")
+		path := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s%s", s.room.ID, query)
+		must.Status(t, serveRequest(t, s.handler, http.MethodGet, path, ""), status)
+		return path
+	}
+	before := file(http.StatusOK)
+	s.saveSettings(`{"mode":"720p_3mbps"}`)
+	file(http.StatusOK)
+	must.Status(t, serveRequest(t, s.handler, http.MethodGet, before, ""), http.StatusNotFound)
 }
 
 // For clients that know no windows, whether they share the room's own stream or

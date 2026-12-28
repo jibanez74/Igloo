@@ -11,6 +11,7 @@ import {
   AUDIO_TRACK_MODE_NOTE_ID,
   AUDIO_TRACK_SELECT_DEFAULT_VALUE,
   PLAYBACK_SETTINGS_SUMMARY_LOADING,
+  STREAM_MODES,
   SUBTITLE_OFF_VALUE,
   SUBTITLES_NONE_LABEL,
 } from "@/lib/constants";
@@ -67,6 +68,8 @@ type PlaybackSettingsDialogProps = {
   description?: string;
   /** Defaults to this browser's. */
   capabilities?: AvailableModesArgs["capabilities"];
+  /** Offers the mode of `settings` also where this browser would not choose it. */
+  keepsMode?: boolean;
   saveLabel?: string;
   /** The save is on its way: the dialog stays until its caller closes it. */
   busy?: boolean;
@@ -325,6 +328,7 @@ export default function PlaybackSettingsDialog({
   formResetKey = 0,
   description = "Choose how the movie is prepared for your browser and which soundtrack to use.",
   capabilities,
+  keepsMode = false,
   saveLabel = "Done",
   busy = false,
 }: PlaybackSettingsDialogProps) {
@@ -345,7 +349,7 @@ export default function PlaybackSettingsDialog({
   const primaryVideo = getPrimaryVideoStream(videoStreams);
   const mimeType = data?.data?.movie?.mime_type;
   // Without codec info getAvailableModes offers every mode.
-  const availableModes = techLoaded
+  const playableModes = techLoaded
     ? getAvailableModes({
         video: primaryVideo,
         videoStreamsLoaded: true,
@@ -355,6 +359,12 @@ export default function PlaybackSettingsDialog({
         capabilities,
       })
     : [];
+
+  const keptMode =
+    keepsMode && techLoaded && !playableModes.some(mode => mode.id === settings.mode)
+      ? STREAM_MODES.filter(mode => mode.id === settings.mode)
+      : [];
+  const availableModes = [...keptMode, ...playableModes];
 
   const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? "ready" : "loading"}`;
   return (
