@@ -452,6 +452,8 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
+			// A member can have opened the next window since.
+			app.HLS.stopRoom(room.ID)
 			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
 			// shortly.

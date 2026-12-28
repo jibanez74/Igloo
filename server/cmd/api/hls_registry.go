@@ -716,13 +716,13 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 }
 
 // False when there was none.
-func (r *hlsSessionRegistry) stopOtherRoomWindows(roomID, window int64) bool {
+func (r *hlsSessionRegistry) stopRoomWindows(roomID int64, match func(window int64) bool) bool {
 	r.roomMu.Lock()
-	others := r.takeRoomLocked(roomID, func(other int64) bool { return other != window })
+	sessions := r.takeRoomLocked(roomID, match)
 	r.roomMu.Unlock()
 
-	r.retireDisplaced(others)
-	return len(others) > 0
+	r.retireDisplaced(sessions)
+	return len(sessions) > 0
 }
 
 // plays tells whether the room, or a client of it, still plays a window.
@@ -758,6 +758,11 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		// First: the new FFmpeg needs their permit and the CPU.
 		r.retireDisplaced(left)
 		created, createErr := create()
+		// The room is elsewhere, and its next window can be why this one failed.
+		movedOn := createErr != nil && !plays(window)
+		if movedOn {
+			return nil, errHLSSessionNotFound
+		}
 		if createErr != nil {
 			return nil, createErr
 		}
