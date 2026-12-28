@@ -14,7 +14,12 @@ import {
   WATCH_ROOM_SYNC_ANNOUNCE_DEBOUNCE_MS,
   WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC,
 } from "@/lib/constants";
-import { watchRoomAnnouncement, watchRoomWebSocketUrl } from "@/lib/watch-room";
+import {
+  STREAM_LENGTH_TOLERANCE_SEC,
+  watchRoomAnnouncement,
+  watchRoomPictureMove,
+  watchRoomWebSocketUrl,
+} from "@/lib/watch-room";
 import { isInterruptedPlayError, isSourceFailurePlayError } from "@/lib/video-playback";
 import type {
   WatchRoomMemberType,
@@ -25,8 +30,6 @@ import type {
 import { clearTimeoutRef } from "@/lib/utils";
 
 const MAX_RECONNECT_DELAY_MS = 16_000;
-/** An element this close to its stream's reported length has all of it. */
-const STREAM_LENGTH_TOLERANCE_SEC = 0.05;
 
 type WatchRoomPlaybackEventType =
   | typeof WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY
@@ -38,6 +41,8 @@ type RoomPlaybackSnapshot = {
   receivedAt: number;
   /** A press neither sent nor applied yet: its position waits. */
   held?: boolean;
+  /** A press the server has yet to place in this stream or in another. */
+  unanswered?: boolean;
 };
 
 type QueuedPlayback = {
@@ -228,9 +233,6 @@ export function useWatchRoomConnection({
   /** The room is in another window than the source this member's player has. */
   const changesWindow = () => roomWindowRef.current > loadedWindowRef.current;
 
-  // The start the server measured comes rounded.
-  const beforeStream = (sec: number) => sec < originSec() - STREAM_LENGTH_TOLERANCE_SEC;
-
   /** Native HLS gives a stream that is still being written no length. */
   const writtenEndSec = (video: HTMLVideoElement) => {
     if (streamCanGrow(video)) return streamEndSec(video);
@@ -239,13 +241,14 @@ export function useWatchRoomConnection({
     return endless ? originSec() + seekable.end(seekable.length - 1) : Infinity;
   };
 
-  /** The loaded source does not have the place, or not yet. */
-  const outsideStream = (video: HTMLVideoElement, sec: number) =>
-    beforeStream(sec) || sec > writtenEndSec(video);
+  const pictureMove = (video: HTMLVideoElement, sec: number, answered: boolean) =>
+    watchRoomPictureMove(
+      { windowOver: changesWindow(), startSec: originSec(), endSec: writtenEndSec(video) },
+      sec,
+      answered,
+    );
 
-  /** A place in another window waits for it: the picture stays until then. */
-  const moveElement = (video: HTMLVideoElement, sec: number) => {
-    if (changesWindow() || beforeStream(sec)) return;
+  const setElementSec = (video: HTMLVideoElement, sec: number) => {
     video.currentTime = Math.max(0, sec - originSec());
   };
 
@@ -257,7 +260,7 @@ export function useWatchRoomConnection({
     const pending = pendingPlaybackRef.current;
     if (!pending) return null;
     const roomSec = projectedPosition(pending.room);
-    return outsideStream(video, roomSec) ? roomSec : null;
+    return pictureMove(video, roomSec, false) === "go" ? null : roomSec;
   };
 
   /**
@@ -267,14 +270,14 @@ export function useWatchRoomConnection({
   const noteCatchUp = () => {
     const video = videoRef.current;
     const room = pendingPlaybackRef.current?.room;
-    const behind = !!video && !!room && (changesWindow() || roomAwaySec(video) !== null);
+    const behind = !!video && !!room && roomAwaySec(video) !== null;
     setCatchingUpWith(!behind ? null : room.state.paused ? "paused" : "playing");
   };
 
   const applyPlaybackState = useEffectEvent(
     async (playback: WatchRoomPlaybackStateType, keepPosition: boolean) => {
       const video = videoRef.current;
-      if (!video || video.readyState < 1 || beforeStream(playback.position_sec)) {
+      if (!video || video.readyState < 1) {
         return false;
       }
 
@@ -293,7 +296,7 @@ export function useWatchRoomConnection({
       // hls.js goes back to where a recovery began, unless it sees a seek.
       const loading = sourceReadyRef.current < HTMLMediaElement.HAVE_FUTURE_DATA;
       if (!keepPosition && (loading || drift > tolerance)) {
-        moveElement(video, targetTime);
+        setElementSec(video, targetTime);
       }
 
       if (paused) {
@@ -341,25 +344,23 @@ export function useWatchRoomConnection({
     const pending = pendingPlaybackRef.current;
     const video = videoRef.current;
     if (!pending || !video) return;
-    if (changesWindow()) {
-      noteCatchUp();
-      return;
-    }
 
     const adjustedPlayback: WatchRoomPlaybackStateType = {
       ...pending.room.state,
       position_sec: projectedPosition(pending.room),
     };
+    const move = pictureMove(video, adjustedPlayback.position_sec, !pending.room.unanswered);
+    if (move === "wait" || move === "reload") {
+      waitsForStreamRef.current = true;
+      noteCatchUp();
+      return;
+    }
     // The room goes on while each place loads. A link that loads slower than it
     // plays would be moved on for ever, so a place that is no closer is played,
     // but for the end: playing from there starts the video again.
     const lagSec = Math.abs(elementSec(video) - adjustedPlayback.position_sec);
     const noCloser = lagSec >= (pending.lagSec ?? Infinity);
-    const closeEnough = canPlay && !adjustedPlayback.paused && noCloser && !video.ended;
-    // Nor does the picture leave for a far seek that the room has not answered.
-    const unanswered =
-      pending.room.held === true && outsideStream(video, adjustedPlayback.position_sec);
-    const keepPosition = closeEnough || unanswered;
+    const keepPosition = canPlay && !adjustedPlayback.paused && noCloser && !video.ended;
     if (canPlay) pending.lagSec = lagSec;
 
     const applied = await applyPlaybackState(adjustedPlayback, keepPosition);
@@ -378,8 +379,11 @@ export function useWatchRoomConnection({
     }
   });
 
-  const followRoom = useEffectEvent(async (playback: WatchRoomPlaybackStateType) => {
-    const room = { state: playback, receivedAt: Date.now() };
+  const followRoom = useEffectEvent(async (
+    playback: WatchRoomPlaybackStateType,
+    unanswered = false,
+  ) => {
+    const room = { state: playback, receivedAt: Date.now(), unanswered };
     pendingPlaybackRef.current = { room };
     roomPlaybackRef.current = room;
     await flushPendingPlayback();
@@ -474,7 +478,7 @@ export function useWatchRoomConnection({
     const keepOwn = async (type: WatchRoomPlaybackEventType, pressedAt?: number) => {
       sendCommand(type, ownPosition, pressedAt);
       const paused = type === SEEK ? playback.paused : type === PAUSE;
-      await followRoom({ ...playback, paused, position_sec: ownPosition });
+      await followRoom({ ...playback, paused, position_sec: ownPosition }, true);
     };
     if (restores) {
       const paused =
@@ -798,11 +802,14 @@ export function useWatchRoomConnection({
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
     const held =
       !!video &&
-      (owesPlay || sourceReady(video) < needed || outsideStream(video, positionSec));
+      (owesPlay ||
+        sourceReady(video) < needed ||
+        pictureMove(video, positionSec, false) !== "go");
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
       held,
+      unanswered: true,
     };
     roomPlaybackRef.current = press;
     pendingPlaybackRef.current = held ? { room: press } : null;
@@ -842,20 +849,16 @@ export function useWatchRoomConnection({
     }, WATCH_ROOM_SEEK_COALESCE_MS);
   };
 
-  /** The room's answer says how to get to a place outside the loaded stream. */
-  const moveInStream = (video: HTMLVideoElement, sec: number) => {
-    if (!outsideStream(video, sec)) moveElement(video, sec);
-  };
-
   // So the press starts from the room's position, not the element's.
   const syncToPendingPlayback = (video: HTMLVideoElement) => {
     const pending = pendingPlaybackRef.current;
-    if (!pending || changesWindow() || video.readyState < 1) return;
+    if (!pending || video.readyState < 1) return;
 
     const adjustedPos = projectedPosition(pending.room);
     const drift = Math.abs(elementSec(video) - adjustedPos);
     if (drift > WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC) {
-      moveInStream(video, adjustedPos);
+      const move = pictureMove(video, adjustedPos, !pending.room.unanswered);
+      if (move === "go" || move === "follow") setElementSec(video, adjustedPos);
       onCurrentTimeChange(adjustedPos);
     }
   };
@@ -868,7 +871,7 @@ export function useWatchRoomConnection({
     // Browsers do this at the very end only.
     if (!changesWindow() && isFilmEnd(video, playheadSec(video))) {
       pendingPlaybackRef.current = null;
-      if (beforeStream(0)) {
+      if (pictureMove(video, 0, false) !== "go") {
         waitingPlayRef.current = null;
         sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, 0);
         return;
@@ -889,7 +892,7 @@ export function useWatchRoomConnection({
 
   const seek = (video: HTMLVideoElement, sec: number) => {
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, sec);
-    moveInStream(video, sec);
+    if (pictureMove(video, sec, false) === "go") setElementSec(video, sec);
   };
 
   /** The end of a picture that waits to leave says nothing about the room. */
