@@ -511,9 +511,10 @@ export function useWatchRoomConnection({
 
     enterRoomWindow(stream, playback);
     // The stream outlives a room its last viewer left. A command at the room's
-    // own position moves it there.
+    // own position moves it there. Not with others here: the first one back can
+    // be about to put the room where it was.
     const forgotten = playback.changed_at === undefined;
-    if (forgotten && stream && playback.position_sec < stream.start_sec) {
+    if (alone && forgotten && stream && playback.position_sec < stream.start_sec) {
       sendCommand(SEEK, playback.position_sec);
       await followRoom(playback);
       return;
@@ -900,18 +901,20 @@ export function useWatchRoomConnection({
     const press = { reconnecting: connectionState === "reconnecting" };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
-    // Browsers start an ended video over, at the very end only, and at the start
-    // of its own stream. That is wrong for a room elsewhere in the film.
     const awaySec = roomAwaySec(video);
-    const over = isFilmEnd(video, elementSec(video));
-    if (over && (awaySec !== null || !changesWindow())) {
-      const startSec = awaySec ?? 0;
+    const over =
+      isFilmEnd(video, elementSec(video)) && (awaySec !== null || !changesWindow());
+    const startSec = awaySec ?? (over ? 0 : elementSec(video));
+    const move = pictureMove(video, startSec, !pendingPlaybackRef.current?.room.unanswered);
+    // The old picture does not play for a room elsewhere in the film. Browsers
+    // would also start an ended one over, at the start of its own stream.
+    if (move === "wait" || (over && move !== "go")) {
+      waitingPlayRef.current = null;
+      sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, startSec);
+      return;
+    }
+    if (over) {
       pendingPlaybackRef.current = null;
-      if (pictureMove(video, startSec, false) !== "go") {
-        waitingPlayRef.current = null;
-        sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, startSec);
-        return;
-      }
       video.currentTime = 0;
     }
     try {

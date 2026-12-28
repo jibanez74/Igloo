@@ -2325,6 +2325,7 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 85 }]));
       await act(async () => mockVideoController.element?.dispatchEvent(new Event("canplay")));
       expect(mockVideoController.currentTime).toBe(75);
+      expect(mockVideoController.playCalls).toBe(0);
       growStream(120);
       await waitFor(() => expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(85));
     });
@@ -2794,16 +2795,25 @@ describe("WatchRoomPageContent", () => {
       expect(opened()).toEqual(source(next, 3600));
     });
 
-    it("asks for a stream that holds the start of a room whose last viewers left theirs", async () => {
+    // With others here, the first one back can be putting the room where it was.
+    it.each([
+      ["asks for a stream that holds", "alone", [2], [{ type: "seek", position_sec: 0 }]],
+      ["leaves to the others", "among them", [1, 2], []],
+    ])("%s the start of a room whose last viewers left theirs, %s", async (
+      _does,
+      _who,
+      connected_user_ids,
+      sends,
+    ) => {
       mockVideoController.originSec = 3588;
       renderRoomPage(midFilmRoom());
       const socket = await waitForSocket();
 
       await act(async () =>
-        socket.emitMessage(forgottenRoom({ connected_user_ids: [2], stream: LATE })),
+        socket.emitMessage(forgottenRoom({ connected_user_ids, stream: LATE })),
       );
 
-      expect(sent(socket)).toEqual([{ type: "seek", position_sec: 0 }]);
+      expect(sent(socket)).toEqual(sends);
     });
 
     // The stream starts at the key frame before the window's start.

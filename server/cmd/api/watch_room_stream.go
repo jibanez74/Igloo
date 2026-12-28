@@ -116,6 +116,14 @@ func (hub *WatchRoomHub) playsWindow(roomID, window int64) bool {
 	return window == hub.streams[roomID].Window || window == hub.wholeFilm[roomID]
 }
 
+// Whether a window's session ends when `next` starts. Only the room's present
+// window replaces others: members play what is left of the last one until then.
+func (hub *WatchRoomHub) replaced(roomID, window, next int64) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return next == hub.streams[roomID].Window && window != next && window != hub.wholeFilm[roomID]
+}
+
 // Whether a window's session ends so that `next` can start on a full server: only
 // the one of clients that know no windows, and only for the room's present window.
 func (hub *WatchRoomHub) givesWay(roomID, window, next int64) bool {

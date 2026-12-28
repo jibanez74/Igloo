@@ -415,6 +415,7 @@ func (app *Application) GetOrCreateRoomHLSSession(
 ) (*HLSSession, error) {
 	windows := roomWindows{
 		plays:    func(window int64) bool { return app.WatchRoomHub.playsWindow(room.ID, window) },
+		replaced: func(window int64) bool { return app.WatchRoomHub.replaced(room.ID, window, stream.Window) },
 		givesWay: func(window int64) bool { return app.WatchRoomHub.givesWay(room.ID, window, stream.Window) },
 	}
 	start := func() (*HLSSession, error) {
