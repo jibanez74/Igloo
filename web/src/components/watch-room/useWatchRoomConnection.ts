@@ -89,6 +89,8 @@ type UseWatchRoomConnectionOptions = {
   /** Infinite while the stream is still being written, 0 when unknown. */
   streamLengthSec: number;
   videoRef: RefObject<HTMLVideoElement | null>;
+  /** What the page shows, in seconds of the film. */
+  currentTime: number;
   onCurrentTimeChange: (time: number) => void;
   onPlayingChange: (playing: boolean) => void;
   /** The room plays another stream window now, and is at `positionSec`. */
@@ -127,6 +129,7 @@ export function useWatchRoomConnection({
   originSec,
   streamLengthSec,
   videoRef,
+  currentTime,
   onCurrentTimeChange,
   onPlayingChange,
   onStreamChanged,
@@ -465,10 +468,12 @@ export function useWatchRoomConnection({
   const handleSnapshot = useEffectEvent(async (
     playback: WatchRoomPlaybackStateType,
     connected: number[] | undefined,
-    stream: WatchRoomStreamType | undefined,
+    settings: WatchRoomSettingsType | undefined,
+    namedStream: WatchRoomStreamType | undefined,
   ) => {
     const { PAUSE, PLAY, SEEK } = WATCH_ROOM_CLIENT_EVENT_TYPES;
     const video = videoRef.current;
+    // Before other settings change the source that it is counted in.
     const ownPosition = playheadSec(video);
     const press = unansweredPressRef.current;
     const last = serverPlaybackRef.current;
@@ -487,6 +492,14 @@ export function useWatchRoomConnection({
       if (!untouched || waitingPlayRef.current?.reconnecting) waitingPlayRef.current = null;
     }
 
+    // The answer names the window for the place of a room put back; the
+    // snapshot's is for 0. Until then this viewer keeps the source they have.
+    const changesMode = (namedStream === undefined) !== (roomWindowRef.current === 0);
+    const modeStream = changesMode && !restores ? namedStream : undefined;
+    const outdated = settings && !onSettings(settings, modeStream);
+    if (settings && !outdated && changesMode) enterRoomSettings(modeStream, playback);
+    const stream = outdated ? undefined : namedStream;
+
     // Pressed since this socket opened: the room has it or gets it, and its
     // answer comes. The page never sends `join`, so a socket brings one
     // snapshot. A seek does not tell a room that forgot whether it plays.
@@ -504,7 +517,6 @@ export function useWatchRoomConnection({
       const paused =
         waitingPlayRef.current !== null ||
         (pendingPlaybackRef.current?.room.state.paused ?? video?.paused === true);
-      // The answer names the window for this place; the snapshot's is for 0.
       await keepOwn(paused ? PAUSE : PLAY);
       return;
     }
@@ -550,8 +562,10 @@ export function useWatchRoomConnection({
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
         if (event.settings && event.playback && onSettings(event.settings, event.stream)) {
           if (enterRoomSettings(event.stream, event.playback)) {
-            serverPlaybackRef.current = event.playback;
-            await followRoom(event.playback);
+            // A press on its way takes the room from there to its own place.
+            const pressed = unansweredPressRef.current && roomPlaybackRef.current;
+            if (pressed) pendingPlaybackRef.current = { room: pressed };
+            await (pressed ? flushPendingPlayback() : followRoom(event.playback));
           }
         }
         return;
@@ -568,12 +582,7 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.ROOM_SNAPSHOT) {
       const { settings, stream, playback } = event;
-      if (!playback) return;
-      // The other windows are handleSnapshot's: a room put back does not want one.
-      const changesMode = (stream === undefined) !== (roomWindowRef.current === 0);
-      const outdated = settings && !onSettings(settings, changesMode ? stream : undefined);
-      if (settings && !outdated && changesMode) enterRoomSettings(stream, playback);
-      await handleSnapshot(playback, connectedIds, outdated ? undefined : stream);
+      if (playback) await handleSnapshot(playback, connectedIds, settings, stream);
       return;
     }
 
@@ -754,6 +763,17 @@ export function useWatchRoomConnection({
     };
   }, [syncAnnouncementState]);
 
+  /**
+   * Without a link the room's clock is a guess, and the picture that a new source
+   * replaces can be all that is left of the room's place.
+   */
+  const holdOwnPlace = useEffectEvent(() => {
+    const room = roomPlaybackRef.current;
+    if (!room || socketRef.current?.readyState === WebSocket.OPEN) return;
+    const state = { ...room.state, position_sec: currentTime };
+    roomPlaybackRef.current = { ...room, state, receivedAt: Date.now(), held: true };
+  });
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -761,6 +781,7 @@ export function useWatchRoomConnection({
     // A recovery reload rebuilds the player at 0, paused; without re-applying
     // the room's state the next Play pulled the whole room back.
     if (!pendingPlaybackRef.current && roomPlaybackRef.current) {
+      holdOwnPlace();
       pendingPlaybackRef.current = { room: roomPlaybackRef.current };
     }
 

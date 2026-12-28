@@ -158,10 +158,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const room = knowsNewer ? changedRoom : cachedRoom;
   const currentRoomId = room?.id ?? null;
   const movieTitle = room?.movie_title ?? "";
-  const isHlsRoom = room ? room.playback_mode !== "direct" : false;
   const roomStream = room?.stream;
   const settingsVersion = room?.settings_version ?? 0;
-  const source = isHlsRoom ? latestWatchRoomSource(namedSource, roomStream) : null;
+  // A room that is put back can have left the file for a stream it has not named
+  // yet: the file stays until then.
+  const source =
+    room && room.playback_mode !== "direct" ? latestWatchRoomSource(namedSource, roomStream) : null;
+  const isHls = source !== null;
   const streamWindowId = source?.stream.window ?? 0;
   const streamUrl = room ? watchRoomStreamUrl(room.id, source, restartVersion) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
@@ -171,7 +174,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     : "";
   // A copied stream still being written knows only its own end.
   const duration = displayedMediaDuration(loadedEndSec, {
-    isHlsPlayback: isHlsRoom,
+    isHlsPlayback: isHls,
     mediaDurationSec: room?.movie_duration_sec ?? undefined,
   });
   const posterUrl =
@@ -228,8 +231,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     streamWindow: streamWindowId,
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
-    streamLengthSec: isHlsRoom ? streamLengthSec : 0,
+    streamLengthSec: isHls ? streamLengthSec : 0,
     videoRef,
+    currentTime,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
     onStreamChanged: (stream, positionSec) => {
@@ -368,7 +372,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const streamWindow = useStreamWindow({
     windowKey: streamWindowKey,
     streamUrl,
-    isHls: isHlsRoom,
+    isHls,
     active: !playbackError,
     onDecision: (decision) => {
       if (decision.kind === "reload") {

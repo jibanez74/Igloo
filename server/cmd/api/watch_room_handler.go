@@ -286,7 +286,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 }
 
 // False when the room has left the window whose start failed, and stays: its members
-// can be there already. One sought, or its owner changed the settings, also while a
+// can be there already. One sought, or its owner changed the mode or audio, also while a
 // client that knows no windows still waits for this one. No save comes between.
 func (app *Application) rollBackWatchRoom(ctx context.Context, roomID, window int64) (bool, error) {
 	app.watchRoomSettingsMu.Lock()

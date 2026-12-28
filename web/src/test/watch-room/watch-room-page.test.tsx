@@ -5248,6 +5248,124 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
+    // The server also forgets where the room was: only the viewer's picture tells.
+    describe("changed while a viewer who lags behind the room was away alone", () => {
+      const DIRECT = guestRoom({ movie_duration_sec: 7200 });
+      const REMUX = guestRoom({ playback_mode: "remux", movie_duration_sec: 7200, stream: STREAM });
+      const startWindow = { window: 301, start_sec: 0 };
+      const file = "/api/watch-rooms/7/stream";
+      const stream = "/api/watch-rooms/7/hls/playlist.m3u8?window=201";
+      const next = { window: 302, start_sec: 115 };
+      const opened = () => lastVideoPlayerProps.current?.src;
+
+      /** The room plays at 160 s, the viewer's picture stands at 125 s. */
+      async function fallBehind(room: typeof DIRECT) {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        mockVideoController.duration = 7200;
+        stubMovie();
+        const { queryClient } = renderRoomPage(room);
+        const socket = await waitForSocketAndVideo();
+        const stream = room.stream ?? undefined;
+        await act(async () =>
+          socket.emitMessage(
+            playback("room_snapshot", false, 160, { connected_user_ids: [2], stream }),
+          ),
+        );
+        mockVideoController.currentTime = 125;
+        act(() => mockVideoController.onTimeUpdate?.(125));
+        return { socket, queryClient };
+      }
+
+      it.each([
+        ["the file to a stream", DIRECT, { playback_mode: "remux" }, startWindow, file],
+        ["a stream to the file", REMUX, {}, undefined, file],
+        ["one stream to another", REMUX, { playback_mode: "720p_3mbps" }, startWindow, stream],
+      ])("puts it back from %s where the picture was", async (_what, room, change, named, kept) => {
+        const { socket: lost } = await fallBehind(room);
+        await dropAndReconnect(lost);
+        const socket = await waitForSocket(2);
+
+        await act(async () =>
+          socket.emitMessage(
+            forgottenRoom({
+              connected_user_ids: [2],
+              settings: settingsOf(change),
+              stream: named,
+            }),
+          ),
+        );
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
+        expect(opened()).toBe(kept);
+        if (!named) return;
+
+        const command_id = sentCommands(socket).at(-1)?.id;
+        await act(async () =>
+          socket.emitMessage(
+            playback("playback_changed", false, 125, { command_id, stream: next }),
+          ),
+        );
+        expect(lastVideoPlayerProps.current).toMatchObject({
+          src: "/api/watch-rooms/7/hls/playlist.m3u8?window=302",
+          startSec: 125,
+        });
+      });
+
+      // A browser that comes back online reads the room before the socket is there.
+      it("puts it back where the picture was that a read of the room replaced", async () => {
+        const { socket: lost, queryClient } = await fallBehind(DIRECT);
+        await act(async () => lost.serverClose());
+        const change = { playback_mode: "remux" as const, settings_version: 2 };
+        getWatchRoomMock.mockResolvedValue(
+          apiSuccess({ room: { ...DIRECT, ...change, stream: startWindow } }),
+        );
+        await act(() => queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] }));
+        await waitFor(() => expect(opened()).toContain("window=301"));
+        mockVideoController.paused = true;
+        emptyMedia();
+        mockVideoController.currentTime = 0;
+
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+        const socket = await waitForSocket(2);
+        await act(async () =>
+          socket.emitMessage(
+            forgottenRoom({
+              connected_user_ids: [2],
+              settings: settingsOf(change),
+              stream: startWindow,
+            }),
+          ),
+        );
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
+      });
+
+      it("keeps the place when the settings change before the room has it back", async () => {
+        const { socket: lost } = await fallBehind(DIRECT);
+        await dropAndReconnect(lost);
+        const socket = await waitForSocket(2);
+        await act(async () => socket.emitMessage(forgottenRoom({ connected_user_ids: [2] })));
+        const { playback: start } = forgottenRoom();
+        await act(async () =>
+          socket.emitMessage({
+            ...settingsChanged({ playback_mode: "remux" }, startWindow),
+            playback: start,
+          }),
+        );
+
+        await dropAndReconnect(socket);
+        const again = await waitForSocket(3);
+        await act(async () =>
+          again.emitMessage(forgottenRoom({ connected_user_ids: [2], stream: startWindow })),
+        );
+
+        const [command] = sent(again);
+        expect(command.type).toBe("play");
+        expect(command.position_sec).toBeGreaterThanOrEqual(125);
+        expect(command.position_sec).toBeLessThan(130);
+      });
+    });
+
     it("follows the room, not the settings, of a snapshot from before the last change", async () => {
       const settings = settingsOf({ playback_mode: "remux", version: 1 });
       await openRoom(guestRoom({ settings_version: 2 }), snapshot({ settings, stream: STREAM }));
