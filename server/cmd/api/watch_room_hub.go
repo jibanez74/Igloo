@@ -56,7 +56,7 @@ type WatchRoomHub struct {
 	streams    map[int64]watchRoomStream
 	lastWindow int64
 	// The window that clients which name none play, by room: the room's own from
-	// when that started at 0, or watchRoomWholeFilmWindow.
+	// when that started at 0, or one of theirs.
 	wholeFilm map[int64]int64
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
@@ -248,9 +248,9 @@ func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 	})
 }
 
-// The room's clock and play state go on. Returns the window it plays now, none in
-// a direct room: a new one at the room's position when the old is outdated.
-func (hub *WatchRoomHub) settingsChanged(roomID int64, settings watchRoomEventSettings, streamOutdated bool) (watchRoomStream, bool) {
+// The room's clock and play state go on. An outdated stream gives way to a new one
+// at the room's position, or to the file.
+func (hub *WatchRoomHub) settingsChanged(roomID int64, settings watchRoomEventSettings, streamOutdated bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -278,7 +278,6 @@ func (hub *WatchRoomHub) settingsChanged(roomID int64, settings watchRoomEventSe
 	if connected {
 		broadcastLocked(session, nil, event)
 	}
-	return stream, streams
 }
 
 // Each socket's read loop then removes it, telling the rest the user left.

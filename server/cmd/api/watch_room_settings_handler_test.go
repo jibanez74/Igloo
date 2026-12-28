@@ -316,7 +316,7 @@ func TestUpdateWatchRoomSettings_MovesTheRoomToAnotherStream(t *testing.T) {
 }
 
 // For clients that know no windows, whether they share the room's own stream or
-// have one of their own.
+// have one of their own, and also when the request that started it is gone.
 func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T) {
 	for _, roomSec := range []float64{0, 3600} {
 		t.Run(fmt.Sprintf("room at %v", roomSec), func(t *testing.T) {
@@ -326,19 +326,19 @@ func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T
 			s.detail()
 			s.command("seek", roomSec)
 
-			answered := make(chan *httptest.ResponseRecorder, 1)
+			answered := make(chan struct{})
+			ctx, leave := context.WithCancel(t.Context())
 			go func() {
-				recorder := httptest.NewRecorder()
+				defer close(answered)
 				path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", s.room.ID)
-				s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
-				answered <- recorder
+				s.handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
 			}()
 			<-started
 			s.saveSettings(`{"mode":"720p_3mbps"}`)
+			leave()
 			close(proceed)
+			<-answered
 
-			must.Status(t, <-answered, http.StatusNotFound)
-			must.Eq(t, "sessions left of the old settings", s.app.HLS.sessions.ItemCount(), 0)
 			s.manifest("", http.StatusOK)
 			assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
 		})

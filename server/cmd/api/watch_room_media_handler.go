@@ -103,9 +103,6 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 	}
 
 	session, err := app.GetOrCreateRoomHLSSession(r.Context(), room, stream, nil, audioStreams)
-	if err == nil && stream.Window == watchRoomWholeFilmWindow {
-		err = app.dropOutdatedWholeFilm(r.Context(), room)
-	}
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {

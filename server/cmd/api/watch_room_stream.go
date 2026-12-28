@@ -18,7 +18,7 @@ const (
 	// A place this close past the written output is reached sooner than a new
 	// stream starts, and nobody has to load one.
 	watchRoomStreamAheadSec = 30.0
-	// A second session from 0, for clients that know no windows.
+	// Named by clients that know no windows: the hub's wholeFilm tells which it is.
 	watchRoomWholeFilmWindow = int64(0)
 )
 
@@ -47,10 +47,15 @@ func (span watchRoomStreamSpan) holds(positionSec float64) bool {
 }
 
 // Requires hub.mu.
-func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) watchRoomStream {
+func (hub *WatchRoomHub) nextWindowLocked() int64 {
 	hub.lastWindow = max(hub.lastWindow+1, time.Now().UnixMilli())
+	return hub.lastWindow
+}
+
+// Requires hub.mu.
+func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) watchRoomStream {
 	stream := watchRoomStream{
-		Window:   hub.lastWindow,
+		Window:   hub.nextWindowLocked(),
 		StartSec: max(0, int(positionSec)-watchRoomStreamRewindSec),
 	}
 	hub.streams[roomID] = stream
@@ -85,10 +90,19 @@ func (hub *WatchRoomHub) wholeFilmWindow(roomID int64) int64 {
 	return hub.wholeFilm[roomID]
 }
 
-func (hub *WatchRoomHub) setWholeFilmWindow(roomID, window int64) {
+// For a caller that found no session of the window: the room's own does while it
+// starts at 0. Another one is never shared with a session of older settings.
+func (hub *WatchRoomHub) startWholeFilm(roomID int64, own watchRoomStream) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	hub.wholeFilm[roomID] = window
+
+	_, opened := hub.wholeFilm[roomID]
+	if own.StartSec == 0 {
+		hub.wholeFilm[roomID] = own.Window
+	} else if !opened {
+		hub.wholeFilm[roomID] = hub.nextWindowLocked()
+	}
+	return hub.wholeFilm[roomID]
 }
 
 // False once the room has moved on from the window and no client that knows no
@@ -167,7 +181,7 @@ func (app *Application) loadPlayingWatchRoomForRequest(w http.ResponseWriter, r 
 	return room, app.watchRoomStreamOf(room), userID, true
 }
 
-// The room of a manifest request, the window it names, if any, and the stream that answers it.
+// The room of a manifest request, the window it names and the one that answers it.
 func (app *Application) loadStreamingWatchRoomForRequest(w http.ResponseWriter, r *http.Request) (room database.WatchRoom, window int64, stream watchRoomStream, ok bool) {
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
@@ -232,12 +246,7 @@ func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoo
 func (app *Application) wholeFilmWatchRoomStream(roomID int64) watchRoomStream {
 	window := app.WatchRoomHub.wholeFilmWindow(roomID)
 	if app.HLS.runningRoom(roomID, window) == nil {
-		window = watchRoomWholeFilmWindow
-		stream := app.currentWatchRoomStream(roomID)
-		if stream.StartSec == 0 {
-			window = stream.Window
-		}
-		app.WatchRoomHub.setWholeFilmWindow(roomID, window)
+		window = app.WatchRoomHub.startWholeFilm(roomID, app.currentWatchRoomStream(roomID))
 	}
 	return watchRoomStream{Window: window}
 }
