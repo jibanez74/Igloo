@@ -256,15 +256,23 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	before := s.manifest("", http.StatusOK)
 	must.Eq(t, "a window in its URLs", strings.Contains(before.Body.String(), "window="), false)
 
+	file := func(query string, status int) {
+		t.Helper()
+		path := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s%s", s.room.ID, query)
+		serveOpenAPIExchange(t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, path, nil), status)
+	}
+	namesFirst := fmt.Sprintf("?window=%d", first.Window)
+
 	next := s.command("seek", 3600).Stream
+	file(namesFirst, http.StatusOK)
 	must.Eq(t, "playlist after a far seek", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
 	must.Eq(t, "sessions while only they play", len(s.fake.Calls()), 1)
 
 	s.window(next.Window, http.StatusOK)
 	s.window(first.Window, http.StatusNotFound)
 	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
-	asset := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s", s.room.ID)
-	serveOpenAPIExchange(t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, asset, nil), http.StatusOK)
+	file("", http.StatusOK)
+	file(namesFirst, http.StatusNotFound)
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 

@@ -145,6 +145,12 @@ func (app *Application) currentWatchRoomStream(roomID int64) watchRoomStream {
 	return app.WatchRoomHub.startableStream(roomID, stream.Window)
 }
 
+// Until the next window runs, its members still play what is left of this one.
+func (app *Application) watchRoomLeftWindow(roomID, window int64) bool {
+	stream, _ := app.WatchRoomHub.stream(roomID)
+	return window != stream.Window && app.HLS.runningRoom(roomID, stream.Window) != nil
+}
+
 func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	query := r.URL.Query()
 	if !query.Has(hlsRoomWindowQueryParam) {
