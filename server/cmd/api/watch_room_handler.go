@@ -439,12 +439,10 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	if req.Mode != watchRoomPlaybackModeDirect {
 		first := app.currentWatchRoomStream(room.ID)
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, first, &movie, audioStreams)
-		// An invited member can be there already and take the room elsewhere, also
-		// while a client that knows no windows still waits for this one.
-		current, _ := app.WatchRoomHub.stream(room.ID)
-		movedOn := current.Window != first.Window
-		if warmErr != nil && !movedOn {
-			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
+		rolledBack := false
+		if warmErr != nil {
+			var deleteErr error
+			rolledBack, deleteErr = app.rollBackWatchRoom(room.ID, first.Window)
 			if deleteErr != nil {
 				app.Logger.Error(
 					"hls warm-up failed and watch room rollback delete failed",
@@ -455,7 +453,9 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
-			// A member can have opened the next window since.
+		}
+		if rolledBack {
+			// Another request can have started the stream after all.
 			app.HLS.stopRoom(room.ID)
 			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
@@ -474,6 +474,23 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
+}
+
+// Deletes a room whose first stream failed, unless it has moved on from that window:
+// an invited member can be there already and take the room elsewhere, also while a
+// client that knows no windows still waits for the stream. Its sessions and its
+// place in the hub are left to the caller.
+func (app *Application) rollBackWatchRoom(roomID, firstWindow int64) (bool, error) {
+	over := app.WatchRoomHub.endInWindow(roomID, firstWindow)
+	if !over {
+		return false, nil
+	}
+	err := app.deleteWatchRoom(context.Background(), roomID)
+	if err != nil {
+		app.WatchRoomHub.keepRoom(roomID)
+		return false, err
+	}
+	return true, nil
 }
 
 func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {

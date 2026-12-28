@@ -61,6 +61,8 @@ type WatchRoomHub struct {
 	// The newest window that was started, by room. The older ones are over for the
 	// clients that name them, also while one is kept for those that do not.
 	started map[int64]int64
+	// The rooms that are over, while their rows are deleted.
+	ending map[int64]bool
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
 	closed bool
@@ -72,6 +74,7 @@ func NewWatchRoomHub() *WatchRoomHub {
 		streams:   make(map[int64]watchRoomStream),
 		wholeFilm: make(map[int64]int64),
 		started:   make(map[int64]int64),
+		ending:    make(map[int64]bool),
 	}
 }
 
@@ -184,6 +187,12 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 		return nil, false
 	}
 	if _, registered := session.clients[sender]; !registered || sender.closed() {
+		return nil, false
+	}
+	// Reconnecting tells the client what became of the room, and it sends its
+	// command again if the room stayed.
+	if hub.ending[roomID] {
+		sender.close()
 		return nil, false
 	}
 
@@ -330,6 +339,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 	delete(hub.streams, roomID)
 	delete(hub.wholeFilm, roomID)
 	delete(hub.started, roomID)
+	delete(hub.ending, roomID)
 	session, ok := hub.sessions[roomID]
 	if !ok {
 		return nil

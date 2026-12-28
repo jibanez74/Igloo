@@ -80,6 +80,24 @@ func (hub *WatchRoomHub) stream(roomID int64) (watchRoomStream, bool) {
 	return stream, ok
 }
 
+// Whether the room is over because it is still in this window. If so, no command
+// and no other window changes it until it is deleted or kept.
+func (hub *WatchRoomHub) endInWindow(roomID, window int64) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if hub.streams[roomID].Window != window {
+		return false
+	}
+	hub.ending[roomID] = true
+	return true
+}
+
+func (hub *WatchRoomHub) keepRoom(roomID int64) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	delete(hub.ending, roomID)
+}
+
 func (hub *WatchRoomHub) wholeFilmWindow(roomID int64) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -143,7 +161,8 @@ func (hub *WatchRoomHub) startableStream(roomID int64, idle int64) watchRoomStre
 
 	playback := hub.playbackLocked(roomID, time.Now().UTC())
 	stream, ok := hub.streams[roomID]
-	if ok && (stream.Window != idle || stream.emptySpan().holds(playback.PositionSec)) {
+	stays := stream.Window != idle || stream.emptySpan().holds(playback.PositionSec) || hub.ending[roomID]
+	if ok && stays {
 		return stream
 	}
 	next := hub.startStreamLocked(roomID, playback.PositionSec)
