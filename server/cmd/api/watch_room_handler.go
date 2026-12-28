@@ -249,22 +249,21 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 
 	if stream != nil {
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, *stream, &movie, settings.audioStreams)
-		// Its members can be there already: one sought, or its owner changed the
-		// settings, also while a client that knows no windows still waits for this one.
-		current, _ := app.WatchRoomHub.stream(room.ID)
-		movedOn := current.Window != stream.Window
-		if warmErr != nil && !movedOn {
-			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
-			if deleteErr != nil {
-				app.Logger.Error(
-					"hls warm-up failed and watch room rollback delete failed",
-					"warm_up_error", warmErr,
-					"delete_error", deleteErr,
-					"room_id", room.ID,
-				)
-				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
-				return
-			}
+		rolledBack, deleteErr := false, error(nil)
+		if warmErr != nil {
+			rolledBack, deleteErr = app.rollBackWatchRoom(context.Background(), room.ID, stream.Window)
+		}
+		if deleteErr != nil {
+			app.Logger.Error(
+				"hls warm-up failed and watch room rollback delete failed",
+				"warm_up_error", warmErr,
+				"delete_error", deleteErr,
+				"room_id", room.ID,
+			)
+			helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
+			return
+		}
+		if rolledBack {
 			// A member can have opened the next window since.
 			app.HLS.stopRoom(room.ID)
 			app.WatchRoomHub.deleteRoom(room.ID)
@@ -284,6 +283,21 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
+}
+
+// False when the room has left the window whose start failed, and stays: its members
+// can be there already. One sought, or its owner changed the settings, also while a
+// client that knows no windows still waits for this one. No save comes between.
+func (app *Application) rollBackWatchRoom(ctx context.Context, roomID, window int64) (bool, error) {
+	app.watchRoomSettingsMu.Lock()
+	defer app.watchRoomSettingsMu.Unlock()
+
+	current, _ := app.WatchRoomHub.stream(roomID)
+	movedOn := current.Window != window
+	if movedOn {
+		return false, nil
+	}
+	return true, app.deleteWatchRoom(ctx, roomID)
 }
 
 // The stream belongs to these settings: no change of them comes between. Nil for a

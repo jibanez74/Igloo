@@ -251,6 +251,18 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	}
 }
 
+// For a test that holds the settings for reading: no other reader gets in once a
+// writer waits.
+func waitForSettingsWriter(t *testing.T, app *Application) {
+	t.Helper()
+	for giveUp := time.Now().Add(5 * time.Second); app.watchRoomSettingsMu.TryRLock(); time.Sleep(time.Millisecond) {
+		app.watchRoomSettingsMu.RUnlock()
+		if time.Now().After(giveUp) {
+			t.Fatal("nothing waited to write the settings")
+		}
+	}
+}
+
 // The scan commits while the owner's save waits for its turn: the answer is about
 // the tracks that the file has then.
 func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
@@ -282,13 +294,7 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 				handler.ServeHTTP(w, settingsRequest(room.ID, `{"mode":"remux","audio_track":1}`))
 				saved <- w
 			}()
-			// No reader gets in once the save waits.
-			for giveUp := time.Now().Add(5 * time.Second); app.watchRoomSettingsMu.TryRLock(); time.Sleep(time.Millisecond) {
-				app.watchRoomSettingsMu.RUnlock()
-				if time.Now().After(giveUp) {
-					t.Fatal("the save never waited for the settings")
-				}
-			}
+			waitForSettingsWriter(t, app)
 			_, err = app.DB.Exec(tt.scan, movieID)
 			app.watchRoomSettingsMu.RUnlock()
 			must.NoErr(t, err)
