@@ -383,9 +383,9 @@ test.describe("Watch room HLS playback with real media", () => {
 
       const settings = ownerPage.getByRole("button", { name: /^Playback settings for/ });
       for (const { mode, streams } of [
-        { mode: /^Original video, adjusted audio/, streams: true },
-        { mode: /^720p/, streams: true },
-        { mode: /^Original file/, streams: false },
+        { mode: "Original video, adjusted audio", streams: true },
+        { mode: "720p", streams: true },
+        { mode: "Original file", streams: false },
       ]) {
         await settings.click();
         const dialog = ownerPage.getByRole("dialog", { name: "Playback Settings" });
@@ -394,8 +394,13 @@ test.describe("Watch room HLS playback with real media", () => {
         await dialog.getByRole("button", { name: "Save for everyone" }).click();
         await expect(dialog).toBeHidden({ timeout: env.responseTimeoutMs });
 
+        // Together, since a notice goes away.
+        await Promise.all(
+          pages.map(page =>
+            expect(page.getByText(`Quality changed to ${mode}`)).toBeVisible(),
+          ),
+        );
         for (const page of pages) {
-          await expect(page.getByText(/Quality changed to/).last()).toBeVisible();
           await expectPlayingNear(page, target, env.responseTimeoutMs);
           // A stream starts near the room; the file has all of the film.
           const inElement = await videoCurrentTime(page);
