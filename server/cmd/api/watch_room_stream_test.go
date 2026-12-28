@@ -307,6 +307,40 @@ func TestWatchRoomStream_WithoutAWindowGivesWayOnAFullPool(t *testing.T) {
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 
+// Its FFmpeg has the only permit before the registry has its session.
+func TestWatchRoomStream_WithoutAWindowGivesWayWhileItStarts(t *testing.T) {
+	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
+	s.app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	started, proceed := make(chan struct{}, 1), make(chan struct{})
+	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
+	s.detail()
+	request := func(query string) <-chan *httptest.ResponseRecorder {
+		answered := make(chan *httptest.ResponseRecorder, 1)
+		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8%s", s.room.ID, query)
+		go func() {
+			recorder := httptest.NewRecorder()
+			s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+			answered <- recorder
+		}()
+		return answered
+	}
+	older := request("")
+	<-started
+	next := s.command("seek", 3600).Stream
+
+	current := request(fmt.Sprintf("?window=%d", next.Window))
+	select {
+	case recorder := <-current:
+		t.Fatalf("the room's window was answered %d while the older client's stream started", recorder.Code)
+	case <-time.After(3 * hlsSegmentPoll):
+	}
+	close(proceed)
+	must.Status(t, <-current, http.StatusOK)
+	<-older
+	s.manifest("", http.StatusServiceUnavailable)
+	s.window(next.Window, http.StatusOK)
+}
+
 // A start that the room has moved on from must not end the stream of the next one.
 func TestWatchRoomStream_OnlyTheOlderClientsStreamGivesWay(t *testing.T) {
 	s := newStreamRoomTest(t)

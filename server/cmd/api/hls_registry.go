@@ -41,6 +41,9 @@ type hlsSessionRegistry struct {
 
 	roomMu     sync.Mutex
 	tombstones *cache.Cache
+	// A *sync.RWMutex per room, held while one of its sessions starts; exclusively
+	// by a start that was refused for capacity. Taken before roomMu.
+	roomStarts sync.Map
 
 	cpuLimiter *hlsTranscodeLimiter
 	hwLimiter  *hlsTranscodeLimiter
@@ -715,18 +718,23 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 	cleanupHLSSession(session)
 }
 
-// False when there was none.
-func (r *hlsSessionRegistry) stopRoomWindows(roomID int64, match func(window int64) bool) bool {
+func (r *hlsSessionRegistry) stopRoomWindows(roomID int64, match func(window int64) bool) {
 	r.roomMu.Lock()
 	sessions := r.takeRoomLocked(roomID, match)
 	r.roomMu.Unlock()
 
 	r.retireDisplaced(sessions)
-	return len(sessions) > 0
 }
 
-// plays tells whether the room, or a client of it, still plays a window.
-func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, plays func(window int64) bool, create func() (*HLSSession, error)) (*HLSSession, error) {
+// What the room's members play, by window.
+type roomWindows struct {
+	// The room, or a client of it, still plays a window.
+	plays func(window int64) bool
+	// A window's session ends when the server has no capacity for the wanted one.
+	givesWay func(window int64) bool
+}
+
+func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window int64, windows roomWindows, create func() (*HLSSession, error)) (*HLSSession, error) {
 	session, ok, err := r.liveRoom(roomID, window)
 	if err != nil {
 		return nil, err
@@ -742,43 +750,72 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		if found {
 			return existing, nil
 		}
-		// liveRoom may have waited on a failed session's teardown, and a
-		// deletion meanwhile must not start FFmpeg.
-		r.roomMu.Lock()
-		deleted := r.roomDeletedLocked(roomID)
-		var left []*HLSSession
-		if !deleted {
-			left = r.takeRoomLocked(roomID, func(other int64) bool { return !plays(other) })
-		}
-		r.roomMu.Unlock()
-		if deleted {
-			return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
+
+		lock, _ := r.roomStarts.LoadOrStore(roomID, &sync.RWMutex{})
+		starts := lock.(*sync.RWMutex)
+		starts.RLock()
+		created, createErr := r.startRoom(roomID, window, windows, create)
+		starts.RUnlock()
+		if !isHLSCapacityError(createErr) {
+			return created, createErr
 		}
 
-		// First: the new FFmpeg needs their permit and the CPU.
-		r.retireDisplaced(left)
-		created, createErr := create()
-		// The room is elsewhere, and its next window can be why this one failed.
-		movedOn := createErr != nil && !plays(window)
-		if movedOn {
-			return nil, errHLSSessionNotFound
+		// A start under way holds its permit before its session can be found, and a
+		// new one could take what is freed here.
+		startsAlone := starts.TryLock()
+		if !startsAlone {
+			starts.Lock()
 		}
-		if createErr != nil {
+		defer starts.Unlock()
+		r.roomMu.Lock()
+		yielding := r.takeRoomLocked(roomID, windows.givesWay)
+		r.roomMu.Unlock()
+		if startsAlone && len(yielding) == 0 {
 			return nil, createErr
 		}
-
-		storeErr := r.storeRoom(roomID, window, created)
-		if storeErr != nil {
-			return nil, storeErr
-		}
-		// Once stored, since the next window's start only stops what is. The
-		// request that started this one can be gone.
-		if !plays(window) {
-			r.dropRoomWindow(roomID, window)
-			return nil, errHLSSessionNotFound
-		}
-		return created, nil
+		r.retireDisplaced(yielding)
+		return r.startRoom(roomID, window, windows, create)
 	})
+}
+
+// Requires the room's lock in roomStarts.
+func (r *hlsSessionRegistry) startRoom(roomID, window int64, windows roomWindows, create func() (*HLSSession, error)) (*HLSSession, error) {
+	// liveRoom may have waited on a failed session's teardown, and a
+	// deletion meanwhile must not start FFmpeg.
+	r.roomMu.Lock()
+	deleted := r.roomDeletedLocked(roomID)
+	var left []*HLSSession
+	if !deleted {
+		left = r.takeRoomLocked(roomID, func(other int64) bool { return !windows.plays(other) })
+	}
+	r.roomMu.Unlock()
+	if deleted {
+		return nil, fmt.Errorf("watch room %d: %w", roomID, errWatchRoomDeleted)
+	}
+
+	// First: the new FFmpeg needs their permit and the CPU.
+	r.retireDisplaced(left)
+	created, createErr := create()
+	// The room is elsewhere, and its next window can be why this one failed.
+	movedOn := createErr != nil && !windows.plays(window)
+	if movedOn {
+		return nil, errHLSSessionNotFound
+	}
+	if createErr != nil {
+		return nil, createErr
+	}
+
+	storeErr := r.storeRoom(roomID, window, created)
+	if storeErr != nil {
+		return nil, storeErr
+	}
+	// Once stored, since the next window's start only stops what is. The
+	// request that started this one can be gone.
+	if !windows.plays(window) {
+		r.dropRoomWindow(roomID, window)
+		return nil, errHLSSessionNotFound
+	}
+	return created, nil
 }
 
 // Requires roomMu.
@@ -886,6 +923,7 @@ func (r *hlsSessionRegistry) stopRoom(roomID int64) {
 	r.tombstones.SetDefault(roomTombstoneKey(roomID), struct{}{})
 	sessions := r.takeRoomLocked(roomID, func(int64) bool { return true })
 	r.roomMu.Unlock()
+	r.roomStarts.Delete(roomID)
 
 	cleanupHLSSessions(sessions)
 }

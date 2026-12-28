@@ -2699,6 +2699,11 @@ describe("WatchRoomPageContent", () => {
 
       const target = MOVIE_SEEK_STEP_SEC;
       await waitFor(() => expect(sent(socket)).toEqual([{ type, position_sec: target }]));
+      // A browser would start the ended picture over.
+      expect(mockVideoController.playCalls).toBe(0);
+
+      if (type === "seek") press("Play playback");
+      expect(mockVideoController.playCalls).toBe(0);
     });
 
     it("moves to a window the server opened by itself, and says nothing", async () => {
