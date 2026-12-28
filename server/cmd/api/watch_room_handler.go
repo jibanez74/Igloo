@@ -249,8 +249,10 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 
 	if stream != nil {
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, *stream, &movie, settings.audioStreams)
-		// Its members can be there already: one sought, or its owner changed the settings.
-		movedOn := errors.Is(warmErr, errHLSSessionNotFound)
+		// Its members can be there already: one sought, or its owner changed the
+		// settings, also while a client that knows no windows still waits for this one.
+		current, _ := app.WatchRoomHub.stream(room.ID)
+		movedOn := current.Window != stream.Window
 		if warmErr != nil && !movedOn {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
 			if deleteErr != nil {

@@ -2323,6 +2323,24 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(from);
     });
 
+    it("goes to a seek past what is written once the stream has it, without an answer", async () => {
+      mockVideoController.duration = 80;
+      mockVideoController.clampsSeeks = true;
+      renderRoomPage(copiedRoom());
+      await screen.findByTestId("video-player");
+      reportLength(Infinity);
+      const socket = await waitForSocket();
+      socket.emitMessage(playback("room_snapshot", true, 75));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      growStream(120);
+
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(85));
+    });
+
     it("keeps the picture when a Play follows a far seek, until the stream has the place", async () => {
       mockVideoController.duration = 80;
       mockVideoController.clampsSeeks = true;
