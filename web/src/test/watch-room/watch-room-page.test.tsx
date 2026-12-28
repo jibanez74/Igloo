@@ -4343,6 +4343,25 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
     });
 
+    it("ignores a tracks-changed answer that the repair overtook", async () => {
+      const socket = await openRoom();
+      const { onError } = lastVideoPlayerProps.current as unknown as {
+        onError: (message: string) => void;
+      };
+      const probe = deferred<Response>();
+      vi.stubGlobal("fetch", vi.fn(() => probe.promise));
+      act(() => onError("Stream error"));
+      await act(async () => {
+        socket.emitMessage(settingsChanged({}));
+      });
+
+      await act(async () => {
+        probe.resolve(new Response(null, { status: 409 }));
+      });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("offers the settings to the owner alone", async () => {
       await openRoom();
       expect(screen.queryByRole("button", settingsButton)).not.toBeInTheDocument();

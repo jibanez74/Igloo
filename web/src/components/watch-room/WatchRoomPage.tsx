@@ -229,9 +229,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const handlePlayerError = (message: string) => {
     setPlaybackError(message);
     if (!room) return;
+    const settingsEvents = settingsEventsRef.current;
     void watchRoomStreamConflicted(streamUrl, room.playback_mode).then(
       conflicted => {
-        if (conflicted) setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
+        const repaired = settingsEvents !== settingsEventsRef.current;
+        if (conflicted && !repaired) setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
       },
     );
   };
