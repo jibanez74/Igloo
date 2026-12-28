@@ -280,16 +280,16 @@ export function useWatchRoomConnection({
 
       // Nothing to play there, and a seek past the end only comes back.
       const over = !keepPosition && isFilmEnd(video, playback.position_sec);
-      const endSec = streamEndSec(video);
-      const targetTime = over ? endSec : playback.position_sec;
+      const targetTime = over ? streamEndSec(video) : playback.position_sec;
       const paused = playback.paused || over;
       const tolerance = paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
       // Followed to the stream's end, and on from there as that grows.
-      const waiting = streamCanGrow(video) && targetTime - endSec > tolerance;
+      const writtenSec = writtenEndSec(video);
+      const waiting = targetTime - writtenSec > tolerance;
       waitsForStreamRef.current = waiting;
-      const drift = Math.abs(elementSec(video) - (waiting ? endSec : targetTime));
+      const drift = Math.abs(elementSec(video) - (waiting ? writtenSec : targetTime));
       // hls.js goes back to where a recovery began, unless it sees a seek.
       const loading = sourceReadyRef.current < HTMLMediaElement.HAVE_FUTURE_DATA;
       if (!keepPosition && (loading || drift > tolerance)) {
@@ -737,6 +737,10 @@ export function useWatchRoomConnection({
     // Firefox counts a stream's end as playable, so no `canplay` follows there
     // when the stream grows.
     const handleDurationChange = () => handleGrowth();
+    // All that tells of growth in native HLS.
+    const handleProgress = () => {
+      if (video.duration === Infinity) handleGrowth();
+    };
     const handlePlay = () => {
       sourcePlayedRef.current = true;
     };
@@ -754,12 +758,14 @@ export function useWatchRoomConnection({
     video.addEventListener("loadedmetadata", handleReady);
     video.addEventListener("canplay", handleReady);
     video.addEventListener("durationchange", handleDurationChange);
+    video.addEventListener("progress", handleProgress);
     video.addEventListener("emptied", handleEmptied);
     video.addEventListener("play", handlePlay);
     return () => {
       video.removeEventListener("loadedmetadata", handleReady);
       video.removeEventListener("canplay", handleReady);
       video.removeEventListener("durationchange", handleDurationChange);
+      video.removeEventListener("progress", handleProgress);
       video.removeEventListener("emptied", handleEmptied);
       video.removeEventListener("play", handlePlay);
     };
@@ -848,7 +854,7 @@ export function useWatchRoomConnection({
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
     // Browsers do this at the very end only.
-    if (!changesWindow() && isFilmEnd(video, elementSec(video))) {
+    if (!changesWindow() && isFilmEnd(video, playheadSec(video))) {
       pendingPlaybackRef.current = null;
       if (beforeStream(0)) {
         waitingPlayRef.current = null;
@@ -875,9 +881,10 @@ export function useWatchRoomConnection({
     if (!outsideStream(video, sec)) moveElement(video, sec);
   };
 
-  /** One from a source the room has left says nothing about the room. */
+  /** The end of a picture that waits to leave says nothing about the room. */
   const ended = (video: HTMLVideoElement) => {
-    if (!changesWindow()) sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
+    if (changesWindow() || roomAwaySec(video) !== null) return;
+    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
   };
 
   /** The socket's own room_deleted must not end it a second time. */

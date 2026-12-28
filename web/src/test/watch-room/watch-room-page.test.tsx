@@ -88,6 +88,8 @@ const mockVideoController = {
   seeks: 0,
   /** As browsers do; off, a test's duration need not fit its positions. */
   clampsSeeks: false,
+  /** All that native HLS tells of the length of a stream still being written. */
+  seekableSec: Infinity,
   /** Where the loaded stream starts in the film. */
   originSec: 0,
   /** Set up once: a re-render keeps what a test stubbed. */
@@ -108,6 +110,7 @@ const mockVideoController = {
     this.pauseCalls = 0;
     this.seeks = 0;
     this.clampsSeeks = false;
+    this.seekableSec = Infinity;
     this.originSec = 0;
     this.onPlay = undefined;
     this.onPause = undefined;
@@ -142,6 +145,10 @@ const mockVideoController = {
       configurable: true,
       get: () => this.duration,
     });
+    Object.defineProperty(node, "seekable", {
+      configurable: true,
+      get: () => ({ length: 1, start: () => 0, end: () => this.seekableSec }),
+    });
     Object.defineProperty(node, "currentTime", {
       configurable: true,
       get: () => this.currentTime,
@@ -150,7 +157,8 @@ const mockVideoController = {
           return;
         }
         this.seeks += 1;
-        this.currentTime = this.clampsSeeks ? Math.min(value, this.duration) : value;
+        const endSec = Math.min(this.duration, this.seekableSec);
+        this.currentTime = this.clampsSeeks ? Math.min(value, endSec) : value;
         this.reloadAtTarget();
         this.onTimeUpdate?.(this.currentTime);
       },
@@ -2292,14 +2300,12 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(from);
     });
 
-    it("keeps the picture on a far seek where the browser gives the stream no length", async () => {
+    it("waits for the stream to grow where the browser gives it no length", async () => {
       mockVideoController.duration = Infinity;
+      mockVideoController.seekableSec = 80;
+      mockVideoController.clampsSeeks = true;
       renderRoomPage(copiedRoom());
       const socket = await waitForSocketAndVideo();
-      Object.defineProperty(mockVideoController.element, "seekable", {
-        configurable: true,
-        value: { length: 1, start: () => 0, end: () => 80 },
-      });
       socket.emitMessage(playback("room_snapshot", true, 75));
       await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
 
@@ -2310,6 +2316,15 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 85 }]));
       expect(mockVideoController.currentTime).toBe(75);
       expect(readout()).toBe("1:25");
+
+      const command_id = sentCommands(socket).at(-1)?.id;
+      await act(async () => socket.emitMessage(playback("playback_changed", true, 85, { command_id })));
+      expect(mockVideoController.currentTime).toBe(80);
+      act(() => {
+        mockVideoController.seekableSec = 120;
+        mockVideoController.element?.dispatchEvent(new Event("progress"));
+      });
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(85));
     });
 
     // The browser starts a play at the end of a finished stream over.
@@ -2514,6 +2529,7 @@ describe("WatchRoomPageContent", () => {
 
     const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
     const rewind = `Rewind ${MOVIE_SEEK_STEP_SEC} seconds`;
+    const fastForward = `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`;
 
     it("opens the room's window and keeps to the film's time", async () => {
       const socket = await openMidFilm();
@@ -2613,6 +2629,21 @@ describe("WatchRoomPageContent", () => {
       await loadSource(0);
       expect(mockVideoController.playCalls).toBe(1);
       expect(mockVideoController.currentTime).toBeLessThan(2);
+    });
+
+    it.each([
+      ["the old picture's end", () => mockVideoController.onEnded?.(), "seek"],
+      ["a Play at the film's end", () => press("Play playback"), "play"],
+    ])("keeps a seek before the stream through %s", async (_what, happens, type) => {
+      const socket = await openMidFilm();
+      mockVideoController.currentTime = 60;
+      pressKey("Home");
+      press(fastForward);
+
+      await act(async () => happens());
+
+      const target = MOVIE_SEEK_STEP_SEC;
+      await waitFor(() => expect(sent(socket)).toEqual([{ type, position_sec: target }]));
     });
 
     it("moves to a window the server opened by itself, and says nothing", async () => {
