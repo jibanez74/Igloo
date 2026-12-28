@@ -522,6 +522,37 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	}
 }
 
+func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T) {
+	app := setupSessionTestApp(t)
+	started, proceed := make(chan struct{}, 1), make(chan struct{})
+	warmUp := hlsRunPlan(safeRemuxFixture)
+	warmUp.Started, warmUp.Continue = started, proceed
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp}}
+	owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+	handler := authenticatedRouter(t, app, owner.ID)
+
+	created := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
+		handler.ServeHTTP(recorder, request)
+		created <- recorder
+	}()
+	<-started
+	rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+	must.NoErr(t, err)
+	member := newWatchRoomClient(nil, rooms[0].ID, userSummary{ID: owner.ID})
+	must.Eq(t, "connected", app.WatchRoomHub.connect(rooms[0].ID, member), true)
+	app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(rooms[0].ID))
+	close(proceed)
+
+	must.Status(t, <-created, http.StatusCreated)
+	_, err = app.Queries.GetWatchRoomByID(t.Context(), rooms[0].ID)
+	must.NoErr(t, err, "room after the warm-up")
+}
+
 // A room start never parks for a transcode permit, so a busy server refuses it at
 // once. That must not look like a broken file, which gives no reason to try again.
 func TestCreateWatchRoom_HTTP_FullTranscodePoolIsRetryable(t *testing.T) {
