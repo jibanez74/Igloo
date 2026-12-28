@@ -231,9 +231,17 @@ export function useWatchRoomConnection({
   // The start the server measured comes rounded.
   const beforeStream = (sec: number) => sec < originSec() - STREAM_LENGTH_TOLERANCE_SEC;
 
+  /** Native HLS gives a stream that is still being written no length. */
+  const writtenEndSec = (video: HTMLVideoElement) => {
+    if (streamCanGrow(video)) return streamEndSec(video);
+    const { duration, seekable } = video;
+    const endless = duration === Infinity && seekable.length > 0;
+    return endless ? originSec() + seekable.end(seekable.length - 1) : Infinity;
+  };
+
   /** The loaded source does not have the place, or not yet. */
   const outsideStream = (video: HTMLVideoElement, sec: number) =>
-    beforeStream(sec) || (streamCanGrow(video) && sec > streamEndSec(video));
+    beforeStream(sec) || sec > writtenEndSec(video);
 
   /** A place in another window waits for it: the picture stays until then. */
   const moveElement = (video: HTMLVideoElement, sec: number) => {
