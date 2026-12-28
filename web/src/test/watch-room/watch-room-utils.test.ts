@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   openWatchRoomSource,
   watchRoomAnnouncement,
+  watchRoomPictureMove,
   watchRoomSettingsNotice,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
+  withNewestWatchRoomSettings,
 } from "@/lib/watch-room";
 import { nullableString } from "@/test/helpers/fixtures";
 import { audioStream, subtitleStream } from "@/test/helpers/tech-details";
+import { watchRoomDetail } from "@/test/helpers/watch-rooms";
 import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
@@ -20,6 +23,22 @@ describe("watch-room utilities", () => {
     );
   });
 
+  // Written from 90 to 120 so far, or all of the film from 90 on.
+  it.each([
+    ["in the stream", 100, false, 120, "go", "go"],
+    ["at its start, which comes rounded", 89.96, false, 120, "go", "go"],
+    ["before its start", 80, false, 120, "wait", "wait"],
+    ["past what is written", 130, false, 120, "wait", "follow"],
+    ["past what was written, now that all is", 130, false, Infinity, "go", "go"],
+    ["in a window the room has left", 100, true, 120, "reload", "reload"],
+    ["past what is written of one it has left", 130, true, 120, "reload", "reload"],
+    ["before the start of one it has left", 80, true, Infinity, "reload", "reload"],
+  ])("moves the picture to a place %s", (_where, sec, windowOver, endSec, pressed, answered) => {
+    const picture = { windowOver, startSec: 90, endSec };
+    expect(watchRoomPictureMove(picture, sec, false)).toBe(pressed);
+    expect(watchRoomPictureMove(picture, sec, true)).toBe(answered);
+  });
+
   // The page's own host and port, in development too: Vite proxies the
   // socket like every other /api request.
   it("builds websocket URLs on the page's origin with its protocol", () => {
@@ -30,6 +49,20 @@ describe("watch-room utilities", () => {
     );
     expect(url.host).toBe(window.location.host);
     expect(url.pathname).toBe("/api/watch-rooms/42/ws");
+  });
+
+  it.each([
+    { version: 1, takes: false },
+    { version: 2, takes: true },
+    { version: 3, takes: true },
+  ])("with version 2 known, a room's details with version $version: $takes", ({ version, takes }) => {
+    const known = watchRoomDetail({ settings_version: 2 });
+    const incoming = watchRoomDetail({
+      playback_mode: "remux", audio_track: 1, settings_version: version, movie_title: "Renamed",
+    });
+    const kept = { ...known, movie_title: "Renamed" };
+
+    expect(withNewestWatchRoomSettings(known, incoming)).toEqual(takes ? incoming : kept);
   });
 
   it("names what a settings change changed, by number without the movie's streams", () => {

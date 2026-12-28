@@ -2299,13 +2299,17 @@ describe("WatchRoomPageContent", () => {
       );
 
       // The picture stays until the answer says how to get there.
-      await act(async () => mockVideoController.element?.dispatchEvent(new Event("canplay")));
+      const loaded = () =>
+        act(async () => mockVideoController.element?.dispatchEvent(new Event("canplay")));
+      await loaded();
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+      await loaded();
       expect(mockVideoController.currentTime).toBe(from);
     });
 
-    it("keeps the picture when a Play follows a far seek at once", async () => {
+    it("keeps the picture when a Play follows a far seek, until the stream has the place", async () => {
       mockVideoController.duration = 80;
+      mockVideoController.clampsSeeks = true;
       renderRoomPage(copiedRoom());
       await screen.findByTestId("video-player");
       reportLength(Infinity);
@@ -2319,7 +2323,36 @@ describe("WatchRoomPageContent", () => {
       fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "play", position_sec: 85 }]));
+      await act(async () => mockVideoController.element?.dispatchEvent(new Event("canplay")));
       expect(mockVideoController.currentTime).toBe(75);
+      growStream(120);
+      await waitFor(() => expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(85));
+    });
+
+    it("keeps the picture on a far seek that a lost link has the page send again", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockVideoController.duration = 80;
+        mockVideoController.clampsSeeks = true;
+        renderRoomPage(copiedRoom());
+        await screen.findByTestId("video-player");
+        reportLength(Infinity);
+        const first = await waitForSocket();
+        const snapshot = playback("room_snapshot", true, 75, { connected_user_ids: [1, 2] });
+        await act(async () => first.emitMessage(snapshot));
+        fireEvent.click(
+          screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+        );
+        await dropAndReconnect(first);
+        const socket = await waitForSocket(2);
+
+        await act(async () => socket.emitMessage(snapshot));
+
+        expect(sent(socket)).toEqual([{ type: "seek", position_sec: 85 }]);
+        expect(mockVideoController.currentTime).toBe(75);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("waits for the stream to grow where the browser gives it no length", async () => {
@@ -4867,6 +4900,9 @@ describe("WatchRoomPageContent", () => {
       });
 
       expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(
+        roomEnvelope(guestRoom({ settings_version: 2 })),
+      );
     });
 
     it("keeps a newer change that came before the answer to the owner's own", async () => {
