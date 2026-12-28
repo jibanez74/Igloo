@@ -152,7 +152,7 @@ WHERE wrm.user_id = ?
   AND wr.owner_user_id != wrm.user_id
 ORDER BY room_id;
 
--- name: UpdateWatchRoomSettings :execrows
+-- name: UpdateWatchRoomSettings :exec
 UPDATE watch_rooms
 SET
   playback_mode = ?,

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
@@ -247,6 +248,57 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	repaired := app.WatchRoomHub.settingsOf(room).Version
 	if repaired <= version {
 		t.Fatalf("version after the repair = %d, want one above %d", repaired, version)
+	}
+}
+
+// The scan commits while the owner's save waits for its turn: the answer is about
+// the tracks that the file has then.
+func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
+	tests := []struct {
+		name string
+		scan string
+		want int
+	}{
+		{name: "moved", scan: `UPDATE audio_streams SET stream_index = stream_index + 3 WHERE movie_id = ?`, want: http.StatusOK},
+		{name: "gone", scan: `DELETE FROM audio_streams WHERE stream_index = 2 AND movie_id = ?`, want: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			insertWatchRoomTestVideoStream(t, app, movieID, "High")
+			insertWatchRoomAudioStreams(t, app, movieID, 2)
+			handler := authenticatedRouter(t, app, ownerID)
+			room := createTestRoom(t, app, ownerID, movieID)
+			addMembersToRoom(t, app, room.ID, ownerID)
+
+			app.watchRoomSettingsMu.RLock()
+			saved := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, settingsRequest(room.ID, `{"mode":"remux","audio_track":1}`))
+				saved <- w
+			}()
+			// No reader gets in once the save waits.
+			for giveUp := time.Now().Add(5 * time.Second); app.watchRoomSettingsMu.TryRLock(); time.Sleep(time.Millisecond) {
+				app.watchRoomSettingsMu.RUnlock()
+				if time.Now().After(giveUp) {
+					t.Fatal("the save never waited for the settings")
+				}
+			}
+			_, err := app.DB.Exec(tt.scan, movieID)
+			app.watchRoomSettingsMu.RUnlock()
+			must.NoErr(t, err)
+
+			must.Status(t, <-saved, tt.want)
+			stored := loadTestRoom(t, app, room.ID, ownerID)
+			if tt.want != http.StatusOK {
+				must.Eq(t, "stored settings", watchRoomSettingsOf(stored), watchRoomSettingsOf(room))
+				return
+			}
+			_, err = app.verifyWatchRoomStreamPins(context.Background(), stored)
+			must.NoErr(t, err, "pin check after the save")
+		})
 	}
 }
 

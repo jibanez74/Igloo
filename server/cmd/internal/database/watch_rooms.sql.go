@@ -561,7 +561,7 @@ func (q *Queries) RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoom
 	return result.RowsAffected()
 }
 
-const updateWatchRoomSettings = `-- name: UpdateWatchRoomSettings :execrows
+const updateWatchRoomSettings = `-- name: UpdateWatchRoomSettings :exec
 UPDATE watch_rooms
 SET
   playback_mode = ?,
@@ -585,8 +585,8 @@ type UpdateWatchRoomSettingsParams struct {
 	ID                  int64          `json:"id"`
 }
 
-func (q *Queries) UpdateWatchRoomSettings(ctx context.Context, arg UpdateWatchRoomSettingsParams) (int64, error) {
-	result, err := q.exec(ctx, q.updateWatchRoomSettingsStmt, updateWatchRoomSettings,
+func (q *Queries) UpdateWatchRoomSettings(ctx context.Context, arg UpdateWatchRoomSettingsParams) error {
+	_, err := q.exec(ctx, q.updateWatchRoomSettingsStmt, updateWatchRoomSettings,
 		arg.PlaybackMode,
 		arg.AudioTrack,
 		arg.SubtitleTrack,
@@ -596,8 +596,5 @@ func (q *Queries) UpdateWatchRoomSettings(ctx context.Context, arg UpdateWatchRo
 		arg.SubtitleLanguage,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }

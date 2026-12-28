@@ -35,6 +35,19 @@ func (req watchRoomSettingsRequest) validate() error {
 	return nil
 }
 
+// A choice that the movie cannot play; the text is for the client.
+type watchRoomSettingsRefusedError struct {
+	message string
+}
+
+func (err *watchRoomSettingsRefusedError) Error() string {
+	return err.message
+}
+
+func refuseWatchRoomSettings(format string, args ...any) (watchRoomSettings, error) {
+	return watchRoomSettings{}, &watchRoomSettingsRefusedError{message: fmt.Sprintf(format, args...)}
+}
+
 // What a room plays, and the pins that tell a later rescan of another file apart.
 type watchRoomSettings struct {
 	database.UpdateWatchRoomSettingsParams
@@ -68,44 +81,36 @@ func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bo
 	return defaultCount == 1 && audioStreams[0].IsDefault
 }
 
-// Answers the request itself when the movie cannot play that way.
-func (app *Application) resolveWatchRoomSettings(w http.ResponseWriter, r *http.Request, movie database.Movie, req watchRoomSettingsRequest) (watchRoomSettings, bool) {
+// A *watchRoomSettingsRefusedError when the movie cannot play that way.
+func resolveWatchRoomSettings(ctx context.Context, queries *database.Queries, movie database.Movie, req watchRoomSettingsRequest) (watchRoomSettings, error) {
 	// audio_track is an ordinal into the movie's audio streams: validate it, or
 	// playback fails on the first manifest after members were invited.
-	audioStreams, err := app.Queries.GetAudioStreamsByMovieID(r.Context(), movie.ID)
+	audioStreams, err := queries.GetAudioStreamsByMovieID(ctx, movie.ID)
 	if err != nil {
-		app.serverError(w, err, "failed to load audio streams for watch room", internalServerErrorMessage,
-			"movie_id", movie.ID)
-		return watchRoomSettings{}, false
+		return watchRoomSettings{}, fmt.Errorf("load audio streams of movie %d: %w", movie.ID, err)
 	}
 
 	movieHasAudio := len(audioStreams) > 0
 	if !movieHasAudio && req.AudioTrack != 0 {
-		helpers.ErrorJSON(w, errors.New("audio_track is not valid for a movie without audio"), http.StatusBadRequest)
-		return watchRoomSettings{}, false
+		return refuseWatchRoomSettings("audio_track is not valid for a movie without audio")
 	}
 
 	audioTrackOutOfRange := movieHasAudio && req.AudioTrack >= int64(len(audioStreams))
 	if audioTrackOutOfRange {
-		helpers.ErrorJSON(w, fmt.Errorf("audio track %d out of range (0-%d)", req.AudioTrack, len(audioStreams)-1), http.StatusBadRequest)
-		return watchRoomSettings{}, false
+		return refuseWatchRoomSettings("audio track %d out of range (0-%d)", req.AudioTrack, len(audioStreams)-1)
 	}
 
 	var subtitleStreams []database.Subtitle
 	if req.SubtitleTrack != nil {
-		subtitleStreams, err = app.Queries.GetSubtitlesByMovieID(r.Context(), movie.ID)
+		subtitleStreams, err = queries.GetSubtitlesByMovieID(ctx, movie.ID)
 		if err != nil {
-			app.serverError(w, err, "failed to load subtitles for watch room", internalServerErrorMessage,
-				"movie_id", movie.ID)
-			return watchRoomSettings{}, false
+			return watchRoomSettings{}, fmt.Errorf("load subtitles of movie %d: %w", movie.ID, err)
 		}
 		if len(subtitleStreams) == 0 {
-			helpers.ErrorJSON(w, errors.New("subtitle_track is not valid for a movie without subtitles"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("subtitle_track is not valid for a movie without subtitles")
 		}
 		if *req.SubtitleTrack >= int64(len(subtitleStreams)) {
-			helpers.ErrorJSON(w, fmt.Errorf("subtitle track %d out of range (0-%d)", *req.SubtitleTrack, len(subtitleStreams)-1), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("subtitle track %d out of range (0-%d)", *req.SubtitleTrack, len(subtitleStreams)-1)
 		}
 	}
 
@@ -114,45 +119,37 @@ func (app *Application) resolveWatchRoomSettings(w http.ResponseWriter, r *http.
 	// direct-play rules: MP4 only, and 10-bit / 4:2:2 / 4:4:4 H.264 does not decode.
 	if req.Mode == watchRoomPlaybackModeDirect {
 		if req.AudioTrack != 0 {
-			helpers.ErrorJSON(w, errors.New("direct playback always uses the first audio track; choose another playback mode to pick a different one"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("direct playback always uses the first audio track; choose another playback mode to pick a different one")
 		}
 
 		if !directPlayAudioSelectionUnambiguous(audioStreams) {
-			helpers.ErrorJSON(w, errors.New("direct playback cannot guarantee which audio track this movie plays; choose another playback mode"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("direct playback cannot guarantee which audio track this movie plays; choose another playback mode")
 		}
 
 		// The first stream is what browsers play; an undecodable codec plays
 		// silently.
 		if len(audioStreams) > 0 && !helpers.IsBrowserDirectPlayAudio(audioStreams[0].Codec) {
-			helpers.ErrorJSON(w, errors.New("browsers cannot play this movie's audio directly; choose another playback mode"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("browsers cannot play this movie's audio directly; choose another playback mode")
 		}
 
 		if videoContentType(movie.Container, movie.MimeType) != mp4ContentType {
-			helpers.ErrorJSON(w, errors.New("direct playback is only available for MP4 movies; choose another playback mode"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("direct playback is only available for MP4 movies; choose another playback mode")
 		}
 
-		videoStreams, err := app.Queries.GetVideoStreamsByMovieID(r.Context(), movie.ID)
+		videoStreams, err := queries.GetVideoStreamsByMovieID(ctx, movie.ID)
 		if err != nil {
-			app.serverError(w, err, "failed to load video streams for watch room", internalServerErrorMessage,
-				"movie_id", movie.ID)
-			return watchRoomSettings{}, false
+			return watchRoomSettings{}, fmt.Errorf("load video streams of movie %d: %w", movie.ID, err)
 		}
 		// Zero streams means no playable video, not unknown; the web client
 		// refuses too.
 		primaryVideo := primaryVideoStream(videoStreams)
 		if primaryVideo == nil {
-			helpers.ErrorJSON(w, errors.New("this movie has no playable video stream; direct playback is unavailable"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("this movie has no playable video stream; direct playback is unavailable")
 		}
 
 		browserSafe, _ := isBrowserSafeH264RemuxCandidate(primaryVideo)
 		if !browserSafe {
-			helpers.ErrorJSON(w, errors.New("this movie's video cannot be played directly by browsers; choose another playback mode"), http.StatusBadRequest)
-			return watchRoomSettings{}, false
+			return refuseWatchRoomSettings("this movie's video cannot be played directly by browsers; choose another playback mode")
 		}
 	}
 
@@ -178,7 +175,7 @@ func (app *Application) resolveWatchRoomSettings(w http.ResponseWriter, r *http.
 		settings.SubtitleStreamIndex = sql.NullInt64{Int64: selectedSubtitle.StreamIndex, Valid: true}
 		settings.SubtitleLanguage = selectedSubtitle.Language
 	}
-	return settings, true
+	return settings, nil
 }
 
 func (app *Application) UpdateWatchRoomSettings(w http.ResponseWriter, r *http.Request) {
@@ -211,24 +208,13 @@ func (app *Application) UpdateWatchRoomSettings(w http.ResponseWriter, r *http.R
 	}
 
 	owner := database.GetWatchRoomForMemberParams{ID: roomID, UserID: userID}
-	room, err := app.Queries.GetWatchRoomForMember(r.Context(), owner)
-	if err != nil {
-		app.lookupFailed(w, err, "room not found", "failed to fetch watch room for settings update", internalServerErrorMessage, "room_id", roomID)
+	err = app.changeWatchRoomSettings(r.Context(), owner, req)
+	var refused *watchRoomSettingsRefusedError
+	isRefused := errors.As(err, &refused)
+	if isRefused {
+		helpers.ErrorJSON(w, refused, http.StatusBadRequest)
 		return
 	}
-	// The room goes with its movie.
-	movie, err := app.Queries.GetMovieByID(r.Context(), room.MovieID)
-	if err != nil {
-		app.lookupFailed(w, err, "room not found", "failed to fetch movie for watch room settings", internalServerErrorMessage, "room_id", roomID)
-		return
-	}
-
-	settings, ok := app.resolveWatchRoomSettings(w, r, movie, req)
-	if !ok {
-		return
-	}
-
-	err = app.changeWatchRoomSettings(r.Context(), owner, settings)
 	if err != nil {
 		app.lookupFailed(w, err, "room not found", "failed to update watch room settings", internalServerErrorMessage, "room_id", roomID)
 		return
@@ -259,8 +245,8 @@ func watchRoomStreamOutdated(before, after database.UpdateWatchRoomSettingsParam
 		before.AudioLanguage != after.AudioLanguage
 }
 
-func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) error {
-	firstWindow, err := app.storeWatchRoomSettings(ctx, owner, settings)
+func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req watchRoomSettingsRequest) error {
+	firstWindow, err := app.storeWatchRoomSettings(ctx, owner, req)
 	if err != nil {
 		return err
 	}
@@ -272,30 +258,40 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 // Returns a number below which the room's windows are over, 0 when it keeps its
 // stream; sql.ErrNoRows when it was deleted meanwhile.
 // One change at a time, so the members hear them in the order the database took them.
-func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) (int64, error) {
+func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req watchRoomSettingsRequest) (int64, error) {
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
-	room, err := app.Queries.GetWatchRoomForMember(ctx, owner)
+	var before, after database.UpdateWatchRoomSettingsParams
+	// With the write, as a scan can replace the movie's tracks at any time.
+	err := app.inTx(ctx, func(qtx *database.Queries) error {
+		room, err := qtx.GetWatchRoomForMember(ctx, owner)
+		if err != nil {
+			return err
+		}
+		movie, err := qtx.GetMovieByID(ctx, room.MovieID)
+		if err != nil {
+			return err
+		}
+		settings, err := resolveWatchRoomSettings(ctx, qtx, movie, req)
+		if err != nil {
+			return err
+		}
+		before, after = watchRoomSettingsOf(room), settings.UpdateWatchRoomSettingsParams
+		after.ID = room.ID
+		if before == after {
+			return nil
+		}
+		return qtx.UpdateWatchRoomSettings(ctx, after)
+	})
 	if err != nil {
 		return 0, err
 	}
-	before := watchRoomSettingsOf(room)
-	after := settings.UpdateWatchRoomSettingsParams
-	after.ID = room.ID
 	if before == after {
 		return 0, nil
 	}
 
-	updated, err := app.Queries.UpdateWatchRoomSettings(ctx, after)
-	if err != nil {
-		return 0, err
-	}
-	if updated == 0 {
-		return 0, sql.ErrNoRows
-	}
-
-	app.WatchRoomAuthCache.invalidateRoom(room.ID)
+	app.WatchRoomAuthCache.invalidateRoom(owner.ID)
 	streamOutdated := watchRoomStreamOutdated(before, after)
 	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	if !streamOutdated {

@@ -215,8 +215,15 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	settings, ok := app.resolveWatchRoomSettings(w, r, movie, req.watchRoomSettingsRequest)
-	if !ok {
+	settings, err := resolveWatchRoomSettings(r.Context(), app.Queries, movie, req.watchRoomSettingsRequest)
+	var refused *watchRoomSettingsRefusedError
+	isRefused := errors.As(err, &refused)
+	if isRefused {
+		helpers.ErrorJSON(w, refused, http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		app.serverError(w, err, "failed to check watch room settings", internalServerErrorMessage)
 		return
 	}
 
