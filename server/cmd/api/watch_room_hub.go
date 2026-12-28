@@ -55,6 +55,9 @@ type WatchRoomHub struct {
 	// viewer who comes back.
 	streams    map[int64]watchRoomStream
 	lastWindow int64
+	// The window that clients which name none play, by room: the room's own from
+	// when that started at 0, or watchRoomWholeFilmWindow.
+	wholeFilm map[int64]int64
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
 	closed bool
@@ -62,8 +65,9 @@ type WatchRoomHub struct {
 
 func NewWatchRoomHub() *WatchRoomHub {
 	return &WatchRoomHub{
-		sessions: make(map[int64]*watchRoomSession),
-		streams:  make(map[int64]watchRoomStream),
+		sessions:  make(map[int64]*watchRoomSession),
+		streams:   make(map[int64]watchRoomStream),
+		wholeFilm: make(map[int64]int64),
 	}
 }
 
@@ -320,6 +324,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 	defer hub.mu.Unlock()
 
 	delete(hub.streams, roomID)
+	delete(hub.wholeFilm, roomID)
 	session, ok := hub.sessions[roomID]
 	if !ok {
 		return nil

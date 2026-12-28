@@ -16,7 +16,7 @@ const (
 	// A place this close past the written output is reached sooner than a new
 	// stream starts, and nobody has to load one.
 	watchRoomStreamAheadSec = 30.0
-	// Clients that know no windows play a stream from 0, whatever the room's is.
+	// A second session from 0, for clients that know no windows.
 	watchRoomWholeFilmWindow = int64(0)
 )
 
@@ -75,6 +75,26 @@ func (hub *WatchRoomHub) stream(roomID int64) (watchRoomStream, bool) {
 	defer hub.mu.Unlock()
 	stream, ok := hub.streams[roomID]
 	return stream, ok
+}
+
+func (hub *WatchRoomHub) wholeFilmWindow(roomID int64) int64 {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return hub.wholeFilm[roomID]
+}
+
+func (hub *WatchRoomHub) setWholeFilmWindow(roomID, window int64) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	hub.wholeFilm[roomID] = window
+}
+
+// False once the room has moved on from the window and no client that knows no
+// windows plays it.
+func (hub *WatchRoomHub) playsWindow(roomID, window int64) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return window == hub.streams[roomID].Window || window == hub.wholeFilm[roomID]
 }
 
 // The room's window, for a caller that found no session of `idle`: that one
@@ -138,16 +158,26 @@ func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) 
 	return window, true
 }
 
-// Which window answers a manifest request. A request without one gets a stream
-// from 0: the room's own while that starts there, unless one of its own runs.
+// Which window answers a manifest request.
 func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoomStream, bool) {
+	if window == watchRoomWholeFilmWindow {
+		return app.wholeFilmWatchRoomStream(roomID), true
+	}
 	stream := app.currentWatchRoomStream(roomID)
-	if window != watchRoomWholeFilmWindow {
-		return stream, window == stream.Window
+	return stream, window == stream.Window
+}
+
+// Clients that know no windows stay in the session they have: another one from 0
+// would be written again up to where they are.
+func (app *Application) wholeFilmWatchRoomStream(roomID int64) watchRoomStream {
+	window := app.WatchRoomHub.wholeFilmWindow(roomID)
+	if app.HLS.runningRoom(roomID, window) == nil {
+		window = watchRoomWholeFilmWindow
+		stream := app.currentWatchRoomStream(roomID)
+		if stream.StartSec == 0 {
+			window = stream.Window
+		}
+		app.WatchRoomHub.setWholeFilmWindow(roomID, window)
 	}
-	ownRuns := app.HLS.runningRoom(roomID, watchRoomWholeFilmWindow) != nil
-	if stream.StartSec == 0 && !ownRuns {
-		return stream, true
-	}
-	return watchRoomStream{Window: watchRoomWholeFilmWindow}, true
+	return watchRoomStream{Window: window}
 }

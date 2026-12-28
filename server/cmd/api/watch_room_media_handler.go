@@ -137,7 +137,7 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 
 	baseURL := strings.TrimSuffix(r.URL.Path, helpers.HLS_PLAYLIST_FILENAME)
 	audioTrack := int(room.AudioTrack)
-	querySuffix := buildHLSAssetQuerySuffix(hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: stream.Window})
+	querySuffix := buildHLSAssetQuerySuffix(hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: window})
 
 	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 	if err == nil {
@@ -146,7 +146,9 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 		// A member plays from the room's position, not from the window's start.
 		followsWindows := window != watchRoomWholeFilmWindow
 		if followsWindows && session.CopyVideo {
-			playOffsetSec := max(0, app.WatchRoomHub.positionSec(room.ID)-session.StartSec)
+			playOffsetSec := func() float64 {
+				return max(0, app.WatchRoomHub.positionSec(room.ID)-session.StartSec)
+			}
 			playlist, err = awaitPlayPosition(r.Context(), session, playlist, playOffsetSec, baseURL, querySuffix)
 		}
 	}
@@ -187,6 +189,9 @@ func (app *Application) WatchRoomHLSSegment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if window == watchRoomWholeFilmWindow {
+		window = app.WatchRoomHub.wholeFilmWindow(room.ID)
+	}
 	session, found, err := app.HLS.roomAsset(room.ID, window)
 	if errors.Is(err, errWatchRoomDeleted) {
 		helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)

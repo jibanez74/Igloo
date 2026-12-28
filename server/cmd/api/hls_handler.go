@@ -133,7 +133,7 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 
 		hasPlayPosition := query.Has(hlsPlayOffsetQueryParam) && session.CopyVideo && !refreshOnly
 		if hasPlayPosition {
-			playlist, err = awaitPlayPosition(r.Context(), session, playlist, float64(playOffsetSec), baseURL, querySuffix)
+			playlist, err = awaitPlayPosition(r.Context(), session, playlist, func() float64 { return float64(playOffsetSec) }, baseURL, querySuffix)
 		}
 	}
 	clientGone := r.Context().Err() != nil

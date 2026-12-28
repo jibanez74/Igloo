@@ -212,6 +212,8 @@ func TestWatchRoomStream_ReplacesAWindowWhoseSessionIsGone(t *testing.T) {
 	}
 }
 
+// The late session of a request that is gone, as a page's is once the event named
+// the next window, is stopped too.
 func TestWatchRoomStream_AWindowTheRoomLeftWhileItStartedIsNotKept(t *testing.T) {
 	s := newStreamRoomTest(t)
 	started, proceed := make(chan struct{}, 1), make(chan struct{})
@@ -219,44 +221,63 @@ func TestWatchRoomStream_AWindowTheRoomLeftWhileItStartedIsNotKept(t *testing.T)
 	first := s.detail().Stream
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	ctx, leave := context.WithCancel(t.Context())
 	go func() {
 		recorder := httptest.NewRecorder()
 		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", s.room.ID, first.Window)
-		s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		s.handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
 		answered <- recorder
 	}()
 	<-started
 	next := s.command("seek", 3600).Stream
+	s.window(next.Window, http.StatusOK)
+	leave()
 	close(proceed)
+	<-answered
 
-	must.Status(t, <-answered, http.StatusNotFound)
 	if s.app.HLS.runningRoom(s.room.ID, first.Window) != nil {
 		t.Fatal("the late session was kept")
 	}
-	s.window(next.Window, http.StatusOK)
+	if s.app.HLS.runningRoom(s.room.ID, next.Window) == nil {
+		t.Fatal("the room's session is gone")
+	}
 }
 
-// Clients that know no windows, such as an older TV app.
-func TestWatchRoomStream_WithoutAWindowCoversTheFilmFromZero(t *testing.T) {
+// Clients that know no windows, such as an older TV app, stay in the session they
+// began with, wherever the others take the room.
+func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) {
 	s := newStreamRoomTest(t)
 	first := s.detail().Stream
-	s.window(first.Window, http.StatusOK)
-	s.manifest("", http.StatusOK)
-	must.Eq(t, "sessions while the room's stream starts at 0", len(s.fake.Calls()), 1)
+	before := s.manifest("", http.StatusOK)
+	must.Eq(t, "a window in its URLs", strings.Contains(before.Body.String(), "window="), false)
 
+	next := s.command("seek", 3600).Stream
+	must.Eq(t, "playlist after a far seek", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
+	must.Eq(t, "sessions while only they play", len(s.fake.Calls()), 1)
+
+	s.window(next.Window, http.StatusOK)
+	s.window(first.Window, http.StatusNotFound)
+	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
+	asset := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s", s.room.ID)
+	serveOpenAPIExchange(t, s.handler, "watchRoomHLSSegment", httptest.NewRequest(http.MethodGet, asset, nil), http.StatusOK)
+	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
+}
+
+func TestWatchRoomStream_WithoutAWindowCoversTheFilmFromZero(t *testing.T) {
+	s := newStreamRoomTest(t)
+	s.detail()
 	next := s.command("seek", 3600).Stream
 	s.window(next.Window, http.StatusOK)
 	whole := s.manifest("", http.StatusOK)
 	must.Eq(t, "actual start", whole.Header().Get(hlsActualStartHeader), "0.000")
-	must.Eq(t, "a window in its URLs", strings.Contains(whole.Body.String(), "window="), false)
 	calls := s.fake.Calls()
-	must.Eq(t, "sessions", len(calls), 3)
-	must.Eq(t, "start", calls[2].StartSec, 0.0)
+	must.Eq(t, "sessions", len(calls), 2)
+	must.Eq(t, "start", calls[1].StartSec, 0.0)
 
 	// Back at 0 the room's own stream would do, but theirs runs already.
 	s.command("seek", 0)
 	s.manifest("", http.StatusOK)
-	must.Eq(t, "sessions after a seek back", len(s.fake.Calls()), 3)
+	must.Eq(t, "sessions after a seek back", len(s.fake.Calls()), 2)
 
 	s.app.HLS.stopRoom(s.room.ID)
 	must.Eq(t, "sessions of a stopped room", s.app.HLS.sessions.ItemCount(), 0)
@@ -272,7 +293,8 @@ func TestWatchRoomStream_RefusesAMalformedWindow(t *testing.T) {
 	}
 }
 
-// A player cannot start past the end of a live playlist.
+// A player cannot start past the end of a live playlist, and the room moves on
+// while it waits.
 func TestWatchRoomStream_WaitsForTheRoomsPosition(t *testing.T) {
 	s := newStreamRoomTest(t)
 	s.detail()
@@ -293,15 +315,22 @@ func TestWatchRoomStream_WaitsForTheRoomsPosition(t *testing.T) {
 			t.Fatal("no session was created")
 		}
 	}
-	select {
-	case recorder := <-answered:
-		t.Fatalf("manifest answered %d before the room's position was written", recorder.Code)
-	case <-time.After(100 * time.Millisecond):
+	stillWaits := func() {
+		t.Helper()
+		select {
+		case recorder := <-answered:
+			t.Fatalf("manifest answered %d before the room's position was written", recorder.Code)
+		case <-time.After(3 * hlsSegmentPoll):
+		}
 	}
+	stillWaits()
+	must.Eq(t, "stream", *s.command("seek", 3609).Stream, *stream)
 	writeLiveHLSPlaylist(t, session.TempDir, uniformSegments(9, 4)...)
+	stillWaits()
+	writeLiveHLSPlaylist(t, session.TempDir, uniformSegments(11, 4)...)
 	recorder := <-answered
 	must.Status(t, recorder, http.StatusOK)
-	must.Eq(t, "segments", publishedSegments(recorder), 9)
+	must.Eq(t, "segments", publishedSegments(recorder), 11)
 }
 
 // A lone viewer whose link broke for a moment comes back to a room the server

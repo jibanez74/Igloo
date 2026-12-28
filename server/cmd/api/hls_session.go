@@ -413,7 +413,8 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	preloaded *database.Movie,
 	preloadedAudio []database.AudioStream,
 ) (*HLSSession, error) {
-	session, err := app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, func() (*HLSSession, error) {
+	plays := func(window int64) bool { return app.WatchRoomHub.playsWindow(room.ID, window) }
+	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, plays, func() (*HLSSession, error) {
 		startSec := stream.StartSec
 		var source playbackSource
 		if preloaded != nil {
@@ -441,16 +442,6 @@ func (app *Application) GetOrCreateRoomHLSSession(
 			IsRoom:         true,
 		}, 0)
 	})
-	if err != nil || stream.Window == watchRoomWholeFilmWindow {
-		return session, err
-	}
-
-	current, _ := app.WatchRoomHub.stream(room.ID)
-	if current.Window != stream.Window {
-		app.HLS.dropRoomWindow(room.ID, stream.Window)
-		return nil, errHLSSessionNotFound
-	}
-	return session, nil
 }
 
 func validateHLSSourceDuration(source playbackSource) error {

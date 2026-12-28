@@ -127,12 +127,12 @@ func hasPlayableSegment(playlist string) bool {
 // client starts to play, and returns the playlist of that moment. A player
 // cannot seek past the end of a live playlist: it started there, seconds early.
 // Only a session that is starting is waited for: a player that plays already
-// needs what there is.
+// needs what there is. A watch room's position moves on during the wait.
 func awaitPlayPosition(
 	ctx context.Context,
 	session *HLSSession,
 	playlist string,
-	playOffsetSec float64,
+	playOffsetSec func() float64,
 	baseURL string,
 	querySuffix string,
 ) (string, error) {
@@ -150,7 +150,7 @@ func awaitPlayPosition(
 			return buildHLSPlaylistBody(ctx, session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
 		}
 		waitedOut := !time.Now().Before(deadline)
-		if waitedOut || reachesPlayPosition(session, playlist, playOffsetSec) {
+		if waitedOut || reachesPlayPosition(session, playlist, playOffsetSec()) {
 			return playlist, nil
 		}
 
