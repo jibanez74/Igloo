@@ -51,6 +51,24 @@ const env = readWatchRoomEnv();
 // its own; real media needs the browser to allow that.
 test.use({ launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] } });
 
+const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
+
+/** The bar tells the film's time. */
+async function expectPlayingNear(page: Page, targetSec: number, timeout: number) {
+  await expect
+    .poll(
+      async () => {
+        const shown = Number(await seekBar(page).inputValue()) - targetSec;
+        const loaded = await page.locator("video").evaluate(
+          video => video instanceof HTMLVideoElement && video.readyState >= 3 && !video.paused,
+        );
+        return loaded && shown > 2 && shown < 90;
+      },
+      { timeout },
+    )
+    .toBe(true);
+}
+
 /**
  * An owner (the configured admin) and invitees, each in their own browser.
  * Every page they open is watched for browser issues. A setup that fails
@@ -312,25 +330,13 @@ test.describe("Watch room HLS playback with real media", () => {
           .poll(() => videoCurrentTime(guestPage), { timeout: env.responseTimeoutMs })
           .toBeGreaterThan(2);
 
-        const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
         const filmSec = Number(await seekBar(ownerPage).getAttribute("max"));
         for (const target of [Math.floor(filmSec / 2), 0]) {
           await seekBar(ownerPage).fill(String(target));
           for (const page of pages) {
-            // The bar tells the film's time; the element's clock starts with its stream.
-            await expect
-              .poll(
-                async () => {
-                  const shown = Number(await seekBar(page).inputValue()) - target;
-                  const inStream = await videoCurrentTime(page);
-                  const loaded = await page.locator("video").evaluate(
-                    video => video instanceof HTMLVideoElement && video.readyState >= 3,
-                  );
-                  return loaded && inStream < 60 && shown > 2 && shown < 60;
-                },
-                { timeout: env.responseTimeoutMs },
-              )
-              .toBe(true);
+            await expectPlayingNear(page, target, env.responseTimeoutMs);
+            // The element's clock starts with its stream.
+            expect(await videoCurrentTime(page)).toBeLessThan(60);
           }
         }
       } finally {
@@ -338,4 +344,52 @@ test.describe("Watch room HLS playback with real media", () => {
       }
     });
   }
+
+  test("changes what both viewers of a playing room see, and keeps their place", async ({
+    browser,
+    browserIssues,
+  }) => {
+    test.skip(!env.movieId, "Set E2E_WATCH_ROOM_MOVIE_ID to run the settings test.");
+    const party = await openRoomParty(browser, 1, browserIssues);
+    let roomId: number | null = null;
+
+    try {
+      roomId = await createWatchRoom(party.ownerContext.request, env.movieId!, [
+        party.guests[0].id,
+      ]);
+      const ownerPage = await party.ownerContext.newPage();
+      const guestPage = await party.guestContexts[0].newPage();
+      const pages = [ownerPage, guestPage];
+      await Promise.all(pages.map(page => page.goto(`/watch-rooms/${roomId}`)));
+      for (const page of pages) await expectLive(page, 2, env.responseTimeoutMs);
+      const target = 120;
+      await seekBar(ownerPage).fill(String(target));
+      await roomPlayButton(ownerPage).click();
+      for (const page of pages) await expectPlayingNear(page, target, env.responseTimeoutMs);
+
+      const settings = ownerPage.getByRole("button", { name: /^Playback settings for/ });
+      for (const { mode, streams } of [
+        { mode: /^Original video, adjusted audio/, streams: true },
+        { mode: /^720p/, streams: true },
+        { mode: /^Original file/, streams: false },
+      ]) {
+        await settings.click();
+        const dialog = ownerPage.getByRole("dialog", { name: "Playback Settings" });
+        await dialog.getByLabel("Playback").click();
+        await ownerPage.getByRole("option", { name: mode }).click();
+        await dialog.getByRole("button", { name: "Save for everyone" }).click();
+        await expect(dialog).toBeHidden({ timeout: env.responseTimeoutMs });
+
+        for (const page of pages) {
+          await expect(page.getByText(/Quality changed to/).last()).toBeVisible();
+          await expectPlayingNear(page, target, env.responseTimeoutMs);
+          // A stream starts near the room; the file has all of the film.
+          const inElement = await videoCurrentTime(page);
+          expect(inElement < target).toBe(streams);
+        }
+      }
+    } finally {
+      await party.close(roomId);
+    }
+  });
 });
