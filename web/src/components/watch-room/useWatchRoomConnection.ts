@@ -231,6 +231,10 @@ export function useWatchRoomConnection({
   // The start the server measured comes rounded.
   const beforeStream = (sec: number) => sec < originSec() - STREAM_LENGTH_TOLERANCE_SEC;
 
+  /** The loaded source does not have the place, or not yet. */
+  const outsideStream = (video: HTMLVideoElement, sec: number) =>
+    beforeStream(sec) || (streamCanGrow(video) && sec > streamEndSec(video));
+
   /** A place in another window waits for it: the picture stays until then. */
   const moveElement = (video: HTMLVideoElement, sec: number) => {
     if (changesWindow() || beforeStream(sec)) return;
@@ -245,8 +249,7 @@ export function useWatchRoomConnection({
     const pending = pendingPlaybackRef.current;
     if (!pending) return null;
     const roomSec = projectedPosition(pending.room);
-    const beyondStream = streamCanGrow(video) && roomSec > streamEndSec(video);
-    return beyondStream || beforeStream(roomSec) ? roomSec : null;
+    return outsideStream(video, roomSec) ? roomSec : null;
   };
 
   /**
@@ -419,7 +422,8 @@ export function useWatchRoomConnection({
     const press = unansweredPressRef.current;
     if (press && press.id === undefined) return press.positionSec;
     const room = pendingPlaybackRef.current?.room ?? roomPlaybackRef.current;
-    return room ? projectedPosition(room) : (video?.currentTime ?? 0);
+    if (room) return projectedPosition(room);
+    return video ? elementSec(video) : 0;
   };
 
   const handleSnapshot = useEffectEvent(async (
@@ -771,10 +775,9 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
-    const outsideStream =
+    const held =
       !!video &&
-      (beforeStream(positionSec) || (streamCanGrow(video) && positionSec > streamEndSec(video)));
-    const held = !!video && (owesPlay || sourceReady(video) < needed || outsideStream);
+      (owesPlay || sourceReady(video) < needed || outsideStream(video, positionSec));
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
@@ -858,9 +861,10 @@ export function useWatchRoomConnection({
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, playheadSec(video));
   };
 
+  /** The room's answer says how to get to a place outside the loaded stream. */
   const seek = (video: HTMLVideoElement, sec: number) => {
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, sec);
-    moveElement(video, sec);
+    if (!outsideStream(video, sec)) moveElement(video, sec);
   };
 
   /** One from a source the room has left says nothing about the room. */

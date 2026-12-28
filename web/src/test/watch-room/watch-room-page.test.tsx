@@ -2288,6 +2288,8 @@ describe("WatchRoomPageContent", () => {
       );
 
       await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+      // The picture stays until the answer says how to get there.
+      expect(mockVideoController.currentTime).toBe(from);
     });
 
     // The browser starts a play at the end of a finished stream over.
@@ -2620,6 +2622,27 @@ describe("WatchRoomPageContent", () => {
       act(() => lastVideoPlayerProps.current?.onSessionLost?.(3600));
 
       await waitFor(() => expect(opened()).toEqual(source(stream, 3600, query)));
+    });
+
+    it("asks a busy server for the same window, and gives up though the room moves on", async () => {
+      const socket = await openMidFilm();
+      const { playback: state } = playback("playback_changed", true, 4000);
+      const busy = () => act(() => lastVideoPlayerProps.current?.onCapacityBusy?.(0));
+      let stream: WatchRoomStreamType = LATE;
+
+      for (let attempt = 1; attempt <= HLS_CAPACITY_RETRY_MAX_ATTEMPTS; attempt++) {
+        busy();
+        const retried = `window=${stream.window}&reload=1`;
+        await waitFor(() => expect(opened().src).toContain(retried));
+        stream = { window: LATE.window + attempt, start_sec: 3990 };
+        await act(async () =>
+          socket.emitMessage({ type: "stream_changed", room_id: 7, playback: state, stream }),
+        );
+      }
+      busy();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/transcoding limit/);
+      expect(getWatchRoomMock).not.toHaveBeenCalled();
     });
 
     it("puts a forgotten room back without a look at the window that was made for its start", async () => {

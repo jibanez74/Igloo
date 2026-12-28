@@ -353,6 +353,8 @@ export function createStreamWindowController() {
 
   // The budget survives: it is scoped to the stream window.
   const manifestLoaded = () => {
+    // A room can have moved to another source while the retry waited.
+    cancelCapacityRetry();
     setView({ waitingForCapacity: false });
   };
 
