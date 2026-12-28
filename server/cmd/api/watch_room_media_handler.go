@@ -174,7 +174,7 @@ func (app *Application) WatchRoomHLSSegment(w http.ResponseWriter, r *http.Reque
 	}
 
 	namesWindow := window != watchRoomWholeFilmWindow
-	if namesWindow && app.watchRoomLeftWindow(room.ID, window) {
+	if namesWindow && app.WatchRoomHub.leftWindow(room.ID, window) {
 		helpers.ErrorJSON(w, errors.New(hlsSessionNotFoundMessage), http.StatusNotFound)
 		return
 	}

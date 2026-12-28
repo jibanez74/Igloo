@@ -58,6 +58,10 @@ type WatchRoomHub struct {
 	// The window that clients which name none play, by room: the room's own from
 	// when that started at 0, or one of theirs.
 	wholeFilm map[int64]int64
+	// The newest of the room's own windows that was started, by room. The older
+	// ones are over for the clients that name them, also while one is kept for
+	// those that do not.
+	started map[int64]int64
 	// Set by Shutdown; a socket finishing its upgrade after it is refused so the
 	// shutdown wait cannot hang.
 	closed bool
@@ -68,6 +72,7 @@ func NewWatchRoomHub() *WatchRoomHub {
 		sessions:  make(map[int64]*watchRoomSession),
 		streams:   make(map[int64]watchRoomStream),
 		wholeFilm: make(map[int64]int64),
+		started:   make(map[int64]int64),
 	}
 }
 
@@ -357,6 +362,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 
 	delete(hub.streams, roomID)
 	delete(hub.wholeFilm, roomID)
+	delete(hub.started, roomID)
 	session, ok := hub.sessions[roomID]
 	if !ok {
 		return nil

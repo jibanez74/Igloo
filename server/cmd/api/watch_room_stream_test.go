@@ -273,6 +273,8 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
 	file("", http.StatusOK)
 	file(namesFirst, http.StatusNotFound)
+	s.command("seek", 7000)
+	file(namesFirst, http.StatusNotFound)
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 
@@ -300,6 +302,21 @@ func TestWatchRoomStream_WithoutAWindowGivesWayOnAFullPool(t *testing.T) {
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 
+// A start that the room has moved on from must not end the stream of the next one.
+func TestWatchRoomStream_OnlyTheOlderClientsStreamGivesWay(t *testing.T) {
+	s := newStreamRoomTest(t)
+	oldest := s.detail().Stream.Window
+	s.manifest("", http.StatusOK)
+	late := s.command("seek", 3600).Stream.Window
+	current := s.command("seek", 7000).Stream.Window
+
+	hub := s.app.WatchRoomHub
+	must.Eq(t, "to a window the room left", hub.givesWay(s.room.ID, oldest, late), false)
+	must.Eq(t, "the room's window to a late one", hub.givesWay(s.room.ID, current, late), false)
+	must.Eq(t, "to the room's window", hub.givesWay(s.room.ID, oldest, current), true)
+	must.Eq(t, "a late one to the room's window", hub.givesWay(s.room.ID, late, current), false)
+}
+
 func TestWatchRoomStream_WithoutAWindowCoversTheFilmFromZero(t *testing.T) {
 	s := newStreamRoomTest(t)
 	s.detail()
@@ -310,6 +327,8 @@ func TestWatchRoomStream_WithoutAWindowCoversTheFilmFromZero(t *testing.T) {
 	calls := s.fake.Calls()
 	must.Eq(t, "sessions", len(calls), 2)
 	must.Eq(t, "start", calls[1].StartSec, 0.0)
+	path := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s?window=%d", s.room.ID, next.Window)
+	must.Status(t, serveRequest(t, s.handler, http.MethodGet, path, ""), http.StatusOK)
 
 	// Back at 0 the room's own stream would do, but theirs runs already.
 	s.command("seek", 0)

@@ -292,7 +292,7 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 		SubtitleTrack: helpers.Int64PtrFromNull(after.SubtitleTrack),
 	}, outdated)
 	if outdated {
-		app.HLS.retireRoomWindows(room.ID, func(window int64) bool {
+		app.HLS.stopRoomWindows(room.ID, func(window int64) bool {
 			return !app.WatchRoomHub.playsWindow(room.ID, window)
 		})
 	}

@@ -113,6 +113,30 @@ func (hub *WatchRoomHub) playsWindow(roomID, window int64) bool {
 	return window == hub.streams[roomID].Window || window == hub.wholeFilm[roomID]
 }
 
+// Whether a window's session ends so that `next` can start on a full server: only
+// the one of clients that know no windows, and only for the room's present window.
+func (hub *WatchRoomHub) givesWay(roomID, window, next int64) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return next == hub.streams[roomID].Window && window == hub.wholeFilm[roomID] && window != next
+}
+
+// Not a stream of clients that know no windows: its number can be above the room's.
+func (hub *WatchRoomHub) markStarted(roomID, window int64) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if window == hub.streams[roomID].Window {
+		hub.started[roomID] = window
+	}
+}
+
+// Until the next window is started, members still play what is left of this one.
+func (hub *WatchRoomHub) leftWindow(roomID, window int64) bool {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return window < hub.started[roomID]
+}
+
 // The room's window, for a caller that found no session of `idle`: that one
 // stays if it would still start near the room, and is replaced otherwise.
 func (hub *WatchRoomHub) startableStream(roomID int64, idle int64) watchRoomStream {
@@ -217,12 +241,6 @@ func (app *Application) connectWatchRoomClient(ctx context.Context, client *watc
 		app.watchRoomStreamOf(room)
 	}
 	return app.WatchRoomHub.connect(client.roomID, client)
-}
-
-// Until the next window runs, its members still play what is left of this one.
-func (app *Application) watchRoomLeftWindow(roomID, window int64) bool {
-	stream, _ := app.WatchRoomHub.stream(roomID)
-	return window != stream.Window && app.HLS.runningRoom(roomID, stream.Window) != nil
 }
 
 func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) {

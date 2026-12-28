@@ -442,16 +442,12 @@ func (app *Application) GetOrCreateRoomHLSSession(
 			IsRoom:         true,
 		}, 0)
 	}
+	givesWay := func(window int64) bool { return app.WatchRoomHub.givesWay(room.ID, window, stream.Window) }
 	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, plays, func() (*HLSSession, error) {
+		app.WatchRoomHub.markStarted(room.ID, stream.Window)
 		session, err := start()
-		// The stream of clients that know no windows gives way to the room's.
-		atCapacity := isHLSCapacityError(err)
-		current, _ := app.WatchRoomHub.stream(room.ID)
-		if atCapacity && stream == current {
-			gaveWay := app.HLS.retireRoomWindows(room.ID, func(other int64) bool { return other != stream.Window })
-			if gaveWay {
-				return start()
-			}
+		if isHLSCapacityError(err) && app.HLS.stopRoomWindows(room.ID, givesWay) {
+			return start()
 		}
 		return session, err
 	})
