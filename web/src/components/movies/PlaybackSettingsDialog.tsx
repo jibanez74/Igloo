@@ -68,8 +68,8 @@ type PlaybackSettingsDialogProps = {
   description?: string;
   /** Defaults to this browser's. */
   capabilities?: AvailableModesArgs["capabilities"];
-  /** Offers the mode of `settings` also where this browser would not choose it. */
-  keepsMode?: boolean;
+  /** Keeps the mode and subtitles of `settings` where this browser cannot play them. */
+  keepsSettings?: boolean;
   saveLabel?: string;
   /** The save is on its way: the dialog stays until its caller closes it. */
   busy?: boolean;
@@ -92,6 +92,7 @@ type PlaybackSettingsDialogFormProps = {
   description: string;
   saveLabel: string;
   busy: boolean;
+  keepsSettings: boolean;
   onSave: (settings: PlaybackSettings) => void;
   onCancel: () => void;
 };
@@ -109,6 +110,7 @@ function PlaybackSettingsDialogForm({
   description,
   saveLabel,
   busy,
+  keepsSettings,
   onSave,
   onCancel,
 }: PlaybackSettingsDialogFormProps) {
@@ -123,8 +125,11 @@ function PlaybackSettingsDialogForm({
     availableModes.length === 0 ? null : normalizedSettings.mode,
   );
   const [audioTrack, setAudioTrack] = useState(normalizedSettings.audioTrack);
+  const keepsSubtitles =
+    keepsSettings && settings.subtitleTrack !== null &&
+    settings.subtitleTrack < subtitleStreams.length;
   const [subtitleTrack, setSubtitleTrack] = useState<number | null>(
-    normalizedSettings.subtitleTrack,
+    keepsSubtitles ? settings.subtitleTrack : normalizedSettings.subtitleTrack,
   );
   const loadingSelectsDisabled = !techLoaded;
   const modeSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
@@ -328,7 +333,7 @@ export default function PlaybackSettingsDialog({
   formResetKey = 0,
   description = "Choose how the movie is prepared for your browser and which soundtrack to use.",
   capabilities,
-  keepsMode = false,
+  keepsSettings = false,
   saveLabel = "Done",
   busy = false,
 }: PlaybackSettingsDialogProps) {
@@ -361,7 +366,7 @@ export default function PlaybackSettingsDialog({
     : [];
 
   const keptMode =
-    keepsMode && techLoaded && !playableModes.some(mode => mode.id === settings.mode)
+    keepsSettings && techLoaded && !playableModes.some(mode => mode.id === settings.mode)
       ? STREAM_MODES.filter(mode => mode.id === settings.mode)
       : [];
   const availableModes = [...keptMode, ...playableModes];
@@ -389,6 +394,7 @@ export default function PlaybackSettingsDialog({
           description={description}
           saveLabel={saveLabel}
           busy={busy}
+          keepsSettings={keepsSettings}
           onSave={onSave}
           onCancel={() => onOpenChange(false)}
         />

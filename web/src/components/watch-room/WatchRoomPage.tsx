@@ -91,6 +91,8 @@ import type {
   WatchRoomStreamType,
 } from "@/types/watch-rooms";
 
+const ROOM_READ_RETRY_MS = 1000;
+const ROOM_READ_MAX_RETRY_MS = 16_000;
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
   "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host can choose the playback settings again to go on.";
@@ -120,6 +122,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [measuredStart, setMeasuredStart] = useState<{ window: number; sec: number } | null>(null);
   // How often a failed player was started again for a change of the settings.
   const [repairs, setRepairs] = useState(0);
+  const [subtitleReloads, setSubtitleReloads] = useState(0);
+  const [connections, setConnections] = useState(0);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
@@ -212,19 +216,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
     onSettingsChanged: (settings, stream) => applySettings(settings, stream),
-    onConnected: () => {
-      const session = sessionStamp();
-      const changesSeen = settingsChangesRef.current;
-      void getWatchRoom(roomId).then(res => {
-        if (sessionEndedSince(session) || res.error) return;
-        const { room: current } = res.data;
-        setWatchRoomMembers(queryClient, roomId, current.members);
-        if (!room || changesSeen !== settingsChangesRef.current) return;
-        // The same choice can be a repair, which only a failed player needs.
-        const missed = !sameWatchRoomSettings(room, current) || playerFailedRef.current;
-        if (missed) applySettings(current, current.stream);
-      });
-    },
+    onConnected: () => setConnections(prev => prev + 1),
     // Drop it from the cache so Home and the loader cannot offer it again.
     onRoomEnded: reason => {
       if (reason === "deleted") {
@@ -253,11 +245,50 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     if (cached?.error !== false) return;
     const { room: before } = cached.data;
     setWatchRoomSettings(queryClient, roomId, settings, stream);
-    if (!sameWatchRoomSettings(before, settings)) void announceSettings(settings, before);
+    // The same number can be a track of another file now, as after a repair.
+    setSubtitleReloads(prev => prev + 1);
+    if (sameWatchRoomSettings(before, settings)) {
+      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
+    } else {
+      void announceSettings(settings, before);
+    }
     if (!playerFailedRef.current) return;
     setPlaybackError(null);
     setRepairs(prev => prev + 1);
   };
+
+  const catchUpWithRoom = useEffectEvent((current: WatchRoomDetailType, changesSeen: number) => {
+    setWatchRoomMembers(queryClient, roomId, current.members);
+    if (!room || changesSeen !== settingsChangesRef.current) return;
+    // The same choice can be a repair, which only a failed player needs.
+    const missed = !sameWatchRoomSettings(room, current) || playerFailedRef.current;
+    if (missed) applySettings(current, current.stream);
+  });
+
+  // Nothing else tells of a change that came while there was no connection, so a
+  // read that fails is tried again.
+  useEffect(() => {
+    if (connections === 0) return;
+    const session = sessionStamp();
+    let cancelled = false;
+    let retryTimeout: number | undefined;
+    const readRoom = async (retryDelayMs: number) => {
+      const changesSeen = settingsChangesRef.current;
+      const res = await getWatchRoom(roomId);
+      if (cancelled || sessionEndedSince(session)) return;
+      if (!res.error) {
+        catchUpWithRoom(res.data.room, changesSeen);
+        return;
+      }
+      const nextDelayMs = Math.min(retryDelayMs * 2, ROOM_READ_MAX_RETRY_MS);
+      retryTimeout = window.setTimeout(() => void readRoom(nextDelayMs), retryDelayMs);
+    };
+    void readRoom(ROOM_READ_RETRY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimeout);
+    };
+  }, [connections, roomId]);
 
   const saveSettings = async ({ mode, audioTrack, subtitleTrack: track }: PlaybackSettings) => {
     const session = sessionStamp();
@@ -301,6 +332,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         subtitleStreams,
         actualHlsStartSec:
           measuredStart?.window === streamWindowId ? measuredStart.sec : source?.stream.start_sec,
+        reloads: subtitleReloads,
       })
     : null;
 

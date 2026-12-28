@@ -1,4 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlaybackSettingsDialog from "@/components/movies/PlaybackSettingsDialog";
 import {
@@ -66,6 +67,37 @@ function technicalDetails(): ApiResponseType<MovieTechnicalDetailsResponse> {
 }
 
 describe("PlaybackSettingsDialog", () => {
+  // A room's track can come from another app. The dialog here offers no way to pick it.
+  it("keeps subtitles that it could not choose when only the quality changes", async () => {
+    prefersCoarse.value = true;
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const queryClient = createTestQueryClient();
+    const details = technicalDetails();
+    if (!details.error) details.data.subtitles = [sdhSubtitle({ codec: "hdmv_pgs_subtitle" })];
+    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], details);
+    renderWithQueryClient(
+      <PlaybackSettingsDialog
+        movieId={22}
+        open
+        onOpenChange={vi.fn()}
+        settings={{ mode: "remux", audioTrack: 0, subtitleTrack: 0 }}
+        keepsSettings
+        onSave={onSave}
+      />,
+      { queryClient },
+    );
+
+    await user.selectOptions(screen.getByLabelText("Playback"), "720p_3mbps");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      mode: "720p_3mbps",
+      audioTrack: 0,
+      subtitleTrack: 0,
+    });
+  });
+
   it("renders labelled controls inside the media dialog surface", () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], technicalDetails());

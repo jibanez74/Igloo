@@ -7305,6 +7305,8 @@ export interface components {
         TopAlbumsLimitQuery: number;
         /** @description Default 20; capped at 50. Positive integers above the cap are clamped. Missing, empty, non-integer, nonpositive, and int64-overflow values use the default. The response limit reports the effective value. */
         RecentlyPlayedLimitQuery: number;
+        /** @description The session of the playlist that named this file, which the playlist of a client that names no window puts in its asset URLs: use them as they are. Those clients having another session since returns 404. */
+        HLSRoomWholeFilmQuery: number;
         /** @description The room's stream window, as `stream.window` names it in the room details and the room's WebSocket events. Omit it for a stream that covers the film from 0: clients that know no windows do. */
         HLSRoomWindowQuery: number;
     };
@@ -10382,6 +10384,8 @@ export interface operations {
             query?: {
                 /** @description The room's stream window, as `stream.window` names it in the room details and the room's WebSocket events. Omit it for a stream that covers the film from 0: clients that know no windows do. */
                 window?: components["parameters"]["HLSRoomWindowQuery"];
+                /** @description The session of the playlist that named this file, which the playlist of a client that names no window puts in its asset URLs: use them as they are. Those clients having another session since returns 404. */
+                whole_film?: components["parameters"]["HLSRoomWholeFilmQuery"];
             };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */

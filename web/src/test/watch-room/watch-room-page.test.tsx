@@ -4729,6 +4729,22 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
     });
 
+    it("loads the subtitles again after a repair, and leaves a healthy picture alone", async () => {
+      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
+      const track = () => lastVideoPlayerProps.current?.subtitleTrack;
+      await waitFor(() => expect(track()).toMatchObject({ srclang: "es" }));
+      const { src } = lastVideoPlayerProps.current!;
+      const { url } = track()!;
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged({ subtitle_track: 0 }));
+      });
+
+      expect(track()?.url).toContain("/subtitles/0/web.vtt");
+      expect(track()?.url).not.toBe(url);
+      expect(lastVideoPlayerProps.current?.src).toBe(src);
+    });
+
     it("ignores a tracks-changed answer that the repair overtook", async () => {
       const socket = await openRoom();
       const { onError } = lastVideoPlayerProps.current as unknown as {
@@ -4880,7 +4896,7 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
     });
 
-    it("catches up after a reconnect with a change it missed", async () => {
+    it("catches up after a reconnect with a change it missed, also when the first read fails", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const details = deferred<unknown>();
       getWatchRoomMock.mockReturnValue(details.promise);
@@ -4893,9 +4909,13 @@ describe("WatchRoomPageContent", () => {
           playback("room_snapshot", true, 30, { connected_user_ids: [1, 2], stream: STREAM }),
         );
       });
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom({ playback_mode: "remux" })));
+      await act(async () => {
+        details.resolve(apiFailure("bad gateway", 502));
+      });
       expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
       await act(async () => {
-        details.resolve(roomEnvelope(guestRoom({ playback_mode: "remux" })));
+        await vi.advanceTimersByTimeAsync(1000);
       });
 
       await waitFor(() => {

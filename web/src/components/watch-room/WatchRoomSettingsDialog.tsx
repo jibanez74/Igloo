@@ -49,8 +49,8 @@ export default function WatchRoomSettingsDialog({
       }}
       description="Choose the quality, soundtrack and subtitles for everyone in this room."
       capabilities={watchRoomCapabilities()}
-      // Other members may play it, and a change of the subtitles is only that.
-      keepsMode
+      // Other members may play them, and a save changes only what the owner chose.
+      keepsSettings
       saveLabel="Save for everyone"
       busy={mutation.isPending}
       onSave={settings => mutation.mutate(settings)}

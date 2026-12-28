@@ -5074,6 +5074,9 @@
             "$ref": "#/components/parameters/HLSRoomWindowQuery"
           },
           {
+            "$ref": "#/components/parameters/HLSRoomWholeFilmQuery"
+          },
+          {
             "$ref": "#/components/parameters/RangeHeader"
           },
           {
@@ -7742,6 +7745,17 @@
         "schema": {
           "type": "integer",
           "default": 20
+        }
+      },
+      "HLSRoomWholeFilmQuery": {
+        "name": "whole_film",
+        "in": "query",
+        "required": false,
+        "description": "The session of the playlist that named this file, which the playlist of a client that names no window puts in its asset URLs: use them as they are. Those clients having another session since returns 404.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
         }
       },
       "HLSRoomWindowQuery": {
