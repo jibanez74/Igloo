@@ -896,12 +896,12 @@ export function setWatchRoomSettings(
   if (cached?.error !== false) return null;
   const { room } = cached.data;
   if (version < room.settings_version) return null;
-  const changed = {
+  const changed = withNewestWatchRoomSettings(room, {
     ...room,
     ...settings,
     settings_version: version,
     stream: settings.playback_mode === "direct" ? null : stream ?? room.stream,
-  };
+  });
   queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
   return changed;
 }

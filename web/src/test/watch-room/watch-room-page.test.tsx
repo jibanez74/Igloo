@@ -4926,6 +4926,23 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
     });
 
+    it("stays in the window of the owner's answer when the event of the change names an older one", async () => {
+      const saved = { playback_mode: "remux", audio_track: 1 } as const;
+      const stream = { window: 202, start_sec: 20 };
+      updateWatchRoomSettingsMock.mockResolvedValue(
+        roomEnvelope(buildRoom({ ...saved, settings_version: 2, stream })),
+      );
+      const socket = await saveAsOwner("720p_3mbps");
+      const src = "/api/watch-rooms/7/hls/playlist.m3u8?window=202";
+      await waitFor(() => expect(lastVideoPlayerProps.current?.src).toBe(src));
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged(saved, STREAM));
+      });
+
+      expect(lastVideoPlayerProps.current?.src).toBe(src);
+    });
+
     it("keeps the dialog and the room when the save is refused", async () => {
       const refused = apiFailure("direct playback is only available for MP4 movies", 400);
       updateWatchRoomSettingsMock.mockResolvedValue(refused);

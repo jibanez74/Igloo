@@ -4,6 +4,7 @@ import {
   watchRoomAnnouncement,
   watchRoomPictureMove,
   watchRoomSettingsNotice,
+  watchRoomSettingsOf,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
   withNewestWatchRoomSettings,
@@ -52,17 +53,27 @@ describe("watch-room utilities", () => {
   });
 
   it.each([
-    { version: 1, takes: false },
-    { version: 2, takes: true },
-    { version: 3, takes: true },
-  ])("with version 2 known, a room's details with version $version: $takes", ({ version, takes }) => {
-    const known = watchRoomDetail({ settings_version: 2 });
-    const incoming = watchRoomDetail({
-      playback_mode: "remux", audio_track: 1, settings_version: version, movie_title: "Renamed",
+    { version: 1, window: 203, takes: false, keeps: 202 },
+    { version: 2, window: 201, takes: true, keeps: 202 },
+    { version: 2, window: 203, takes: true, keeps: 203 },
+    { version: 3, window: null, takes: true, keeps: null },
+  ])("version 2 in window 202, then $version in $window", ({ version, window, takes, keeps }) => {
+    const known = watchRoomDetail({
+      playback_mode: "remux", settings_version: 2, stream: { window: 202, start_sec: 0 },
     });
-    const kept = { ...known, movie_title: "Renamed" };
+    const incoming = watchRoomDetail({
+      playback_mode: window === null ? "direct" : "remux",
+      subtitle_track: 1,
+      settings_version: version,
+      stream: window === null ? null : { window, start_sec: 0 },
+      movie_title: "Renamed",
+    });
 
-    expect(withNewestWatchRoomSettings(known, incoming)).toEqual(takes ? incoming : kept);
+    const newest = withNewestWatchRoomSettings(known, incoming);
+
+    expect(watchRoomSettingsOf(newest)).toEqual(watchRoomSettingsOf(takes ? incoming : known));
+    expect(newest.stream?.window ?? null).toBe(keeps);
+    expect(newest.movie_title).toBe("Renamed");
   });
 
   it("names what a settings change changed, by number without the movie's streams", () => {

@@ -185,7 +185,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     settings: WatchRoomSettingsType,
   ) => {
     const session = sessionStamp();
-    const tech = await queryClient.query({ ...techDetailsOpts, staleTime: "static" });
+    // The file can be another one since this page read its tracks.
+    const tech = await queryClient.query({ ...techDetailsOpts, staleTime: 0 });
     if (sessionEndedSince(session)) return;
     showInfo(
       "Room playback changed",

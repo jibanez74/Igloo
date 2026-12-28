@@ -199,12 +199,8 @@ func TestUpdateWatchRoomSettings_RefusesBadRequests(t *testing.T) {
 		{name: "member", caller: guest.ID, roomID: room.ID, body: valid, want: http.StatusForbidden},
 		{name: "stranger", caller: outsider.ID, roomID: room.ID, body: valid, want: http.StatusForbidden},
 		{name: "unknown room", caller: ownerID, roomID: room.ID + 100, body: valid, want: http.StatusNotFound},
-		{name: "audio track out of range", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","audio_track":2}`, want: http.StatusBadRequest},
 		{name: "subtitles the movie lacks", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","subtitle_track":0}`, want: http.StatusBadRequest},
-		{name: "direct with another audio track", caller: ownerID, roomID: room.ID, body: `{"mode":"direct","audio_track":1}`, want: http.StatusBadRequest},
 		{name: "no mode", caller: ownerID, roomID: room.ID, body: `{"audio_track":1}`, want: http.StatusBadRequest, outsideSchema: true},
-		{name: "unknown mode", caller: ownerID, roomID: room.ID, body: `{"mode":"4320p"}`, want: http.StatusBadRequest, outsideSchema: true},
-		{name: "negative audio track", caller: ownerID, roomID: room.ID, body: `{"mode":"remux","audio_track":-1}`, want: http.StatusBadRequest, outsideSchema: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -249,8 +249,9 @@ func (app *Application) loadStreamingWatchRoomForRequest(w http.ResponseWriter, 
 	return room, window, stream, true
 }
 
-// The snapshot names the room's settings and stream, so those are there first. A viewer who lost
-// the room meanwhile is connected all the same, to be told why the socket closes.
+// The snapshot names the room's settings and stream, so those are there first. A
+// viewer who lost the room meanwhile is connected all the same, to be told why the
+// socket closes.
 func (app *Application) connectWatchRoomClient(ctx context.Context, client *watchRoomClient) bool {
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
