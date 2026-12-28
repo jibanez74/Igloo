@@ -801,11 +801,10 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     const needed = paused ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_FUTURE_DATA;
     const owesPlay = !paused && !!video?.paused && !sourcePlayedRef.current;
-    const held =
-      !!video &&
-      (owesPlay ||
-        sourceReady(video) < needed ||
-        pictureMove(video, positionSec, false) !== "go");
+    const away = !!video && pictureMove(video, positionSec, false) !== "go";
+    // The stream can grow to the place before the answer comes.
+    waitsForStreamRef.current = away;
+    const held = away || (!!video && (owesPlay || sourceReady(video) < needed));
     const press = {
       state: { paused, position_sec: positionSec, updated_at: new Date().toISOString() },
       receivedAt: Date.now(),
