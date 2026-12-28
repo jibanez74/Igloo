@@ -355,7 +355,11 @@ export function useWatchRoomConnection({
     // but for the end: playing from there starts the video again.
     const lagSec = Math.abs(elementSec(video) - adjustedPlayback.position_sec);
     const noCloser = lagSec >= (pending.lagSec ?? Infinity);
-    const keepPosition = canPlay && !adjustedPlayback.paused && noCloser && !video.ended;
+    const closeEnough = canPlay && !adjustedPlayback.paused && noCloser && !video.ended;
+    // Nor does the picture leave for a far seek that the room has not answered.
+    const unanswered =
+      pending.room.held === true && outsideStream(video, adjustedPlayback.position_sec);
+    const keepPosition = closeEnough || unanswered;
     if (canPlay) pending.lagSec = lagSec;
 
     const applied = await applyPlaybackState(adjustedPlayback, keepPosition);
@@ -538,7 +542,10 @@ export function useWatchRoomConnection({
 
     if (event.type === WATCH_ROOM_EVENT_TYPES.STREAM_CHANGED && event.playback) {
       serverPlaybackRef.current = event.playback;
-      if (enterRoomWindow(event.stream, event.playback)) await followRoom(event.playback);
+      enterRoomWindow(event.stream, event.playback);
+      // The page can have it already, from the room's details.
+      const isNewest = event.stream?.window === roomWindowRef.current;
+      if (isNewest) await followRoom(event.playback);
       return;
     }
 
@@ -835,6 +842,11 @@ export function useWatchRoomConnection({
     }, WATCH_ROOM_SEEK_COALESCE_MS);
   };
 
+  /** The room's answer says how to get to a place outside the loaded stream. */
+  const moveInStream = (video: HTMLVideoElement, sec: number) => {
+    if (!outsideStream(video, sec)) moveElement(video, sec);
+  };
+
   // So the press starts from the room's position, not the element's.
   const syncToPendingPlayback = (video: HTMLVideoElement) => {
     const pending = pendingPlaybackRef.current;
@@ -843,7 +855,7 @@ export function useWatchRoomConnection({
     const adjustedPos = projectedPosition(pending.room);
     const drift = Math.abs(elementSec(video) - adjustedPos);
     if (drift > WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC) {
-      moveElement(video, adjustedPos);
+      moveInStream(video, adjustedPos);
       onCurrentTimeChange(adjustedPos);
     }
   };
@@ -875,10 +887,9 @@ export function useWatchRoomConnection({
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, playheadSec(video));
   };
 
-  /** The room's answer says how to get to a place outside the loaded stream. */
   const seek = (video: HTMLVideoElement, sec: number) => {
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, sec);
-    if (!outsideStream(video, sec)) moveElement(video, sec);
+    moveInStream(video, sec);
   };
 
   /** The end of a picture that waits to leave says nothing about the room. */
