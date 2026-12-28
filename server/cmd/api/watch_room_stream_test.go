@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -268,6 +269,10 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	must.Eq(t, "playlist after a far seek", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
 	must.Eq(t, "sessions while only they play", len(s.fake.Calls()), 1)
 
+	s.fake.plans[1].StartErr = errors.New("no FFmpeg")
+	s.window(next.Window, http.StatusInternalServerError)
+	file(namesFirst, http.StatusOK)
+
 	s.window(next.Window, http.StatusOK)
 	s.window(first.Window, http.StatusNotFound)
 	must.Eq(t, "playlist after another member's request", s.manifest("", http.StatusOK).Body.String(), before.Body.String())
@@ -275,7 +280,7 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	file(namesFirst, http.StatusNotFound)
 	s.command("seek", 7000)
 	file(namesFirst, http.StatusNotFound)
-	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
+	must.Eq(t, "sessions", len(s.fake.Calls()), 3)
 }
 
 // Also when the room moves on before their first session is published.

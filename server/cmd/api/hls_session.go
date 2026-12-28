@@ -444,10 +444,12 @@ func (app *Application) GetOrCreateRoomHLSSession(
 	}
 	givesWay := func(window int64) bool { return app.WatchRoomHub.givesWay(room.ID, window, stream.Window) }
 	return app.HLS.getOrCreateRoom(ctx, room.ID, stream.Window, plays, func() (*HLSSession, error) {
-		app.WatchRoomHub.markStarted(room.ID, stream.Window)
 		session, err := start()
 		if isHLSCapacityError(err) && app.HLS.stopRoomWindows(room.ID, givesWay) {
-			return start()
+			session, err = start()
+		}
+		if err == nil {
+			app.WatchRoomHub.markStarted(room.ID, stream.Window)
 		}
 		return session, err
 	})
