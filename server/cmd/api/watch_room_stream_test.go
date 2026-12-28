@@ -336,6 +336,7 @@ func TestWatchRoomStream_WithoutAWindowIsNotSentToAStreamThatEnded(t *testing.T)
 	next := s.request(t.Context(), fmt.Sprintf("?window=%d", moved.Stream.Window))
 	for giveUp := time.Now().Add(5 * time.Second); s.app.HLS.get(roomHLSSessionKey(s.room.ID, first.Window)) != nil; time.Sleep(time.Millisecond) {
 		if time.Now().After(giveUp) {
+			left.ExitMu.Unlock()
 			t.Fatal("the stream the room left was not ended")
 		}
 	}
