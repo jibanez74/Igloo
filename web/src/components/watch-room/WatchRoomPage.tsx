@@ -22,7 +22,6 @@ import {
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
   WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS,
-  WATCH_ROOM_CLIENT_EVENT_TYPES,
 } from "@/lib/constants";
 import { formatTimecode } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -152,8 +151,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     connectionState,
     catchingUpWith,
     closeRoomConnection,
-    sendPlaybackEvent,
     play,
+    pause,
     seek: seekRoom,
     ended,
     playheadSec,
@@ -299,7 +298,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, viewerSec(video));
+    pause(viewerSec(video));
   };
 
   // While this member's stream catches up, the controls are the room's: it
