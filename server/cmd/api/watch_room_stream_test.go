@@ -84,6 +84,18 @@ func (s *streamRoomTest) manifest(query string, status int) *httptest.ResponseRe
 	return serveOpenAPIExchange(s.t, s.handler, "watchRoomHLSManifest", request, status)
 }
 
+// Sends a manifest request that the test does not wait for.
+func (s *streamRoomTest) request(ctx context.Context, query string) <-chan *httptest.ResponseRecorder {
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8%s", s.room.ID, query)
+	go func() {
+		recorder := httptest.NewRecorder()
+		s.handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		answered <- recorder
+	}()
+	return answered
+}
+
 func (s *streamRoomTest) window(window int64, status int) *httptest.ResponseRecorder {
 	s.t.Helper()
 	return s.manifest(fmt.Sprintf("?window=%d", window), status)
@@ -232,14 +244,8 @@ func TestWatchRoomStream_AWindowTheRoomLeftWhileItStartedIsNotKept(t *testing.T)
 	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
 	first := s.detail().Stream
 
-	answered := make(chan *httptest.ResponseRecorder, 1)
 	ctx, leave := context.WithCancel(t.Context())
-	go func() {
-		recorder := httptest.NewRecorder()
-		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", s.room.ID, first.Window)
-		s.handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
-		answered <- recorder
-	}()
+	answered := s.request(ctx, fmt.Sprintf("?window=%d", first.Window))
 	<-started
 	next := s.command("seek", 3600).Stream
 	s.window(next.Window, http.StatusOK)
@@ -284,15 +290,64 @@ func TestWatchRoomStream_WithoutAWindowStaysInTheRoomsFirstStream(t *testing.T) 
 	must.Eq(t, "sessions", len(s.fake.Calls()), 3)
 }
 
-// Also when the room moves on before their first session is published.
+// Also when the room moves on before their session is published, to its start too.
 func TestWatchRoomStream_WithoutAWindowKeepsItsStreamWhileThatStarts(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		from, to float64
+	}{
+		{"the room's own", 0, 3600},
+		{"one of theirs", 3600, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStreamRoomTest(t)
+			started, proceed := make(chan struct{}, 1), make(chan struct{})
+			s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
+			s.detail()
+			s.command("seek", tt.from)
+			first := s.request(t.Context(), "")
+			<-started
+			s.command("seek", tt.to)
+
+			second := s.request(t.Context(), "")
+			time.Sleep(3 * hlsSegmentPoll)
+			close(proceed)
+			must.Status(t, <-first, http.StatusOK)
+			must.Status(t, <-second, http.StatusOK)
+			s.file("", http.StatusOK)
+			must.Eq(t, "sessions", len(s.fake.Calls()), 1)
+		})
+	}
+}
+
+// One of them found the room's own stream, which the room leaves and ends before
+// that is recorded.
+func TestWatchRoomStream_WithoutAWindowIsNotSentToAStreamThatEnded(t *testing.T) {
 	s := newStreamRoomTest(t)
 	first := s.detail().Stream
-	for _, positionSec := range []float64{0, 3600} {
-		s.command("seek", positionSec)
-		stream, _ := s.app.requestedWatchRoomStream(s.room.ID, watchRoomWholeFilmWindow)
-		must.Eq(t, "stream", stream, *first)
+	s.window(first.Window, http.StatusOK)
+	left := s.app.HLS.runningRoom(s.room.ID, first.Window)
+
+	// Holds the request where it asks whether that stream runs.
+	left.ExitMu.Lock()
+	late := s.request(t.Context(), "")
+	time.Sleep(3 * hlsSegmentPoll)
+	moved, _ := s.app.WatchRoomHub.applyPlaybackEvent(s.viewer, "seek", 3600, 7200, nil, watchRoomStreamSpan{})
+	next := s.request(t.Context(), fmt.Sprintf("?window=%d", moved.Stream.Window))
+	for giveUp := time.Now().Add(5 * time.Second); s.app.HLS.get(roomHLSSessionKey(s.room.ID, first.Window)) != nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(giveUp) {
+			t.Fatal("the stream the room left was not ended")
+		}
 	}
+	other := s.request(t.Context(), "")
+	time.Sleep(3 * hlsSegmentPoll)
+	left.ExitMu.Unlock()
+
+	for _, answered := range []<-chan *httptest.ResponseRecorder{late, next, other} {
+		must.Status(t, <-answered, http.StatusOK)
+	}
+	s.file("", http.StatusOK)
+	must.Eq(t, "sessions", len(s.fake.Calls()), 3)
 }
 
 func TestWatchRoomStream_WithoutAWindowGivesWayOnAFullPool(t *testing.T) {
@@ -315,21 +370,11 @@ func TestWatchRoomStream_WithoutAWindowGivesWayWhileItStarts(t *testing.T) {
 	started, proceed := make(chan struct{}, 1), make(chan struct{})
 	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
 	s.detail()
-	request := func(query string) <-chan *httptest.ResponseRecorder {
-		answered := make(chan *httptest.ResponseRecorder, 1)
-		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8%s", s.room.ID, query)
-		go func() {
-			recorder := httptest.NewRecorder()
-			s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
-			answered <- recorder
-		}()
-		return answered
-	}
-	older := request("")
+	older := s.request(t.Context(), "")
 	<-started
 	next := s.command("seek", 3600).Stream
 
-	current := request(fmt.Sprintf("?window=%d", next.Window))
+	current := s.request(t.Context(), fmt.Sprintf("?window=%d", next.Window))
 	select {
 	case recorder := <-current:
 		t.Fatalf("the room's window was answered %d while the older client's stream started", recorder.Code)
@@ -410,13 +455,7 @@ func TestWatchRoomStream_WaitsForTheRoomsPosition(t *testing.T) {
 	s.fake.seekLandingFunc = returnSeekLanding(3570)
 	stream := s.command("seek", 3600).Stream
 
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		recorder := httptest.NewRecorder()
-		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", s.room.ID, stream.Window)
-		s.handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
-		answered <- recorder
-	}()
+	answered := s.request(t.Context(), fmt.Sprintf("?window=%d", stream.Window))
 	var session *HLSSession
 	for giveUp := time.Now().Add(5 * time.Second); session == nil; time.Sleep(time.Millisecond) {
 		session = s.app.HLS.runningRoom(s.room.ID, stream.Window)

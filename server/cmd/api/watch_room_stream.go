@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 )
 
@@ -83,10 +86,16 @@ func (hub *WatchRoomHub) wholeFilmWindow(roomID int64) int64 {
 	return hub.wholeFilm[roomID]
 }
 
-func (hub *WatchRoomHub) setWholeFilmWindow(roomID, window int64) {
+// Chosen and recorded in one step, for a caller that found no session of these
+// clients: the room's own window while that starts at 0, else the one they had.
+func (hub *WatchRoomHub) startWholeFilm(roomID int64) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	hub.wholeFilm[roomID] = window
+	stream, ok := hub.streams[roomID]
+	if ok && stream.StartSec == 0 {
+		hub.wholeFilm[roomID] = stream.Window
+	}
+	return hub.wholeFilm[roomID]
 }
 
 // False once the room has moved on from the window and no client that knows no
@@ -187,25 +196,29 @@ func parseWatchRoomWindow(w http.ResponseWriter, r *http.Request) (int64, bool) 
 	return window, true
 }
 
-// Which window answers a manifest request.
-func (app *Application) requestedWatchRoomStream(roomID, window int64) (watchRoomStream, bool) {
+// The session that answers a manifest request.
+func (app *Application) requestedWatchRoomSession(ctx context.Context, room database.WatchRoom, window int64, audioStreams []database.AudioStream) (*HLSSession, error) {
 	if window == watchRoomWholeFilmWindow {
-		return app.wholeFilmWatchRoomStream(roomID), true
+		return app.wholeFilmWatchRoomSession(ctx, room, audioStreams)
 	}
-	stream := app.currentWatchRoomStream(roomID)
-	return stream, window == stream.Window
+	stream := app.currentWatchRoomStream(room.ID)
+	if window != stream.Window {
+		return nil, errHLSSessionNotFound
+	}
+	return app.GetOrCreateRoomHLSSession(ctx, room, stream, nil, audioStreams)
 }
 
-// Clients that know no windows stay in the window they have, also while it starts:
-// another session from 0 would be written again up to where they are.
-func (app *Application) wholeFilmWatchRoomStream(roomID int64) watchRoomStream {
-	window := app.WatchRoomHub.wholeFilmWindow(roomID)
-	if app.HLS.runningRoom(roomID, window) == nil {
-		stream := app.currentWatchRoomStream(roomID)
-		if stream.StartSec == 0 {
-			window = stream.Window
-			app.WatchRoomHub.setWholeFilmWindow(roomID, window)
+// Clients that know no windows stay in the one they have while its session starts
+// or runs: another from 0 would be written again up to where they are. One flight
+// for all of them, so none chooses while the session of another's choice starts.
+func (app *Application) wholeFilmWatchRoomSession(ctx context.Context, room database.WatchRoom, audioStreams []database.AudioStream) (*HLSSession, error) {
+	return app.HLS.flight(ctx, fmt.Sprintf("room:%d:whole-film", room.ID), func() (*HLSSession, error) {
+		window := app.WatchRoomHub.wholeFilmWindow(room.ID)
+		if app.HLS.runningRoom(room.ID, window) == nil {
+			// Opens the room's window if it has none.
+			app.currentWatchRoomStream(room.ID)
+			window = app.WatchRoomHub.startWholeFilm(room.ID)
 		}
-	}
-	return watchRoomStream{Window: window}
+		return app.GetOrCreateRoomHLSSession(ctx, room, watchRoomStream{Window: window}, nil, audioStreams)
+	})
 }

@@ -112,13 +112,7 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	stream, current := app.requestedWatchRoomStream(room.ID, window)
-	if !current {
-		writeHLSSessionError(w, errHLSSessionNotFound)
-		return
-	}
-
-	session, err := app.GetOrCreateRoomHLSSession(r.Context(), room, stream, nil, audioStreams)
+	session, err := app.requestedWatchRoomSession(r.Context(), room, window, audioStreams)
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
