@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   watchRoomAnnouncement,
+  watchRoomSettingsNotice,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
 } from "@/lib/watch-room";
+import { nullableString } from "@/test/helpers/fixtures";
+import { audioStream, subtitleStream } from "@/test/helpers/tech-details";
 import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
@@ -24,6 +27,24 @@ describe("watch-room utilities", () => {
     );
     expect(url.host).toBe(window.location.host);
     expect(url.pathname).toBe("/api/watch-rooms/42/ws");
+  });
+
+  it("names what a settings change changed, by number without the movie's streams", () => {
+    const before = { playback_mode: "direct", audio_track: 0, subtitle_track: null } as const;
+    const after = { playback_mode: "remux", audio_track: 1, subtitle_track: 0 } as const;
+    const streams = {
+      audio_streams: [audioStream(), audioStream({ language: nullableString("spa") })],
+      subtitles: [subtitleStream()],
+    };
+
+    expect(watchRoomSettingsNotice(before, after, streams)).toBe(
+      "Quality changed to Original video, adjusted audio. Audio changed to Spanish · Stereo. Subtitles changed to English.",
+    );
+    expect(watchRoomSettingsNotice(before, { ...before, audio_track: 1, subtitle_track: 0 }, undefined))
+      .toBe("Audio changed to Track 2. Subtitles changed to Track 1.");
+    expect(watchRoomSettingsNotice(after, { ...after, subtitle_track: null }, streams)).toBe(
+      "Subtitles turned off.",
+    );
   });
 
   it("announces meaningful realtime events", () => {

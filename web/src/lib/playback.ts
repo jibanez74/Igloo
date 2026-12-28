@@ -160,7 +160,7 @@ export function directPlayAudioSelectionEligible(
   return defaultCount === 1 && audioStreams[0].is_default;
 }
 
-type AvailableModesArgs = {
+export type AvailableModesArgs = {
   /** Absent once streams loaded: no playable video, so direct/remux refused. */
   video?: DirectPlayVideoInfo;
   videoStreamsLoaded: boolean;

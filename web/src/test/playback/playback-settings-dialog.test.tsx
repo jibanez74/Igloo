@@ -108,13 +108,12 @@ describe("PlaybackSettingsDialog", () => {
       technicalDetails(),
     );
     const onSave = vi.fn();
-    const onOpenChange = vi.fn();
 
     renderWithQueryClient(
       <PlaybackSettingsDialog
         movieId={22}
         open
-        onOpenChange={onOpenChange}
+        onOpenChange={vi.fn()}
         settings={{ mode: "direct", audioTrack: 0, subtitleTrack: null }}
         onSave={onSave}
       />,
@@ -137,7 +136,6 @@ describe("PlaybackSettingsDialog", () => {
       audioTrack: 1,
       subtitleTrack: 0,
     });
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it.each([

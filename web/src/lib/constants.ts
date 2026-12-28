@@ -36,6 +36,7 @@ export const WATCH_ROOM_EVENT_TYPES = {
   MEMBER_JOINED: "member_joined",
   MEMBER_LEFT: "member_left",
   MEMBERS_CHANGED: "members_changed",
+  SETTINGS_CHANGED: "settings_changed",
   ROOM_DELETED: "room_deleted",
   ROOM_ACCESS_REVOKED: "room_access_revoked",
   PONG: "pong",

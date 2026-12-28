@@ -40,8 +40,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { apiErrorMessage } from "@/lib/is-api-failure";
-import { browserCapabilities } from "@/lib/browser-capabilities";
-import { NO_HEVC_COPY } from "@/lib/hevc-copy";
+import { watchRoomCapabilities } from "@/lib/watch-room";
 import WatchRoomInviteePicker from "@/components/watch-room/WatchRoomInviteePicker";
 
 type CreateWatchRoomDialogProps = {
@@ -88,11 +87,7 @@ export default function CreateWatchRoomDialog({
     audioStreams,
     mimeType,
     maxTranscodeHeight: playbackSettingsFromResponse(playbackSettingsData)?.max_transcode_height,
-    capabilities: {
-      canPlay: browserCapabilities.canPlay,
-      // The server never copies HEVC into a room.
-      hevcCopy: NO_HEVC_COPY,
-    },
+    capabilities: watchRoomCapabilities(),
   });
   const resolvedSettings = resolvePlaybackSettings(
     playbackSettings,

@@ -66,6 +66,7 @@ import type { PagedSearchTab, SearchAllResponseType, SearchCategoryData } from "
 import type {
   WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
+  WatchRoomSettingsType,
   WatchRoomType,
 } from "@/types/watch-rooms";
 import type { PersonData } from "@/types/people";
@@ -867,6 +868,25 @@ export async function forgetWatchRoom(
     await leaveRoomPage?.();
   } finally {
     queryClient.removeQueries({ queryKey: watchRoomQueryOpts(roomId).queryKey, exact: true });
+  }
+}
+
+export function setWatchRoomSettings(
+  queryClient: QueryClient,
+  roomId: number,
+  settings: WatchRoomSettingsType,
+) {
+  const { playback_mode, audio_track, subtitle_track } = settings;
+  const roomKey = watchRoomQueryOpts(roomId).queryKey;
+  const room = queryClient.getQueryData(roomKey);
+  if (room?.error === false) {
+    queryClient.setQueryData(roomKey, {
+      ...room,
+      data: {
+        ...room.data,
+        room: { ...room.data.room, playback_mode, audio_track, subtitle_track },
+      },
+    });
   }
 }
 

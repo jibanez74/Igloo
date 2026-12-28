@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import type {
   CreateWatchRoomRequestType,
+  UpdateWatchRoomSettingsRequestType,
   WatchRoomDetailType,
   WatchRoomMemberType,
   WatchRoomServerEventType,
@@ -296,6 +297,33 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
       ];
       revoke(room.id, removed);
       announceMembers(room);
+      deps.sendSuccess(response, { room: detail(room, userId) });
+      return true;
+    }
+
+    if (action === "/settings" && method === "PUT") {
+      if (room.ownerId !== userId) {
+        deps.sendFailure(response, 403, "only the room owner can change its playback settings");
+        return true;
+      }
+      const body = (await deps.readJSONBody(request)) as Partial<UpdateWatchRoomSettingsRequestType>;
+      if (!body.mode) {
+        deps.sendFailure(response, 400, "mode is required");
+        return true;
+      }
+      room.mode = body.mode;
+      room.audioTrack = body.audio_track ?? 0;
+      room.subtitleTrack = body.subtitle_track ?? null;
+      broadcast(room.id, {
+        type: WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED,
+        room_id: room.id,
+        settings: {
+          playback_mode: body.mode,
+          audio_track: room.audioTrack,
+          subtitle_track: room.subtitleTrack,
+        },
+        playback: playbackSnapshot(room),
+      });
       deps.sendSuccess(response, { room: detail(room, userId) });
       return true;
     }

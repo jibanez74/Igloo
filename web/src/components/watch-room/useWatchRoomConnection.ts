@@ -20,6 +20,7 @@ import type {
   WatchRoomMemberType,
   WatchRoomPlaybackStateType,
   WatchRoomServerEventType,
+  WatchRoomSettingsType,
 } from "@/types/watch-rooms";
 import { clearTimeoutRef } from "@/lib/utils";
 
@@ -78,7 +79,8 @@ type UseWatchRoomConnectionOptions = {
   onCurrentTimeChange: (time: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
-  /** Member changes while the socket was down never arrived: re-read. */
+  onSettingsChanged: (settings: WatchRoomSettingsType) => void;
+  /** Member and settings changes while the socket was down never arrived: re-read. */
   onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
 };
@@ -107,6 +109,7 @@ export function useWatchRoomConnection({
   onCurrentTimeChange,
   onPlayingChange,
   onMembersChanged,
+  onSettingsChanged,
   onReconnected,
   onRoomEnded,
 }: UseWatchRoomConnectionOptions) {
@@ -446,6 +449,9 @@ export function useWatchRoomConnection({
         return;
       case WATCH_ROOM_EVENT_TYPES.MEMBERS_CHANGED:
         if (event.members) onMembersChanged(event.members);
+        return;
+      case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
+        if (event.settings) onSettingsChanged(event.settings);
         return;
       case WATCH_ROOM_EVENT_TYPES.PONG:
         return;

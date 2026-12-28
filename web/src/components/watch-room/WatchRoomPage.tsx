@@ -12,6 +12,7 @@ import {
   Play,
   Radio,
   Rewind,
+  Settings2,
   Trash2,
   UserPen,
   Users,
@@ -33,6 +34,7 @@ import {
   forgetWatchRoom,
   movieTechnicalDetailsQueryOpts,
   setWatchRoomMembers,
+  setWatchRoomSettings,
   watchRoomQueryOpts,
 } from "@/lib/query-opts";
 import { movieMediaRef } from "@/lib/media-ref";
@@ -42,15 +44,21 @@ import {
   isInterruptedPlayError,
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
-import { watchRoomStreamConflicted, watchRoomStreamUrl } from "@/lib/watch-room";
+import {
+  sameWatchRoomSettings,
+  watchRoomSettingsNotice,
+  watchRoomStreamConflicted,
+  watchRoomStreamUrl,
+} from "@/lib/watch-room";
 import { showInfo } from "@/lib/toast-helpers";
-import { getWatchRoom } from "@/lib/api";
+import { getWatchRoom, updateWatchRoomSettings } from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import { cn } from "@/lib/utils";
 import DeleteWatchRoomDialog from "@/components/watch-room/DeleteWatchRoomDialog";
 import EditWatchRoomMembersDialog from "@/components/watch-room/EditWatchRoomMembersDialog";
 import LeaveWatchRoomDialog from "@/components/watch-room/LeaveWatchRoomDialog";
+import WatchRoomSettingsDialog from "@/components/watch-room/WatchRoomSettingsDialog";
 import { Button } from "@/components/ui/button";
 import { PlayerIconButton, PlayerPlayButton } from "@/components/playback/PlayerButtons";
 import ProgressBar from "@/components/playback/ProgressBar";
@@ -64,11 +72,16 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { useWatchRoomConnection, type WatchRoomConnectionState } from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
-import type { WatchRoomDetailType, WatchRoomMemberType } from "@/types/watch-rooms";
+import type { PlaybackSettings } from "@/types/playback";
+import type {
+  WatchRoomDetailType,
+  WatchRoomMemberType,
+  WatchRoomSettingsType,
+} from "@/types/watch-rooms";
 
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
-  "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host needs to close this room and start a new one.";
+  "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host can choose the playback settings again to go on.";
 
 type WatchRoomPageProps = { roomId: number };
 
@@ -80,12 +93,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [streamReloadKey, setStreamReloadKey] = useState(0);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
@@ -116,6 +131,30 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
 
+  const subtitleTrackIndex = room?.subtitle_track ?? null;
+  const techDetailsOpts = movieTechnicalDetailsQueryOpts(room?.movie_id ?? 0);
+  const { data: techData } = useQuery({
+    ...techDetailsOpts,
+    enabled: (room?.movie_id ?? 0) > 0 && subtitleTrackIndex !== null,
+  });
+  const techLoaded = techData?.data != null;
+  const subtitleStreams = techData?.data?.subtitles ?? [];
+  // An answer asked for before the last of them is older than it.
+  const settingsEventsRef = useRef(0);
+  const announceSettings = async (settings: WatchRoomSettingsType) => {
+    const cached = queryClient.getQueryData(watchRoomQueryOpts(roomId).queryKey);
+    if (cached?.error !== false || sameWatchRoomSettings(cached.data.room, settings)) return;
+    setWatchRoomSettings(queryClient, roomId, settings);
+
+    const session = sessionStamp();
+    const tech = await queryClient.query({ ...techDetailsOpts, staleTime: "static" });
+    if (sessionEndedSince(session)) return;
+    showInfo(
+      "Room playback changed",
+      watchRoomSettingsNotice(cached.data.room, settings, tech.data),
+    );
+  };
+
   const {
     playbackError,
     setPlaybackError,
@@ -140,11 +179,17 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
+    onSettingsChanged: settings => {
+      settingsEventsRef.current += 1;
+      applySettings(settings);
+    },
     onReconnected: () => {
       const session = sessionStamp();
+      const settingsEvents = settingsEventsRef.current;
       void getWatchRoom(roomId).then(res => {
         if (sessionEndedSince(session) || res.error) return;
         setWatchRoomMembers(queryClient, roomId, res.data.room.members);
+        if (settingsEvents === settingsEventsRef.current) void announceSettings(res.data.room);
       });
     },
     // Drop it from the cache so Home and the loader cannot offer it again.
@@ -158,6 +203,27 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
   });
 
+  /** The member's own player may have failed on what the room played before. */
+  const applySettings = (settings: WatchRoomSettingsType) => {
+    void announceSettings(settings);
+    if (!playbackError) return;
+    setPlaybackError(null);
+    setStreamReloadKey(prev => prev + 1);
+  };
+
+  const saveSettings = async ({ mode, audioTrack, subtitleTrack: track }: PlaybackSettings) => {
+    const session = sessionStamp();
+    const eventsSeen = settingsEventsRef.current;
+    const res = await updateWatchRoomSettings(roomId, {
+      mode,
+      audio_track: audioTrack,
+      subtitle_track: track,
+    });
+    const newest = eventsSeen === settingsEventsRef.current;
+    if (!res.error && newest && !sessionEndedSince(session)) applySettings(res.data.room);
+    return res;
+  };
+
   // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
   // the stream route.
   const handlePlayerError = (message: string) => {
@@ -170,14 +236,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     );
   };
 
-  const subtitleTrackIndex = room?.subtitle_track ?? null;
-  const techDetailsOpts = movieTechnicalDetailsQueryOpts(room?.movie_id ?? 0);
-  const { data: techData } = useQuery({
-    ...techDetailsOpts,
-    enabled: (room?.movie_id ?? 0) > 0 && subtitleTrackIndex !== null,
-  });
-  const techLoaded = techData?.data != null;
-  const subtitleStreams = techData?.data?.subtitles ?? [];
   const subtitleTrack = room
     ? buildSubtitleTrackInfo({
         media: movieMediaRef(room.movie_id),
@@ -416,9 +474,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           deleteButtonRef={deleteButtonRef}
           editButtonRef={editButtonRef}
           leaveButtonRef={leaveButtonRef}
+          settingsButtonRef={settingsButtonRef}
           onDelete={() => setDeleteDialogOpen(true)}
           onEditMembers={() => setEditDialogOpen(true)}
           onLeave={() => setLeaveDialogOpen(true)}
+          onChangeSettings={() => setSettingsDialogOpen(true)}
           onBackHome={() => navigate({ to: "/" })}
         />
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -499,6 +559,15 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onOpenChange={setEditDialogOpen}
             restoreFocusRef={editButtonRef}
           />
+          {settingsDialogOpen && (
+            <WatchRoomSettingsDialog
+              room={room}
+              open={settingsDialogOpen}
+              onOpenChange={setSettingsDialogOpen}
+              onSave={saveSettings}
+              restoreFocusRef={settingsButtonRef}
+            />
+          )}
         </>
       ) : (
         <LeaveWatchRoomDialog
@@ -525,9 +594,11 @@ type WatchRoomHeaderProps = {
   deleteButtonRef: RefObject<HTMLButtonElement | null>;
   editButtonRef: RefObject<HTMLButtonElement | null>;
   leaveButtonRef: RefObject<HTMLButtonElement | null>;
+  settingsButtonRef: RefObject<HTMLButtonElement | null>;
   onDelete: () => void;
   onEditMembers: () => void;
   onLeave: () => void;
+  onChangeSettings: () => void;
   onBackHome: () => void;
 };
 
@@ -545,9 +616,11 @@ function WatchRoomHeader({
   deleteButtonRef,
   editButtonRef,
   leaveButtonRef,
+  settingsButtonRef,
   onDelete,
   onEditMembers,
   onLeave,
+  onChangeSettings,
   onBackHome,
 }: WatchRoomHeaderProps) {
   return (
@@ -572,6 +645,17 @@ function WatchRoomHeader({
         <div className="flex flex-wrap items-center gap-3">
           {room.is_owner ? (
             <>
+              <Button
+                ref={settingsButtonRef}
+                variant="outline"
+                size="sm"
+                shape="pill"
+                aria-label={`Playback settings for ${room.movie_title}`}
+                onClick={onChangeSettings}
+              >
+                <Settings2 className="size-4" aria-hidden="true" />
+                Playback settings
+              </Button>
               <Button
                 ref={editButtonRef}
                 variant="outline"

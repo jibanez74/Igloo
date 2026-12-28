@@ -45,6 +45,7 @@ import type {
   JoinWatchRoomResponseType,
   LeaveWatchRoomResponseType,
   UpdateWatchRoomMembersRequestType,
+  UpdateWatchRoomSettingsRequestType,
   WatchRoomResponseType,
 } from "@/types/watch-rooms";
 import type {
@@ -639,6 +640,12 @@ export const updateWatchRoomMembers = (
   body: UpdateWatchRoomMembersRequestType,
 ) =>
   apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}/members`, { method: "PUT", body });
+
+export const updateWatchRoomSettings = (
+  id: number,
+  body: UpdateWatchRoomSettingsRequestType,
+) =>
+  apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}/settings`, { method: "PUT", body });
 
 export const leaveWatchRoom = (id: number) =>
   apiRequest<LeaveWatchRoomResponseType>(`/api/watch-rooms/${id}/leave`, { method: "POST" });

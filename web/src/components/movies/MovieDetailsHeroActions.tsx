@@ -239,7 +239,10 @@ export default function MovieDetailsHeroActions({
             open={playbackSettingsOpen}
             onOpenChange={handlePlaybackSettingsOpenChange}
             settings={playbackSettings}
-            onSave={onPlaybackSettingsChange}
+            onSave={settings => {
+              onPlaybackSettingsChange(settings);
+              handlePlaybackSettingsOpenChange(false);
+            }}
             restoreFocusRef={moreOptionsButtonRef}
             formResetKey={playbackFormResetKey}
           />

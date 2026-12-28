@@ -218,6 +218,11 @@ const WRAPPER_CALLS: [string, string, () => Promise<unknown>][] = [
     "PUT /api/watch-rooms/1/members",
     () => api.updateWatchRoomMembers(1, BODY),
   ],
+  [
+    "updateWatchRoomSettings",
+    "PUT /api/watch-rooms/1/settings",
+    () => api.updateWatchRoomSettings(1, BODY),
+  ],
   ["leaveWatchRoom", "POST /api/watch-rooms/1/leave", () => api.leaveWatchRoom(1)],
   ["deleteWatchRoom", "DELETE /api/watch-rooms/1", () => api.deleteWatchRoom(1)],
 ];

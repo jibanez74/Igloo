@@ -557,6 +557,7 @@ describe("movie details route playback settings sync", () => {
       await waitFor(() => {
         expect(getPlayLinkMode()).toBe("720p_3mbps");
       });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
       await act(async () => {
         setDevicePlaybackPreferences(1, { preferredProfile: "1080p_8mbps" });

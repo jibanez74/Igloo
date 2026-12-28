@@ -47,6 +47,7 @@ let pathnameNow = "/watch-rooms/7";
 const joinWatchRoomMock = vi.fn();
 const deleteWatchRoomMock = vi.fn();
 const getWatchRoomMock = vi.fn();
+const updateWatchRoomSettingsMock = vi.fn();
 const showActionFailedMock = vi.fn();
 const showInfoMock = vi.fn();
 const showSuccessMock = vi.fn();
@@ -218,6 +219,7 @@ vi.mock("@/lib/api", async importOriginal => ({
   deleteWatchRoom: (...args: unknown[]) => deleteWatchRoomMock(...args),
   getWatchRoom: (...args: unknown[]) => getWatchRoomMock(...args),
   joinWatchRoom: (...args: unknown[]) => joinWatchRoomMock(...args),
+  updateWatchRoomSettings: (...args: unknown[]) => updateWatchRoomSettingsMock(...args),
 }));
 
 vi.mock("@/lib/toast-helpers", async importOriginal => ({
@@ -558,6 +560,7 @@ describe("WatchRoomPageContent", () => {
     );
     deleteWatchRoomMock.mockReset();
     getWatchRoomMock.mockReset();
+    updateWatchRoomSettingsMock.mockReset();
     // Any test that reconnects re-reads the room: answer as the real helper
     // does when it fails, so the page keeps what it has.
     getWatchRoomMock.mockResolvedValue(apiFailure("getWatchRoom is not mocked in this test", 500));
@@ -4253,6 +4256,176 @@ describe("WatchRoomPageContent", () => {
       expect(
         await screen.findByRole("button", { name: "Play playback" }),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("playback settings", () => {
+    const settingsButton = { name: "Playback settings for Arrival" };
+    const spanish = { language: nullableString("spa") };
+
+    async function openRoom(room = guestRoom()) {
+      stubApi(
+        {
+          "/api/movies/22/technical-details": movieTechnicalDetails({
+            video_streams: [videoStream()],
+            audio_streams: [audioStream(), audioStream({ id: 2, stream_index: 2, ...spanish })],
+            subtitles: [subtitleStream({ stream_index: 3, ...spanish })],
+          }),
+          "/api/settings/playback": () => jsonResponse(apiFailure("unavailable"), 500),
+        },
+        { user: null },
+      );
+      renderRoomPage(room);
+      const socket = await waitForSocketAndVideo();
+      await act(async () => {
+        socket.emitMessage(playback("room_snapshot", true, 30, { connected_user_ids: [1, 2] }));
+      });
+      return socket;
+    }
+
+    const settingsChanged = (settings: Record<string, unknown>) => ({
+      type: "settings_changed",
+      room_id: 7,
+      settings: { playback_mode: "direct", audio_track: 0, subtitle_track: null, ...settings },
+      playback: { paused: true, position_sec: 30, updated_at: "2026-04-18T12:00:00Z" },
+    });
+
+    it("plays the new quality from the room's place and says what changed", async () => {
+      const socket = await openRoom();
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged({ playback_mode: "remux", audio_track: 1 }));
+      });
+
+      expect(lastVideoPlayerProps.current?.isHlsSource).toBe(true);
+      expect(lastVideoPlayerProps.current?.src).toContain("/hls/playlist.m3u8");
+      expect(mockVideoController.currentTime).toBe(30);
+      await waitFor(() => {
+        expect(showInfoMock).toHaveBeenCalledWith(
+          "Room playback changed",
+          "Quality changed to Original video, adjusted audio. Audio changed to Spanish · Stereo.",
+        );
+      });
+    });
+
+    it("changes the subtitles alone without another stream", async () => {
+      const socket = await openRoom();
+      const src = lastVideoPlayerProps.current?.src;
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged({ subtitle_track: 0 }));
+      });
+
+      await waitFor(() => {
+        expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" });
+      });
+      expect(lastVideoPlayerProps.current?.src).toBe(src);
+    });
+
+    // The tracks the file has now are pinned to the same choice, so only the
+    // failed player tells the members apart.
+    it("starts a failed player again when the owner repairs the room", async () => {
+      const socket = await openRoom();
+      const { onError } = lastVideoPlayerProps.current as unknown as {
+        onError: (message: string) => void;
+      };
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 409 })));
+      act(() => onError("Stream error"));
+      expect(await screen.findByText(/file changed since the room was made/i)).toBeVisible();
+      const src = lastVideoPlayerProps.current?.src;
+
+      await act(async () => {
+        socket.emitMessage(settingsChanged({}));
+      });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(lastVideoPlayerProps.current?.src).not.toBe(src);
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
+
+    it("offers the settings to the owner alone", async () => {
+      await openRoom();
+      expect(screen.queryByRole("button", settingsButton)).not.toBeInTheDocument();
+    });
+
+    async function saveAsOwner() {
+      prefersCoarse.value = true;
+      const user = userEvent.setup();
+      const socket = await openRoom(buildRoom());
+      await user.click(screen.getByRole("button", settingsButton));
+      const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
+      await waitFor(() => expect(within(dialog).getByLabelText("Playback")).toBeEnabled());
+      await user.selectOptions(within(dialog).getByLabelText("Playback"), "720p_3mbps");
+      await user.selectOptions(within(dialog).getByLabelText("Subtitles"), "0");
+      await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
+      return socket;
+    }
+
+    it("saves the owner's choice and says so once, by answer or event", async () => {
+      const saved = { playback_mode: "720p_3mbps", audio_track: 0, subtitle_track: 0 } as const;
+      updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom(saved)));
+      const socket = await saveAsOwner();
+
+      expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(7, {
+        mode: "720p_3mbps",
+        audio_track: 0,
+        subtitle_track: 0,
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole("button", settingsButton)).toHaveFocus());
+      await act(async () => {
+        socket.emitMessage(settingsChanged(saved));
+      });
+      expect(lastVideoPlayerProps.current?.src).toContain("/hls/playlist.m3u8");
+      expect(showInfoMock).toHaveBeenCalledExactlyOnceWith(
+        "Room playback changed",
+        "Quality changed to 720p — lower bandwidth. Subtitles changed to Spanish.",
+      );
+    });
+
+    it("keeps a newer change that came before the answer to the owner's own", async () => {
+      const answer = deferred<unknown>();
+      updateWatchRoomSettingsMock.mockReturnValue(answer.promise);
+      const socket = await saveAsOwner();
+      await act(async () => {
+        socket.emitMessage(settingsChanged({ playback_mode: "720p_3mbps" }));
+        socket.emitMessage(settingsChanged({}));
+      });
+
+      await act(async () => {
+        answer.resolve(roomEnvelope(buildRoom({ playback_mode: "720p_3mbps" })));
+      });
+
+      expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
+    });
+
+    it("keeps the dialog and the room when the save is refused", async () => {
+      const refused = apiFailure("direct playback is only available for MP4 movies", 400);
+      updateWatchRoomSettingsMock.mockResolvedValue(refused);
+      await saveAsOwner();
+
+      await waitFor(() => {
+        expect(showActionFailedMock).toHaveBeenCalledWith("change the playback settings", refused);
+      });
+      expect(screen.getByRole("dialog", { name: "Playback Settings" })).toBeVisible();
+      expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
+    });
+
+    it("catches up after a reconnect with a change it missed", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom({ playback_mode: "remux" })));
+      const socket = await openRoom();
+
+      await dropAndReconnect(socket);
+      await waitForSocket(2);
+
+      await waitFor(() => expect(lastVideoPlayerProps.current?.isHlsSource).toBe(true));
+      await waitFor(() => {
+        expect(showInfoMock).toHaveBeenCalledWith(
+          "Room playback changed",
+          "Quality changed to Original video, adjusted audio.",
+        );
+      });
     });
   });
 });
