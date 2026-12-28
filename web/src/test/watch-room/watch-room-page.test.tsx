@@ -5227,6 +5227,27 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(30);
     });
 
+    it("opens again with the stream that a snapshot named with other settings", async () => {
+      stubMovie();
+      const { queryClient, unmount } = renderRoomPage(
+        guestRoom({ playback_mode: "remux", stream: STREAM }),
+      );
+      const socket = await waitForSocketAndVideo();
+      const settings = settingsOf({ playback_mode: "720p_3mbps" });
+      const stream = { window: 203, start_sec: 20 };
+      await act(async () => socket.emitMessage(snapshot({ settings, stream })));
+
+      unmount();
+      lastVideoPlayerProps.current = null;
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+
+      await waitFor(() => {
+        expect(lastVideoPlayerProps.current?.src).toBe(
+          "/api/watch-rooms/7/hls/playlist.m3u8?window=203",
+        );
+      });
+    });
+
     it("follows the room, not the settings, of a snapshot from before the last change", async () => {
       const settings = settingsOf({ playback_mode: "remux", version: 1 });
       await openRoom(guestRoom({ settings_version: 2 }), snapshot({ settings, stream: STREAM }));

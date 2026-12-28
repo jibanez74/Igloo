@@ -34,6 +34,7 @@ import {
   movieTechnicalDetailsQueryOpts,
   setWatchRoomMembers,
   setWatchRoomSettings,
+  setWatchRoomStream,
   watchRoomQueryOpts,
 } from "@/lib/query-opts";
 import { movieMediaRef } from "@/lib/media-ref";
@@ -232,6 +233,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
     onStreamChanged: (stream, positionSec) => {
+      setWatchRoomStream(queryClient, roomId, stream);
       setNamedSource(named => {
         const newest = latestWatchRoomSource(named, stream);
         return newest === named ? named : openWatchRoomSource(stream, positionSec);

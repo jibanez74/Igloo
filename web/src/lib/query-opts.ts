@@ -17,7 +17,7 @@ import type {
   PlaylistTracksResponseType,
   SpotifyStatusType,
 } from "@/types/music";
-import { withNewestWatchRoomSettings } from "@/lib/watch-room";
+import { watchRoomSettingsOf, withNewestWatchRoomSettings } from "@/lib/watch-room";
 import type { ApiResponseType, SortOrder } from "@/types/api";
 import type { ContinueWatchingDataType } from "@/types/home";
 import type { DevicesListResponseType } from "@/types/devices";
@@ -904,6 +904,17 @@ export function setWatchRoomSettings(
   });
   queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
   return changed;
+}
+
+/** So that the page opened next does not begin with a window that the room has left. */
+export function setWatchRoomStream(
+  queryClient: QueryClient,
+  roomId: number,
+  stream: WatchRoomStreamType,
+) {
+  const cached = queryClient.getQueryData(watchRoomQueryOpts(roomId).queryKey);
+  if (cached?.error !== false) return;
+  setWatchRoomSettings(queryClient, roomId, watchRoomSettingsOf(cached.data.room), stream);
 }
 
 export function setWatchRoomMembers(
