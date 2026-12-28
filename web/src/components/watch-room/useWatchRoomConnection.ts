@@ -868,12 +868,16 @@ export function useWatchRoomConnection({
     const press = { reconnecting: connectionState === "reconnecting" };
     waitingPlayRef.current = press;
     syncToPendingPlayback(video);
-    // Browsers do this at the very end only.
-    if (!changesWindow() && isFilmEnd(video, playheadSec(video))) {
+    // Browsers start an ended video over, at the very end only, and at the start
+    // of its own stream. That is wrong for a room elsewhere in the film.
+    const awaySec = roomAwaySec(video);
+    const over = isFilmEnd(video, elementSec(video));
+    if (over && (awaySec !== null || !changesWindow())) {
+      const startSec = awaySec ?? 0;
       pendingPlaybackRef.current = null;
-      if (pictureMove(video, 0, false) !== "go") {
+      if (pictureMove(video, startSec, false) !== "go") {
         waitingPlayRef.current = null;
-        sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, 0);
+        sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, startSec);
         return;
       }
       video.currentTime = 0;
