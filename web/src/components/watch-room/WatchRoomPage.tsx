@@ -48,7 +48,6 @@ import {
 import {
   latestWatchRoomSource,
   openWatchRoomSource,
-  sameWatchRoomSettings,
   watchRoomSettingsNotice,
   watchRoomSettingsOf,
   watchRoomStreamConflicted,
@@ -56,7 +55,11 @@ import {
   type WatchRoomSource,
 } from "@/lib/watch-room";
 import { showInfo } from "@/lib/toast-helpers";
-import { getWatchRoom, updateWatchRoomSettings } from "@/lib/api";
+import {
+  getMovieTechnicalDetails,
+  getWatchRoom,
+  updateWatchRoomSettings,
+} from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import { cn } from "@/lib/utils";
@@ -185,13 +188,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     settings: WatchRoomSettingsType,
   ) => {
     const session = sessionStamp();
-    // The file can be another one since this page read its tracks.
-    const tech = await queryClient.query({ ...techDetailsOpts, staleTime: 0 });
+    // The file can be another one since this page read its tracks. Without an
+    // answer the player goes on with those.
+    const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
     if (sessionEndedSince(session)) return;
-    showInfo(
-      "Room playback changed",
-      watchRoomSettingsNotice(before, settings, tech.data),
-    );
+    if (!tech.error) queryClient.setQueryData(techDetailsOpts.queryKey, tech);
+    const streams = tech.error ? undefined : tech.data;
+    const notice = watchRoomSettingsNotice(before, settings, streams);
+    if (notice) showInfo("Room playback changed", notice);
   };
 
   const {
@@ -264,12 +268,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const settings = room && watchRoomSettingsOf(room);
     knownSettingsRef.current = settings;
     if (!before || !settings) return;
-    if (sameWatchRoomSettings(before, settings)) {
-      // A repair: the same numbers can be tracks of another file now.
-      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
-    } else {
-      void announceSettings(before, settings);
-    }
+    void announceSettings(before, settings);
     // A refused play is no fault of the source.
     if (playbackError === null || playbackError === PLAY_REFUSED_MESSAGE) return;
     setPlaybackError(null);

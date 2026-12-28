@@ -150,28 +150,24 @@ export function watchRoomSettingsOf(room: WatchRoomDetailType): WatchRoomSetting
   return { playback_mode, audio_track, subtitle_track, version };
 }
 
-/** `incoming`, but for settings or a stream window older than the known ones. */
+/** `incoming`, but for settings no newer than the known ones and an older stream window. */
 export function withNewestWatchRoomSettings(
   known: WatchRoomDetailType,
   incoming: WatchRoomDetailType,
 ): WatchRoomDetailType {
-  if (incoming.settings_version < known.settings_version) {
-    const { playback_mode, audio_track, subtitle_track, settings_version, stream } = known;
-    return { ...incoming, playback_mode, audio_track, subtitle_track, settings_version, stream };
-  }
-  const leftWindow = (incoming.stream?.window ?? Infinity) < (known.stream?.window ?? 0);
-  return leftWindow ? { ...incoming, stream: known.stream } : incoming;
+  const newer = incoming.settings_version > known.settings_version;
+  const { playback_mode, audio_track, subtitle_track, settings_version } = newer ? incoming : known;
+  const leftWindow =
+    incoming.settings_version < known.settings_version ||
+    (incoming.stream?.window ?? Infinity) < (known.stream?.window ?? 0);
+  const { stream } = leftWindow ? known : incoming;
+  return { ...incoming, playback_mode, audio_track, subtitle_track, settings_version, stream };
 }
 
-/** Whether the members can tell the two apart: a repair changes the version alone. */
-export function sameWatchRoomSettings(a: WatchRoomSettingsType, b: WatchRoomSettingsType) {
-  return (
-    a.playback_mode === b.playback_mode && a.audio_track === b.audio_track &&
-    a.subtitle_track === b.subtitle_track
-  );
-}
-
-/** `streams` name the tracks; without them their numbers do. */
+/**
+ * `streams` name the tracks; without them their numbers do. Empty for a repair,
+ * which changes the version alone.
+ */
 export function watchRoomSettingsNotice(
   before: WatchRoomSettingsType,
   after: WatchRoomSettingsType,

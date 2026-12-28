@@ -282,8 +282,9 @@ func (hub *WatchRoomHub) settingsVersion(room database.WatchRoom) int64 {
 }
 
 // The room's clock and play state go on. An outdated stream gives way to a new one
-// at the room's position, or to the file.
-func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, streamOutdated bool) {
+// at the room's position, or to the file. Returns the version, which is above the
+// windows of before and below the new one.
+func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, streamOutdated bool) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -316,6 +317,7 @@ func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsPar
 	if connected {
 		broadcastLocked(session, nil, event)
 	}
+	return settings.Version
 }
 
 // Each socket's read loop then removes it, telling the rest the user left.

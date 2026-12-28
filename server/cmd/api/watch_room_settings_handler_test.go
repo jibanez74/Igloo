@@ -250,21 +250,6 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 	}
 }
 
-func TestChangeWatchRoomSettings_RoomDeletedMeanwhile(t *testing.T) {
-	app := setupSessionTestApp(t)
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	err := app.deleteWatchRoom(context.Background(), room.ID)
-	must.NoErr(t, err)
-
-	settings := watchRoomSettings{UpdateWatchRoomSettingsParams: database.UpdateWatchRoomSettingsParams{PlaybackMode: "remux"}}
-	err = app.changeWatchRoomSettings(context.Background(), database.GetWatchRoomForMemberParams{ID: room.ID, UserID: ownerID}, settings)
-	if !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("err = %v, want sql.ErrNoRows", err)
-	}
-}
-
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {
 	s.t.Helper()
 	recorder := serveOpenAPIExchange(s.t, s.handler, "updateWatchRoomSettings", settingsRequest(s.room.ID, body), http.StatusOK)

@@ -54,8 +54,8 @@ describe("watch-room utilities", () => {
 
   it.each([
     { version: 1, window: 203, takes: false, keeps: 202 },
-    { version: 2, window: 201, takes: true, keeps: 202 },
-    { version: 2, window: 203, takes: true, keeps: 203 },
+    { version: 2, window: 201, takes: false, keeps: 202 },
+    { version: 2, window: 203, takes: false, keeps: 203 },
     { version: 3, window: null, takes: true, keeps: null },
   ])("version 2 in window 202, then $version in $window", ({ version, window, takes, keeps }) => {
     const known = watchRoomDetail({

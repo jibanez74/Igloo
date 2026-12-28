@@ -260,46 +260,46 @@ func watchRoomStreamOutdated(before, after database.UpdateWatchRoomSettingsParam
 }
 
 func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) error {
-	streamOutdated, err := app.storeWatchRoomSettings(ctx, owner, settings)
+	firstWindow, err := app.storeWatchRoomSettings(ctx, owner, settings)
 	if err != nil {
 		return err
 	}
-	if streamOutdated {
-		// Without the lock: every room would wait for this FFmpeg to end.
-		app.HLS.stopRoomWindows(owner.ID, func(window int64) bool {
-			return !app.WatchRoomHub.playsWindow(owner.ID, window)
-		})
-	}
+	// Without the lock: every room would wait for this FFmpeg to end.
+	app.HLS.stopRoomWindows(owner.ID, func(window int64) bool { return window < firstWindow })
 	return nil
 }
 
-// Whether the room left its stream; sql.ErrNoRows when it was deleted meanwhile.
+// Returns a number below which the room's windows are over, 0 when it keeps its
+// stream; sql.ErrNoRows when it was deleted meanwhile.
 // One change at a time, so the members hear them in the order the database took them.
-func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) (bool, error) {
+func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, settings watchRoomSettings) (int64, error) {
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
 	room, err := app.Queries.GetWatchRoomForMember(ctx, owner)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	before := watchRoomSettingsOf(room)
 	after := settings.UpdateWatchRoomSettingsParams
 	after.ID = room.ID
 	if before == after {
-		return false, nil
+		return 0, nil
 	}
 
 	updated, err := app.Queries.UpdateWatchRoomSettings(ctx, after)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	if updated == 0 {
-		return false, sql.ErrNoRows
+		return 0, sql.ErrNoRows
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(room.ID)
 	streamOutdated := watchRoomStreamOutdated(before, after)
-	app.WatchRoomHub.settingsChanged(after, streamOutdated)
-	return streamOutdated, nil
+	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
+	if !streamOutdated {
+		return 0, nil
+	}
+	return version, nil
 }

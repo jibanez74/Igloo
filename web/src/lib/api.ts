@@ -10,8 +10,9 @@ import type {
   AddMoviesToPlaylistRequest,
   CreateMoviePlaylistRequest,
   MoviePlaylistRowType,
-  TmdbSearchResultType,
+  MovieTechnicalDetailsResponse,
   TmdbSearchMoviesRequest,
+  TmdbSearchResultType,
   UpdateMovieMetadataRequest,
   UpdateMoviePlaylistRequest,
 } from "@/types/movies";
@@ -628,6 +629,9 @@ export const createWatchRoom = (
   body: CreateWatchRoomRequestType,
 ) =>
   apiRequest<CreateWatchRoomResponseType>("/api/watch-rooms", { method: "POST", body });
+
+export const getMovieTechnicalDetails = (id: number) =>
+  apiRequest<MovieTechnicalDetailsResponse>(`/api/movies/${id}/technical-details`);
 
 export const getWatchRoom = (id: number, signal?: AbortSignal) =>
   apiRequest<WatchRoomResponseType>(`/api/watch-rooms/${id}`, { signal });

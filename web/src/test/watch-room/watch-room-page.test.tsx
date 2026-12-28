@@ -2775,6 +2775,7 @@ describe("WatchRoomPageContent", () => {
 
     it("puts a forgotten room back without a look at the window that was made for its start", async () => {
       const socket = await openMidFilm();
+      stubApi({ "/api/movies/22/technical-details": movieTechnicalDetails() }, { user: null });
 
       // A server that started again numbers the settings anew.
       const settings = {
@@ -4784,6 +4785,30 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe(src);
     });
 
+    it("keeps the subtitles when the tracks for the notice cannot be read", async () => {
+      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
+      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
+      await waitFor(() => expect(srclang()).toBe("es"));
+      stubApi(
+        { "/api/movies/22/technical-details": () => jsonResponse(apiFailure("unavailable"), 503) },
+        { user: null },
+      );
+
+      await act(async () => {
+        socket.emitMessage(
+          settingsChanged({ playback_mode: "remux", audio_track: 1, subtitle_track: 0 }, STREAM),
+        );
+      });
+
+      await waitFor(() => {
+        expect(showInfoMock).toHaveBeenCalledWith(
+          "Room playback changed",
+          expect.stringContaining("Audio changed to Track 2."),
+        );
+      });
+      expect(srclang()).toBe("es");
+    });
+
     // A repair pins the same choice to the tracks that the file has now: only the
     // version tells of it.
     it.each([
@@ -4832,7 +4857,10 @@ describe("WatchRoomPageContent", () => {
         onError: (message: string) => void;
       };
       const probe = deferred<Response>();
-      vi.stubGlobal("fetch", vi.fn(() => probe.promise));
+      const { fetch: others } = globalThis;
+      vi.stubGlobal("fetch", vi.fn((...args: Parameters<typeof fetch>) =>
+        String(args[0]).startsWith("/api/watch-rooms/7/") ? probe.promise : others(...args),
+      ));
       act(() => onError("Stream error"));
       await act(async () => {
         socket.emitMessage(settingsChanged({}));

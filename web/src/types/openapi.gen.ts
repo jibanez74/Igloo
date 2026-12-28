@@ -4476,7 +4476,7 @@ export interface components {
         WatchRoomSettings: {
             /**
              * Format: int64
-             * @description Grows with every change of the room's settings, a repair included, which leaves the other fields as they were. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one, and with a larger one loads its subtitles again, and its source too if the mode, the audio track or the stream window differs or its player has failed. It also grows when the server restarts, unless the clock was set back.
+             * @description Grows with every change of the room's settings, a repair included, which leaves the other fields as they were. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one with its stream, keeps the larger stream window with an equal one, and with a larger one loads its subtitles again, and its source too if the mode, the audio track or the stream window differs or its player has failed. It also grows when the server restarts, unless the clock was set back.
              */
             version: number;
             playback_mode: components["schemas"]["PlaybackMode"];
