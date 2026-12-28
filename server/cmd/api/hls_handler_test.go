@@ -336,7 +336,7 @@ func TestStopPersonalHLSSession_RemovesOnlyMatchingOwnedSession(t *testing.T) {
 	otherMovieKey := HLSSessionKey(hlsRequestParams{Media: movieRef(6), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID)
 	otherUserKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, userID+1)
 	otherPlaybackKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testOtherPlaybackSessionID}, userID)
-	roomKey := roomHLSSessionKey(9)
+	roomKey := roomHLSSessionKey(9, 0)
 
 	app.HLS.sessions.SetDefault(matchingKey, &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: matchingDir})
 	app.HLS.sessions.SetDefault(otherMovieKey, &HLSSession{Media: movieRef(6), FileID: 6, OwnerUserID: userID, PlaybackSession: testPlaybackSessionID, TempDir: t.TempDir()})

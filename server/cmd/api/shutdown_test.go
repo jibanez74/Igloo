@@ -194,7 +194,7 @@ func TestHLSShutdown_RefusesRoomPublication(t *testing.T) {
 
 	app.HLS.shutdown()
 
-	err := app.HLS.storeRoom(7, session)
+	err := app.HLS.storeRoom(7, 0, session)
 	if !errors.Is(err, errHLSShuttingDown) {
 		t.Fatalf("storeRoom err = %v, want errHLSShuttingDown", err)
 	}

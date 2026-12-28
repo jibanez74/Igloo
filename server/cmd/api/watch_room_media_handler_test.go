@@ -220,7 +220,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	healthyRequest := httptest.NewRequest(http.MethodGet, manifestPath, nil)
 	serveOpenAPIExchange(t, handler, "watchRoomHLSManifest", healthyRequest, http.StatusOK)
 
-	assetPath := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s?audio_track=0", roomID)
+	assetPath := fmt.Sprintf("/api/watch-rooms/%d/hls/segment_0.m4s?audio_track=0&window=%d", roomID, roomWindow(t, app, roomID))
 	assetRequest := httptest.NewRequest(http.MethodGet, assetPath, nil)
 	serveOpenAPIExchange(t, handler, "watchRoomHLSSegment", assetRequest, http.StatusOK)
 

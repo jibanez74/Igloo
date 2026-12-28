@@ -67,6 +67,7 @@ import type {
   WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
   WatchRoomSettingsType,
+  WatchRoomStreamType,
   WatchRoomType,
 } from "@/types/watch-rooms";
 import type { PersonData } from "@/types/people";
@@ -875,6 +876,7 @@ export function setWatchRoomSettings(
   queryClient: QueryClient,
   roomId: number,
   settings: WatchRoomSettingsType,
+  stream: WatchRoomStreamType | null | undefined,
 ) {
   const { playback_mode, audio_track, subtitle_track } = settings;
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
@@ -884,7 +886,13 @@ export function setWatchRoomSettings(
       ...room,
       data: {
         ...room.data,
-        room: { ...room.data.room, playback_mode, audio_track, subtitle_track },
+        room: {
+          ...room.data.room,
+          playback_mode,
+          audio_track,
+          subtitle_track,
+          stream: stream ?? null,
+        },
       },
     });
   }

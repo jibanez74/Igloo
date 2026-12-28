@@ -15,4 +15,5 @@ export type WatchRoomResponseType = Schema["WatchRoomData"];
 export type JoinWatchRoomResponseType = Schema["JoinWatchRoomData"];
 export type WatchRoomSettingsType = Schema["WatchRoomSettings"];
 export type WatchRoomPlaybackStateType = Schema["WatchRoomPlaybackState"];
+export type WatchRoomStreamType = Schema["WatchRoomStream"];
 export type WatchRoomServerEventType = Schema["WatchRoomServerEvent"];

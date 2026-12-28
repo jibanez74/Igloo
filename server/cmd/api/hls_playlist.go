@@ -173,10 +173,7 @@ func reachesPlayPosition(session *HLSSession, playlist string, playOffsetSec flo
 		return false
 	}
 
-	landedSec := session.actualStartSec()
-	if landedSec < 0 {
-		landedSec = session.StartSec
-	}
+	landedSec := session.landedStartSec()
 	output := parseHLSPublishedOutput(playlist)
 	return output.totalSec >= session.StartSec-landedSec+playOffsetSec+output.longestSec
 }
@@ -206,6 +203,7 @@ type hlsAssetQueryParams struct {
 	StartSec        *int
 	PlaybackSession string
 	Reload          string
+	RoomWindow      int64
 }
 
 func buildHLSAssetQuerySuffix(query hlsAssetQueryParams) string {
@@ -229,6 +227,9 @@ func buildHLSAssetQuerySuffix(query hlsAssetQueryParams) string {
 	}
 	if strings.TrimSpace(query.Reload) != "" {
 		params.Set("reload", strings.TrimSpace(query.Reload))
+	}
+	if query.RoomWindow > 0 {
+		params.Set(hlsRoomWindowQueryParam, strconv.FormatInt(query.RoomWindow, 10))
 	}
 	if len(params) == 0 {
 		return ""

@@ -72,11 +72,11 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	audioTrack := 0
 	personal, personalKey, err := app.GetOrCreateHLSSession(ctx, hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, ownerID)
 	must.NoErr(t, err)
-	roomSession, err := app.GetOrCreateRoomHLSSession(ctx, rooms[0].ID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
+	roomSession, err := app.GetOrCreateRoomHLSSession(ctx, database.WatchRoom{ID: rooms[0].ID, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, watchRoomStream{}, nil, nil)
 	must.NoErr(t, err)
 	lateResult := make(chan error, 1)
 	go func() {
-		_, lateErr := app.GetOrCreateRoomHLSSession(ctx, rooms[1].ID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
+		_, lateErr := app.GetOrCreateRoomHLSSession(ctx, database.WatchRoom{ID: rooms[1].ID, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, watchRoomStream{}, nil, nil)
 		lateResult <- lateErr
 	}()
 	<-started
@@ -149,7 +149,7 @@ func TestMovieScanDeletionTearsDownWatchRooms(t *testing.T) {
 	readUntilEventType(t, sockets[2], "pong")
 	sockets[2].Close()
 	app.Wait.Wait()
-	for _, key := range []string{personalKey, roomHLSSessionKey(rooms[0].ID), roomHLSSessionKey(rooms[1].ID)} {
+	for _, key := range []string{personalKey, roomHLSSessionKey(rooms[0].ID, 0), roomHLSSessionKey(rooms[1].ID, 0)} {
 		_, cached := app.HLS.sessions.Get(key)
 		if cached {
 			t.Fatalf("session %s survived", key)

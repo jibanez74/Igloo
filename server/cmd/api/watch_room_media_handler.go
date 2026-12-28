@@ -92,13 +92,18 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 	// First, so error answers are no-store too.
 	w.Header().Set("Cache-Control", "no-store")
 
-	room, _, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
+	room, roomStream, _, ok := app.loadPlayingWatchRoomForRequest(w, r)
 	if !ok {
 		return
 	}
 
-	if room.PlaybackMode == watchRoomPlaybackModeDirect {
+	if roomStream == nil {
 		helpers.ErrorJSON(w, errors.New("this room uses direct playback"), http.StatusBadRequest)
+		return
+	}
+
+	window, ok := parseWatchRoomWindow(w, r)
+	if !ok {
 		return
 	}
 
@@ -107,16 +112,26 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	session, err := app.GetOrCreateRoomHLSSession(r.Context(), room.ID, room.MovieID, room.PlaybackMode, int(room.AudioTrack), nil, audioStreams)
+	stream, current := app.requestedWatchRoomStream(room.ID, window, *roomStream)
+	if !current {
+		writeHLSSessionError(w, errHLSSessionNotFound)
+		return
+	}
+
+	session, err := app.GetOrCreateRoomHLSSession(r.Context(), room, stream, nil, audioStreams)
+	if err == nil && stream.Window == watchRoomWholeFilmWindow {
+		err = app.dropOutdatedWholeFilm(r.Context(), room)
+	}
 	if err != nil {
 		clientGone := r.Context().Err() != nil
 		if clientGone {
 			return
 		}
 		atCapacity := isHLSCapacityError(err)
+		movedOn := errors.Is(err, errHLSSessionNotFound)
 		if atCapacity {
 			app.Logger.Warn("watch room hls session refused for capacity", "error", err, "room_id", room.ID)
-		} else {
+		} else if !movedOn {
 			app.Logger.Error("watch room hls session failed", "error", err, "room_id", room.ID)
 		}
 		writeHLSSessionError(w, err)
@@ -125,9 +140,19 @@ func (app *Application) WatchRoomHLSManifest(w http.ResponseWriter, r *http.Requ
 
 	baseURL := strings.TrimSuffix(r.URL.Path, helpers.HLS_PLAYLIST_FILENAME)
 	audioTrack := int(room.AudioTrack)
-	querySuffix := buildHLSAssetQuerySuffix(hlsAssetQueryParams{AudioTrack: &audioTrack})
+	querySuffix := buildHLSAssetQuerySuffix(hlsAssetQueryParams{AudioTrack: &audioTrack, RoomWindow: stream.Window})
 
-	playlist, err := buildHLSPlaylistBody(r.Context(), session, session.DurationSec, baseURL, querySuffix)
+	playlist, err := buildHLSPlaylistBody(r.Context(), session, sessionPlaylistDurationSec(session), baseURL, querySuffix)
+	if err == nil {
+		session.awaitActualStart(r.Context(), hlsActualStartWait)
+
+		// A member plays from the room's position, not from the window's start.
+		followsWindows := window != watchRoomWholeFilmWindow
+		if followsWindows && session.CopyVideo {
+			playOffsetSec := max(0, app.WatchRoomHub.positionSec(room.ID)-session.StartSec)
+			playlist, err = awaitPlayPosition(r.Context(), session, playlist, playOffsetSec, baseURL, querySuffix)
+		}
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
@@ -160,7 +185,12 @@ func (app *Application) WatchRoomHLSSegment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	session, found, err := app.HLS.roomAsset(room.ID)
+	window, ok := parseWatchRoomWindow(w, r)
+	if !ok {
+		return
+	}
+
+	session, found, err := app.HLS.roomAsset(room.ID, window)
 	if errors.Is(err, errWatchRoomDeleted) {
 		helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
 		return

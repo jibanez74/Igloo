@@ -285,10 +285,33 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(room.ID)
-	app.WatchRoomHub.settingsChanged(room.ID, watchRoomEventSettings{
+	outdated := watchRoomStreamOutdated(before, after)
+	stream, streams := app.WatchRoomHub.settingsChanged(room.ID, watchRoomEventSettings{
 		PlaybackMode:  after.PlaybackMode,
 		AudioTrack:    after.AudioTrack,
 		SubtitleTrack: helpers.Int64PtrFromNull(after.SubtitleTrack),
-	})
+	}, outdated)
+	if outdated {
+		// The stream from 0 of clients that know no windows too: they load it again.
+		// Not the new one, which a member can have asked for by now.
+		app.HLS.retireRoomWindows(room.ID, func(window int64) bool {
+			return !streams || window < stream.Window
+		})
+	}
 	return nil
+}
+
+// A stream from 0 that was still starting when the settings changed was not there
+// to be retired, and its window tells nothing: ends it when `room`, which it was
+// started for, is no longer what the room plays.
+func (app *Application) dropOutdatedWholeFilm(ctx context.Context, room database.WatchRoom) error {
+	now, err := app.loadAuthorizedWatchRoom(ctx, room.ID, room.OwnerUserID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && !watchRoomStreamOutdated(watchRoomSettingsOf(room), watchRoomSettingsOf(now)) {
+		return nil
+	}
+	app.HLS.dropRoomWindow(room.ID, watchRoomWholeFilmWindow)
+	return errHLSSessionNotFound
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 )
 
@@ -251,4 +252,87 @@ func TestChangeWatchRoomSettings_RoomDeletedMeanwhile(t *testing.T) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("err = %v, want sql.ErrNoRows", err)
 	}
+}
+
+func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {
+	s.t.Helper()
+	recorder := serveOpenAPIExchange(s.t, s.handler, "updateWatchRoomSettings", settingsRequest(s.room.ID, body), http.StatusOK)
+	var envelope struct {
+		Data struct {
+			Room watchRoomDetail `json:"room"`
+		} `json:"data"`
+	}
+	must.NoErr(s.t, json.Unmarshal(recorder.Body.Bytes(), &envelope))
+	return envelope.Data.Room
+}
+
+// Every member loads what the room plays now, at the room's place; the streams of
+// before end, that of clients that know no windows too.
+func TestUpdateWatchRoomSettings_MovesTheRoomToAnotherStream(t *testing.T) {
+	s := newStreamRoomTest(t)
+	_, err := s.app.DB.Exec(`UPDATE movies SET container = 'mp4', mime_type = 'video/mp4' WHERE id = ?`, s.room.MovieID)
+	must.NoErr(t, err)
+	insertTestSubtitle(t, s.app, s.room.MovieID, 5, "subrip", "spa")
+	// Pins the tracks, as creating a room does.
+	s.saveSettings(`{"mode":"remux"}`)
+	first := *s.command("seek", 3600).Stream
+	s.window(first.Window, http.StatusOK)
+	s.manifest("", http.StatusOK)
+	s.events()
+
+	detail := s.saveSettings(`{"mode":"remux","subtitle_track":0}`)
+	must.Eq(t, "stream after the subtitles alone", *detail.Stream, first)
+	events := s.events()
+	must.Eq(t, "events", len(events), 1)
+	must.Eq(t, "stream of the event", *events[0].Stream, first)
+	s.window(first.Window, http.StatusOK)
+	must.Eq(t, "FFmpeg starts", len(s.fake.Calls()), 2)
+
+	next := *s.saveSettings(`{"mode":"720p_3mbps"}`).Stream
+	if next.Window <= first.Window || next.StartSec != 3590 {
+		t.Fatalf("stream = %+v, want a newer window than %d that starts at 3590", next, first.Window)
+	}
+	event := s.events()[0]
+	must.Eq(t, "event", event.Type, "settings_changed")
+	must.Eq(t, "stream of the event", *event.Stream, next)
+	must.Eq(t, "position", event.Playback.PositionSec, 3600.0)
+	must.Eq(t, "sessions left of the old settings", s.app.HLS.sessions.ItemCount(), 0)
+	s.window(first.Window, http.StatusNotFound)
+	s.window(next.Window, http.StatusOK)
+	calls := assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
+	must.Eq(t, "FFmpeg start", calls[2].StartSec, 3590.0)
+
+	if detail = s.saveSettings(`{"mode":"direct"}`); detail.Stream != nil {
+		t.Fatalf("a direct room named stream %+v", detail.Stream)
+	}
+	event = s.events()[0]
+	if event.Type != "settings_changed" || event.Stream != nil {
+		t.Fatalf("event = %+v, want settings_changed without a stream", event)
+	}
+	must.Eq(t, "sessions of a direct room", s.app.HLS.sessions.ItemCount(), 0)
+	if stream := s.command("seek", 30).Stream; stream != nil {
+		t.Fatalf("a seek in a direct room named stream %+v", stream)
+	}
+}
+
+// The stream from 0 has no window that tells it from one of the new settings.
+func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T) {
+	s := newStreamRoomTest(t)
+	started, proceed := make(chan struct{}, 1), make(chan struct{})
+	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
+	s.detail()
+	s.command("seek", 3600)
+
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		path := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", s.room.ID)
+		answered <- serveRequest(t, s.handler, http.MethodGet, path, "")
+	}()
+	<-started
+	s.saveSettings(`{"mode":"720p_3mbps"}`)
+	close(proceed)
+
+	must.Status(t, <-answered, http.StatusNotFound)
+	s.manifest("", http.StatusOK)
+	assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_REMUX, helpers.HLS_PROFILE_720P_3MBPS)
 }

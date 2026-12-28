@@ -35,6 +35,10 @@ type watchRoomDetail struct {
 	SubtitleTrack *int64        `json:"subtitle_track"`
 	IsOwner       bool          `json:"is_owner"`
 	CreatedAt     string        `json:"created_at"`
+	// Null when the film's length is unknown.
+	MovieDurationSec *float64 `json:"movie_duration_sec"`
+	// Null in a direct-mode room.
+	Stream *watchRoomStream `json:"stream"`
 }
 
 type createWatchRoomRequest struct {
@@ -131,15 +135,15 @@ func (app *Application) GetWatchRooms(w http.ResponseWriter, r *http.Request) {
 // WebSocket upgrade do. Unknown room and non-member both give 403 (ids are
 // guessable); join and delete give 404 for an unknown room per their contract.
 func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
-	room, userID, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
+	room, stream, userID, ok := app.loadPlayingWatchRoomForRequest(w, r)
 	if !ok {
 		return
 	}
 
-	app.writeWatchRoomDetail(w, r, room, userID)
+	app.writeWatchRoomDetail(w, r, room, stream, userID)
 }
 
-func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room database.WatchRoom, userID int64) {
+func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room database.WatchRoom, stream *watchRoomStream, userID int64) {
 	roomID := room.ID
 
 	movie, err := app.Queries.GetMovieByID(r.Context(), room.MovieID)
@@ -169,6 +173,9 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		SubtitleTrack: helpers.Int64PtrFromNull(room.SubtitleTrack),
 		IsOwner:       room.OwnerUserID == userID,
 		CreatedAt:     room.CreatedAt,
+
+		MovieDurationSec: helpers.Float64PtrFromNull(movie.Duration),
+		Stream:           stream,
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"room": detail}})
@@ -267,7 +274,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, settings.audioStreams)
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, app.currentWatchRoomStream(room.ID), &movie, settings.audioStreams)
 		if warmErr != nil {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
 			if deleteErr != nil {
@@ -280,6 +287,7 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
+			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
 			// shortly.
 			atCapacity := isHLSCapacityError(warmErr)
@@ -424,10 +432,16 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 // 404, not GetWatchRoom's 403. Skips the membership cache, which could outlive a
 // deletion.
 func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Request, roomID, userID int64) {
+	app.watchRoomSettingsMu.RLock()
 	room, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
 		ID:     roomID,
 		UserID: userID,
 	})
+	var stream *watchRoomStream
+	if err == nil {
+		stream = app.watchRoomStreamOf(room)
+	}
+	app.watchRoomSettingsMu.RUnlock()
 	if errors.Is(err, sql.ErrNoRows) {
 		helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
 		return
@@ -438,7 +452,7 @@ func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	app.writeWatchRoomDetail(w, r, room, userID)
+	app.writeWatchRoomDetail(w, r, room, stream, userID)
 }
 
 // Returns the users removed and whether anything changed, or

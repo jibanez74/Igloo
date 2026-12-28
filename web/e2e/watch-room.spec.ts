@@ -1,5 +1,5 @@
 import { expect, test, type BrowserIssues } from "./e2e-test";
-import type { Browser, BrowserContext } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import {
   intEnv,
@@ -285,4 +285,57 @@ test.describe("Watch room HLS playback with real media", () => {
       await party.close(roomId);
     }
   });
+
+  for (const mode of ["remux", "720p_3mbps"]) {
+    test(`takes both viewers of a ${mode} room deep into the film and back to its start`, async ({
+      browser,
+      browserIssues,
+    }) => {
+      test.skip(!env.hlsMovieId, "Set E2E_WATCH_ROOM_HLS_MOVIE_ID to run the HLS-room test.");
+      const party = await openRoomParty(browser, 1, browserIssues);
+      let roomId: number | null = null;
+
+      try {
+        roomId = await createWatchRoom(
+          party.ownerContext.request,
+          env.hlsMovieId!,
+          [party.guests[0].id],
+          mode,
+        );
+        const ownerPage = await party.ownerContext.newPage();
+        const guestPage = await party.guestContexts[0].newPage();
+        const pages = [ownerPage, guestPage];
+        await Promise.all(pages.map(page => page.goto(`/watch-rooms/${roomId}`)));
+        for (const page of pages) await expectLive(page, 2, env.responseTimeoutMs);
+        await roomPlayButton(ownerPage).click();
+        await expect
+          .poll(() => videoCurrentTime(guestPage), { timeout: env.responseTimeoutMs })
+          .toBeGreaterThan(2);
+
+        const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
+        const filmSec = Number(await seekBar(ownerPage).getAttribute("max"));
+        for (const target of [Math.floor(filmSec / 2), 0]) {
+          await seekBar(ownerPage).fill(String(target));
+          for (const page of pages) {
+            // The bar tells the film's time; the element's clock starts with its stream.
+            await expect
+              .poll(
+                async () => {
+                  const shown = Number(await seekBar(page).inputValue()) - target;
+                  const inStream = await videoCurrentTime(page);
+                  const loaded = await page.locator("video").evaluate(
+                    video => video instanceof HTMLVideoElement && video.readyState >= 3,
+                  );
+                  return loaded && inStream < 60 && shown > 2 && shown < 60;
+                },
+                { timeout: env.responseTimeoutMs },
+              )
+              .toBe(true);
+          }
+        }
+      } finally {
+        await party.close(roomId);
+      }
+    });
+  }
 });

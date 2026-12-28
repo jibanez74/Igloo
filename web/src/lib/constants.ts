@@ -33,6 +33,7 @@ export const WATCH_ROOM_INVITE_USERS_KEY = "watch-room-invite-users";
 export const WATCH_ROOM_EVENT_TYPES = {
   ROOM_SNAPSHOT: "room_snapshot",
   PLAYBACK_CHANGED: "playback_changed",
+  STREAM_CHANGED: "stream_changed",
   MEMBER_JOINED: "member_joined",
   MEMBER_LEFT: "member_left",
   MEMBERS_CHANGED: "members_changed",

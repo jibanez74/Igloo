@@ -172,8 +172,8 @@ func (app *Application) startHLSSession(ctx context.Context, params *hlsSessionS
 		StartedAt:      startedAt,
 		dirLock:        dirLock,
 	}
-	// Rooms never rebase a seek into a new session, so a far seek there needs
-	// output FFmpeg has already run ahead to write. Copy-video serves FFmpeg's
+	// A room stays in its stream for a seek into what is written, since a new one is
+	// a new load for every member. Copy-video serves FFmpeg's
 	// live playlist, which Media3 flags as stuck while it stops growing; a
 	// seek past its end after a resume would then fail playback on the TV.
 	throttle := app.HLS.throttleEnabled && !params.IsRoom && !copyVideo

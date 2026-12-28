@@ -45,6 +45,7 @@ type watchRoomServerEvent struct {
 	Type             string                  `json:"type"`
 	RoomID           int64                   `json:"room_id"`
 	Playback         *watchRoomPlaybackState `json:"playback,omitempty"`
+	Stream           *watchRoomStream        `json:"stream,omitempty"`
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
 	Settings         *watchRoomEventSettings `json:"settings,omitempty"`
@@ -219,7 +220,7 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		client.close()
 	}()
 
-	if !app.WatchRoomHub.connect(row.ID, client) {
+	if !app.connectWatchRoomClient(r.Context(), client) {
 		return
 	}
 
@@ -257,7 +258,8 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 			if event.PositionSec != nil {
 				positionSec = *event.PositionSec
 			}
-			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID)
+			span := app.watchRoomStreamSpan(row.ID)
+			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID, span)
 		}
 	}
 }

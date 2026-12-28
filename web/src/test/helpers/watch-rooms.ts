@@ -22,9 +22,20 @@ export function watchRoom(overrides: Partial<WatchRoomType> = {}): WatchRoomType
   };
 }
 
+/** The stream window of an HLS room whose stream covers the film from 0. */
+export const ROOM_STREAM = { window: 100, start_sec: 0 };
+
 /** watchRoom with the first audio track and subtitles off. */
 export function watchRoomDetail(
   overrides: Partial<WatchRoomDetailType> = {},
 ): WatchRoomDetailType {
-  return { ...watchRoom(), audio_track: 0, subtitle_track: null, ...overrides };
+  const direct = (overrides.playback_mode ?? "direct") === "direct";
+  return {
+    ...watchRoom(),
+    audio_track: 0,
+    subtitle_track: null,
+    movie_duration_sec: 120,
+    stream: direct ? null : ROOM_STREAM,
+    ...overrides,
+  };
 }

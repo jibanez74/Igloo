@@ -1,5 +1,9 @@
 import type { MovieTechnicalDetailsResponse } from "@/types/movies";
-import type { WatchRoomServerEventType, WatchRoomSettingsType } from "@/types/watch-rooms";
+import type {
+  WatchRoomServerEventType,
+  WatchRoomSettingsType,
+  WatchRoomStreamType,
+} from "@/types/watch-rooms";
 import { browserCapabilities } from "@/lib/browser-capabilities";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
 import { NO_HEVC_COPY } from "@/lib/hevc-copy";
@@ -11,14 +15,48 @@ export const watchRoomCapabilities = () => ({
   hevcCopy: NO_HEVC_COPY,
 });
 
-/**
- * `reloadKey` only changes the `src` identity, so the player rebuilds hls.js
- * after a lost session; the server ignores it.
- */
-export function watchRoomStreamUrl(roomId: number, playbackMode: string, reloadKey = 0) {
-  const file = playbackMode === "direct" ? "stream" : "hls/playlist.m3u8";
-  const query = reloadKey > 0 ? `?reload=${reloadKey}` : "";
-  return `/api/watch-rooms/${roomId}/${file}${query}`;
+/** An HLS room's stream as this member's player opens it. */
+export type WatchRoomSource = {
+  stream: WatchRoomStreamType;
+  /** Where in the film the player starts, fixed while the source is loaded. */
+  openAtSec: number;
+  /**
+   * Only changes the `src` identity, so the player rebuilds hls.js after a lost
+   * session; the server ignores it.
+   */
+  reloadKey: number;
+};
+
+export function openWatchRoomSource(
+  stream: WatchRoomStreamType,
+  openAtSec: number,
+): WatchRoomSource {
+  return { stream, openAtSec, reloadKey: 0 };
+}
+
+/** The room only moves on to larger windows, and its details can be older. */
+export function latestWatchRoomSource(
+  source: WatchRoomSource | null,
+  stream: WatchRoomStreamType | null | undefined,
+): WatchRoomSource | null {
+  if (!stream || (source && source.stream.window >= stream.window)) return source;
+  return openWatchRoomSource(stream, stream.start_sec);
+}
+
+/** Without a source: the file itself, for a direct room. `repairs` counts as reloads do. */
+export function watchRoomStreamUrl(
+  roomId: number,
+  source: WatchRoomSource | null,
+  repairs = 0,
+) {
+  const query = new URLSearchParams();
+  if (source) query.set("window", String(source.stream.window));
+  const reloads = repairs + (source?.reloadKey ?? 0);
+  if (reloads > 0) query.set("reload", String(reloads));
+
+  const file = source ? "hls/playlist.m3u8" : "stream";
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return `/api/watch-rooms/${roomId}/${file}${suffix}`;
 }
 
 // In development Vite proxies /api, the socket included.
