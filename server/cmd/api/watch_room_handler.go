@@ -437,9 +437,12 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, app.currentWatchRoomStream(room.ID), &movie, audioStreams)
-		// An invited member can be there already and take the room elsewhere.
-		movedOn := errors.Is(warmErr, errHLSSessionNotFound)
+		first := app.currentWatchRoomStream(room.ID)
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, first, &movie, audioStreams)
+		// An invited member can be there already and take the room elsewhere, also
+		// while a client that knows no windows still waits for this one.
+		current, _ := app.WatchRoomHub.stream(room.ID)
+		movedOn := current.Window != first.Window
 		if warmErr != nil && !movedOn {
 			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
 			if deleteErr != nil {

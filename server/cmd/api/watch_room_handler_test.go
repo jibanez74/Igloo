@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
@@ -523,15 +525,22 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 }
 
 func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T) {
-	for name, startErr := range map[string]error{
-		"a late start":            nil,
-		"a late start that fails": errors.New("no transcode permit"),
+	refused := errors.New("no transcode permit")
+	for _, tt := range []struct {
+		name     string
+		startErr error
+		// A client that knows no windows waits for the same start.
+		older bool
+	}{
+		{"a late start", nil, false},
+		{"a late start that fails", refused, false},
+		{"a late start that fails for an older client too", refused, true},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			app := setupSessionTestApp(t)
 			started, proceed := make(chan struct{}, 1), make(chan struct{})
 			warmUp := hlsRunPlan(safeRemuxFixture)
-			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, startErr
+			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, tt.startErr
 			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
 			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
@@ -550,12 +559,26 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			must.NoErr(t, err)
 			member := newWatchRoomClient(nil, rooms[0].ID, userSummary{ID: owner.ID})
 			must.Eq(t, "connected", app.WatchRoomHub.connect(rooms[0].ID, member), true)
+			playlist := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", rooms[0].ID)
+			var older sync.WaitGroup
+			if tt.older {
+				older.Go(func() {
+					handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, playlist, nil))
+				})
+				for giveUp := time.Now().Add(5 * time.Second); app.WatchRoomHub.wholeFilmWindow(rooms[0].ID) == 0; time.Sleep(time.Millisecond) {
+					if time.Now().After(giveUp) {
+						close(proceed)
+						t.Fatal("the older client has no stream")
+					}
+				}
+			}
 			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(rooms[0].ID))
 			close(proceed)
+			older.Wait()
 
 			must.Status(t, <-created, http.StatusCreated)
-			manifest := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", rooms[0].ID, roomWindow(t, app, rooms[0].ID))
-			must.Status(t, serveRequest(t, handler, http.MethodGet, manifest, ""), http.StatusOK)
+			next := fmt.Sprintf("%s?window=%d", playlist, roomWindow(t, app, rooms[0].ID))
+			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)
 		})
 	}
 }
