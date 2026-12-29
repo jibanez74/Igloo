@@ -3023,6 +3023,33 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
+    it("still reloads a stream that fails after changes of window that it heard of over HTTP first", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await openMidFilm();
+        const lose = async (stream: WatchRoomStreamType) => {
+          getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(stream) }));
+          await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+          await act(async () => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+        };
+        let stream = LATE;
+        for (let change = 0; change < HLS_SESSION_LOST_MAX_ATTEMPTS; change += 1) {
+          stream = { window: stream.window + 1, start_sec: 3590 };
+          await lose(stream);
+          await act(async () =>
+            socket.emitMessage(playback("playback_changed", true, 3600, { command: "seek", stream })),
+          );
+          await loadSource(3588);
+        }
+
+        await lose(stream);
+
+        expect(opened()).toEqual(source(stream, 3600, "&reload=1"));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("moves to a window the server opened by itself, and says nothing", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 3990 };

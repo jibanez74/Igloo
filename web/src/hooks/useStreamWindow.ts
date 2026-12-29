@@ -162,6 +162,7 @@ export function useStreamWindow({
     capacityBusy: controller.capacityBusy,
     manifestLoaded: controller.manifestLoaded,
     seekOutsideSession: controller.seekOutsideSession,
+    uncountRecovery: controller.uncountRecovery,
     resetRecovery: controller.resetRecovery,
   };
 }
