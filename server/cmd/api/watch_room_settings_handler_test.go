@@ -221,6 +221,33 @@ func TestUpdateWatchRoomSettings_RefusesBadRequests(t *testing.T) {
 	must.Eq(t, "stored settings", watchRoomSettingsOf(loadTestRoom(t, app, room.ID, ownerID)), watchRoomSettingsOf(room))
 }
 
+// Its members would all be left with a stream that the server refuses to start.
+func TestUpdateWatchRoomSettings_RefusesAStreamTheMovieCannotHave(t *testing.T) {
+	for _, tt := range []struct {
+		name, statement string
+	}{
+		{"no length", "UPDATE movies SET duration = NULL"},
+		{"no video", "DELETE FROM video_streams"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			insertWatchRoomTestVideoStream(t, app, movieID, "High")
+			room := createTestRoom(t, app, ownerID, movieID)
+			addMembersToRoom(t, app, room.ID, ownerID)
+			_, err := app.DB.ExecContext(t.Context(), tt.statement)
+			must.NoErr(t, err)
+			before := app.WatchRoomHub.settingsOf(room)
+
+			req := settingsRequest(room.ID, `{"mode":"remux"}`)
+			serveOpenAPIExchange(t, authenticatedRouter(t, app, ownerID), "updateWatchRoomSettings", req, http.StatusBadRequest)
+
+			must.Eq(t, "stored settings", watchRoomSettingsOf(loadTestRoom(t, app, room.ID, ownerID)), watchRoomSettingsOf(room))
+			must.Eq(t, "version", app.WatchRoomHub.settingsOf(room).Version, before.Version)
+		})
+	}
+}
+
 // A replaced file moved the pinned track. The same choice again pins the file's
 // current tracks, and the room plays.
 func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {

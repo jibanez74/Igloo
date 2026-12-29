@@ -178,6 +178,23 @@ func resolveWatchRoomSettings(ctx context.Context, queries *database.Queries, mo
 	return settings, nil
 }
 
+// Creating a room starts its stream before the answer; a save only names the next
+// one, which would leave every member without a picture. Refuses what the first
+// manifest of any profile would: see validateHLSSourceDuration and planHLSSession.
+func checkWatchRoomStreamable(ctx context.Context, queries *database.Queries, movie database.Movie) error {
+	if !movie.Duration.Valid || movie.Duration.Float64 <= 0 {
+		return &watchRoomSettingsRefusedError{message: "the length of this movie is unknown, so the server cannot stream it in another quality; choose direct playback"}
+	}
+	videoStreams, err := queries.GetVideoStreamsByMovieID(ctx, movie.ID)
+	if err != nil {
+		return fmt.Errorf("load video streams of movie %d: %w", movie.ID, err)
+	}
+	if primaryVideoStream(videoStreams) == nil {
+		return &watchRoomSettingsRefusedError{message: "this movie has no playable video stream"}
+	}
+	return nil
+}
+
 func (app *Application) UpdateWatchRoomSettings(w http.ResponseWriter, r *http.Request) {
 	userID := app.userIDFromRequest(r)
 
@@ -278,6 +295,12 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		settings, err := resolveWatchRoomSettings(ctx, qtx, movie, req)
 		if err != nil {
 			return err
+		}
+		if req.Mode != watchRoomPlaybackModeDirect {
+			err = checkWatchRoomStreamable(ctx, qtx, movie)
+			if err != nil {
+				return err
+			}
 		}
 		before, after = watchRoomSettingsOf(room), settings.UpdateWatchRoomSettingsParams
 		after.ID = room.ID

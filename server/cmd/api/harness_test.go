@@ -553,6 +553,7 @@ func createTestUserAndMovie(t *testing.T, app *Application) (userID, movieID int
 		Size:      1024,
 		Container: "mp4",
 		MimeType:  helpers.VideoMimeTypes["mp4"],
+		Duration:  sql.NullFloat64{Float64: 7200, Valid: true},
 	})
 	must.NoErr(t, err, "failed to create test movie")
 
