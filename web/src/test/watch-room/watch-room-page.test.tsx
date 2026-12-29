@@ -2700,6 +2700,42 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
+    it.each([
+      ["", []],
+      [" and pressed Play again", [{ type: "play", position_sec: 3610 }]],
+    ])("goes with the answer to a seek after its viewer saw the end%s", async (again, plays) => {
+      const socket = await openMidFilm();
+      const ended = { stream: LATE };
+      mockVideoController.duration = 7200 - 3588;
+      await act(async () => socket.emitMessage(playback("playback_changed", false, 3600, ended)));
+      press(fastForward);
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: 3610 }]));
+      const answered = { ...answer(socket, false, 3610), ...ended };
+      // Another member's seek reached the room first.
+      await act(async () => socket.emitMessage(playback("playback_changed", false, 7190, ended)));
+      const video = mockVideoController.element!;
+      Object.defineProperty(video, "ended", {
+        configurable: true,
+        get: () => mockVideoController.currentTime >= mockVideoController.duration,
+      });
+      mockVideoController.currentTime = mockVideoController.duration;
+      mockVideoController.paused = true;
+      await act(async () => {
+        mockVideoController.onPause?.();
+        mockVideoController.onEnded?.();
+      });
+      if (again !== "") {
+        await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      }
+      expect(sent(socket)).toHaveLength(1);
+
+      await act(async () => socket.emitMessage(answered));
+
+      expect(mockVideoController.currentTime).toBeCloseTo(3610 - 3588, 0);
+      expect(mockVideoController.paused).toBe(false);
+      expect(sent(socket).slice(1)).toEqual(plays);
+    });
+
     it("counts a press from the room, not from a seek of its viewer's that another member overtook", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 590 };

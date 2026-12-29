@@ -524,6 +524,8 @@ export function useWatchRoomConnection({
     }
     if (news !== "room") play.due = true;
     if (!play.due) return;
+    // No longer paused by its viewer: it plays with the room's next state.
+    if (videoRef.current?.paused) sourcePlayedRef.current = false;
     const beforeFirstState = streamWindow > 0 && serverPlaybackRef.current === null;
     if (beforeFirstState || command?.overtaken) {
       noteCatchUp();
@@ -976,7 +978,11 @@ export function useWatchRoomConnection({
   const ended = (video: HTMLVideoElement) => {
     const { command } = ownRef.current;
     const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
-    if (seeks || changesWindow() || roomAwaySec(video) !== null) return;
+    if (seeks || changesWindow() || roomAwaySec(video) !== null) {
+      // Nor is it its viewer's pause.
+      sourcePlayedRef.current = false;
+      return;
+    }
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
   };
 
