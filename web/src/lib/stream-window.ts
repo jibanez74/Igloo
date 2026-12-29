@@ -190,7 +190,10 @@ export function createStreamWindowController() {
   };
 
   const roomMovedOn = (roomWindow: number) => {
-    if (enteredRoomWindow === roomWindow) uncountRecoveries();
+    if (enteredRoomWindow !== roomWindow) return;
+    uncountRecoveries();
+    // Nothing answers this loss, so the next report asks again.
+    sourceLost = false;
   };
 
   const forgetLoss = () => {
@@ -303,6 +306,8 @@ export function createStreamWindowController() {
   };
 
   const giveUpRecovery = (atSec?: number) => {
+    // The same source can be played again in a room, and fail again.
+    if (!inputs?.viewer) sourceLost = false;
     giveUp({
       cause: "session-lost",
       atSec,
@@ -330,6 +335,8 @@ export function createStreamWindowController() {
 
   const sessionLost = (atSec: number) => {
     if (switchedAway()) return;
+    // A room is asked for its window first, and can take longer than the interval.
+    if (sourceLost && !inputs?.viewer) return;
     sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
     const viewer = inputs?.viewer;

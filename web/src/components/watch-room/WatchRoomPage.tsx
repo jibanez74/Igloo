@@ -380,8 +380,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const reloadSource = () => {
     const video = videoRef.current;
     const openAtSec = video ? viewerSec(video) : 0;
-    // The room can have moved on since the stream failed.
-    setSource(current => current?.stream.window === streamWindowId
+    // Another source can have come since this one failed.
+    setSource(current => current && current === source
       ? { ...current, openAtSec, reloadKey: current.reloadKey + 1 }
       : current);
   };

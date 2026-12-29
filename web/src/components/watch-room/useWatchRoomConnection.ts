@@ -403,6 +403,8 @@ export function useWatchRoomConnection({
       waitsForStreamRef.current = true;
       // The seek bar's keys count from the time it shows.
       onCurrentTimeChange(adjustedPlayback.position_sec);
+      // An element that loses its source stops without a `pause` event.
+      if (adjustedPlayback.paused && !ownRef.current.play) onPlayingChange(false);
       noteCatchUp();
       return;
     }
