@@ -3305,6 +3305,49 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
+    it("does not reload a source again for the details that the one before it asked for", async () => {
+      await openMidFilm();
+      const late = deferred<unknown>();
+      getWatchRoomMock.mockReturnValue(late.promise);
+      await act(async () => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+      act(() => lastVideoPlayerProps.current?.onCapacityBusy?.(0));
+      await waitFor(() => expect(opened()).toEqual(source(LATE, 3600, "&reload=1")));
+
+      await act(async () => late.resolve(apiSuccess({ room: midFilmRoom(LATE) })));
+
+      expect(opened()).toEqual(source(LATE, 3600, "&reload=1"));
+    });
+
+    it.each(["a reconnect", "an event"])(
+      "offers Play at once when %s takes a playing viewer to another window where the room is paused",
+      async via => {
+        let socket = await openMidFilm();
+        await loadSource(3588);
+        await act(async () => socket.emitMessage(playback("playback_changed", false, 3600, { stream: LATE })));
+        await waitFor(() => expect(mockVideoController.paused).toBe(false));
+        const next = { window: 201, start_sec: 590 };
+        if (via === "a reconnect") {
+          act(() => socket.close());
+          socket = await waitForSocket(2);
+          await act(async () =>
+            socket.emitMessage(
+              playback("room_snapshot", true, 600, { connected_user_ids: [1, 2], stream: next }),
+            ),
+          );
+        } else {
+          await act(async () => socket.emitMessage(playback("playback_changed", true, 600, { stream: next })));
+        }
+        expect(opened()).toEqual(source(next, 600));
+        // As the player's teardown leaves it: no `pause` event.
+        mockVideoController.paused = true;
+
+        press("Play playback");
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 600 }]);
+      },
+      10_000,
+    );
+
     it("moves to a window the server opened by itself, and says nothing", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 3990 };

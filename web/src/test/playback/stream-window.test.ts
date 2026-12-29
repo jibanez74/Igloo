@@ -205,9 +205,11 @@ describe("stream window session recovery", () => {
 
     controller.sessionLost(42);
     for (let attempt = 1; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.enterWindow(HLS_WINDOW);
       controller.sessionLost(42);
       vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
     }
+    controller.enterWindow(HLS_WINDOW);
     controller.sessionLost(42);
 
     expect(decisions.at(-1)).toMatchObject({ kind: "give-up", cause: "session-lost" });
@@ -374,12 +376,44 @@ describe("stream window session recovery", () => {
     expect(reloads(decisions)).toHaveLength(HLS_SESSION_LOST_MAX_ATTEMPTS + 1);
   });
 
-  it("recovers a watch room's stream, which has no viewer of its own", () => {
+  it("recovers a watch room's stream once until the next one is there", () => {
     const { controller, decisions } = openWindow(null);
+    const lose = () => {
+      controller.sessionLost(42);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+    };
+
+    for (let report = 0; report <= HLS_SESSION_LOST_MAX_ATTEMPTS; report += 1) lose();
+    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+
+    controller.enterWindow(HLS_WINDOW);
+    lose();
+    expect(reloads(decisions)).toHaveLength(2);
+  });
+
+  it("gives up again in a watch room when the same source is played again and fails", () => {
+    const { controller, decisions } = openWindow(null);
+    for (let attempt = 1; attempt <= HLS_SESSION_LOST_MAX_ATTEMPTS; attempt += 1) {
+      controller.sessionLost(42);
+      vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+      controller.enterWindow(HLS_WINDOW);
+    }
 
     controller.sessionLost(42);
+    controller.sessionLost(42);
 
-    expect(decisions).toEqual([{ kind: "reload", atSec: 42 }]);
+    expect(decisions.slice(-2).map(({ kind }) => kind)).toEqual(["give-up", "give-up"]);
+  });
+
+  it("asks a watch room again when its next window does not come", () => {
+    const { controller, decisions } = openWindow(null);
+    controller.enterWindow("room:200", 200);
+
+    controller.sessionLost(42);
+    controller.roomMovedOn(200);
+    controller.sessionLost(42);
+
+    expect(reloads(decisions)).toHaveLength(2);
   });
 });
 
