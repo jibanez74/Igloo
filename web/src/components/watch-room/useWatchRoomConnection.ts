@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { joinWatchRoom } from "@/lib/api";
 import {
@@ -184,6 +184,11 @@ export function useWatchRoomConnection({
   const loadedWindowRef = useRef(0);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
+  // Read, as `originSec` is, by what goes on after a `play()` that took a while.
+  const streamLengthRef = useRef(streamLengthSec);
+  useLayoutEffect(() => {
+    streamLengthRef.current = streamLengthSec;
+  }, [streamLengthSec]);
 
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [syncAnnouncementState, setSyncAnnouncementState] = useState<
@@ -245,7 +250,7 @@ export function useWatchRoomConnection({
 
   // Every time but these two is seconds in the film.
   const streamCanGrow = (video: HTMLVideoElement) =>
-    video.duration < streamLengthSec - STREAM_LENGTH_TOLERANCE_SEC;
+    video.duration < streamLengthRef.current - STREAM_LENGTH_TOLERANCE_SEC;
 
   const elementSec = (video: HTMLVideoElement) => originSec() + video.currentTime;
 

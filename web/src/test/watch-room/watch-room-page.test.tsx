@@ -2576,6 +2576,25 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(mockVideoController.currentTime).toBe(178));
     });
 
+    // The Play began before the page knew that the stream is still being written.
+    it("sends no Play from the old picture once the viewer has skipped past the stream's end", async () => {
+      mockVideoController.duration = 80;
+      renderRoomPage(copiedRoom());
+      await screen.findByTestId("video-player");
+      const socket = await waitForSocket();
+      socket.emitMessage(playback("room_snapshot", true, 75));
+      await waitFor(() => expect(mockVideoController.currentTime).toBe(75));
+      const { started } = await pressPlayWithoutData();
+
+      reportLength(Infinity);
+      act(() => void pressKey("ArrowRight"));
+      const skip = { type: "seek", position_sec: 75 + MOVIE_SEEK_STEP_SEC };
+      await waitFor(() => expect(sent(socket)).toEqual([skip]));
+      await act(async () => started.resolve());
+
+      expect(sent(socket)).toEqual([skip]);
+    });
+
     it("puts a forgotten room back playing when it was waiting to play", async () => {
       const socket = await waitAtStreamEnd(false);
 
