@@ -188,10 +188,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   }
   // A scan gave the film another one since the player opened it.
   const isOldFile = knownDurationSec !== startedFile.durationSec;
-  const duration = displayedMediaDuration(loadedEndSec, {
-    isHlsPlayback: isHls || isOldFile || loadedEndSec === 0,
+  const filmDurationSec = displayedMediaDuration(loadedEndSec, {
+    isHlsPlayback: isHls || loadedEndSec === 0,
     mediaDurationSec: knownDurationSec,
   });
+  const duration = isOldFile ? knownDurationSec : filmDurationSec;
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
 
@@ -257,7 +258,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     streamWindow: streamWindowId,
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
-    streamLengthSec: isHls ? streamLengthSec : 0,
+    streamLengthSec: isHls ? streamLengthSec : isOldFile ? knownDurationSec || Infinity : 0,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -670,7 +671,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onEnded={() => {
               // `ended` follows a `pause`, which already cleared `playing`.
               const video = videoRef.current;
-              if (video) ended(video, isOldFile);
+              if (video) ended(video);
             }}
             onSeek={seek}
             onSeekBackward={seekBackward}

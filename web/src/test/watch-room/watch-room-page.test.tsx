@@ -5542,7 +5542,12 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
     });
 
-    describe.each(["a read of the repaired room", "a command after a scan alone", "nothing"])(
+    describe.each([
+      "a read of the repaired room",
+      "a command after a scan alone",
+      "a command after a scan to a file of unknown length",
+      "nothing",
+    ])(
       "a direct room of 120 seconds, when %s names another length",
       namedBy => {
         const isOldFile = namedBy !== "nothing";
@@ -5569,7 +5574,10 @@ describe("WatchRoomPageContent", () => {
             });
           } else if (isOldFile) {
             const command = playback("playback_changed", true, 115);
-            await act(async () => socket.emitMessage({ ...command, playback: place(180) }));
+            const durationSec = namedBy.includes("unknown") ? 0 : 180;
+            await act(async () =>
+              socket.emitMessage({ ...command, playback: place(durationSec) }),
+            );
           }
           return socket;
         }
@@ -5583,6 +5591,35 @@ describe("WatchRoomPageContent", () => {
           const pause = { type: "pause", position_sec: 120 };
           if (isOldFile) expect(sent).not.toContainEqual(pause);
           else expect(sent).toContainEqual(pause);
+        });
+
+        it.runIf(isOldFile)("goes on with the room after the end of an old file, not from the start", async () => {
+          const socket = await openFile();
+          const roomPlaysAt = (position_sec: number) =>
+            act(async () => socket.emitMessage(playback("playback_changed", false, position_sec)));
+          await roomPlaysAt(119.9);
+          const video = mockVideoController.element!;
+          Object.defineProperty(video, "ended", {
+            configurable: true,
+            get: () => mockVideoController.currentTime >= mockVideoController.duration,
+          });
+          mockVideoController.currentTime = 120;
+          mockVideoController.paused = true;
+          await act(async () => {
+            mockVideoController.onPause?.();
+            mockVideoController.onEnded?.();
+          });
+          const { playCalls } = mockVideoController;
+          await new Promise(resolve => setTimeout(resolve, 200));
+
+          await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+          const { type, position_sec: playedSec } = lastSent(socket) as {
+            type: string; position_sec: number;
+          };
+          expect(type).toBe("play");
+          expect(playedSec).toBeCloseTo(120, 0);
+          await roomPlaysAt(120.3);
+          expect(mockVideoController.playCalls).toBe(playCalls);
         });
 
         it("skips up to the end of the film", async () => {

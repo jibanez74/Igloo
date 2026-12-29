@@ -119,7 +119,10 @@ type UseWatchRoomConnectionOptions = {
   streamWindow: number;
   /** Where the loaded source's own clock starts in the film. */
   originSec: () => number;
-  /** Infinite while the stream is still being written, 0 when unknown. */
+  /**
+   * Infinite while the stream is still being written, 0 when unknown. The film's
+   * for a direct player with an old file, which ends before the film does.
+   */
   streamLengthSec: number;
   videoRef: RefObject<HTMLVideoElement | null>;
   onCurrentTimeChange: (time: number) => void;
@@ -340,9 +343,10 @@ export function useWatchRoomConnection({
       const tolerance = paused
         ? WATCH_ROOM_PAUSED_SYNC_TOLERANCE_SEC
         : WATCH_ROOM_SYNC_DRIFT_THRESHOLD_SEC;
-      // Followed to the stream's end, and on from there as that grows.
+      // Followed to the stream's end, and on from there as that grows. A picture that
+      // has ended there would start over instead of playing the last moment again.
       const writtenSec = writtenEndSec(video);
-      const waiting = targetTime - writtenSec > tolerance;
+      const waiting = targetTime - writtenSec > (video.ended ? -tolerance : tolerance);
       waitsForStreamRef.current = waiting;
       const drift = Math.abs(elementSec(video) - (waiting ? writtenSec : targetTime));
       // hls.js goes back to where a recovery began, unless it sees a seek.
@@ -1039,7 +1043,8 @@ export function useWatchRoomConnection({
     const move = pictureMove(video, startSec, !pendingPlaybackRef.current?.room.unanswered);
     // The old picture does not play for a room elsewhere in the film. Browsers
     // would also start an ended one over, at the start of its own stream.
-    if (move === "wait" || (move === "reload" && awaySec !== null)) {
+    const endsEarly = video.ended && !over;
+    if (move === "wait" || endsEarly || (move === "reload" && awaySec !== null)) {
       settlePlay("ready", startSec);
       return;
     }
@@ -1073,11 +1078,19 @@ export function useWatchRoomConnection({
   /**
    * The end of a picture that waits to leave says nothing about the room. It
    * also waits for the answer to a seek that the page has followed others over.
-   * Nor does the end of a file that the film no longer has.
    */
-  const ended = (video: HTMLVideoElement, isOldFile: boolean) => {
+  const ended = (video: HTMLVideoElement) => {
     const { command } = ownRef.current;
     const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
+    // The film goes on after an old file, and so does the room: this viewer waits
+    // for the new one.
+    const isOldFile = streamWindow === 0 && streamCanGrow(video);
+    const room = roomPlaybackRef.current;
+    if (isOldFile && room && !pendingPlaybackRef.current) {
+      pendingPlaybackRef.current = { room };
+      waitsForStreamRef.current = true;
+      noteCatchUp();
+    }
     if (isOldFile || seeks || changesWindow() || roomAwaySec(video) !== null) {
       // Nor is it its viewer's pause.
       sourcePlayedRef.current = false;
