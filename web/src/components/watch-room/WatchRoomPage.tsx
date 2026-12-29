@@ -43,7 +43,6 @@ import {
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
 import {
-  latestWatchRoomSource,
   openWatchRoomSource,
   watchRoomStreamConflicted,
   watchRoomStreamUrl,
@@ -76,7 +75,6 @@ import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
 import type {
   WatchRoomDetailType,
   WatchRoomMemberType,
-  WatchRoomStreamType,
 } from "@/types/watch-rooms";
 
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
@@ -100,9 +98,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
-  // The newest stream window an event or a reload named: the room's details can
-  // be older.
-  const [namedSource, setNamedSource] = useState<WatchRoomSource | null>(null);
+  // The window of the room's details as the page opens, then those that the
+  // socket names: only its messages say where the room is in them.
+  const [source, setSource] = useState<WatchRoomSource | null>(null);
   const [measuredStart, setMeasuredStart] = useState<{ window: number; sec: number } | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
@@ -128,7 +126,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const movieTitle = room?.movie_title ?? "";
   const isHlsRoom = room ? room.playback_mode !== "direct" : false;
   const roomStream = room?.stream;
-  const source = latestWatchRoomSource(namedSource, roomStream);
+  if (!source && roomStream) setSource(openWatchRoomSource(roomStream, roomStream.start_sec));
   const streamWindowId = source?.stream.window ?? 0;
   const streamUrl = room ? watchRoomStreamUrl(room.id, source) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
@@ -168,12 +166,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
-    onStreamChanged: (stream, positionSec) => {
-      setNamedSource(named => {
-        const newest = latestWatchRoomSource(named, stream);
-        return newest === named ? named : openWatchRoomSource(stream, positionSec);
-      });
-    },
+    onStreamChanged: (stream, positionSec) => setSource(openWatchRoomSource(stream, positionSec)),
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
     onReconnected: () => {
       const session = sessionStamp();
@@ -224,25 +217,24 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       })
     : null;
 
-  const reopenSource = (stream: WatchRoomStreamType | null) => {
+  const reloadSource = () => {
     const video = videoRef.current;
     const openAtSec = video ? viewerSec(video) : 0;
-    setNamedSource(named => {
-      const known = latestWatchRoomSource(named, roomStream);
-      const newest = latestWatchRoomSource(known, stream);
-      if (!newest) return named;
-      if (newest !== known) return { ...newest, openAtSec };
-      if (newest.stream.window !== streamWindowId) return newest;
-      return { ...newest, openAtSec, reloadKey: newest.reloadKey + 1 };
-    });
+    // The room can have moved on since the stream failed.
+    setSource(current => current?.stream.window === streamWindowId
+      ? { ...current, openAtSec, reloadKey: current.reloadKey + 1 }
+      : current);
   };
 
-  // The room can have moved on from the window that failed.
+  // A newer window is not opened from here, where the room's place in it is not
+  // known. The server queued the message with both before this answer; if the
+  // link is dead, the heartbeat finds out and the next snapshot has them.
   const recoverStream = async () => {
     const session = sessionStamp();
     const res = await getWatchRoom(roomId);
     if (sessionEndedSince(session)) return;
-    reopenSource(res.error ? null : res.data.room.stream);
+    const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? 0);
+    if (roomWindow <= streamWindowId) reloadSource();
   };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
@@ -256,7 +248,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     active: !playbackError,
     onDecision: (decision) => {
       if (decision.kind === "reload") {
-        if (decision.atSec === null) reopenSource(null);
+        if (decision.atSec === null) reloadSource();
         else void recoverStream();
       } else if (decision.kind === "give-up") {
         setPlaybackError(
