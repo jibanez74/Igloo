@@ -279,50 +279,28 @@ func TestCachedSubtitleTrack_FindsTheCurrentCopyAndMarksItUsed(t *testing.T) {
 	must.NoErr(t, err, "another stream's copy was deleted")
 }
 
-// A lookup names copies from a stat taken before the cache lock, so a copy set
-// aside under another name since then may be the one of a source replaced
-// meanwhile, and is left. One set aside well before it is of a source the
-// lookup no longer finds, and goes as a stale kept copy does.
-func TestSubtitleTrackLookup_PrunesOnlyCopiesSetAsideBeforeIt(t *testing.T) {
-	tests := []struct {
-		name      string
-		setAside  time.Time
-		wantFound bool
-	}{
-		{name: "set aside after the lookup's stat", setAside: time.Now().Add(time.Hour), wantFound: true},
-		{name: "set aside within the margin before it", setAside: time.Now().Add(-subtitleTrackSetAsideMargin / 2), wantFound: true},
-		{name: "set aside before it", setAside: time.Now().Add(-2 * subtitleTrackSetAsideMargin), wantFound: false},
-	}
+func TestSubtitleTrackLookup_PrunesACopySetAsideForAnotherVersion(t *testing.T) {
+	app := setupTestApp(t)
+	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
+	ref := testTrackRef(movieID, sourcePath)
+	dir := filepath.Dir(expectedCachePath(t, app, ref))
+	otherVersion := filepath.Join(dir, fmt.Sprintf("%d-1-1-1-1-1.mkv%s", testSubtitleStreamIndex, subtitleTrackCutShortExt))
+	writeCachedTrack(t, otherVersion, time.Now())
+	otherStream := filepath.Join(dir, "9-1-1-1-1-1.mkv"+subtitleTrackCutShortExt)
+	writeCachedTrack(t, otherStream, time.Now())
+	webVTTRef := ref
+	webVTTRef.AsWebVTT = true
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupTestApp(t)
-			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-			ref := testTrackRef(movieID, sourcePath)
-			cachePath := expectedCachePath(t, app, ref)
-			otherVersion := filepath.Join(filepath.Dir(cachePath),
-				fmt.Sprintf("%d-1-1-1-1-1.mkv%s", testSubtitleStreamIndex, subtitleTrackCutShortExt))
-			writeCachedTrack(t, otherVersion, tt.setAside)
-			otherStream := filepath.Join(filepath.Dir(cachePath), "9-1-1-1-1-1.mkv"+subtitleTrackCutShortExt)
-			writeCachedTrack(t, otherStream, tt.setAside)
-			webVTTRef := ref
-			webVTTRef.AsWebVTT = true
+	webVTT := app.cachedSubtitleTrack(webVTTRef)
+	_, err := os.Stat(otherVersion)
+	must.NoErr(t, err, "a lookup of kept WebVTT removed a Matroska copy set aside")
+	convertible := app.convertibleSubtitleTrack(ref)
 
-			webVTT := app.cachedSubtitleTrack(webVTTRef)
-			_, err := os.Stat(otherVersion)
-			must.NoErr(t, err, "a lookup of kept WebVTT removed a Matroska copy set aside")
-			kept := app.cachedSubtitleTrack(ref)
-			convertible := app.convertibleSubtitleTrack(ref)
-
-			must.Eq(t, "kept WebVTT", webVTT, "")
-			must.Eq(t, "kept copy", kept, "")
-			must.Eq(t, "convertible copy", convertible, "")
-			_, err = os.Stat(otherVersion)
-			must.Eq(t, "copy set aside under another name still there", err == nil, tt.wantFound)
-			_, err = os.Stat(otherStream)
-			must.NoErr(t, err, "another stream's copy set aside was removed")
-		})
-	}
+	must.Eq(t, "kept WebVTT", webVTT, "")
+	must.Eq(t, "convertible copy", convertible, "")
+	requireNoFile(t, otherVersion)
+	_, err = os.Stat(otherStream)
+	must.NoErr(t, err, "another stream's copy set aside was removed")
 }
 
 // The scanner tells such a source apart by its status-change time and inode,
@@ -1758,9 +1736,6 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 		// wantSetAside is the copy set aside for WebVTT requests after each
 		// read: the longest one not kept, or none.
 		wantSetAside []string
-		// The Matroska copy set aside for the file before stays on disk from
-		// beforeRead on, for invalidation or the sweep to remove.
-		leavesEarlierCopy bool
 	}{
 		{
 			name:         "a whole read",
@@ -1806,10 +1781,9 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
 				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
 			},
-			reads:             []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:          []bool{false, false, true},
-			wantSetAside:      []string{"half", "half", ""},
-			leavesEarlierCopy: true,
+			reads:        []loggedRead{{"half", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:     []bool{false, false, true},
+			wantSetAside: []string{"half", "half", ""},
 		},
 		{
 			// The longest read of the file that was there before says nothing
@@ -1819,10 +1793,9 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 			before: func(t *testing.T, app *Application, ref subtitleTrackRef) {
 				replaceSourceKeepingSizeAndTime(t, ref.SourcePath)
 			},
-			reads:             []loggedRead{{"three quarters", cutShort}, {"half", cutShort}, {"half", cutShort}},
-			wantKept:          []bool{false, false, true},
-			wantSetAside:      []string{"three quarters", "half", ""},
-			leavesEarlierCopy: true,
+			reads:        []loggedRead{{"three quarters", cutShort}, {"half", cutShort}, {"half", cutShort}},
+			wantKept:     []bool{false, false, true},
+			wantSetAside: []string{"three quarters", "half", ""},
 		},
 		{
 			// The whole read between them is what the first is compared with no more.
@@ -1903,9 +1876,6 @@ func TestCopySubtitleTrack_KeepsACutShortReadOnlyOnceItRepeats(t *testing.T) {
 					setAside, cutShortCopies := cutShortCopy(t, app, ref)
 					must.Eq(t, fmt.Sprintf("set aside after read %d", read+1), setAside, wantSetAside)
 					wantCopies := min(len(wantSetAside), 1)
-					if tt.leavesEarlierCopy && read >= tt.beforeRead && !form.asWebVTT {
-						wantCopies++
-					}
 					must.Eq(t, fmt.Sprintf("copies set aside after read %d", read+1), cutShortCopies, wantCopies)
 					requireNoTemporaryFiles(t, filepath.Dir(expectedCachePath(t, app, ref)))
 				}
@@ -2102,36 +2072,6 @@ func TestSubtitleWebVTT_AnswersFromTheCopyItCouldNotKeep(t *testing.T) {
 	must.Eq(t, "conversions of the copy after a scheduled copy", len(fake.CachedSubtitleCalls()), 1)
 }
 
-// The copy's file time says when it was set aside, not when FFmpeg last wrote
-// it: a lookup that began before then must not take it for one set aside long
-// before the source it found.
-func TestCopySubtitleTrack_MarksACopySetAsideWithWhenItWas(t *testing.T) {
-	app := setupTestApp(t)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	longAgo := time.Now().Add(-time.Hour)
-	fake := &fakeFFmpeg{
-		extractTrackFunc: func(ctx context.Context, params ffmpeg.SubtitleExtractParams) error {
-			err := copyingTracks(ctx, params)
-			if err != nil {
-				return err
-			}
-			return os.Chtimes(params.OutputPath, longAgo, longAgo)
-		},
-		extractTrackDiagnostics: "File ended prematurely",
-	}
-	app.FFmpeg = fake
-	ref := testTrackRef(movieID, sourcePath)
-
-	_, err := app.copySubtitleTrack(resolvedNow(app, ref))
-	must.NoErr(t, err, "copy")
-
-	setAside, err := os.Stat(expectedCachePath(t, app, ref) + subtitleTrackCutShortExt)
-	must.NoErr(t, err, "copy set aside")
-	if time.Since(setAside.ModTime()) > time.Minute {
-		t.Fatalf("copy set aside at %v, want about now", setAside.ModTime())
-	}
-}
-
 // A read that gave less than one before it has lost cues the file can give.
 // Its copy is dropped, and the request that waited on it converts the longer
 // one set aside before, as it would have the copy kept from that read.
@@ -2201,115 +2141,6 @@ func TestSubtitleWebVTT_ConvertsTheCopyKeptWhileItTurnedToTheOneSetAside(t *test
 	must.Eq(t, "conversions of the media file", fake.SubtitleCallCount(), 0)
 }
 
-// replacedSourceFFmpeg holds the first conversion until a second one starts,
-// and gives the two different cues.
-type replacedSourceFFmpeg struct {
-	*fakeFFmpeg
-	calls         atomic.Int32
-	firstStarted  chan struct{}
-	secondStarted chan struct{}
-	noSecond      atomic.Bool
-}
-
-func newReplacedSourceFFmpeg() *replacedSourceFFmpeg {
-	return &replacedSourceFFmpeg{
-		fakeFFmpeg:    &fakeFFmpeg{},
-		firstStarted:  make(chan struct{}),
-		secondStarted: make(chan struct{}),
-	}
-}
-
-func (f *replacedSourceFFmpeg) ExtractSubtitleAsWebVTT(context.Context, string, int64) ([]byte, string, error) {
-	first := f.calls.Add(1) == 1
-	if !first {
-		close(f.secondStarted)
-		return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplacement\n"), "", nil
-	}
-	close(f.firstStarted)
-	select {
-	case <-f.secondStarted:
-	case <-time.After(5 * time.Second):
-		f.noSecond.Store(true)
-	}
-	return []byte("WEBVTT\n\n00:01.000 --> 00:02.000\nreplaced\n"), "", nil
-}
-
-func (f *replacedSourceFFmpeg) waitForFirst(t *testing.T) {
-	t.Helper()
-	select {
-	case <-f.firstStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the first read never started")
-	}
-}
-
-// A request made after an unrelated file's invalidation has a WebVTT generation
-// of its own and caches what it is handed, so it must not be handed the cues a
-// read still running took from the file before a replacement.
-func TestCopySubtitleTrack_DoesNotJoinTheReadOfASourceReplacedSince(t *testing.T) {
-	app := setupTestApp(t)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
-	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
-	ref.AsWebVTT = true
-	fake := newReplacedSourceFFmpeg()
-	app.FFmpeg = fake
-	beforeReplacement := make(chan []byte, 1)
-	go func() {
-		vtt, _ := app.copySubtitleTrack(ref)
-		beforeReplacement <- vtt.cues
-	}()
-	fake.waitForFirst(t)
-	replaceSourceKeepingSizeAndTime(t, sourcePath)
-
-	copied, err := app.copySubtitleTrack(ref)
-
-	must.NoErr(t, err)
-	got := copied.cues
-	first := <-beforeReplacement
-	if fake.noSecond.Load() {
-		t.Fatal("no read of the replacement started while the read of the file before it ran")
-	}
-	if !strings.Contains(string(first), "replaced\n") {
-		t.Fatalf("the read that began before the replacement returned %q", first)
-	}
-	if !strings.Contains(string(got), "replacement\n") {
-		t.Fatalf("request after the replacement was answered with %q, want the replacement's cues", got)
-	}
-	kept, readErr := os.ReadFile(expectedCachePath(t, app, ref))
-	must.NoErr(t, readErr, "read the kept WebVTT")
-	if string(kept) != string(got) {
-		t.Fatalf("kept WebVTT = %q, want the replacement's", kept)
-	}
-}
-
-// The same for two requests in one WebVTT generation, which share an extraction
-// only for the same version of the source.
-func TestSubtitleWebVTT_ARequestAfterAReplacementDoesNotWaitOnTheReadBeforeIt(t *testing.T) {
-	app := setupTestApp(t)
-	viewer := createTestUser(t, app, "Viewer", "viewer@example.com", false)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
-	fake := newReplacedSourceFFmpeg()
-	app.FFmpeg = fake
-	beforeReplacement := make(chan *httptest.ResponseRecorder, 1)
-	go func() { beforeReplacement <- serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "") }()
-	fake.waitForFirst(t)
-	replaceSourceKeepingSizeAndTime(t, sourcePath)
-
-	got := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
-
-	first := <-beforeReplacement
-	app.Wait.Wait()
-	if fake.noSecond.Load() {
-		t.Fatal("no read of the replacement started while the read of the file before it ran")
-	}
-	if !strings.Contains(first.Body.String(), "replaced\n") {
-		t.Fatalf("the request from before the replacement was answered with %q", first.Body.String())
-	}
-	if !strings.Contains(got.Body.String(), "replacement\n") {
-		t.Fatalf("request after the replacement was answered with %q, want the replacement's cues", got.Body.String())
-	}
-}
-
 // A library root may be relative, and then so is the path FFmpeg is given. It
 // must lead where the stored path leads from the directory the process is in:
 // $PWD may name that directory by a link, beside which "../" finds another file.
@@ -2364,93 +2195,6 @@ func TestCopySubtitleTrack_GivesFFmpegARelativeSourceItReadsAsThatFile(t *testin
 				t.Fatalf("FFmpeg was given %s, which is not %s", given, asked)
 			}
 		})
-	}
-}
-
-// A copy that resolved its source before the stored path was pointed at another
-// file still looks up, and prunes, by the stored path, as every other caller
-// does. By the file it resolved, it would remove the copy since made of the
-// file the path leads to now.
-func TestExtractSubtitleTrackToCache_LooksUpByTheStoredPath(t *testing.T) {
-	app := setupTestApp(t)
-	fake := &fakeFFmpeg{extractTrackFunc: copyingTracks}
-	app.FFmpeg = fake
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
-	earlier := sourcePath + ".earlier"
-	must.NoErr(t, os.Rename(sourcePath, earlier), "move the source behind a link")
-	resolvedEarlier, err := os.Stat(earlier)
-	must.NoErr(t, err, "stat the earlier target")
-	current := sourcePath + ".current"
-	must.NoErr(t, os.WriteFile(current, []byte("media bytes"), 0o644), "write the current target")
-	must.NoErr(t, os.Symlink(current, sourcePath), "point the link at the current target")
-	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
-	currentCopy := expectedCachePath(t, app, ref)
-	writeCachedTrack(t, currentCopy, time.Now())
-	transcodeRoot := app.hlsTranscodeRoot()
-	generation, admitted := app.admitSubtitleTrackRef(ref, transcodeRoot)
-	if !admitted {
-		t.Fatal("the track cache refused the ref")
-	}
-
-	_, err = app.extractSubtitleTrackToCache(ref, transcodeRoot, generation, earlier, resolvedEarlier)
-
-	must.NoErr(t, err)
-	if len(fake.ExtractTrackCalls()) != 0 {
-		t.Fatalf("extract calls = %+v, want none: the path's file has a copy", fake.ExtractTrackCalls())
-	}
-	_, statErr := os.Stat(currentCopy)
-	must.NoErr(t, statErr, "the copy of the file the path leads to now")
-}
-
-// linkedSourceFFmpeg converts to the bytes of the file at the path it is given,
-// read between before and after.
-type linkedSourceFFmpeg struct {
-	*fakeFFmpeg
-	before func()
-	after  func()
-}
-
-func (f *linkedSourceFFmpeg) ExtractSubtitleAsWebVTT(_ context.Context, path string, _ int64) ([]byte, string, error) {
-	f.before()
-	read, err := os.ReadFile(path)
-	f.after()
-	return append([]byte("WEBVTT\n\n00:01.000 --> 00:02.000\n"), read...), "", err
-}
-
-// FFmpeg opens the path it is given. A link pointed at another file while it
-// reads, and back before the copy is checked, must not leave that file's cues
-// under the name of the file the request asked for.
-func TestCopySubtitleTrack_ReadsTheFileItsPathLedToWhenTheCopyBegan(t *testing.T) {
-	app := setupTestApp(t)
-	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "webvtt")
-	asked := sourcePath + ".asked"
-	other := sourcePath + ".other"
-	must.NoErr(t, os.Rename(sourcePath, asked), "move the source behind a link")
-	must.NoErr(t, os.WriteFile(other, []byte("other bytes"), 0o644), "write the other file")
-	pointAt := func(target string) {
-		_ = os.Remove(sourcePath)
-		must.NoErr(t, os.Symlink(target, sourcePath), "point the link")
-	}
-	pointAt(asked)
-	ref := resolvedNow(app, testTrackRef(movieID, sourcePath))
-	ref.AsWebVTT = true
-	app.FFmpeg = &linkedSourceFFmpeg{
-		fakeFFmpeg: &fakeFFmpeg{},
-		before:     func() { pointAt(other) },
-		after:      func() { pointAt(asked) },
-	}
-
-	copied, err := app.copySubtitleTrack(ref)
-
-	must.NoErr(t, err)
-	vtt := copied.cues
-	if !strings.HasSuffix(string(vtt), "media bytes") {
-		t.Fatalf("converted %q, want the cues of the file the path led to", vtt)
-	}
-	kept, readErr := os.ReadFile(expectedCachePath(t, app, ref))
-	must.NoErr(t, readErr, "read the kept WebVTT")
-	if string(kept) != string(vtt) {
-		t.Fatalf("kept WebVTT = %q, want %q", kept, vtt)
 	}
 }
 
