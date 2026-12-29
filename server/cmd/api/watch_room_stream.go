@@ -126,12 +126,12 @@ func (hub *WatchRoomHub) stream(roomID int64) (watchRoomStream, bool) {
 	return stream, ok
 }
 
-// Whether the room is over because it is still in this window. If so, no command
-// and no other window changes it until it is deleted or kept.
-func (hub *WatchRoomHub) endInWindow(roomID, window int64) bool {
+// Whether the room is over because it still has this window and these settings. If
+// so, no command and no other window changes it until it is deleted or kept.
+func (hub *WatchRoomHub) endUnchanged(roomID, window, settingsVersion int64) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	if hub.streams[roomID].Window != window {
+	if hub.streams[roomID].Window != window || hub.settings[roomID].Version != settingsVersion {
 		return false
 	}
 	hub.ending[roomID] = true

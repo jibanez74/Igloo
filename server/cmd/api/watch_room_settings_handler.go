@@ -290,15 +290,6 @@ func watchRoomSettingsOf(room database.WatchRoom) database.UpdateWatchRoomSettin
 	}
 }
 
-// The subtitles are a file of their own, so another subtitle track alone keeps the
-// stream. An audio pin that moved under the same track is a replaced file.
-func watchRoomStreamOutdated(before, after database.UpdateWatchRoomSettingsParams) bool {
-	return before.PlaybackMode != after.PlaybackMode ||
-		before.AudioTrack != after.AudioTrack ||
-		before.AudioStreamIndex != after.AudioStreamIndex ||
-		before.AudioLanguage != after.AudioLanguage
-}
-
 func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req updateWatchRoomSettingsRequest) error {
 	firstWindow, err := app.storeWatchRoomSettings(ctx, owner, req)
 	if err != nil {
@@ -320,9 +311,11 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
+	var room database.WatchRoom
 	var before, after database.UpdateWatchRoomSettingsParams
 	err := app.inTx(ctx, func(qtx *database.Queries) error {
-		room, err := qtx.GetWatchRoomForMember(ctx, owner)
+		var err error
+		room, err = qtx.GetWatchRoomForMember(ctx, owner)
 		if err != nil {
 			return err
 		}
@@ -359,7 +352,11 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(owner.ID)
-	streamOutdated := watchRoomStreamOutdated(before, after)
+	// The subtitles are a file of their own, so another subtitle track alone keeps the
+	// stream. Not if the room's tracks are no longer the file's: a start that opened
+	// the replaced file can still be under way.
+	_, pinErr := app.verifyWatchRoomStreamPins(context.WithoutCancel(ctx), room)
+	streamOutdated := before.PlaybackMode != after.PlaybackMode || before.AudioTrack != after.AudioTrack || pinErr != nil
 	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	if !streamOutdated {
 		return 0, nil

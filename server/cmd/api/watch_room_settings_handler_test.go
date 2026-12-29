@@ -320,9 +320,6 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID)
-			_, err := app.movieStreamsFor(t.Context(), movieID)
-			must.NoErr(t, err)
-
 			body := `{"mode":"remux","audio_track":1}`
 			if tt.named {
 				audio, err := app.Queries.GetAudioStreamsByMovieID(t.Context(), movieID)
@@ -340,8 +337,7 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 				saved <- w
 			}()
 			waitForSettingsWriter(t, app)
-			_, err = app.DB.Exec(tt.scan, movieID)
-			app.invalidateCommittedMovie(movieID)
+			_, err := app.DB.Exec(tt.scan, movieID)
 			app.watchRoomSettingsMu.RUnlock()
 			must.NoErr(t, err)
 
@@ -397,6 +393,42 @@ func TestUpdateWatchRoomSettings_WaitsForAScanToClearItsCaches(t *testing.T) {
 	must.Eq(t, "subtitle language", stored.SubtitleLanguage.String, "spa")
 	_, err = app.verifyWatchRoomStreamPins(context.Background(), stored)
 	must.NoErr(t, err, "pin check after the save")
+}
+
+// A start of the replaced file can still be under way: in the room's next window it is
+// not the one that is served.
+func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
+	for _, tt := range []struct {
+		name, scan, save string
+		moves            bool
+	}{
+		{"the audio track moved", `UPDATE audio_streams SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true},
+		{"the subtitles moved", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true},
+		{"the subtitles moved, others chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":1}`, true},
+		{"the subtitles moved, none chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux"}`, true},
+		{"the same file, others chosen", `UPDATE movies SET title = title WHERE id = ?`, `{"mode":"remux","subtitle_track":1}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			insertWatchRoomTestVideoStream(t, app, movieID, "High")
+			insertWatchRoomAudioStreams(t, app, movieID, 1)
+			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
+			insertTestSubtitle(t, app, movieID, 6, "subrip", "spa")
+			handler := authenticatedRouter(t, app, ownerID)
+			room := createTestRoomWithMode(t, app, ownerID, movieID, "remux")
+			addMembersToRoom(t, app, room.ID, ownerID)
+			serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"remux","subtitle_track":0}`), http.StatusOK)
+			first := roomWindow(t, app, room.ID)
+
+			_, err := app.DB.Exec(tt.scan, movieID)
+			must.NoErr(t, err)
+			app.invalidateCommittedMovie(movieID)
+			serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, tt.save), http.StatusOK)
+
+			must.Eq(t, "another window", roomWindow(t, app, room.ID) != first, tt.moves)
+		})
+	}
 }
 
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {

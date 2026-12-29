@@ -479,9 +479,10 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 		app.WatchRoomHub.connect(roomID, member)
 		app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
 	}
-	saveSettings := func(_ *Application, handler http.Handler, roomID, _ int64) {
-		path := fmt.Sprintf("/api/watch-rooms/%d/settings", roomID)
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, path, strings.NewReader(`{"mode":"remux"}`)))
+	saveSettings := func(body string) func(*Application, http.Handler, int64, int64) {
+		return func(_ *Application, handler http.Handler, roomID, _ int64) {
+			handler.ServeHTTP(httptest.NewRecorder(), settingsRequest(roomID, body))
+		}
 	}
 	refused := errors.New("no transcode permit")
 	for _, tt := range []struct {
@@ -494,7 +495,8 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 		{"by a seek", seek, nil, false},
 		{"by a seek, and the warm-up fails", seek, refused, false},
 		{"by a seek, and the warm-up fails for an older client too", seek, refused, true},
-		{"by other settings, and the warm-up fails", saveSettings, refused, false},
+		{"by other settings, and the warm-up fails", saveSettings(`{"mode":"remux"}`), refused, false},
+		{"by other subtitles, and the warm-up fails", saveSettings(fmt.Sprintf(`{"mode":"%s","subtitle_track":0}`, helpers.HLS_PROFILE_720P_3MBPS)), refused, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupSessionTestApp(t)
@@ -504,6 +506,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
 			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 			handler := authenticatedRouter(t, app, owner.ID)
 
 			created := make(chan *httptest.ResponseRecorder, 1)
