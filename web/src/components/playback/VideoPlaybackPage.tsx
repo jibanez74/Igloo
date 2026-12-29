@@ -25,11 +25,11 @@ import {
   clampPlaybackTime,
   createPlaybackSessionId,
   derivePlaybackStatus,
-  directFileChanged,
   displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
   opensAtSameStart,
+  streamConflicted,
   VIDEO_FILE_CHANGED_MESSAGE,
 } from "@/lib/video-playback";
 import {
@@ -73,6 +73,8 @@ import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 
 /** `warmup`: the last trailer plays over the movie, which already loads. */
 type PrerollStage = "trailers" | "warmup" | "over";
+
+const DIRECT_FILE_CHECK_TIMEOUT_MS = 3_000;
 
 type ChapterAnnouncement = { key: number; text: string };
 
@@ -490,7 +492,9 @@ function VideoPlaybackSession({
   };
 
   const failPlayback = async (message: string) => {
-    const changed = !isHlsPlayback && (await directFileChanged(streamUrl));
+    const signal = AbortSignal.timeout(DIRECT_FILE_CHECK_TIMEOUT_MS);
+    const changed =
+      !isHlsPlayback && (await streamConflicted(streamUrl, { method: "HEAD", signal }));
     setPlaybackError(changed ? VIDEO_FILE_CHANGED_MESSAGE : message);
   };
 

@@ -44,13 +44,13 @@ import {
   displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
+  streamConflicted,
   VIDEO_FILE_CHANGED_MESSAGE,
 } from "@/lib/video-playback";
 import {
   openWatchRoomSource,
   watchRoomSettingsNotice,
   watchRoomSettingsOf,
-  watchRoomStreamConflicted,
   watchRoomStreamUrl,
   type WatchRoomSource,
 } from "@/lib/watch-room";
@@ -339,7 +339,7 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
     }
     setPlaybackError(message);
     if (!room) return;
-    void watchRoomStreamConflicted(streamUrl, isHls).then(conflicted => {
+    void streamConflicted(streamUrl, { method: isHls ? "GET" : "HEAD" }).then(conflicted => {
       // Not if the host has chosen again since.
       if (conflicted && knownSettingsRef.current?.version === settingsVersion) stopForFile("tracks");
     });

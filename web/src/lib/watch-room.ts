@@ -96,27 +96,6 @@ export function watchRoomWebSocketUrl(roomId: number) {
   return new URL(`/api/watch-rooms/${roomId}/ws`, baseUrl).toString();
 }
 
-/**
- * 409: the room's pinned tracks no longer match its file. Asked only after the
- * player failed; an HLS manifest answers only GET.
- */
-export async function watchRoomStreamConflicted(
-  streamUrl: string,
-  isHls: boolean,
-): Promise<boolean> {
-  try {
-    const response = await fetch(streamUrl, {
-      method: isHls ? "GET" : "HEAD",
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    void response.body?.cancel();
-    return response.status === 409;
-  } catch {
-    return false;
-  }
-}
-
 export function watchRoomAnnouncement(
   event: WatchRoomServerEventType,
   title: string,

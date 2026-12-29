@@ -57,8 +57,6 @@ type RebaseOptions = {
   currentVideoTimeSec: number;
 };
 
-const DIRECT_FILE_CHECK_TIMEOUT_MS = 3_000;
-
 const HLS_PLAYBACK_SESSION_ID_PATTERN = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
@@ -106,17 +104,22 @@ export const VIDEO_FILE_CHANGED_MESSAGE =
   "This video's file was changed on the server, so playback stopped. Start it again to watch the new version.";
 
 /**
- * 409: the file is another one than the player began with. `<video>` hides the
- * status, so this asks again after a failure.
+ * 409: the file is another one than the player began with, or a room's pinned
+ * tracks no longer match it. `<video>` hides the status, so this asks again
+ * after a failure; an HLS manifest answers only GET.
  */
-export async function directFileChanged(streamUrl: string): Promise<boolean> {
+export async function streamConflicted(
+  streamUrl: string,
+  init: Pick<RequestInit, "method" | "signal">,
+): Promise<boolean> {
   try {
     const response = await fetch(streamUrl, {
-      method: "HEAD",
+      ...init,
       credentials: "same-origin",
       cache: "no-store",
-      signal: AbortSignal.timeout(DIRECT_FILE_CHECK_TIMEOUT_MS),
     });
+    // A HEAD has nothing to cancel, and Chrome would report it as failed.
+    if (init.method === "GET") void response.body?.cancel();
     return response.status === 409;
   } catch {
     return false;
