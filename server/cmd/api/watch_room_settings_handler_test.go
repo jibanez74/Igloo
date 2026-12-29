@@ -401,12 +401,16 @@ func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
 	for _, tt := range []struct {
 		name, scan, save string
 		moves            bool
+		// The replaced file has no audio, and its subtitles no language.
+		bare bool
 	}{
-		{"the audio track moved", `UPDATE audio_streams SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true},
-		{"the subtitles moved", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true},
-		{"the subtitles moved, others chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":1}`, true},
-		{"the subtitles moved, none chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux"}`, true},
-		{"the same file, others chosen", `UPDATE movies SET title = title WHERE id = ?`, `{"mode":"remux","subtitle_track":1}`, false},
+		{"the audio track moved", `UPDATE audio_streams SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, false},
+		{"a silent film got audio", `INSERT INTO audio_streams (movie_id, stream_index, codec, bit_rate, channels) VALUES (?, 1, 'aac', 2, 2)`, `{"mode":"remux","subtitle_track":0}`, true, true},
+		{"the subtitles got a language", `UPDATE subtitles SET language = 'spa' WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, true},
+		{"the subtitles moved", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, false},
+		{"the subtitles moved, others chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":1}`, true, false},
+		{"the subtitles moved, none chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux"}`, true, false},
+		{"the same file, others chosen", `UPDATE movies SET title = title WHERE id = ?`, `{"mode":"remux","subtitle_track":1}`, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupSessionTestApp(t)
@@ -415,6 +419,10 @@ func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
 			insertWatchRoomAudioStreams(t, app, movieID, 1)
 			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 			insertTestSubtitle(t, app, movieID, 6, "subrip", "spa")
+			if tt.bare {
+				_, err := app.DB.Exec(`DELETE FROM audio_streams; UPDATE subtitles SET language = NULL`)
+				must.NoErr(t, err)
+			}
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoomWithMode(t, app, ownerID, movieID, "remux")
 			addMembersToRoom(t, app, room.ID, ownerID)

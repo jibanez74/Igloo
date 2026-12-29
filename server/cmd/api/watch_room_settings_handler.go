@@ -356,7 +356,12 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	// stream. Not if the room's tracks are no longer the file's: a start that opened
 	// the replaced file can still be under way.
 	_, pinErr := app.verifyWatchRoomStreamPins(context.WithoutCancel(ctx), room)
-	streamOutdated := before.PlaybackMode != after.PlaybackMode || before.AudioTrack != after.AudioTrack || pinErr != nil
+	otherSubtitles := before
+	otherSubtitles.SubtitleTrack = after.SubtitleTrack
+	otherSubtitles.SubtitleStreamIndex = after.SubtitleStreamIndex
+	otherSubtitles.SubtitleLanguage = after.SubtitleLanguage
+	keepsStream := before.SubtitleTrack != after.SubtitleTrack && otherSubtitles == after && pinErr == nil
+	streamOutdated := !keepsStream
 	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	if !streamOutdated {
 		return 0, nil
