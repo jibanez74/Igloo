@@ -68,6 +68,7 @@ import type {
   WatchRoomInviteUsersResponseType,
   WatchRoomMemberType,
   WatchRoomSettingsType,
+  WatchRoomDetailType,
   WatchRoomStreamType,
   WatchRoomType,
 } from "@/types/watch-rooms";
@@ -884,12 +885,12 @@ export async function forgetWatchRoom(
   }
 }
 
-/** Without a stream a room that has one keeps it. Null for settings older than the known ones. */
+/** What is not named with them stays as it was. Null for settings older than the known ones. */
 export function setWatchRoomSettings(
   queryClient: QueryClient,
   roomId: number,
   { version, playback_mode, audio_track, subtitle_track }: WatchRoomSettingsType,
-  stream?: WatchRoomStreamType | null,
+  { stream, movie_duration_sec }: Partial<Pick<WatchRoomDetailType, "stream" | "movie_duration_sec">>,
 ) {
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
   const cached = queryClient.getQueryData(roomKey);
@@ -902,6 +903,7 @@ export function setWatchRoomSettings(
     audio_track,
     subtitle_track,
     settings_version: version,
+    movie_duration_sec: movie_duration_sec === undefined ? room.movie_duration_sec : movie_duration_sec,
     stream: playback_mode === "direct" ? null : stream ?? room.stream,
   });
   queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
@@ -916,7 +918,7 @@ export function setWatchRoomStream(
 ) {
   const cached = queryClient.getQueryData(watchRoomQueryOpts(roomId).queryKey);
   if (cached?.error !== false) return;
-  setWatchRoomSettings(queryClient, roomId, watchRoomSettingsOf(cached.data.room), stream);
+  setWatchRoomSettings(queryClient, roomId, watchRoomSettingsOf(cached.data.room), { stream });
 }
 
 export function setWatchRoomMembers(

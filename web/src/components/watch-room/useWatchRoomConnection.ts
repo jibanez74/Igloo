@@ -129,8 +129,8 @@ type UseWatchRoomConnectionOptions = {
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
   /** False for settings older than those the page has. */
   onSettings: (settings: WatchRoomSettingsType, durationSec: number | undefined) => boolean;
-  /** 0 when it is unknown. */
-  onMovieDuration: (durationSec: number) => void;
+  /** 0 when it is unknown. The version is that of the settings the socket has come to. */
+  onMovieDuration: (durationSec: number, settingsVersion: number) => void;
   /** Member changes while the socket was down never arrived: re-read. */
   onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
@@ -714,7 +714,10 @@ export function useWatchRoomConnection({
     }
     // With the source that the same message can open.
     const durationSec = event.playback?.movie_duration_sec;
-    if (durationSec !== undefined) onMovieDuration(durationSec);
+    if (durationSec !== undefined) {
+      const { version } = event.settings ?? socketSettingsRef.current ?? { version: Infinity };
+      onMovieDuration(durationSec, version);
+    }
 
     switch (event.type) {
       case WATCH_ROOM_EVENT_TYPES.ROOM_DELETED:

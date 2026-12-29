@@ -5542,6 +5542,47 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
     });
 
+    // The socket is behind the read: it has yet to name the repair.
+    it.each(["nothing", "a change before it", "a command before it"])(
+      "skips up to the end that a read of the repaired room names, when %s comes after it",
+      async delayed => {
+        const old = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
+        stubMovie();
+        const { queryClient } = renderRoomPage(old);
+        const socket = await waitForSocketAndVideo();
+        const named = (version: number) => {
+          const event = settingsChanged({ playback_mode: "remux", version }, STREAM);
+          return {
+            ...event, playback: { ...event.playback, position_sec: 115, movie_duration_sec: 120 },
+          };
+        };
+        const { settings, stream, playback: place } = named(1);
+        await act(async () =>
+          socket.emitMessage({ ...snapshot(), settings, stream, playback: place }),
+        );
+        const read = roomEnvelope({ ...old, settings_version: 3, movie_duration_sec: 180 });
+        getWatchRoomMock.mockResolvedValue(read);
+        await act(async () => {
+          await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        if (delayed === "a change before it") {
+          await act(async () => socket.emitMessage(named(2)));
+        } else if (delayed === "a command before it") {
+          const command = playback("playback_changed", true, 115);
+          await act(async () => socket.emitMessage({ ...command, playback: place }));
+        }
+
+        fireEvent.click(
+          screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+        );
+        await waitFor(() =>
+          expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }),
+        );
+      },
+      10_000,
+    );
+
     it("keeps its file after a scan until the room is repaired, through a reconnect too", async () => {
       let socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
       const file = "/api/watch-rooms/7/stream";

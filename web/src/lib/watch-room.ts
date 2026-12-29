@@ -141,18 +141,22 @@ export function watchRoomSettingsOf(room: WatchRoomDetailType): WatchRoomSetting
   return { playback_mode, audio_track, subtitle_track, version };
 }
 
-/** `incoming`, but for settings no newer than the known ones and an older stream window. */
+/** `incoming`, but for settings no newer than the known ones, and what an older room had. */
 export function withNewestWatchRoomSettings(
   known: WatchRoomDetailType,
   incoming: WatchRoomDetailType,
 ): WatchRoomDetailType {
   const newer = incoming.settings_version > known.settings_version;
   const { playback_mode, audio_track, subtitle_track, settings_version } = newer ? incoming : known;
+  const older = incoming.settings_version < known.settings_version;
+  const { movie_duration_sec } = older ? known : incoming;
   const leftWindow =
-    incoming.settings_version < known.settings_version ||
+    older ||
     (incoming.stream?.window ?? Infinity) < (known.stream?.window ?? 0);
   const { stream } = leftWindow ? known : incoming;
-  return { ...incoming, playback_mode, audio_track, subtitle_track, settings_version, stream };
+  return {
+    ...incoming, playback_mode, audio_track, subtitle_track, settings_version, movie_duration_sec, stream,
+  };
 }
 
 /**

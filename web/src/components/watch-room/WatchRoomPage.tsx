@@ -92,7 +92,6 @@ import type {
   WatchRoomDetailType,
   WatchRoomMemberType,
   WatchRoomSettingsType,
-  WatchRoomStreamType,
 } from "@/types/watch-rooms";
 
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
@@ -141,7 +140,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const announcedSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // As the socket last named it: the file can be another one since the details were read.
-  const [movieDurationSec, setMovieDurationSec] = useState<number | null>(null);
+  const [movieDuration, setMovieDuration] = useState<{ sec: number; version: number } | null>(null);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -181,7 +180,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     : "";
   // A copied stream still being written knows only its own end.
   const loadedEndSec = loadedEnd.url === streamUrl ? loadedEnd.sec : 0;
-  const knownDurationSec = movieDurationSec ?? room?.movie_duration_sec ?? 0;
+  // A read of the room can be ahead of the socket.
+  const namesNewest = movieDuration !== null && movieDuration.version >= settingsVersion;
+  const knownDurationSec = namesNewest ? movieDuration.sec : room?.movie_duration_sec ?? 0;
   const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHls || loadedEndSec === 0,
     mediaDurationSec: knownDurationSec,
@@ -260,10 +261,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onMovieDuration: setMovieDurationSec,
+    onMovieDuration: (sec, version) => setMovieDuration({ sec, version }),
     onSettings: (settings, durationSec) => {
       setRoomVersion(version => Math.max(version, settings.version));
-      if (!takeSettings(settings)) return false;
+      if (!takeSettings(settings, { movie_duration_sec: durationSec })) return false;
       // The player still has the file from before a repair. It would skip no further
       // than that one's end, and pause the room when it gets there. Settings that the
       // socket has named before do not say that the new file can be opened.
@@ -347,13 +348,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     knownSettingsRef.current = null;
   }, []);
 
-  const takeSettings = (settings: WatchRoomSettingsType, stream?: WatchRoomStreamType | null) => {
-    const changed = setWatchRoomSettings(queryClient, roomId, settings, stream);
+  const takeSettings = (
+    settings: WatchRoomSettingsType,
+    named: Parameters<typeof setWatchRoomSettings>[3],
+  ) => {
+    const changed = setWatchRoomSettings(queryClient, roomId, settings, named);
     if (changed) setChangedRoom(changed);
     return changed !== null;
   };
   const takeRoomSettings = (current: WatchRoomDetailType) =>
-    takeSettings(watchRoomSettingsOf(current), current.stream);
+    takeSettings(watchRoomSettingsOf(current), current);
 
   const saveSettings = async (settings: UpdateWatchRoomSettingsRequestType) => {
     const session = sessionStamp();
@@ -372,10 +376,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (!conflicted || failedVersion !== startedVersionRef.current) return;
       setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
       // For the host to choose among the tracks of the new file.
-      void queryClient.invalidateQueries({
-        queryKey: techDetailsOpts.queryKey,
-        refetchType: "all",
-      });
+      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
     });
   };
 

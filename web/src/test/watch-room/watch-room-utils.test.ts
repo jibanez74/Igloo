@@ -60,6 +60,7 @@ describe("watch-room utilities", () => {
   ])("version 2 in window 202, then $version in $window", ({ version, window, takes, keeps }) => {
     const known = watchRoomDetail({
       playback_mode: "remux", settings_version: 2, stream: { window: 202, start_sec: 0 },
+      movie_duration_sec: 120,
     });
     const incoming = watchRoomDetail({
       playback_mode: window === null ? "direct" : "remux",
@@ -67,12 +68,15 @@ describe("watch-room utilities", () => {
       settings_version: version,
       stream: window === null ? null : { window, start_sec: 0 },
       movie_title: "Renamed",
+      movie_duration_sec: 180,
     });
 
     const newest = withNewestWatchRoomSettings(known, incoming);
 
     expect(watchRoomSettingsOf(newest)).toEqual(watchRoomSettingsOf(takes ? incoming : known));
     expect(newest.stream?.window ?? null).toBe(keeps);
+    // A scan alone can change the length: the version stays.
+    expect(newest.movie_duration_sec).toBe(version < 2 ? 120 : 180);
     expect(newest.movie_title).toBe("Renamed");
   });
 
