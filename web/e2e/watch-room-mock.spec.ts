@@ -322,8 +322,6 @@ test.describe("Watch rooms", () => {
     ).toBeVisible();
   });
 
-  // A handshake nobody answers fires neither open nor close: the page gives
-  // up on it and tries again rather than waiting forever.
   test("a changed file stops the room for everyone, and each opens it again from the start", async ({ browser }) => {
     const guest = await createGuest(owner.context.request, "File Guest");
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
@@ -351,6 +349,8 @@ test.describe("Watch rooms", () => {
     }
   });
 
+  // A handshake nobody answers fires neither open nor close: the page gives
+  // up on it and tries again rather than waiting forever.
   test("a socket handshake that hangs is given up and tried again", async () => {
     const page = owner.page;
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, []);

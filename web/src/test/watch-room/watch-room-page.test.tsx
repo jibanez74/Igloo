@@ -22,6 +22,7 @@ import {
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
 } from "@/lib/constants";
+import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
 import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
@@ -578,6 +579,9 @@ async function dropAndReconnect(socket: FakeWebSocket) {
     await vi.advanceTimersByTimeAsync(1000);
   });
 }
+
+/** The movie's file itself, under the address of this visit. */
+const ROOM_FILE = /^\/api\/watch-rooms\/7\/stream\?visit=\d+$/;
 
 describe("WatchRoomPageContent", () => {
   const originalWebSocket = globalThis.WebSocket;
@@ -4385,7 +4389,7 @@ describe("WatchRoomPageContent", () => {
         );
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/watch-rooms/7/stream",
+        expect.stringMatching(ROOM_FILE),
         expect.objectContaining({ method: "HEAD" }),
       );
     });
@@ -5488,7 +5492,7 @@ describe("WatchRoomPageContent", () => {
 
       await waitFor(() => {
         expect(lastVideoPlayerProps.current).toMatchObject({
-          src: "/api/watch-rooms/7/stream",
+          src: expect.stringMatching(ROOM_FILE),
           isHlsSource: false,
         });
       });
@@ -5518,7 +5522,7 @@ describe("WatchRoomPageContent", () => {
       let lastSrc = lastVideoPlayerProps.current?.src;
 
       await act(async () => socket.emitMessage(settingsChanged({})));
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       fireEvent.click(
         screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
       );
@@ -5555,7 +5559,7 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(600);
       await receive(settingsChanged({ version: 3 }));
 
-      expect([...sources]).toEqual(["/api/watch-rooms/7/stream"]);
+      expect([...sources]).toEqual([expect.stringMatching(ROOM_FILE)]);
     });
 
     it.each([
@@ -5617,14 +5621,66 @@ describe("WatchRoomPageContent", () => {
     });
 
     const reopenButton = { name: "Open room again" };
+    const changeFile = (socket: FakeWebSocket) =>
+      act(async () => {
+        socket.emitMessage({ type: "movie_file_changed", room_id: 7 });
+        socket.serverClose();
+      });
+
+    // Chrome would mix the new file with what it kept of the old one.
+    it("opens the changed file of a direct room under another address", async () => {
+      const socket = await openRoom();
+      const before = lastVideoPlayerProps.current?.src;
+      expect(before).toMatch(ROOM_FILE);
+      await changeFile(socket);
+      await act(() => new Promise(resolve => setTimeout(resolve, 2)));
+
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom()));
+      fireEvent.click(screen.getByRole("button", reopenButton));
+
+      await waitForSocket(2);
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
+      expect(lastVideoPlayerProps.current?.src).not.toBe(before);
+    });
+
+    it("keeps the message of a stopped room when its details are read again", async () => {
+      stubMovie();
+      const { queryClient } = renderRoomPage(guestRoom());
+      const socket = await waitForSocketAndVideo();
+      await act(async () => socket.emitMessage(snapshot()));
+      await changeFile(socket);
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom({ settings_version: 9 })));
+
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+
+      expect(screen.getByRole("button", reopenButton)).toBeVisible();
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
+
+    it("reads the tracks again that it has from before it opened", async () => {
+      stubMovie();
+      const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
+      const queryClient = createTestQueryClient();
+      seedSelf(queryClient, room);
+      queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
+      // Fresh for ten minutes, and of a file without subtitles.
+      const { queryKey } = movieTechnicalDetailsQueryOpts(22);
+      queryClient.setQueryData(queryKey, apiSuccess(movieTechnicalDetails()));
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+
+      await waitFor(() =>
+        expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
+      );
+    });
 
     it("stops for a changed file and opens the room again as a new visit", async () => {
       const socket = await openRoom();
       const reads = getWatchRoomMock.mock.calls.length;
-      await act(async () => {
-        socket.emitMessage({ type: "movie_file_changed", room_id: 7 });
-        socket.serverClose();
-      });
+      await changeFile(socket);
 
       expect(screen.getByRole("alert")).toHaveTextContent(/playback stopped for everyone/);
       expect(screen.queryByRole("group", { name: "Playback controls" })).not.toBeInTheDocument();
@@ -5730,7 +5786,7 @@ describe("WatchRoomPageContent", () => {
         older.resolve(roomEnvelope(remux));
       });
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(
         roomEnvelope(guestRoom({ settings_version: 2 })),
       );
@@ -5743,7 +5799,7 @@ describe("WatchRoomPageContent", () => {
       );
       const socket = await saveAsOwner("remux");
       await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
 
       await act(async () => {
         socket.emitMessage(settingsChanged(saved, STREAM));
@@ -5771,7 +5827,7 @@ describe("WatchRoomPageContent", () => {
 
       await act(async () => socket.emitMessage(settingsChanged({})));
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
     });
 
     it("keeps the dialog and the room when the save is refused", async () => {
@@ -5816,7 +5872,7 @@ describe("WatchRoomPageContent", () => {
       });
       await loadSource(0);
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(mockVideoController.currentTime).toBe(30);
     });
 
@@ -5846,7 +5902,7 @@ describe("WatchRoomPageContent", () => {
       const DIRECT = guestRoom({ movie_duration_sec: 7200 });
       const REMUX = guestRoom({ playback_mode: "remux", movie_duration_sec: 7200, stream: STREAM });
       const startWindow = { window: 301, start_sec: 0 };
-      const file = "/api/watch-rooms/7/stream";
+      const file = expect.stringMatching(ROOM_FILE);
       const stream = "/api/watch-rooms/7/hls/playlist.m3u8?window=201";
       const next = { window: 302, start_sec: 115 };
       const opened = () => lastVideoPlayerProps.current?.src;
@@ -5888,7 +5944,7 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(kept);
+        expect(opened()).toEqual(kept);
         if (!named) return;
 
         const command_id = sentCommands(socket).at(-1)?.id;
@@ -5913,7 +5969,7 @@ describe("WatchRoomPageContent", () => {
         );
         await act(() => queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] }));
         await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
-        expect(opened()).toBe(file);
+        expect(opened()).toEqual(file);
 
         await act(() => vi.advanceTimersByTimeAsync(1000));
         const socket = await waitForSocket(2);
@@ -5928,7 +5984,7 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(file);
+        expect(opened()).toEqual(file);
       });
 
       it("keeps the place when the settings change before the room has it back", async () => {
@@ -5964,7 +6020,7 @@ describe("WatchRoomPageContent", () => {
       const settings = settingsOf({ playback_mode: "remux", version: 1 });
       await openRoom(guestRoom({ settings_version: 2 }), snapshot({ settings, stream: STREAM }));
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(mockVideoController.currentTime).toBe(30);
     });
   });

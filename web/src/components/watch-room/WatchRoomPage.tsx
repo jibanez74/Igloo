@@ -126,6 +126,7 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const [visitedAt] = useState(() => Date.now());
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   // Of the source that reported it: a copied stream's end is not the file's.
@@ -178,7 +179,7 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   }
   const isHls = !!source;
   const streamWindowId = source?.stream.window ?? 0;
-  const streamUrl = room ? watchRoomStreamUrl(room.id, source) : "";
+  const streamUrl = room ? watchRoomStreamUrl(room.id, source, visitedAt) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
   // while the server has no capacity gets new ones, and would never give up.
   const streamWindowKey = room
@@ -198,6 +199,8 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   const { data: techData } = useQuery({
     ...techDetailsOpts,
     enabled: room !== null && subtitleTrackIndex !== null,
+    // Those of the movie's page can be of a file that is gone.
+    staleTime: 0,
   });
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
@@ -217,6 +220,11 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
     setSettingsDialogOpen(false);
     // The host chooses among the tracks of the new file.
     void queryClient.resetQueries({ queryKey: techDetailsOpts.queryKey });
+    // For a later visit: the length can be another one.
+    void queryClient.invalidateQueries({
+      queryKey: watchRoomQueryOpts(roomId).queryKey,
+      refetchType: "none",
+    });
   };
 
   const {
@@ -287,7 +295,8 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
     knownSettingsRef.current = settings;
     if (!before || !settings) return;
     if (fileChange) {
-      onReopen();
+      // A stopped room's version grows by itself: its message waits for a press.
+      if (fileChange === "tracks") onReopen();
       return;
     }
     void announceSettings(before, settings);
@@ -312,7 +321,9 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   const saveSettings = async (settings: UpdateWatchRoomSettingsRequestType) => {
     const session = sessionStamp();
     const res = await updateWatchRoomSettings(roomId, settings);
-    if (!res.error && !sessionEndedSince(session)) takeRoomSettings(res.data.room);
+    if (res.error || sessionEndedSince(session)) return res;
+    takeRoomSettings(res.data.room);
+    if (fileChange === "stopped") onReopen();
     return res;
   };
 
@@ -464,7 +475,7 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
     return () => window.clearInterval(intervalId);
   }, [catchingUpWith]);
 
-  const catchingUp = catchingUpWith !== null;
+  const catchingUp = catchingUpWith !== null && !fileChange;
   const [catchUpNoticeDue, setCatchUpNoticeDue] = useState(false);
   useEffect(() => {
     if (!catchingUp) return;

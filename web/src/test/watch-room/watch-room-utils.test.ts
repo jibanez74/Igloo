@@ -16,10 +16,10 @@ import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
   it("builds direct and HLS stream URLs", () => {
-    expect(watchRoomStreamUrl(7, null)).toBe("/api/watch-rooms/7/stream");
+    expect(watchRoomStreamUrl(7, null, 5)).toBe("/api/watch-rooms/7/stream?visit=5");
     const source = openWatchRoomSource({ window: 12, start_sec: 90 }, 100);
-    expect(watchRoomStreamUrl(7, source)).toBe("/api/watch-rooms/7/hls/playlist.m3u8?window=12");
-    expect(watchRoomStreamUrl(7, { ...source, reloadKey: 2 })).toBe(
+    expect(watchRoomStreamUrl(7, source, 5)).toBe("/api/watch-rooms/7/hls/playlist.m3u8?window=12");
+    expect(watchRoomStreamUrl(7, { ...source, reloadKey: 2 }, 5)).toBe(
       "/api/watch-rooms/7/hls/playlist.m3u8?window=12&reload=2",
     );
   });

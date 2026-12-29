@@ -38,13 +38,19 @@ export function openWatchRoomSource(
   return { stream, openAtSec, reloadKey: 0 };
 }
 
-/** Without a source: the file itself, for a direct room. */
+/**
+ * Without a source: the file itself, for a direct room. Each visit opens it under
+ * an address of its own: Chrome would mix a changed file with what it kept of the
+ * one before.
+ */
 export function watchRoomStreamUrl(
   roomId: number,
   source: WatchRoomSource | null | undefined,
+  visitedAt: number,
 ) {
   const query = new URLSearchParams();
   if (source) query.set("window", String(source.stream.window));
+  else query.set("visit", String(visitedAt));
   if (source && source.reloadKey > 0) query.set("reload", String(source.reloadKey));
 
   const file = source ? "hls/playlist.m3u8" : "stream";
