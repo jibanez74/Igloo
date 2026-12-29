@@ -273,8 +273,8 @@ func watchRoomMovieDurationSec(movie database.Movie) float64 {
 }
 
 // A scan can have given the film another file, of another length; nil when the
-// read failed. Requires watchRoomSettingsMu, so that no change of the settings
-// comes between the read and its use.
+// read failed. Requires watchRoomSettingsMu and watchRoomDurationMu, so that neither
+// a change of the settings nor another read comes between this one and its use.
 func (app *Application) readWatchRoomMovieDuration(ctx context.Context, movieID int64) *float64 {
 	movie, err := app.Queries.GetMovieByID(ctx, movieID)
 	if err != nil {
@@ -289,6 +289,8 @@ func (app *Application) applyWatchRoomCommand(ctx context.Context, client *watch
 
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
+	app.watchRoomDurationMu.Lock()
+	defer app.watchRoomDurationMu.Unlock()
 	durationSec := app.readWatchRoomMovieDuration(ctx, movieID)
 	if durationSec != nil {
 		app.WatchRoomHub.setMovieDuration(client.roomID, *durationSec)

@@ -90,6 +90,10 @@ type Application struct {
 	// Read-held while a room's row and its stream window are read together, so that
 	// one cannot come from before a settings change and the other from after it.
 	watchRoomSettingsMu sync.RWMutex
+	// Held from a read of a film's length until its room has it: an older length
+	// that came after a newer one would take the room back. Taken after
+	// watchRoomSettingsMu.
+	watchRoomDurationMu sync.Mutex
 	StreamFileCache     *generationCache[streamFile]
 	MovieStreamsCache   *generationCache[movieStreams]
 	// Ends when shutdown begins. All background work runs on it, not only scans.

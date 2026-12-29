@@ -504,6 +504,42 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	must.Eq(t, "length after a scan alone", *event.MovieDurationSec, 200.0)
 }
 
+// A read of the length waits for the one before it to reach the room. Otherwise the
+// older length could come last, and take back a room that is past it.
+func TestWatchRoomWebSocket_ReadsTheLengthInTurn(t *testing.T) {
+	for _, reader := range []string{"a connection", "a command"} {
+		t.Run(reader, func(t *testing.T) {
+			app := setupTestApp(t)
+			ownerID, movieID := createTestUserAndMovie(t, app)
+			_, err := app.DB.Exec(`UPDATE movies SET duration = 120`)
+			must.NoErr(t, err)
+			room := createTestRoom(t, app, ownerID, movieID)
+			addMembersToRoom(t, app, room.ID, ownerID)
+			server := setupWatchRoomWSTestServer(t, app)
+			first, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+			defer first.Close()
+			readUntilEventType(t, first, "room_snapshot")
+
+			app.watchRoomDurationMu.Lock()
+			conn, event := first, "playback_changed"
+			if reader == "a connection" {
+				event = "room_snapshot"
+				conn, _ = dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+				defer conn.Close()
+			} else {
+				must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"seek","position_sec":150}`)))
+			}
+			// Long enough for one that does not wait.
+			time.Sleep(100 * time.Millisecond)
+			_, err = app.DB.Exec(`UPDATE movies SET duration = 180`)
+			app.watchRoomDurationMu.Unlock()
+			must.NoErr(t, err)
+
+			must.Eq(t, "length", *readUntilEventType(t, conn, event).Playback.MovieDurationSec, 180.0)
+		})
+	}
+}
+
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {
 	s.t.Helper()
 	recorder := serveOpenAPIExchange(s.t, s.handler, "updateWatchRoomSettings", settingsRequest(s.room.ID, body), http.StatusOK)
