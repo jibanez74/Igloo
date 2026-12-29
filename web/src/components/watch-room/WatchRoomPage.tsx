@@ -131,9 +131,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // the one that the player's source was started with.
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
-  // Of the settings that the socket has named. Only those start a failed player
-  // again: that empties it, and after a lost link this viewer's picture can be
-  // the only memory of where the room was.
+  // Of the settings that the socket has named.
   const [roomVersion, setRoomVersion] = useState(0);
   const settledVersionRef = useRef(0);
   const sourceFailedRef = useRef(false);
@@ -240,6 +238,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     seek: seekRoom,
     ended,
     playheadSec,
+    askServer,
+    answers,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -281,17 +281,17 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const noteSourceStart = useEffectEvent(() => {
     startedVersionRef.current = settingsVersion;
+    if (playbackError !== PLAY_REFUSED_MESSAGE) setPlaybackError(null);
     sourceFailedRef.current = false;
     // The player's own effect ran first: until then its element had the last source.
     playerUrlRef.current = streamUrl;
   });
   useEffect(() => noteSourceStart(), [streamUrl]);
 
-  /** Once for each newer version of the settings: false when there is none. */
-  const restartFailedPlayer = () => {
-    if (roomVersion <= startedVersionRef.current) return false;
-    setRestartVersion(roomVersion);
-    return true;
+  const failSource = (message: string) => {
+    sourceFailedRef.current = true;
+    setPlaybackError(message);
+    if (roomVersion > startedVersionRef.current) askServer();
   };
 
   // Whatever brought them: an event, a snapshot, a read or the answer to a save.
@@ -307,17 +307,24 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   });
   useEffect(() => noteSettings(), [settingsVersion]);
 
+  /**
+   * Starts a failed player again, once for each newer version of the settings.
+   * That empties it, and after a lost link this viewer's picture can be the only
+   * memory of where the room was: so not before the server has been heard since.
+   */
   const settleFailure = useEffectEvent(() => {
-    if (roomVersion <= settledVersionRef.current) return;
-    settledVersionRef.current = roomVersion;
-    // A refused play is no fault of the source, and a pause of the room clears
-    // the message of one that failed.
-    const noFault = playbackError === null || playbackError === PLAY_REFUSED_MESSAGE;
-    if (noFault && !sourceFailedRef.current) return;
-    // One that failed with these settings already keeps its message.
-    if (restartFailedPlayer() || !sourceFailedRef.current) setPlaybackError(null);
+    const named = roomVersion > settledVersionRef.current;
+    settledVersionRef.current = Math.max(settledVersionRef.current, roomVersion);
+    // A pause of the room clears the message of a source that failed.
+    const refused = playbackError === PLAY_REFUSED_MESSAGE;
+    const failed = sourceFailedRef.current || (named && playbackError !== null && !refused);
+    // Another mode plays from a source of its own, which the room names.
+    const changesMode = isHls === (room?.playback_mode === "direct");
+    if (!failed || changesMode || roomVersion <= startedVersionRef.current) return;
+    setPlaybackError(null);
+    setRestartVersion(roomVersion);
   });
-  useEffect(() => settleFailure(), [roomVersion]);
+  useEffect(() => settleFailure(), [roomVersion, answers]);
   // A notice still on its way ends with the page.
   useEffect(() => () => {
     knownSettingsRef.current = null;
@@ -345,9 +352,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
   // the stream route.
   const handlePlayerError = (message: string) => {
-    if (restartFailedPlayer()) return;
-    sourceFailedRef.current = true;
-    setPlaybackError(message);
+    failSource(message);
     if (!room) return;
     const failedVersion = startedVersionRef.current;
     void watchRoomStreamConflicted(streamUrl, isHls).then(conflicted => {
@@ -410,9 +415,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (decision.kind === "reload") {
         if (decision.atSec === null) reloadSource();
         else void recoverStream();
-      } else if (decision.kind === "give-up" && !restartFailedPlayer()) {
-        sourceFailedRef.current = true;
-        setPlaybackError(
+      } else if (decision.kind === "give-up") {
+        failSource(
           decision.cause === "session-lost"
             ? "The playback session expired. Reload to keep watching."
             : decision.message,

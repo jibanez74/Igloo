@@ -5473,11 +5473,17 @@ describe("WatchRoomPageContent", () => {
       });
       const { src } = lastVideoPlayerProps.current!;
 
+      // Not before the server has been heard: the link can be dead without a word.
       await failPlayer();
-      expect(lastVideoPlayerProps.current?.src).not.toBe(src);
+      expect(lastVideoPlayerProps.current?.src).toBe(src);
+      await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
+      const again = lastVideoPlayerProps.current?.src;
+      expect(again).not.toBe(src);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
       await failPlayer();
+      await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
+      expect(lastVideoPlayerProps.current?.src).toBe(again);
       expect(screen.getByRole("alert")).toBeVisible();
     });
 
@@ -5819,12 +5825,11 @@ describe("WatchRoomPageContent", () => {
 
       // A browser that comes back online reads the room before the socket is there.
       it.each([
-        ["", file],
-        // Started again only now: that empties the player, and with it the place.
-        [", with a player that failed", `${file}?settings_version=2`],
-      ])("puts it back where the picture was after a read of the room named the stream%s", async (player, after) => {
+        "a player that plays",
+        "a player that failed",
+      ])("puts it back where the picture was after a read of the room named the stream, with %s", async player => {
         const { socket: lost, queryClient } = await fallBehind(DIRECT);
-        if (player !== "") await failPlayer();
+        if (player === "a player that failed") await failPlayer();
         await act(async () => lost.serverClose());
         const change = { playback_mode: "remux" as const, settings_version: 2 };
         getWatchRoomMock.mockResolvedValue(
@@ -5847,7 +5852,26 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(after);
+        expect(opened()).toBe(file);
+      });
+
+      // To start it again empties the player, and with it the place.
+      it("starts a player that failed without a link again once it has put the room back", async () => {
+        const { socket: lost } = await fallBehind(DIRECT);
+        const settings = settingsOf({ subtitle_track: 0, version: 2 });
+        await act(async () => lost.emitMessage(settingsChanged({ subtitle_track: 0 })));
+        await act(async () => lost.serverClose());
+        await failPlayer();
+        expect(opened()).toBe(file);
+
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+        const socket = await waitForSocket(2);
+        await act(async () =>
+          socket.emitMessage(forgottenRoom({ connected_user_ids: [2], settings })),
+        );
+
+        expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
+        expect(opened()).toBe(`${file}?settings_version=2`);
       });
 
       it("keeps the place when the settings change before the room has it back", async () => {

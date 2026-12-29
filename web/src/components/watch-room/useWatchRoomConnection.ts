@@ -167,6 +167,7 @@ export function useWatchRoomConnection({
   const heartbeatRef = useRef<number | null>(null);
   // Nothing has come from the server since the last ping.
   const awaitsPongRef = useRef(false);
+  const askedRef = useRef(false);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const stableConnectionTimeoutRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
@@ -200,6 +201,7 @@ export function useWatchRoomConnection({
     { text: string; token: number } | undefined
   >(undefined);
   const [connectedUserIds, setConnectedUserIds] = useState<number[]>([]);
+  const [answers, setAnswers] = useState(0);
   const [catchingUpWith, setCatchingUpWith] = useState<WatchRoomCatchUp>(null);
   const [connectionState, setConnectionState] = useState<WatchRoomConnectionState>("connecting");
   const [reconnectKey, setReconnectKey] = useState(0);
@@ -656,6 +658,8 @@ export function useWatchRoomConnection({
 
   const handleSocketMessage = useEffectEvent(async (rawEvent: MessageEvent) => {
     awaitsPongRef.current = false;
+    if (askedRef.current) setAnswers(count => count + 1);
+    askedRef.current = false;
     let event: WatchRoomServerEventType;
     try {
       if (typeof rawEvent.data !== "string") {
@@ -1021,6 +1025,14 @@ export function useWatchRoomConnection({
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
   };
 
+  /** `answers` counts up with the next word of the server, on this link or after a reconnect. */
+  const askServer = () => {
+    askedRef.current = true;
+    const socket = socketRef.current;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
+  };
+
   /** The socket's own room_deleted must not end it a second time. */
   const markRoomEndHandled = (handled: boolean) => {
     roomEndHandledRef.current = handled;
@@ -1046,6 +1058,8 @@ export function useWatchRoomConnection({
     seek,
     ended,
     playheadSec,
+    askServer,
+    answers,
     markRoomEndHandled,
   };
 }
