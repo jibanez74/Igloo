@@ -3118,6 +3118,17 @@ describe("WatchRoomPageContent", () => {
           [SEEK_0, SEEK_0, play(0)],
         ],
         // Until its answer, another member can still take that Play back.
+        [["Home", "the seek leaves", "Play without data", "another's Pause", "the answer"], [[201, 600], [202, 0]], [SEEK_0]],
+        [
+          ["Home", "the seek leaves", "a reconnect to 3600, renewed", "Play without data", "another's Pause after the reconnect", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0],
+        ],
+        [
+          ["Home", "the seek leaves", "a reconnect to 3600, renewed", "Play without data", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0, play(0)],
+        ],
         [
           ["Play without data", "Home", "the seek leaves", "a renewed stream", "a reconnect to 3600, renewed", "another's Pause after the reconnect", "the answer"],
           [[201, 3600], [202, 0]],

@@ -538,7 +538,8 @@ export function useWatchRoomConnection({
    * is kept while its place is not known: before the room's first state, since
    * a stream can start anywhere, and while a command of this viewer's that the
    * page has followed others over is unanswered, which a Play from their place
-   * would undo.
+   * would undo. One that nothing plays for yet also waits for the answer to this
+   * viewer's own seek: until then another member's Pause takes it back.
    */
   const settlePlay = (news: PlayNews, positionSec: number) => {
     const own = ownRef.current;
@@ -553,7 +554,12 @@ export function useWatchRoomConnection({
     // No longer paused by its viewer: it plays with the room's next state.
     if (videoRef.current?.paused) sourcePlayedRef.current = false;
     const beforeFirstState = streamWindow > 0 && serverPlaybackRef.current === null;
-    if (beforeFirstState || command?.overtaken) {
+    const seeks =
+      command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK &&
+      command.id !== undefined &&
+      command.socket?.readyState === WebSocket.OPEN;
+    const waitsForSeek = seeks && videoRef.current?.paused === true;
+    if (beforeFirstState || command?.overtaken || waitsForSeek) {
       noteCatchUp();
       return;
     }
@@ -626,12 +632,8 @@ export function useWatchRoomConnection({
     if (pressedHere && !(restores && press.type === SEEK)) return;
     own.command = null;
 
-    const keepOwn = async (
-      type: WatchRoomPlaybackEventType,
-      pressedAt = Date.now(),
-      overtaken?: OwnCommand["overtaken"],
-    ) => {
-      sendCommand({ type, positionSec: ownPosition, pressedAt, overtaken });
+    const keepOwn = async (type: WatchRoomPlaybackEventType, pressedAt = Date.now()) => {
+      sendCommand({ type, positionSec: ownPosition, pressedAt });
       const paused = type === SEEK ? playback.paused : type === PAUSE;
       await followRoom({ ...playback, paused, position_sec: ownPosition }, true);
     };
@@ -656,10 +658,7 @@ export function useWatchRoomConnection({
 
     const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
     if (untouched && recent && !takenBack) {
-      // A Play that waits goes out behind the answer: until then another member
-      // can still take it back.
-      const waits = press.type === SEEK && own.play !== null;
-      await keepOwn(press.type, press.pressedAt, waits ? "renewal" : press.overtaken);
+      await keepOwn(press.type, press.pressedAt);
       return;
     }
     // A Play that waits goes with the seek that is too old to be sent again: it
