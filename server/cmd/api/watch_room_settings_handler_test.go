@@ -459,6 +459,7 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	send := func(message string) {
 		must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(message)))
 	}
+	must.Eq(t, "length in the snapshot", readUntilEventType(t, conn, "room_snapshot").Playback.MovieDurationSec, 120.0)
 	send(`{"type":"play","position_sec":150}`)
 	must.Eq(t, "place in the old file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 120.0)
 
@@ -467,8 +468,10 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	app.invalidateCommittedMovie(movieID)
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
 	// Not at the place that the clock would have without the old end.
-	repaired := readUntilEventType(t, conn, "settings_changed").Playback.PositionSec
+	event := readUntilEventType(t, conn, "settings_changed").Playback
+	repaired := event.PositionSec
 	must.Eq(t, "place after the repair", repaired, 120.0)
+	must.Eq(t, "length after the repair", event.MovieDurationSec, 180.0)
 	time.Sleep(20 * time.Millisecond)
 	send(`{"type":"join"}`)
 	later := readUntilEventType(t, conn, "room_snapshot").Playback.PositionSec
@@ -483,7 +486,9 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	_, err = app.DB.Exec(`UPDATE movies SET duration = 200`)
 	must.NoErr(t, err)
 	send(`{"type":"seek","position_sec":190}`)
-	must.Eq(t, "place after a scan alone", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 190.0)
+	event = readUntilEventType(t, conn, "playback_changed").Playback
+	must.Eq(t, "place after a scan alone", event.PositionSec, 190.0)
+	must.Eq(t, "length after a scan alone", event.MovieDurationSec, 200.0)
 }
 
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {

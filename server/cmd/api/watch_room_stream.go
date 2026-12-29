@@ -337,6 +337,7 @@ func (app *Application) connectWatchRoomClient(ctx context.Context, client *watc
 	room, err := app.loadAuthorizedWatchRoom(ctx, client.roomID, client.user.ID)
 	if err == nil {
 		app.playingWatchRoomOf(room)
+		app.readWatchRoomMovieDuration(ctx, client, room.MovieID)
 	}
 	return app.WatchRoomHub.connect(client.roomID, client)
 }

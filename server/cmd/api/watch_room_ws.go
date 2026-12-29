@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -67,13 +68,15 @@ type watchRoomClientAuth struct {
 }
 
 type watchRoomClient struct {
-	conn      *websocket.Conn
-	roomID    int64
-	user      userSummary
-	auth      watchRoomClientAuth
-	send      chan []byte
-	done      chan struct{}
-	closeOnce sync.Once
+	conn   *websocket.Conn
+	roomID int64
+	user   userSummary
+	auth   watchRoomClientAuth
+	// As last read; 0 when unknown.
+	movieDurationSec float64
+	send             chan []byte
+	done             chan struct{}
+	closeOnce        sync.Once
 }
 
 func newWatchRoomClient(conn *websocket.Conn, roomID int64, user userSummary) *watchRoomClient {
@@ -190,7 +193,6 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		Name:   row.MemberName,
 		Avatar: helpers.StringPtrFromNull(row.MemberAvatar),
 	}
-	maxPositionSec := watchRoomMaxPositionSec(row.MovieDuration)
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
 		return isAllowedWatchRoomOrigin(r, app.Config.TrustedProxies)
@@ -259,20 +261,31 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 			if event.PositionSec != nil {
 				positionSec = *event.PositionSec
 			}
-			// A scan can have given the film another file, of another length.
-			movie, err := app.Queries.GetMovieByID(r.Context(), row.MovieID)
-			if err == nil {
-				maxPositionSec = watchRoomMaxPositionSec(movie.Duration)
-			}
-			span := app.watchRoomStreamSpan(row.ID)
-			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID, span)
+			app.applyWatchRoomCommand(r.Context(), client, row.MovieID, event.Type, positionSec, event.CommandID)
 		}
 	}
 }
 
-// 0 when the film's length is unknown.
-func watchRoomMaxPositionSec(duration sql.NullFloat64) float64 {
-	return max(duration.Float64, 0)
+func watchRoomMovieDurationSec(movie database.Movie) float64 {
+	return max(movie.Duration.Float64, 0)
+}
+
+// A scan can have given the film another file, of another length. Requires
+// watchRoomSettingsMu, so that no change of the settings comes between.
+func (app *Application) readWatchRoomMovieDuration(ctx context.Context, client *watchRoomClient, movieID int64) {
+	movie, err := app.Queries.GetMovieByID(ctx, movieID)
+	if err == nil {
+		client.movieDurationSec = watchRoomMovieDurationSec(movie)
+	}
+}
+
+func (app *Application) applyWatchRoomCommand(ctx context.Context, client *watchRoomClient, movieID int64, eventType string, positionSec float64, commandID *int64) {
+	span := app.watchRoomStreamSpan(client.roomID)
+
+	app.watchRoomSettingsMu.RLock()
+	defer app.watchRoomSettingsMu.RUnlock()
+	app.readWatchRoomMovieDuration(ctx, client, movieID)
+	app.WatchRoomHub.applyPlaybackEvent(client, eventType, positionSec, client.movieDurationSec, commandID, span)
 }
 
 func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth {

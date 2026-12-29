@@ -139,6 +139,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // What the last notice told of.
   const announcedSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
+  // As the socket last named it: the file can be another one since the details were read.
+  const [movieDurationSec, setMovieDurationSec] = useState<number | null>(null);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -180,7 +182,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const loadedEndSec = loadedEnd.url === streamUrl ? loadedEnd.sec : 0;
   const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHls || loadedEndSec === 0,
-    mediaDurationSec: room?.movie_duration_sec ?? undefined,
+    mediaDurationSec: movieDurationSec ?? room?.movie_duration_sec ?? undefined,
   });
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
@@ -257,6 +259,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
+    onMovieDuration: setMovieDurationSec,
     onSettings: settings => {
       setRoomVersion(version => Math.max(version, settings.version));
       return takeSettings(settings);
@@ -303,10 +306,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       announcedSettingsRef.current = settings;
       settledVersionRef.current = settingsVersion;
     }
-    if (!before || !settings) return;
-    void announceSettings(settings);
-    // The film can have another file by now, of another length.
-    void queryClient.invalidateQueries({ queryKey: watchRoomQueryOpts(roomId).queryKey });
+    if (before && settings) void announceSettings(settings);
   });
   useEffect(() => noteSettings(), [settingsVersion]);
 

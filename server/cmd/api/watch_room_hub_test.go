@@ -53,10 +53,10 @@ func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 		{
 			name: "playing state stops at the end of the film",
 			state: watchRoomPlaybackState{
-				Paused:         false,
-				PositionSec:    115,
-				UpdatedAt:      now.Add(-10 * time.Second),
-				maxPositionSec: 120,
+				Paused:           false,
+				PositionSec:      115,
+				UpdatedAt:        now.Add(-10 * time.Second),
+				MovieDurationSec: 120,
 			},
 			at:  now,
 			min: 120,
