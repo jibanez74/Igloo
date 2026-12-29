@@ -5802,11 +5802,11 @@ describe("WatchRoomPageContent", () => {
       // A browser that comes back online reads the room before the socket is there.
       it.each([
         ["", file],
+        // Started again only now: that empties the player, and with it the place.
         [", with a player that failed", `${file}?settings_version=2`],
-      ])("puts it back where the picture was after a read of the room named the stream%s", async (player, kept) => {
+      ])("puts it back where the picture was after a read of the room named the stream%s", async (player, after) => {
         const { socket: lost, queryClient } = await fallBehind(DIRECT);
-        const failed = player !== "";
-        if (failed) await failPlayer();
+        if (player !== "") await failPlayer();
         await act(async () => lost.serverClose());
         const change = { playback_mode: "remux" as const, settings_version: 2 };
         getWatchRoomMock.mockResolvedValue(
@@ -5814,8 +5814,7 @@ describe("WatchRoomPageContent", () => {
         );
         await act(() => queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] }));
         await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
-        expect(opened()).toBe(kept);
-        if (failed) emptyMedia();
+        expect(opened()).toBe(file);
 
         await act(() => vi.advanceTimersByTimeAsync(1000));
         const socket = await waitForSocket(2);
@@ -5830,7 +5829,7 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(kept);
+        expect(opened()).toBe(after);
       });
 
       it("keeps the place when the settings change before the room has it back", async () => {

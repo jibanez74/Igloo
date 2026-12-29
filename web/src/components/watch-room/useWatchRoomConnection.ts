@@ -191,9 +191,6 @@ export function useWatchRoomConnection({
   const loadedWindowRef = useRef<number | null>(null);
   // What the socket named last: the page can know newer ones over HTTP.
   const socketSettingsRef = useRef<WatchRoomSettingsType | null>(null);
-  // Where the picture was when the page loaded its source anew, until that one
-  // has loaded or the place is another one.
-  const keptPlaceRef = useRef<number | null>(null);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
 
@@ -470,7 +467,6 @@ export function useWatchRoomConnection({
     }
     const { command } = ownRef.current;
     if (command && command.id === undefined) return command.positionSec;
-    if (keptPlaceRef.current !== null) return keptPlaceRef.current;
     const room = pendingPlaybackRef.current?.room ?? roomPlaybackRef.current;
     if (room) return projectedPosition(room);
     return video ? elementSec(video) : 0;
@@ -484,7 +480,6 @@ export function useWatchRoomConnection({
    * viewer alone, and stays so.
    */
   const rememberPress = (type: WatchRoomPlaybackEventType, positionSec: number) => {
-    keptPlaceRef.current = null;
     let paused = roomPlaybackRef.current?.state.paused ?? true;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY) paused = false;
     if (type === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) paused = true;
@@ -564,7 +559,6 @@ export function useWatchRoomConnection({
     unanswered = false,
   ) => {
     const room = { state: playback, receivedAt: Date.now(), unanswered };
-    keptPlaceRef.current = null;
     pendingPlaybackRef.current = { room };
     roomPlaybackRef.current = room;
     const flushed = flushPendingPlayback();
@@ -901,7 +895,6 @@ export function useWatchRoomConnection({
     sourceReadyRef.current = video.readyState;
     sourcePlayedRef.current = !video.paused;
     const handleReady = (event: Event) => {
-      keptPlaceRef.current = null;
       loadedWindowRef.current = streamWindow;
       const canPlay = event.type === "canplay";
       sourceReadyRef.current = canPlay
@@ -1018,11 +1011,6 @@ export function useWatchRoomConnection({
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
   };
 
-  /** Before the page loads a failed source again: this viewer may have to put the room back. */
-  const keepPlace = () => {
-    keptPlaceRef.current = playheadSec(videoRef.current);
-  };
-
   /** The socket's own room_deleted must not end it a second time. */
   const markRoomEndHandled = (handled: boolean) => {
     roomEndHandledRef.current = handled;
@@ -1048,7 +1036,6 @@ export function useWatchRoomConnection({
     seek,
     ended,
     playheadSec,
-    keepPlace,
     markRoomEndHandled,
   };
 }

@@ -131,6 +131,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // the one that the player's source was started with.
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
+  // Of the settings that the socket has named. Only those start a failed player
+  // again: that empties it, and after a lost link this viewer's picture can be
+  // the only memory of where the room was.
+  const [roomVersion, setRoomVersion] = useState(0);
+  const settledVersionRef = useRef(0);
   const sourceFailedRef = useRef(false);
   const knownSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   // What the last notice told of.
@@ -235,7 +240,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     seek: seekRoom,
     ended,
     playheadSec,
-    keepPlace,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -253,7 +257,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onSettings: settings => takeSettings(settings),
+    onSettings: settings => {
+      setRoomVersion(version => Math.max(version, settings.version));
+      return takeSettings(settings);
+    },
     onReconnected: () => {
       const session = sessionStamp();
       void getWatchRoom(roomId).then(res => {
@@ -282,9 +289,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   /** Once for each newer version of the settings: false when there is none. */
   const restartFailedPlayer = () => {
-    if (settingsVersion <= startedVersionRef.current) return false;
-    keepPlace();
-    setRestartVersion(settingsVersion);
+    if (roomVersion <= startedVersionRef.current) return false;
+    setRestartVersion(roomVersion);
     return true;
   };
 
@@ -293,17 +299,25 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const before = knownSettingsRef.current;
     const settings = room && watchRoomSettingsOf(room);
     knownSettingsRef.current = settings;
-    if (!before) announcedSettingsRef.current = settings;
-    if (!before || !settings) return;
-    void announceSettings(settings);
+    if (!before) {
+      announcedSettingsRef.current = settings;
+      settledVersionRef.current = settingsVersion;
+    }
+    if (before && settings) void announceSettings(settings);
+  });
+  useEffect(() => noteSettings(), [settingsVersion]);
+
+  const settleFailure = useEffectEvent(() => {
+    if (roomVersion <= settledVersionRef.current) return;
+    settledVersionRef.current = roomVersion;
     // A refused play is no fault of the source, and a pause of the room clears
     // the message of one that failed.
     const noFault = playbackError === null || playbackError === PLAY_REFUSED_MESSAGE;
     if (noFault && !sourceFailedRef.current) return;
-    setPlaybackError(null);
-    restartFailedPlayer();
+    // One that failed with these settings already keeps its message.
+    if (restartFailedPlayer() || !sourceFailedRef.current) setPlaybackError(null);
   });
-  useEffect(() => noteSettings(), [settingsVersion]);
+  useEffect(() => settleFailure(), [roomVersion]);
   // A notice still on its way ends with the page.
   useEffect(() => () => {
     knownSettingsRef.current = null;
