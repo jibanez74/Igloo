@@ -120,8 +120,8 @@ type UseWatchRoomConnectionOptions = {
   /** Where the loaded source's own clock starts in the film. */
   originSec: () => number;
   /**
-   * Infinite while the stream is still being written, 0 when unknown. The film's
-   * for a direct player with an old file, which ends before the film does.
+   * Infinite while the stream is still being written, 0 when unknown. Infinite for
+   * an old file in a direct player too: its end is not the film's.
    */
   streamLengthSec: number;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -1082,8 +1082,7 @@ export function useWatchRoomConnection({
   const ended = (video: HTMLVideoElement) => {
     const { command } = ownRef.current;
     const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
-    // The film goes on after an old file, and so does the room: this viewer waits
-    // for the new one.
+    // The room goes on in the new file: this viewer waits for it.
     const isOldFile = streamWindow === 0 && streamCanGrow(video);
     const room = roomPlaybackRef.current;
     if (isOldFile && room && !pendingPlaybackRef.current) {

@@ -5633,6 +5633,23 @@ describe("WatchRoomPageContent", () => {
       },
     );
 
+    it.each([
+      ["an old file longer than the new one", 120, 90, false],
+      ["the new file, which its first details did not know", 180, 180, true],
+    ])("at the end of %s pauses the room: %s seconds, film %s, %s", async (_file, loadedSec, filmSec, pauses) => {
+      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      mockVideoController.duration = loadedSec;
+      act(() => mockVideoController.onDurationChange?.(loadedSec));
+      const command = playback("playback_changed", true, 60);
+      const place = { ...settingsChanged({}).playback, position_sec: 60, movie_duration_sec: filmSec };
+      await act(async () => socket.emitMessage({ ...command, playback: place }));
+
+      mockVideoController.currentTime = loadedSec;
+      act(() => mockVideoController.onEnded?.());
+      const sent = sentCommands(socket).map(({ command }) => command.type);
+      expect(sent.includes("pause")).toBe(pauses);
+    });
+
     // The socket is behind the read: it has yet to name the repair.
     it.each(["nothing", "a change before it", "a command before it"])(
       "skips up to the end that a read of the repaired room names, when %s comes after it",
@@ -5771,6 +5788,27 @@ describe("WatchRoomPageContent", () => {
         );
       },
     );
+
+    it("starts a failed player again for the settings it knows, not for older ones that come late", async () => {
+      const old = guestRoom({ movie_duration_sec: 120 });
+      stubMovie();
+      const { queryClient } = renderRoomPage(old);
+      const socket = await waitForSocketAndVideo();
+      await act(async () => socket.emitMessage(snapshot()));
+      await failPlayer();
+      getWatchRoomMock.mockResolvedValue(roomEnvelope({ ...old, settings_version: 3 }));
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      const file = "/api/watch-rooms/7/stream";
+
+      await act(async () => socket.emitMessage(fileChange({ version: 2 }, 120)));
+      expect(lastVideoPlayerProps.current?.src).toBe(file);
+
+      await act(async () => socket.emitMessage(fileChange({ version: 3, source_version: 3 }, 120)));
+      expect(lastVideoPlayerProps.current?.src).toBe(`${file}?settings_version=3`);
+    });
 
     it("goes from a stream to the file itself, and on with the room there", async () => {
       const socket = await openRoom(guestRoom({ playback_mode: "remux", stream: STREAM }));

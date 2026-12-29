@@ -186,8 +186,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   if (startedFile.url !== streamUrl) {
     setStartedFile({ url: streamUrl, durationSec: knownDurationSec });
   }
-  // A scan gave the film another one since the player opened it.
-  const isOldFile = knownDurationSec !== startedFile.durationSec;
+  // A scan gave the film another one since the player opened it. Not if it is as long
+  // as the film: then the details that this page began with were the old ones.
+  const isFilmsLength = loadedEndSec > 0 && Math.abs(loadedEndSec - knownDurationSec) < 1;
+  const isOldFile = knownDurationSec !== startedFile.durationSec && !isFilmsLength;
   const filmDurationSec = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHls || loadedEndSec === 0,
     mediaDurationSec: knownDurationSec,
@@ -258,7 +260,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     streamWindow: streamWindowId,
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
-    streamLengthSec: isHls ? streamLengthSec : isOldFile ? knownDurationSec || Infinity : 0,
+    streamLengthSec: isHls ? streamLengthSec : isOldFile ? Infinity : 0,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -269,8 +271,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
     onMovieDuration: (sec, version) => setMovieDuration({ sec, version }),
     onSettings: (settings, durationSec) => {
-      setRoomVersion(version => Math.max(version, settings.version));
       if (!takeSettings(settings, { movie_duration_sec: durationSec })) return false;
+      setRoomVersion(version => Math.max(version, settings.version));
       // The player still has the file from before a repair. It would skip no further
       // than that one's end, and pause the room when it gets there. Settings that the
       // socket has named before do not say that the new file can be opened.
