@@ -589,8 +589,12 @@ export function useWatchRoomConnection({
     if (pressedHere && !(restores && press.type === SEEK)) return;
     own.command = null;
 
-    const keepOwn = async (type: WatchRoomPlaybackEventType, pressedAt = Date.now()) => {
-      sendCommand({ type, positionSec: ownPosition, pressedAt });
+    const keepOwn = async (
+      type: WatchRoomPlaybackEventType,
+      pressedAt = Date.now(),
+      overtaken?: OwnCommand["overtaken"],
+    ) => {
+      sendCommand({ type, positionSec: ownPosition, pressedAt, overtaken });
       const paused = type === SEEK ? playback.paused : type === PAUSE;
       await followRoom({ ...playback, paused, position_sec: ownPosition }, true);
     };
@@ -616,7 +620,10 @@ export function useWatchRoomConnection({
 
     const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
     if (untouched && recent && !takenBack) {
-      await keepOwn(press.type, press.pressedAt);
+      // A Play that waits goes out behind the answer: until then another member
+      // can still take it back.
+      const waits = press.type === SEEK && own.play !== null;
+      await keepOwn(press.type, press.pressedAt, waits ? "renewal" : press.overtaken);
       return;
     }
     // A Play that waits goes with the seek that is too old to be sent again: it
