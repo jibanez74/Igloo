@@ -215,7 +215,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const notice = watchRoomSettingsNotice(before, settings, tracks);
     if (notice) showInfo("Room playback changed", notice);
     // The old tracks can lack the subtitles that the room has now.
-    while (!tracks && !outdated()) {
+    while (!tracks && settings.subtitle_track !== null && !outdated()) {
       await new Promise(resolve => setTimeout(resolve, WATCH_ROOM_TRACKS_RETRY_MS));
       if (!outdated()) tracks = await readTracks();
     }
@@ -235,6 +235,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     seek: seekRoom,
     ended,
     playheadSec,
+    keepPlace,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -282,6 +283,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   /** Once for each newer version of the settings: false when there is none. */
   const restartFailedPlayer = () => {
     if (settingsVersion <= startedVersionRef.current) return false;
+    keepPlace();
     setRestartVersion(settingsVersion);
     return true;
   };
