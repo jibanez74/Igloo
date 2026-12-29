@@ -24,6 +24,7 @@ import {
   AUTH_USER_KEY,
 } from "@/lib/constants";
 import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
+import type { SubtitleType } from "@/types/movies";
 import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
@@ -5604,6 +5605,41 @@ describe("WatchRoomPageContent", () => {
       await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
     });
 
+    // As the page of the movie does for its settings.
+    it.each(["first", "last"])(
+      "does not keep tracks that were on their way before it opened and come %s",
+      async order => {
+        stubMovie();
+        const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
+        const queryClient = createTestQueryClient();
+        seedSelf(queryClient, room);
+        queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
+        const others = globalThis.fetch;
+        const reads: ReturnType<typeof deferred<Response>>[] = [];
+        vi.stubGlobal("fetch", vi.fn((...args: Parameters<typeof fetch>) => {
+          if (!String(args[0]).includes("/technical-details")) return others(...args);
+          const read = deferred<Response>();
+          reads.push(read);
+          return read.promise;
+        }));
+        void queryClient.query(movieTechnicalDetailsQueryOpts(22)).catch(() => {});
+        await waitFor(() => expect(reads).toHaveLength(1));
+        renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+        await waitFor(() => expect(reads).toHaveLength(2));
+
+        const tracks = (subtitles: SubtitleType[]) =>
+          jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles })));
+        const answers = [
+          () => answerInFull(reads[0], tracks([])),
+          () => answerInFull(reads[1], tracks([subtitleStream({ stream_index: 3, ...spanish })])),
+        ];
+        for (const answer of order === "first" ? answers : answers.reverse()) await answer();
+        await waitFor(() =>
+          expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
+        );
+      },
+    );
+
     it("goes from a stream to the file itself, and on with the room there", async () => {
       const socket = await openRoom(guestRoom({ playback_mode: "remux", stream: STREAM }));
 
@@ -5724,21 +5760,17 @@ describe("WatchRoomPageContent", () => {
       expect(srclang()).toBe("es");
     });
 
-    // Turning subtitles on makes the player read the tracks too, before the notice.
-    it.each([
-      ["the player's own read", null, 1],
-      ["the read for the change before", 0, 2],
-    ])("keeps the newest tracks when %s ends last", async (_read, subtitle_track, changes) => {
-      const socket = await openRoom(guestRoom({ subtitle_track }));
+    it("keeps the newest tracks when the read for the change before ends last", async () => {
+      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
       const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
-      if (subtitle_track !== null) await waitFor(() => expect(srclang()).toBe("es"));
+      await waitFor(() => expect(srclang()).toBe("es"));
       const reads: ReturnType<typeof deferred<Response>>[] = [];
       vi.stubGlobal("fetch", vi.fn(() => {
         const read = deferred<Response>();
         reads.push(read);
         return read.promise;
       }));
-      for (let version = 2; version < 2 + changes; version++) {
+      for (const version of [2, 3]) {
         await act(async () => {
           socket.emitMessage(settingsChanged({ subtitle_track: 0, version }));
         });

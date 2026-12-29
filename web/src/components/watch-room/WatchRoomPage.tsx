@@ -191,10 +191,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const subtitleTrackIndex = room?.subtitle_track ?? null;
   const techDetailsOpts = movieTechnicalDetailsQueryOpts(room?.movie_id ?? 0);
-  const { data: techData } = useQuery({
-    ...techDetailsOpts,
-    enabled: (room?.movie_id ?? 0) > 0 && subtitleTrackIndex !== null,
-  });
+  // What `announceSettings` reads for each version of the settings. A read of the
+  // query's own could join one from before a repair, with the old file's tracks.
+  const { data: techData } = useQuery({ ...techDetailsOpts, enabled: false });
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
   const announceSettings = async (settings: WatchRoomSettingsType) => {
@@ -320,12 +319,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       announcedSettingsRef.current = settings;
       settledVersionRef.current = settingsVersion;
     }
-    // Tracks from before this page opened can be those of a file that is gone. The
-    // query reads them again itself only when they are stale.
-    const tracks = queryClient.getQueryState(techDetailsOpts.queryKey);
-    const keepsOldTracks =
-      subtitleTrackIndex !== null && tracks?.data !== undefined && tracks.fetchStatus === "idle";
-    if (settings && (before || keepsOldTracks)) void announceSettings(settings);
+    // Tracks from before this page opened can be those of a file that is gone.
+    if (settings && (before || subtitleTrackIndex !== null)) void announceSettings(settings);
   });
   useEffect(() => noteSettings(), [settingsVersion]);
 
