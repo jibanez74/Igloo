@@ -35,16 +35,19 @@ export default function WatchRoomSettingsDialog({
   const { data: techData } = useQuery(techOpts);
   // The tracks that the owner was shown first, or told of since.
   const [knownTracks, setKnownTracks] = useState<string | null>(null);
-  if (knownTracks === null && techData?.data) setKnownTracks(trackList(techData.data));
+  const shownTracks = techData?.data ? trackList(techData.data) : null;
+  if (knownTracks === null && shownTracks !== null) setKnownTracks(shownTracks);
 
   const mutation = useSessionMutation({
     networkMode: "always",
     // The server is sent a track's place in the file. In another file that is
     // another track, for everyone in the room.
-    mutationFn: async (settings: PlaybackSettings) => {
+    mutationFn: async ({ settings, shownTracks }: { settings: PlaybackSettings; shownTracks: string | null }) => {
       const tech = await getMovieTechnicalDetails(room.movie_id);
       if (tech.error) return { answer: tech };
-      if (trackList(tech.data) === knownTracks) return { answer: await onSave(settings) };
+      // Also those on screen: a read that began before can have brought the old ones back.
+      const tracks = trackList(tech.data);
+      if (tracks === knownTracks && tracks === shownTracks) return { answer: await onSave(settings) };
       // A read that began before would bring the old tracks back.
       await queryClient.cancelQueries({ queryKey: techOpts.queryKey });
       return { otherFile: tech };
@@ -85,7 +88,7 @@ export default function WatchRoomSettingsDialog({
       keepsSettings
       saveLabel="Save for everyone"
       busy={mutation.isPending}
-      onSave={settings => mutation.mutate(settings)}
+      onSave={settings => mutation.mutate({ settings, shownTracks })}
       restoreFocusRef={restoreFocusRef}
     />
   );

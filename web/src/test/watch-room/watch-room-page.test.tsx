@@ -5426,12 +5426,12 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
-    it.each(["before", "after"])(
+    it.each(["before", "after", "after a notice reads the old ones and"])(
       "asks again when the file's new tracks come %s the save of a repair",
       async refreshed => {
         prefersCoarse.value = true;
         const user = userEvent.setup();
-        await openRoom(buildRoom({ subtitle_track: 0 }));
+        const socket = await openRoom(buildRoom({ subtitle_track: 0 }));
         await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack).toBeTruthy());
         const [english, other] = [
           audioStream(),
@@ -5453,8 +5453,8 @@ describe("WatchRoomPageContent", () => {
         const { fetch: others } = globalThis;
         vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
           String(args[0]).includes("/technical-details") ? reads() : others(...args));
-        await failPlayer();
-        await waitFor(() => expect(reads).toHaveBeenCalledOnce());
+        const byNotice = refreshed.includes("notice");
+        if (!byNotice) await failPlayer();
 
         await user.click(screen.getByRole("button", settingsButton));
         const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
@@ -5462,6 +5462,8 @@ describe("WatchRoomPageContent", () => {
         const save = () =>
           user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
         expect(audio()).toHaveDisplayValue(/English/);
+        if (byNotice) await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 0 })));
+        await waitFor(() => expect(reads).toHaveBeenCalledOnce());
         if (refreshed === "before") await answerInFull(refresh, Promise.resolve(swapped()));
         await save();
 
@@ -5476,6 +5478,13 @@ describe("WatchRoomPageContent", () => {
           await act(async () => refresh.resolve(tracks([english, other])));
           await act(() => new Promise(resolve => setTimeout(resolve, 0)));
           expect(audio()).toHaveDisplayValue(/Spanish/);
+        }
+        if (byNotice) {
+          await act(async () => refresh.resolve(tracks([english, other])));
+          await waitFor(() => expect(audio()).toHaveDisplayValue(/English/));
+          await save();
+          await waitFor(() => expect(audio()).toHaveDisplayValue(/Spanish/));
+          expect(updateWatchRoomSettingsMock).not.toHaveBeenCalled();
         }
 
         updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom()));
