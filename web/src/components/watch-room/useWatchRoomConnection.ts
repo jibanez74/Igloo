@@ -186,6 +186,8 @@ export function useWatchRoomConnection({
   // source has loaded.
   const roomWindowRef = useRef(0);
   const loadedWindowRef = useRef<number | null>(null);
+  // What the socket named last: the page can know newer ones over HTTP.
+  const socketSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   // A replaced stream source starts over paused, so this is applied again.
   const roomPlaybackRef = useRef<RoomPlaybackSnapshot | null>(null);
 
@@ -414,6 +416,10 @@ export function useWatchRoomConnection({
     playback: WatchRoomPlaybackStateType,
   ) => {
     if (!stream || stream.window <= roomWindowRef.current) return false;
+    // A read over HTTP told of newer settings than this socket has yet: the
+    // `settings_changed` on its way names their window, or the file.
+    const settings = socketSettingsRef.current;
+    if (settings && !onSettings(settings)) return false;
     roomWindowRef.current = stream.window;
     onStreamChanged(stream, playback.position_sec);
     return true;
@@ -587,6 +593,7 @@ export function useWatchRoomConnection({
     // snapshot's is for 0. Until then this viewer keeps the source they have.
     const changesMode = (namedStream === undefined) !== (roomWindowRef.current === 0);
     const modeStream = changesMode && !restores ? namedStream : undefined;
+    socketSettingsRef.current = settings ?? null;
     const outdated = settings && !onSettings(settings);
     if (settings && !outdated && changesMode) enterRoomSettings(modeStream, playback);
     const stream = outdated ? undefined : namedStream;
@@ -650,6 +657,7 @@ export function useWatchRoomConnection({
         if (event.members) onMembersChanged(event.members);
         return;
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
+        socketSettingsRef.current = event.settings ?? null;
         if (event.settings && event.playback && onSettings(event.settings)) {
           if (enterRoomSettings(event.stream, event.playback)) {
             // A press on its way takes the room from there to its own place.

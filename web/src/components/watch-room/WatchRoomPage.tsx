@@ -112,7 +112,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [loadedEndSec, setLoadedEndSec] = useState(0);
+  // Of the source that reported it: a copied stream's end is not the file's.
+  const [loadedEnd, setLoadedEnd] = useState({ url: "", sec: 0 });
+  const playerUrlRef = useRef("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
@@ -170,8 +172,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     ? `${room.id}:${room.playback_mode}:${room.audio_track}:${restartVersion}`
     : "";
   // A copied stream still being written knows only its own end.
+  const loadedEndSec = loadedEnd.url === streamUrl ? loadedEnd.sec : 0;
   const duration = displayedMediaDuration(loadedEndSec, {
-    isHlsPlayback: isHls,
+    isHlsPlayback: isHls || loadedEndSec === 0,
     mediaDurationSec: room?.movie_duration_sec ?? undefined,
   });
   const posterUrl =
@@ -258,6 +261,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const noteSourceStart = useEffectEvent(() => {
     startedVersionRef.current = settingsVersion;
+    // The player's own effect ran first: until then its element had the last source.
+    playerUrlRef.current = streamUrl;
   });
   useEffect(() => noteSourceStart(), [streamUrl]);
 
@@ -604,7 +609,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
               const video = videoRef.current;
               if (video) setCurrentTime(viewerSec(video));
             }}
-            onDurationChange={setLoadedEndSec}
+            onDurationChange={sec => setLoadedEnd({ url: playerUrlRef.current, sec })}
             onEnded={() => {
               // `ended` follows a `pause`, which already cleared `playing`.
               const video = videoRef.current;

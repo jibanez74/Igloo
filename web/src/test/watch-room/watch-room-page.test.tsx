@@ -4884,7 +4884,7 @@ describe("WatchRoomPageContent", () => {
     // playhead, 0, and pause the whole room at the start of the film.
     it("pauses the room where it is while a reloaded stream has not loaded", async () => {
       mockVideoController.duration = 600;
-      const { socket } = await openRoom();
+      const { socket } = await openRoom(guestRoom({ movie_duration_sec: 600 }));
       await act(async () =>
         socket.emitMessage(playback("playback_changed", false, 300, {}, at(0))),
       );
@@ -5070,6 +5070,64 @@ describe("WatchRoomPageContent", () => {
         socket.emitMessage(playback("playback_changed", true, 50));
       });
       expect(mockVideoController.currentTime).toBe(50);
+    });
+
+    it("skips by the film's length while the file loads, not by the end of the stream before", async () => {
+      const socket = await openRoom(
+        guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 7200 }),
+        snapshot({ stream: STREAM }),
+      );
+      act(() => mockVideoController.onDurationChange?.(35));
+      // Its last report can come while the page has the file and the element does not.
+      const { attach } = mockVideoController;
+      vi.spyOn(mockVideoController, "attach").mockImplementation((node, props) => {
+        const swaps = node !== null && props.src !== lastSrc;
+        attach.call(mockVideoController, node, props);
+        if (!swaps) return;
+        lastSrc = props.src;
+        props.onDurationChange?.(35);
+      });
+      let lastSrc = lastVideoPlayerProps.current?.src;
+
+      await act(async () => socket.emitMessage(settingsChanged({})));
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+
+      await waitFor(() =>
+        expect(sentCommands(socket).at(-1)?.command).toMatchObject({
+          type: "seek",
+          position_sec: 30 + MOVIE_SEEK_STEP_SEC,
+        }),
+      );
+      expect(screen.getByTestId("progress-bar")).toHaveAttribute("data-duration", "7200");
+    });
+
+    it("keeps the file when a stream of settings it knows to be over comes late", async () => {
+      stubMovie();
+      mockVideoController.duration = 7200;
+      const direct = { movie_duration_sec: 7200 };
+      const { queryClient } = renderRoomPage(guestRoom({ ...direct, settings_version: 1 }));
+      const socket = await waitForSocketAndVideo();
+      await act(async () =>
+        socket.emitMessage(snapshot({ settings: settingsOf({ version: 1 }) })),
+      );
+      getWatchRoomMock.mockResolvedValue(apiSuccess({ room: guestRoom({ ...direct, settings_version: 3 }) }));
+      await act(() => queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] }));
+
+      const sources = new Set<string | undefined>();
+      const receive = async (message: Record<string, unknown>) => {
+        await act(async () => socket.emitMessage(message));
+        sources.add(lastVideoPlayerProps.current?.src);
+      };
+      const next = { window: 202, start_sec: 588 };
+      await receive(settingsChanged({ playback_mode: "remux", version: 2 }, STREAM));
+      await receive(playback("playback_changed", true, 600, { command: "seek", stream: next }));
+      expect(mockVideoController.currentTime).toBe(600);
+      await receive(settingsChanged({ version: 3 }));
+
+      expect([...sources]).toEqual(["/api/watch-rooms/7/stream"]);
     });
 
     it.each([
