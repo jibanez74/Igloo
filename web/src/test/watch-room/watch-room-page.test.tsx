@@ -2917,6 +2917,13 @@ describe("WatchRoomPageContent", () => {
             playback: { ...playback("room_snapshot", true, 3600).playback },
             stream: RENEWED,
           }),
+        "a renewed stream at 600": () =>
+          receive({
+            type: "stream_changed",
+            room_id: 7,
+            playback: { ...playback("room_snapshot", true, 600).playback },
+            stream: { ...AT_600, window: 202 },
+          }),
         "the answer": () => {
           const paused = sentCommands(socketNow()).at(-1)?.command.type !== "play";
           return receive({ ...answer(socketNow(), paused, 0), stream: AT_0 });
@@ -2927,6 +2934,12 @@ describe("WatchRoomPageContent", () => {
         },
         "a reconnect to 3600, renewed": async () => {
           await dropAndReconnect(socketNow());
+          await snapshot(3600, RENEWED);
+        },
+        "half a minute without a link, then 3600, renewed": async () => {
+          await dropAndReconnect(socketNow());
+          await waitForSocket(2);
+          await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_PRESS_RESEND_MS));
           await snapshot(3600, RENEWED);
         },
         "a socket gone silent, and its reconnect to 600": async () => {
@@ -3016,6 +3029,23 @@ describe("WatchRoomPageContent", () => {
           [[201, 600]],
           [SEEK_0, play(600)],
         ],
+        // The room has not moved, so the seek goes out again, and the Play behind it.
+        [
+          ["Play without data", "Home", "a renewed stream", "a reconnect to 3600, renewed", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, play(0)],
+        ],
+        [
+          ["Play without data", "Home", "the seek leaves", "a renewed stream", "a reconnect to 3600, renewed", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0, play(0)],
+        ],
+        [
+          ["Play without data", "Home", "another's seek", "a renewed stream at 600", "a reconnect to 600"],
+          [[201, 600], [202, 600]],
+          [play(600)],
+        ],
+        [["Play without data", "Home", "half a minute without a link, then 3600, renewed"], [[201, 3600]], []],
       ])("%j", async (order, opens, sends) => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {

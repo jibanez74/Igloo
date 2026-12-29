@@ -59,8 +59,11 @@ type OwnCommand = {
   /** A seek waiting for the next one has none yet. */
   id?: number;
   socket: WebSocket | null;
-  /** Another state of the room was followed since: only the answer says where the room is. */
-  overtaken?: boolean;
+  /**
+   * Another state of the room was followed since: only the answer says where the
+   * room is. After a `renewal` of the stream the room is still where it was.
+   */
+  overtaken?: "renewal" | "member";
 };
 
 type WaitingPlay = {
@@ -571,10 +574,11 @@ export function useWatchRoomConnection({
   ) => {
     const { PAUSE, PLAY, SEEK } = WATCH_ROOM_CLIENT_EVENT_TYPES;
     const video = videoRef.current;
-    // Before other settings change the source that it is counted in.
-    const ownPosition = playheadSec(video);
     const own = ownRef.current;
     const press = own.command;
+    // Before other settings change the source that it is counted in. The page
+    // left the place of an overtaken press.
+    const ownPosition = press?.overtaken ? press.positionSec : playheadSec(video);
     const last = serverPlaybackRef.current;
 
     // Without the member list, overwriting the room could undo others'
@@ -632,8 +636,14 @@ export function useWatchRoomConnection({
     }
 
     const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
-    if (untouched && recent && !takenBack) await keepOwn(press.type, press.pressedAt);
-    else await followRoom(playback);
+    if (untouched && recent && !takenBack) {
+      await keepOwn(press.type, press.pressedAt);
+      return;
+    }
+    // A Play that waits goes with the seek that is too old to be sent again: it
+    // was for another place than the room's.
+    if (press?.type === SEEK) settlePlay("withdrawn", playback.position_sec);
+    await followRoom(playback);
   });
 
   const handleSocketMessage = useEffectEvent(async (rawEvent: MessageEvent) => {
@@ -699,7 +709,10 @@ export function useWatchRoomConnection({
         if (event.command === WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE) {
           settlePlay("withdrawn", playback.position_sec);
         }
-        if (own.command) own.command.overtaken = true;
+        const renewal = event.type === WATCH_ROOM_EVENT_TYPES.STREAM_CHANGED;
+        if (own.command && !(renewal && own.command.overtaken)) {
+          own.command.overtaken = renewal ? "renewal" : "member";
+        }
         enterRoomWindow(event.stream, playback);
         await followRoom(playback);
         return;
@@ -748,9 +761,9 @@ export function useWatchRoomConnection({
     clearTimeoutRef(connectTimeoutRef);
     clearHeartbeat();
     clearTimeoutRef(stableConnectionTimeoutRef);
-    // The page followed the room since, so it is not sent again, and the next
-    // press counts from the room.
-    if (ownRef.current.command?.overtaken) ownRef.current.command = null;
+    // The page followed another member since, so it is not sent again, and the
+    // next press counts from the room.
+    if (ownRef.current.command?.overtaken === "member") ownRef.current.command = null;
     // A room this viewer is leaving is not reconnected unless
     // markRoomEndHandled(false) says the request failed.
     if (!intentionalCloseRef.current && !roomEndHandledRef.current) {
