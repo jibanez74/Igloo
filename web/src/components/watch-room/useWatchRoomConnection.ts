@@ -76,6 +76,8 @@ type WaitingPlay = {
   reconnecting: boolean;
   /** Nothing to wait for in this source: it plays, or another one has to. */
   due: boolean;
+  /** Pressed at the film's end: `roomPlaybackRef` has its start until the room moves. */
+  startsOver: boolean;
 };
 
 /** What this viewer asked for and the room has not answered. */
@@ -573,8 +575,7 @@ export function useWatchRoomConnection({
   /**
    * The only place where a waiting Play is sent, kept or dropped. The source of the
    * next window, or of a repaired file, cuts `play()` short, but not the press. A
-   * Play that is due
-   * is kept
+   * Play that is due is kept
    * - before the room's first state, since a stream can start anywhere;
    * - while a command of this viewer's that the page has followed others over is
    *   unanswered, which a Play from their place would undo;
@@ -745,12 +746,14 @@ export function useWatchRoomConnection({
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
         socketSettingsRef.current = event.settings ?? null;
         if (event.settings && event.playback && onSettings(event.settings, durationSec)) {
+          // A press on its way takes the room from there to its own place.
+          const { command, play } = ownRef.current;
+          const goesElsewhere = command !== null || play?.startsOver === true;
           if (enterRoomSettings(event.stream, event.playback)) {
-            // A press on its way takes the room from there to its own place.
-            const pressed = ownRef.current.command && roomPlaybackRef.current;
+            const pressed = goesElsewhere && roomPlaybackRef.current;
             if (pressed) pendingPlaybackRef.current = { room: pressed };
             await (pressed ? flushPendingPlayback() : followRoom(event.playback));
-          } else if (!ownRef.current.command && !ownRef.current.play) {
+          } else if (!goesElsewhere) {
             // For a player that starts again: a longer file moves the clock on from
             // where it stood, not from where this page has counted to.
             const room = { state: event.playback, receivedAt: Date.now() };
@@ -1044,6 +1047,7 @@ export function useWatchRoomConnection({
       pressedAt: Date.now(),
       reconnecting: connectionState === "reconnecting",
       due: false,
+      startsOver: false,
     };
     ownRef.current.play = press;
     syncToPendingPlayback(video);
@@ -1059,7 +1063,13 @@ export function useWatchRoomConnection({
       return;
     }
     if (over) {
+      press.startsOver = true;
       pendingPlaybackRef.current = null;
+      const room = roomPlaybackRef.current;
+      if (room) {
+        const state = { ...room.state, paused: true, position_sec: 0 };
+        roomPlaybackRef.current = { state, receivedAt: Date.now() };
+      }
       video.currentTime = 0;
     }
     const settle = (news: PlayNews) => {

@@ -5806,6 +5806,35 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual(commands);
     });
 
+    // The room played on past the old end by this page's clock, not by the server's.
+    it.each([
+      ["the place that the repair names", 115, false, "direct", 119],
+      ["the start of a film that had ended", 120, true, "direct", 0],
+      ["the start of a film that had ended, in a stream", 120, true, "remux", 0],
+    ])("sends a Play that a repair cuts short from %s", async (_place, pressedAt, paused, playback_mode, sentAt) => {
+      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      const started = deferred<void>();
+      stubPlay(() => started.promise);
+      mockVideoController.currentTime = pressedAt;
+      const room = playback("playback_changed", paused, pressedAt);
+      await act(async () => socket.emitMessage(room));
+      mockVideoController.paused = true;
+      await act(async () => mockVideoController.onPause?.());
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      const stream = playback_mode === "remux" ? STREAM : undefined;
+      const event = settingsChanged({ playback_mode, version: 2, source_version: 2 }, stream);
+      const place = { paused: true, position_sec: paused ? 120 : 119, movie_duration_sec: 180 };
+      await act(async () =>
+        socket.emitMessage({ ...event, playback: { ...event.playback, ...place } }),
+      );
+      // The new source has yet to load.
+      mockVideoController.readyState = 0;
+      await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+
+      expect(sent(socket)).toEqual([{ type: "play", position_sec: sentAt }]);
+    });
+
     it("starts a failed player again for the settings it knows, not for older ones that come late", async () => {
       const old = guestRoom({ movie_duration_sec: 120 });
       stubMovie();
