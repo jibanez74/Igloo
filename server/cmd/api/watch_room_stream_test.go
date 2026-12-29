@@ -163,7 +163,8 @@ func TestWatchRoomStream_FollowsAFarSeek(t *testing.T) {
 }
 
 func TestWatchRoomStream_KeepsOrMovesTheWindow(t *testing.T) {
-	// The first window has 16 seconds from 0; the second starts at 990.
+	// The first window has 16 seconds from 0; the second was asked for from 990 and
+	// has them from the keyframe before, at 988.
 	for _, tt := range []struct {
 		name        string
 		fromSec     float64
@@ -175,7 +176,9 @@ func TestWatchRoomStream_KeepsOrMovesTheWindow(t *testing.T) {
 		{"a little past what is written", 0, 46, "seek", false},
 		{"far past what is written", 0, 47, "seek", true},
 		{"at the window's start", 1000, 990, "seek", false},
-		{"before the window's start", 1000, 989, "seek", true},
+		{"before the start that a member without the measured one knows", 1000, 989, "seek", true},
+		{"a little past what is written from an earlier keyframe", 1000, 1034, "seek", false},
+		{"far past what is written from an earlier keyframe", 1000, 1035, "seek", true},
 		{"a play that puts a room back", 0, 1800, "play", true},
 		{"a pause that puts a room back", 0, 1800, "pause", true},
 	} {
@@ -184,6 +187,7 @@ func TestWatchRoomStream_KeepsOrMovesTheWindow(t *testing.T) {
 			s.detail()
 			s.command("seek", tt.fromSec)
 			before := s.detail().Stream
+			s.fake.seekLandingFunc = returnSeekLanding(max(0, float64(before.StartSec)-2))
 			s.window(before.Window, http.StatusOK)
 
 			event := s.command(tt.command, tt.positionSec)

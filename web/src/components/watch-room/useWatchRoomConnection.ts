@@ -582,9 +582,11 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     const own = ownRef.current;
     const press = own.command;
-    // Before other settings change the source that it is counted in. The page
-    // left the place of an overtaken press.
-    const ownPosition = press?.overtaken ? press.positionSec : playheadSec(video);
+    // The page left the place of an overtaken press, but a playing room has gone
+    // on since a Play or a Pause.
+    const keepsPlace = press?.overtaken && (press.type === SEEK || playback.paused);
+    // Before other settings change the source that it is counted in.
+    const ownPosition = keepsPlace ? press.positionSec : playheadSec(video);
     const last = serverPlaybackRef.current;
 
     // Without the member list, overwriting the room could undo others'
