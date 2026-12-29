@@ -34,6 +34,7 @@ export function watchRoomDetail(
     ...watchRoom(),
     audio_track: 0,
     subtitle_track: null,
+    settings_version: 1,
     movie_duration_sec: 120,
     stream: direct ? null : ROOM_STREAM,
     ...overrides,

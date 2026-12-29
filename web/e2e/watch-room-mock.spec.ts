@@ -231,6 +231,35 @@ test.describe("Watch rooms", () => {
     ).toBeVisible();
   });
 
+  test("the owner changes the room's subtitles for everyone", async ({ browser }) => {
+    const guest = await createGuest(owner.context.request, "Subtitle Guest");
+    const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
+    const { page: guestPage } = await guestViewer(browser, guest);
+    for (const page of [owner.page, guestPage]) {
+      await page.route("**/subtitles/0/web.vtt?*", route =>
+        route.fulfill({ contentType: "text/vtt", body: "WEBVTT\n" }),
+      );
+      await page.goto(`/watch-rooms/${roomId}`);
+    }
+    await expectLive(owner.page, 2);
+    await expectLive(guestPage, 2);
+    const settings = { name: `Playback settings for ${MOVIE_TITLE}` };
+
+    await owner.page.getByRole("button", settings).click();
+    const dialog = owner.page.getByRole("dialog", { name: "Playback Settings" });
+    await expect(dialog.getByLabel("Playback")).toContainText("Original file — plays as-is");
+    await dialog.getByLabel("Subtitles").click();
+    await owner.page.getByRole("option", { name: "English" }).click();
+    await dialog.getByRole("button", { name: "Save for everyone" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(owner.page.getByRole("button", settings)).toBeFocused();
+    for (const page of [owner.page, guestPage]) {
+      await expect(page.getByText("Subtitles changed to English.")).toBeVisible();
+      await expect(page.locator("video track")).toHaveCount(1);
+    }
+  });
+
   test("a guest leaves a room for good", async ({ browser }) => {
     const guest = await createGuest(owner.context.request, "Leaving Guest");
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);

@@ -12,8 +12,6 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-const watchRoomPlaybackModeDirect = "direct"
-
 type watchRoomListItem struct {
 	ID           int64         `json:"id"`
 	MovieID      int64         `json:"movie_id"`
@@ -36,8 +34,10 @@ type watchRoomDetail struct {
 	PlaybackMode  string        `json:"playback_mode"`
 	AudioTrack    int64         `json:"audio_track"`
 	SubtitleTrack *int64        `json:"subtitle_track"`
-	IsOwner       bool          `json:"is_owner"`
-	CreatedAt     string        `json:"created_at"`
+	// The version of the three before it.
+	SettingsVersion int64  `json:"settings_version"`
+	IsOwner         bool   `json:"is_owner"`
+	CreatedAt       string `json:"created_at"`
 	// Null when the film's length is unknown.
 	MovieDurationSec *float64 `json:"movie_duration_sec"`
 	// Null in a direct-mode room.
@@ -45,38 +45,9 @@ type watchRoomDetail struct {
 }
 
 type createWatchRoomRequest struct {
+	watchRoomSettingsRequest
 	MovieID        int64   `json:"movie_id"`
-	Mode           string  `json:"mode"`
-	AudioTrack     int64   `json:"audio_track"`
-	SubtitleTrack  *int64  `json:"subtitle_track"`
 	InvitedUserIDs []int64 `json:"invited_user_ids"`
-}
-
-func isValidPlaybackMode(mode string) bool {
-	if mode == watchRoomPlaybackModeDirect {
-		return true
-	}
-	return helpers.IsAllowedHLSProfile(mode)
-}
-
-// Refuses on ambiguity, not absence. Mirrors directPlayAudioSelectionEligible in
-// web/src/lib/playback.ts: keep the two in sync.
-func directPlayAudioSelectionUnambiguous(audioStreams []database.AudioStream) bool {
-	if len(audioStreams) <= 1 {
-		return true
-	}
-
-	defaultCount := 0
-	for _, stream := range audioStreams {
-		if stream.IsDefault {
-			defaultCount++
-		}
-	}
-	if defaultCount == 0 {
-		// No flags at all: browsers follow container order, so the first stream plays.
-		return true
-	}
-	return defaultCount == 1 && audioStreams[0].IsDefault
 }
 
 func deduplicateAndFilterUserIDs(ids []int64, ownerID int64) []int64 {
@@ -167,7 +138,7 @@ func (app *Application) GetWatchRooms(w http.ResponseWriter, r *http.Request) {
 // WebSocket upgrade do. Unknown room and non-member both give 403 (ids are
 // guessable); join and delete give 404 for an unknown room per their contract.
 func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
-	room, userID, ok := app.loadAuthorizedWatchRoomForRequest(w, r)
+	room, userID, ok := app.loadPlayingWatchRoomForRequest(w, r)
 	if !ok {
 		return
 	}
@@ -175,7 +146,7 @@ func (app *Application) GetWatchRoom(w http.ResponseWriter, r *http.Request) {
 	app.writeWatchRoomDetail(w, r, room, userID)
 }
 
-func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room database.WatchRoom, userID int64) {
+func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Request, room playingWatchRoom, userID int64) {
 	roomID := room.ID
 
 	movie, err := app.Queries.GetMovieByID(r.Context(), room.MovieID)
@@ -193,32 +164,22 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 
 	owner, _ := findMemberByID(members, room.OwnerUserID)
 
-	var subtitleTrack *int64
-	if room.SubtitleTrack.Valid {
-		subtitleTrack = &room.SubtitleTrack.Int64
-	}
-
-	var stream *watchRoomStream
-	if room.PlaybackMode != watchRoomPlaybackModeDirect {
-		current := app.currentWatchRoomStream(roomID)
-		stream = &current
-	}
-
 	detail := watchRoomDetail{
-		ID:            room.ID,
-		MovieID:       room.MovieID,
-		MovieTitle:    movie.Title,
-		MoviePoster:   helpers.StringPtrFromNull(movie.PosterPath),
-		Owner:         owner,
-		Members:       members,
-		PlaybackMode:  room.PlaybackMode,
-		AudioTrack:    room.AudioTrack,
-		SubtitleTrack: subtitleTrack,
-		IsOwner:       room.OwnerUserID == userID,
-		CreatedAt:     room.CreatedAt,
+		ID:              room.ID,
+		MovieID:         room.MovieID,
+		MovieTitle:      movie.Title,
+		MoviePoster:     helpers.StringPtrFromNull(movie.PosterPath),
+		Owner:           owner,
+		Members:         members,
+		PlaybackMode:    room.PlaybackMode,
+		AudioTrack:      room.AudioTrack,
+		SubtitleTrack:   helpers.Int64PtrFromNull(room.SubtitleTrack),
+		SettingsVersion: room.settingsVersion,
+		IsOwner:         room.OwnerUserID == userID,
+		CreatedAt:       room.CreatedAt,
 
 		MovieDurationSec: helpers.Float64PtrFromNull(movie.Duration),
-		Stream:           stream,
+		Stream:           room.stream,
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"room": detail}})
@@ -238,23 +199,9 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Mode == "" {
-		helpers.ErrorJSON(w, errors.New("mode is required"), http.StatusBadRequest)
-		return
-	}
-
-	if !isValidPlaybackMode(req.Mode) {
-		helpers.ErrorJSON(w, errors.New("invalid playback mode"), http.StatusBadRequest)
-		return
-	}
-
-	if req.AudioTrack < 0 {
-		helpers.ErrorJSON(w, errors.New("audio_track must be non-negative"), http.StatusBadRequest)
-		return
-	}
-
-	if req.SubtitleTrack != nil && *req.SubtitleTrack < 0 {
-		helpers.ErrorJSON(w, errors.New("subtitle_track must be non-negative"), http.StatusBadRequest)
+	validationErr := req.validate()
+	if validationErr != nil {
+		helpers.ErrorJSON(w, validationErr, http.StatusBadRequest)
 		return
 	}
 
@@ -268,90 +215,16 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// audio_track is an ordinal into the movie's audio streams: validate it, or
-	// playback fails on the first manifest after members were invited.
-	audioStreams, err := app.Queries.GetAudioStreamsByMovieID(r.Context(), req.MovieID)
+	settings, err := resolveWatchRoomSettings(r.Context(), app.Queries, movie, req.watchRoomSettingsRequest)
+	var refused *watchRoomSettingsRefusedError
+	isRefused := errors.As(err, &refused)
+	if isRefused {
+		helpers.ErrorJSON(w, refused, http.StatusBadRequest)
+		return
+	}
 	if err != nil {
-		app.serverError(w, err, "failed to load audio streams for watch room", internalServerErrorMessage,
-			"movie_id", req.MovieID)
+		app.serverError(w, err, "failed to check watch room settings", internalServerErrorMessage)
 		return
-	}
-
-	movieHasAudio := len(audioStreams) > 0
-	if !movieHasAudio && req.AudioTrack != 0 {
-		helpers.ErrorJSON(w, errors.New("audio_track is not valid for a movie without audio"), http.StatusBadRequest)
-		return
-	}
-
-	audioTrackOutOfRange := movieHasAudio && req.AudioTrack >= int64(len(audioStreams))
-	if audioTrackOutOfRange {
-		helpers.ErrorJSON(w, fmt.Errorf("audio track %d out of range (0-%d)", req.AudioTrack, len(audioStreams)-1), http.StatusBadRequest)
-		return
-	}
-
-	var subtitleStreams []database.Subtitle
-	if req.SubtitleTrack != nil {
-		subtitleStreams, err = app.Queries.GetSubtitlesByMovieID(r.Context(), req.MovieID)
-		if err != nil {
-			app.serverError(w, err, "failed to load subtitles for watch room", internalServerErrorMessage,
-				"movie_id", req.MovieID)
-			return
-		}
-		if len(subtitleStreams) == 0 {
-			helpers.ErrorJSON(w, errors.New("subtitle_track is not valid for a movie without subtitles"), http.StatusBadRequest)
-			return
-		}
-		if *req.SubtitleTrack >= int64(len(subtitleStreams)) {
-			helpers.ErrorJSON(w, fmt.Errorf("subtitle track %d out of range (0-%d)", *req.SubtitleTrack, len(subtitleStreams)-1), http.StatusBadRequest)
-			return
-		}
-	}
-
-	// Direct playback serves the raw container, so every member hears its first
-	// audio track whatever the room stores. The rest mirrors the web client's
-	// direct-play rules: MP4 only, and 10-bit / 4:2:2 / 4:4:4 H.264 does not decode.
-	if req.Mode == watchRoomPlaybackModeDirect {
-		if req.AudioTrack != 0 {
-			helpers.ErrorJSON(w, errors.New("direct playback always uses the first audio track; choose another playback mode to pick a different one"), http.StatusBadRequest)
-			return
-		}
-
-		if !directPlayAudioSelectionUnambiguous(audioStreams) {
-			helpers.ErrorJSON(w, errors.New("direct playback cannot guarantee which audio track this movie plays; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		// The first stream is what browsers play; an undecodable codec plays
-		// silently.
-		if len(audioStreams) > 0 && !helpers.IsBrowserDirectPlayAudio(audioStreams[0].Codec) {
-			helpers.ErrorJSON(w, errors.New("browsers cannot play this movie's audio directly; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		if videoContentType(movie.Container, movie.MimeType) != mp4ContentType {
-			helpers.ErrorJSON(w, errors.New("direct playback is only available for MP4 movies; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
-
-		videoStreams, err := app.Queries.GetVideoStreamsByMovieID(r.Context(), req.MovieID)
-		if err != nil {
-			app.serverError(w, err, "failed to load video streams for watch room", internalServerErrorMessage,
-				"movie_id", req.MovieID)
-			return
-		}
-		// Zero streams means no playable video, not unknown; the web client
-		// refuses too.
-		primaryVideo := primaryVideoStream(videoStreams)
-		if primaryVideo == nil {
-			helpers.ErrorJSON(w, errors.New("this movie has no playable video stream; direct playback is unavailable"), http.StatusBadRequest)
-			return
-		}
-
-		browserSafe, _ := isBrowserSafeH264RemuxCandidate(primaryVideo)
-		if !browserSafe {
-			helpers.ErrorJSON(w, errors.New("this movie's video cannot be played directly by browsers; choose another playback mode"), http.StatusBadRequest)
-			return
-		}
 	}
 
 	invitedIDs := deduplicateAndFilterUserIDs(req.InvitedUserIDs, userID)
@@ -368,98 +241,27 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Ordinals and stream indices start at 0, so every sql.NullInt64 keeps an
-	// explicit Valid: true; helpers.NullInt64 maps 0 to NULL.
-	var subtitleTrack sql.NullInt64
-	if req.SubtitleTrack != nil {
-		subtitleTrack = sql.NullInt64{Int64: *req.SubtitleTrack, Valid: true}
-	}
-
-	// Pin the tracks' identity (stream index + language) so a rescan of a replaced
-	// file is detected at playback time.
-	var audioStreamIndex sql.NullInt64
-	var audioLanguage sql.NullString
-	if movieHasAudio {
-		selectedAudio := audioStreams[req.AudioTrack]
-		audioStreamIndex = sql.NullInt64{Int64: selectedAudio.StreamIndex, Valid: true}
-		audioLanguage = selectedAudio.Language
-	}
-
-	var subtitleStreamIndex sql.NullInt64
-	var subtitleLanguage sql.NullString
-	if req.SubtitleTrack != nil {
-		selectedSubtitle := subtitleStreams[*req.SubtitleTrack]
-		subtitleStreamIndex = sql.NullInt64{Int64: selectedSubtitle.StreamIndex, Valid: true}
-		subtitleLanguage = selectedSubtitle.Language
-	}
-
-	tx, err := app.DB.BeginTx(r.Context(), nil)
-	if err != nil {
-		app.serverError(w, err, "failed to begin transaction for watch room creation", internalServerErrorMessage)
-		return
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	qtx := app.Queries.WithTx(tx)
-
-	room, err := qtx.CreateWatchRoom(r.Context(), database.CreateWatchRoomParams{
-		OwnerUserID:         userID,
-		MovieID:             req.MovieID,
-		PlaybackMode:        req.Mode,
-		AudioTrack:          req.AudioTrack,
-		SubtitleTrack:       subtitleTrack,
-		AudioStreamIndex:    audioStreamIndex,
-		AudioLanguage:       audioLanguage,
-		SubtitleStreamIndex: subtitleStreamIndex,
-		SubtitleLanguage:    subtitleLanguage,
-	})
+	room, err := app.insertWatchRoom(r.Context(), userID, movie.ID, invitedIDs, settings)
 	if err != nil {
 		app.serverError(w, err, "failed to create watch room", internalServerErrorMessage)
 		return
 	}
 
-	for _, memberID := range append([]int64{userID}, invitedIDs...) {
-		err = qtx.AddWatchRoomMember(r.Context(), database.AddWatchRoomMemberParams{
-			RoomID: room.ID,
-			UserID: memberID,
-		})
-		if err != nil {
-			app.serverError(w, err, "failed to add watch room member", internalServerErrorMessage,
-				"room_id", room.ID, "user_id", memberID)
-			return
-		}
-	}
-
-	// Before anybody can find the room and move it: a failed start of this window
-	// ends the room only while it is still the room's.
-	var first watchRoomStream
-	if req.Mode != watchRoomPlaybackModeDirect {
-		first = app.currentWatchRoomStream(room.ID)
-	}
-
-	if err = tx.Commit(); err != nil {
-		app.WatchRoomHub.deleteRoom(room.ID)
-		app.serverError(w, err, "failed to commit watch room transaction", internalServerErrorMessage)
-		return
-	}
-
-	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, first, &movie, audioStreams)
-		rolledBack := false
+	if room.stream != nil {
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.WatchRoom, *room.stream, &movie, settings.audioStreams)
+		rolledBack, deleteErr := false, error(nil)
 		if warmErr != nil {
-			var deleteErr error
-			rolledBack, deleteErr = app.rollBackWatchRoom(room.ID, first.Window)
-			if deleteErr != nil {
-				app.Logger.Error(
-					"hls warm-up failed and watch room rollback delete failed",
-					"warm_up_error", warmErr,
-					"delete_error", deleteErr,
-					"room_id", room.ID,
-				)
-				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
-				return
-			}
+			rolledBack, deleteErr = app.rollBackWatchRoom(room)
+		}
+		if deleteErr != nil {
+			app.Logger.Error(
+				"hls warm-up failed and watch room rollback delete failed",
+				"warm_up_error", warmErr,
+				"delete_error", deleteErr,
+				"room_id", room.ID,
+			)
+			helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
+			return
 		}
 		if rolledBack {
 			// Another request can have started the stream after all.
@@ -479,25 +281,79 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if warmErr != nil {
-			app.Logger.Warn("hls warm-up failed; kept the watch room, which has moved to another stream", "warm_up_error", warmErr, "room_id", room.ID)
+			app.Logger.Warn("hls warm-up failed; kept the watch room, which has another stream or other settings now", "warm_up_error", warmErr, "room_id", room.ID)
 		}
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
 }
 
-// Deletes a room whose first stream failed, unless it has moved on from that window:
-// an invited member can be there already and take the room elsewhere, also while a
-// client that knows no windows still waits for the stream. Its sessions and its
-// place in the hub are left to the caller.
-func (app *Application) rollBackWatchRoom(roomID, firstWindow int64) (bool, error) {
-	over := app.WatchRoomHub.endInWindow(roomID, firstWindow)
+// The stream belongs to these settings: no change of them comes between. The lock is
+// taken first, as whoever waits for it to change settings needs the database's only
+// connection next.
+func (app *Application) insertWatchRoom(ctx context.Context, ownerID, movieID int64, invitedIDs []int64, settings watchRoomSettings) (playingWatchRoom, error) {
+	app.watchRoomSettingsMu.RLock()
+	defer app.watchRoomSettingsMu.RUnlock()
+
+	tx, err := app.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return playingWatchRoom{}, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	qtx := app.Queries.WithTx(tx)
+	room, err := qtx.CreateWatchRoom(ctx, database.CreateWatchRoomParams{
+		OwnerUserID:         ownerID,
+		MovieID:             movieID,
+		PlaybackMode:        settings.PlaybackMode,
+		AudioTrack:          settings.AudioTrack,
+		SubtitleTrack:       settings.SubtitleTrack,
+		AudioStreamIndex:    settings.AudioStreamIndex,
+		AudioLanguage:       settings.AudioLanguage,
+		SubtitleStreamIndex: settings.SubtitleStreamIndex,
+		SubtitleLanguage:    settings.SubtitleLanguage,
+	})
+	if err != nil {
+		return playingWatchRoom{}, err
+	}
+
+	for _, memberID := range append([]int64{ownerID}, invitedIDs...) {
+		err = qtx.AddWatchRoomMember(ctx, database.AddWatchRoomMemberParams{
+			RoomID: room.ID,
+			UserID: memberID,
+		})
+		if err != nil {
+			return playingWatchRoom{}, fmt.Errorf("add member %d: %w", memberID, err)
+		}
+	}
+
+	// Before anybody can find the room and change it: a failed start of its first
+	// window ends the room only while it is as it was made.
+	created := app.playingWatchRoomOf(room)
+	err = tx.Commit()
+	if err != nil {
+		app.WatchRoomHub.deleteRoom(room.ID)
+		return playingWatchRoom{}, fmt.Errorf("commit: %w", err)
+	}
+	return created, nil
+}
+
+// Deletes a room whose first stream failed, unless it was changed since: an invited
+// member can be there already and take the room elsewhere, or the owner change its
+// settings, also while a client that knows no windows still waits for
+// the stream. The settings lock keeps a save out until the row is gone, the hub every
+// command. The room's sessions and its place in the hub are left to the caller.
+func (app *Application) rollBackWatchRoom(created playingWatchRoom) (bool, error) {
+	app.watchRoomSettingsMu.Lock()
+	defer app.watchRoomSettingsMu.Unlock()
+
+	over := app.WatchRoomHub.endUnchanged(created.ID, created.stream.Window, created.settingsVersion)
 	if !over {
 		return false, nil
 	}
-	err := app.deleteWatchRoom(context.Background(), roomID)
+	err := app.deleteWatchRoom(context.Background(), created.ID)
 	if err != nil {
-		app.WatchRoomHub.keepRoom(roomID)
+		app.WatchRoomHub.keepRoom(created.ID)
 		return false, err
 	}
 	return true, nil
@@ -629,16 +485,22 @@ func (app *Application) UpdateWatchRoomMembers(w http.ResponseWriter, r *http.Re
 // 404, not GetWatchRoom's 403. Skips the membership cache, which could outlive a
 // deletion.
 func (app *Application) writeUpdatedWatchRoom(w http.ResponseWriter, r *http.Request, roomID, userID int64) {
-	room, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
+	app.watchRoomSettingsMu.RLock()
+	row, err := app.Queries.GetWatchRoomForMember(r.Context(), database.GetWatchRoomForMemberParams{
 		ID:     roomID,
 		UserID: userID,
 	})
+	var room playingWatchRoom
+	if err == nil {
+		room = app.playingWatchRoomOf(row)
+	}
+	app.watchRoomSettingsMu.RUnlock()
 	if errors.Is(err, sql.ErrNoRows) {
 		helpers.ErrorJSON(w, errors.New("room not found"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
-		app.serverError(w, err, "failed to reload watch room after member update", internalServerErrorMessage,
+		app.serverError(w, err, "failed to reload updated watch room", internalServerErrorMessage,
 			"room_id", roomID)
 		return
 	}

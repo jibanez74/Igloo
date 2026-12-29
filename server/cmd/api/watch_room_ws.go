@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,18 @@ type watchRoomClientEvent struct {
 	CommandID   *int64   `json:"command_id,omitempty"`
 }
 
+type watchRoomEventSettings struct {
+	PlaybackMode  string `json:"playback_mode"`
+	AudioTrack    int64  `json:"audio_track"`
+	SubtitleTrack *int64 `json:"subtitle_track"`
+	// Grows with every change, as windows do: the larger one is the newer.
+	Version int64 `json:"version"`
+	// The last version that gave the room another source, a file of its own or a
+	// stream; other subtitles alone leave it. 0 until there is one: a member whose
+	// player goes on through a restart of the server need not open anything again.
+	SourceVersion int64 `json:"source_version,omitempty"`
+}
+
 type watchRoomServerEvent struct {
 	Type             string                  `json:"type"`
 	RoomID           int64                   `json:"room_id"`
@@ -42,6 +55,7 @@ type watchRoomServerEvent struct {
 	Stream           *watchRoomStream        `json:"stream,omitempty"`
 	Member           *userSummary            `json:"member,omitempty"`
 	Members          []userSummary           `json:"members,omitempty"`
+	Settings         *watchRoomEventSettings `json:"settings,omitempty"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids,omitempty"`
 	Command          string                  `json:"command,omitempty"`
 	CommandID        *int64                  `json:"command_id,omitempty"`
@@ -56,13 +70,15 @@ type watchRoomClientAuth struct {
 }
 
 type watchRoomClient struct {
-	conn      *websocket.Conn
-	roomID    int64
-	user      userSummary
-	auth      watchRoomClientAuth
-	send      chan []byte
-	done      chan struct{}
-	closeOnce sync.Once
+	conn   *websocket.Conn
+	roomID int64
+	user   userSummary
+	auth   watchRoomClientAuth
+	// As read for the connection; nil when that failed.
+	movieDurationSec *float64
+	send             chan []byte
+	done             chan struct{}
+	closeOnce        sync.Once
 }
 
 func newWatchRoomClient(conn *websocket.Conn, roomID int64, user userSummary) *watchRoomClient {
@@ -179,10 +195,6 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		Name:   row.MemberName,
 		Avatar: helpers.StringPtrFromNull(row.MemberAvatar),
 	}
-	maxPositionSec := 0.0
-	if row.MovieDuration.Valid && row.MovieDuration.Float64 > 0 {
-		maxPositionSec = row.MovieDuration.Float64
-	}
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
 		return isAllowedWatchRoomOrigin(r, app.Config.TrustedProxies)
@@ -213,11 +225,7 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		client.close()
 	}()
 
-	// Before the snapshot, which names it.
-	if row.PlaybackMode != watchRoomPlaybackModeDirect {
-		app.currentWatchRoomStream(row.ID)
-	}
-	if !app.WatchRoomHub.connect(row.ID, client) {
+	if !app.connectWatchRoomClient(r.Context(), client) {
 		return
 	}
 
@@ -255,10 +263,39 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 			if event.PositionSec != nil {
 				positionSec = *event.PositionSec
 			}
-			span := app.watchRoomStreamSpan(row.ID)
-			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID, span)
+			app.applyWatchRoomCommand(r.Context(), client, row.MovieID, event.Type, positionSec, event.CommandID)
 		}
 	}
+}
+
+func watchRoomMovieDurationSec(movie database.Movie) float64 {
+	return max(movie.Duration.Float64, 0)
+}
+
+// A scan can have given the film another file, of another length; nil when the
+// read failed. Requires watchRoomSettingsMu and watchRoomDurationMu, so that neither
+// a change of the settings nor another read comes between this one and its use.
+func (app *Application) readWatchRoomMovieDuration(ctx context.Context, movieID int64) *float64 {
+	movie, err := app.Queries.GetMovieByID(ctx, movieID)
+	if err != nil {
+		return nil
+	}
+	durationSec := watchRoomMovieDurationSec(movie)
+	return &durationSec
+}
+
+func (app *Application) applyWatchRoomCommand(ctx context.Context, client *watchRoomClient, movieID int64, eventType string, positionSec float64, commandID *int64) {
+	span := app.watchRoomStreamSpan(client.roomID)
+
+	app.watchRoomSettingsMu.RLock()
+	defer app.watchRoomSettingsMu.RUnlock()
+	app.watchRoomDurationMu.Lock()
+	defer app.watchRoomDurationMu.Unlock()
+	durationSec := app.readWatchRoomMovieDuration(ctx, movieID)
+	if durationSec != nil {
+		app.WatchRoomHub.setMovieDuration(client.roomID, *durationSec)
+	}
+	app.WatchRoomHub.applyPlaybackEvent(client, eventType, positionSec, commandID, span)
 }
 
 func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth {

@@ -11,6 +11,7 @@ import {
   AUDIO_TRACK_MODE_NOTE_ID,
   AUDIO_TRACK_SELECT_DEFAULT_VALUE,
   PLAYBACK_SETTINGS_SUMMARY_LOADING,
+  STREAM_MODES,
   SUBTITLE_OFF_VALUE,
   SUBTITLES_NONE_LABEL,
 } from "@/lib/constants";
@@ -27,6 +28,7 @@ import {
   resolveAudioTrackForMode,
   resolveModeForAudioTrack,
   resolvePlaybackSettings,
+  type AvailableModesArgs,
 } from "@/lib/playback";
 import type { PlaybackSettings, StreamModeId } from "@/types/playback";
 import {
@@ -45,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import BusyButton from "@/components/shared/BusyButton";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import { apiErrorMessage } from "@/lib/is-api-failure";
 import { Label } from "@/components/ui/label";
@@ -62,6 +65,14 @@ type PlaybackSettingsDialogProps = {
   restoreFocusRef?: RefObject<HTMLElement | null>;
   /** Increment on open so the form remounts with a fresh draft. */
   formResetKey?: number;
+  description?: string;
+  /** Defaults to this browser's. */
+  capabilities?: AvailableModesArgs["capabilities"];
+  /** Keeps the mode and subtitles of `settings` where this browser cannot play them. */
+  keepsSettings?: boolean;
+  saveLabel?: string;
+  /** The save is on its way: the dialog stays until its caller closes it. */
+  busy?: boolean;
 };
 
 type ModeOption = { id: StreamModeId; label: string };
@@ -78,6 +89,10 @@ type PlaybackSettingsDialogFormProps = {
   loadError: string | null;
   onRetry: () => void;
   prefersCoarsePointer: boolean;
+  description: string;
+  saveLabel: string;
+  busy: boolean;
+  keepsSettings: boolean;
   onSave: (settings: PlaybackSettings) => void;
   onCancel: () => void;
 };
@@ -92,23 +107,27 @@ function PlaybackSettingsDialogForm({
   loadError,
   onRetry,
   prefersCoarsePointer,
+  description,
+  saveLabel,
+  busy,
+  keepsSettings,
   onSave,
   onCancel,
 }: PlaybackSettingsDialogFormProps) {
-  const normalizedSettings = resolvePlaybackSettings(
-    settings,
-    availableModes,
-    audioStreams,
-    subtitleStreams,
-  );
-
-  const [mode, setMode] = useState<StreamModeId | null>(
-    availableModes.length === 0 ? null : normalizedSettings.mode,
-  );
-  const [audioTrack, setAudioTrack] = useState(normalizedSettings.audioTrack);
-  const [subtitleTrack, setSubtitleTrack] = useState<number | null>(
-    normalizedSettings.subtitleTrack,
-  );
+  // Only what was chosen here: the rest follows `settings`, which can change while
+  // the dialog is open. What it shows is what it saves.
+  const [chosenSource, setChosenSource] =
+    useState<Pick<PlaybackSettings, "mode" | "audioTrack"> | null>(null);
+  const [chosenSubtitles, setChosenSubtitles] =
+    useState<Pick<PlaybackSettings, "subtitleTrack"> | null>(null);
+  const isOffered = availableModes.some(option => option.id === chosenSource?.mode);
+  const draft = { ...settings, ...(isOffered ? chosenSource : null), ...chosenSubtitles };
+  const resolved = resolvePlaybackSettings(draft, availableModes, audioStreams, subtitleStreams);
+  const mode = availableModes.length === 0 ? null : resolved.mode;
+  const { audioTrack } = resolved;
+  const keepsSubtitles =
+    keepsSettings && draft.subtitleTrack !== null && draft.subtitleTrack < subtitleStreams.length;
+  const subtitleTrack = keepsSubtitles ? draft.subtitleTrack : resolved.subtitleTrack;
   const loadingSelectsDisabled = !techLoaded;
   const modeSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
   const audioSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
@@ -127,15 +146,13 @@ function PlaybackSettingsDialogForm({
 
   // Direct play delivers only the first audio track: the touched control wins.
   const handleModeChange = (next: StreamModeId) => {
-    setMode(next);
-    setAudioTrack(resolveAudioTrackForMode(next, audioTrack));
+    setChosenSource({ mode: next, audioTrack: resolveAudioTrackForMode(next, audioTrack) });
   };
 
   const handleAudioTrackChange = (next: number) => {
     if (mode === null) return;
 
-    setMode(resolveModeForAudioTrack(mode, next));
-    setAudioTrack(next);
+    setChosenSource({ mode: resolveModeForAudioTrack(mode, next), audioTrack: next });
   };
 
   const showAudioTrackNote =
@@ -152,10 +169,7 @@ function PlaybackSettingsDialogForm({
     <>
       <DialogHeader>
         <DialogTitle>Playback Settings</DialogTitle>
-        <DialogDescription>
-          Choose how the movie is prepared for your browser and which soundtrack
-          to use.
-        </DialogDescription>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <div className="space-y-5">
         <div className="space-y-2">
@@ -202,7 +216,9 @@ function PlaybackSettingsDialogForm({
             id="subtitles"
             native={prefersCoarsePointer}
             value={subtitleTrack === null ? SUBTITLE_OFF_VALUE : String(subtitleTrack)}
-            onChange={v => setSubtitleTrack(v === SUBTITLE_OFF_VALUE ? null : Number(v))}
+            onChange={v =>
+              setChosenSubtitles({ subtitleTrack: v === SUBTITLE_OFF_VALUE ? null : Number(v) })
+            }
             disabled={loadingSelectsDisabled}
             options={[
               { value: SUBTITLE_OFF_VALUE, label: SUBTITLES_NONE_LABEL },
@@ -231,8 +247,16 @@ function PlaybackSettingsDialogForm({
         </p>
       )}
       <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>Cancel</Button>
-        <Button variant="accent" onClick={handleSave} disabled={!canSave}>Done</Button>
+        <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <BusyButton
+          variant="accent"
+          onClick={handleSave}
+          busy={busy}
+          busyLabel="Saving…"
+          disabled={!canSave}
+        >
+          {saveLabel}
+        </BusyButton>
       </DialogFooter>
     </>
   );
@@ -304,6 +328,11 @@ export default function PlaybackSettingsDialog({
   onSave,
   restoreFocusRef,
   formResetKey = 0,
+  description = "Choose how the movie is prepared for your browser and which soundtrack to use.",
+  capabilities,
+  keepsSettings = false,
+  saveLabel = "Done",
+  busy = false,
 }: PlaybackSettingsDialogProps) {
   const prefersCoarsePointer = usePrefersCoarsePointer();
 
@@ -322,19 +351,30 @@ export default function PlaybackSettingsDialog({
   const primaryVideo = getPrimaryVideoStream(videoStreams);
   const mimeType = data?.data?.movie?.mime_type;
   // Without codec info getAvailableModes offers every mode.
-  const availableModes = techLoaded
+  const playableModes = techLoaded
     ? getAvailableModes({
         video: primaryVideo,
         videoStreamsLoaded: true,
         audioStreams,
         mimeType,
         maxTranscodeHeight,
+        capabilities,
       })
     : [];
 
-  const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? "ready" : "loading"}`;
+  const keptMode =
+    keepsSettings && techLoaded && !playableModes.some(mode => mode.id === settings.mode)
+      ? STREAM_MODES.filter(mode => mode.id === settings.mode)
+      : [];
+  const availableModes = [...keptMode, ...playableModes];
+
+  // A draft counts the tracks of one file: those of another begin a new one.
+  const tracksKey = [...audioStreams, "/", ...subtitleStreams]
+    .map(stream => (typeof stream === "string" ? stream : stream.id))
+    .join();
+  const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? tracksKey : "loading"}`;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
       <DialogContent
         elevation="floating"
         onPointerDownOutside={preventDialogDismissIfRadixSelectContent}
@@ -352,10 +392,11 @@ export default function PlaybackSettingsDialog({
           loadError={loadError}
           onRetry={() => void refetch()}
           prefersCoarsePointer={prefersCoarsePointer}
-          onSave={draft => {
-            onSave(draft);
-            onOpenChange(false);
-          }}
+          description={description}
+          saveLabel={saveLabel}
+          busy={busy}
+          keepsSettings={keepsSettings}
+          onSave={onSave}
           onCancel={() => onOpenChange(false)}
         />
         </DialogContent>

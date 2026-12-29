@@ -53,10 +53,10 @@ func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 		{
 			name: "playing state stops at the end of the film",
 			state: watchRoomPlaybackState{
-				Paused:         false,
-				PositionSec:    115,
-				UpdatedAt:      now.Add(-10 * time.Second),
-				maxPositionSec: 120,
+				Paused:           false,
+				PositionSec:      115,
+				UpdatedAt:        now.Add(-10 * time.Second),
+				MovieDurationSec: new(120.0),
 			},
 			at:  now,
 			min: 120,
@@ -108,7 +108,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("play sets position and unpauses", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		event, ok := hub.applyPlaybackEvent(client, "play", 30, 0, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(client, "play", 30, nil, watchRoomStreamSpan{})
 		if !ok || event == nil || event.Playback == nil {
 			t.Fatalf("applyPlaybackEvent(play) = %+v, %v", event, ok)
 		}
@@ -119,8 +119,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("pause keeps position and pauses", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 30, 0, nil, watchRoomStreamSpan{})
-		event, ok := hub.applyPlaybackEvent(client, "pause", 31, 0, nil, watchRoomStreamSpan{})
+		_, _ = hub.applyPlaybackEvent(client, "play", 30, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(client, "pause", 31, nil, watchRoomStreamSpan{})
 		if !ok || event == nil || !event.Playback.Paused || event.Playback.PositionSec != 31 {
 			t.Fatalf("unexpected pause event: %+v ok=%v", event, ok)
 		}
@@ -128,8 +128,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("seek repositions without changing paused state", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 5, 0, nil, watchRoomStreamSpan{})
-		event, ok := hub.applyPlaybackEvent(client, "seek", 90, 0, nil, watchRoomStreamSpan{})
+		_, _ = hub.applyPlaybackEvent(client, "play", 5, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(client, "seek", 90, nil, watchRoomStreamSpan{})
 		if !ok || event == nil || event.Playback.Paused {
 			t.Fatalf("seek while playing should stay unpaused: %+v ok=%v", event, ok)
 		}
@@ -137,8 +137,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 			t.Fatalf("seek position = %.3f, want ~90", event.Playback.PositionSec)
 		}
 
-		_, _ = hub.applyPlaybackEvent(client, "pause", 90, 0, nil, watchRoomStreamSpan{})
-		event, ok = hub.applyPlaybackEvent(client, "seek", 10, 0, nil, watchRoomStreamSpan{})
+		_, _ = hub.applyPlaybackEvent(client, "pause", 90, nil, watchRoomStreamSpan{})
+		event, ok = hub.applyPlaybackEvent(client, "seek", 10, nil, watchRoomStreamSpan{})
 		if !ok || event == nil || !event.Playback.Paused || event.Playback.PositionSec != 10 {
 			t.Fatalf("seek while paused should stay paused: %+v ok=%v", event, ok)
 		}
@@ -146,7 +146,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("a room that ran to the end of the film plays on from a seek back", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 119.9, 120, nil, watchRoomStreamSpan{})
+		hub.setMovieDuration(client.roomID, 120)
+		_, _ = hub.applyPlaybackEvent(client, "play", 119.9, nil, watchRoomStreamSpan{})
 		time.Sleep(150 * time.Millisecond)
 		hub.mu.Lock()
 		snapshot := hub.buildSnapshotLocked(1, hub.sessions[1], time.Now().UTC())
@@ -154,7 +155,8 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 		if snapshot.Playback.PositionSec != 120 {
 			t.Fatalf("position past the end = %.3f, want 120", snapshot.Playback.PositionSec)
 		}
-		event, ok := hub.applyPlaybackEvent(client, "seek", 60, 120, nil, watchRoomStreamSpan{})
+		hub.setMovieDuration(client.roomID, 120)
+		event, ok := hub.applyPlaybackEvent(client, "seek", 60, nil, watchRoomStreamSpan{})
 		if !ok || event.Playback.Paused || event.Playback.PositionSec != 60 {
 			t.Fatalf("unexpected seek event: %+v ok=%v", event, ok)
 		}
@@ -162,9 +164,9 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("missing position falls back to extrapolated current position", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		_, _ = hub.applyPlaybackEvent(client, "play", 20, 0, nil, watchRoomStreamSpan{})
+		_, _ = hub.applyPlaybackEvent(client, "play", 20, nil, watchRoomStreamSpan{})
 		time.Sleep(50 * time.Millisecond)
-		event, ok := hub.applyPlaybackEvent(client, "pause", -1, 0, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(client, "pause", -1, nil, watchRoomStreamSpan{})
 		if !ok || event == nil || !event.Playback.Paused {
 			t.Fatalf("unexpected fallback pause event: %+v ok=%v", event, ok)
 		}
@@ -175,7 +177,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("unknown event type is rejected", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		event, ok := hub.applyPlaybackEvent(client, "warp", 10, 0, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(client, "warp", 10, nil, watchRoomStreamSpan{})
 		if ok || event != nil {
 			t.Fatalf("expected unknown event to be rejected, got %+v ok=%v", event, ok)
 		}
@@ -184,7 +186,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 	t.Run("unknown room is rejected", func(t *testing.T) {
 		hub := NewWatchRoomHub()
 		stranger := newWatchRoomClient(nil, 404, userSummary{ID: 1})
-		event, ok := hub.applyPlaybackEvent(stranger, "play", 10, 0, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(stranger, "play", 10, nil, watchRoomStreamSpan{})
 		if ok || event != nil {
 			t.Fatalf("expected unknown room to be rejected, got %+v ok=%v", event, ok)
 		}
@@ -195,13 +197,13 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 	t.Run("a closed or unregistered sender changes nothing", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
 		other := newWatchRoomClient(nil, 1, userSummary{ID: 2})
-		event, ok := hub.applyPlaybackEvent(other, "play", 10, 0, nil, watchRoomStreamSpan{})
+		event, ok := hub.applyPlaybackEvent(other, "play", 10, nil, watchRoomStreamSpan{})
 		if ok || event != nil {
 			t.Fatalf("an unregistered sender changed playback: %+v ok=%v", event, ok)
 		}
 
 		hub.revokeMembers(1, []int64{1})
-		event, ok = hub.applyPlaybackEvent(client, "play", 10, 0, nil, watchRoomStreamSpan{})
+		event, ok = hub.applyPlaybackEvent(client, "play", 10, nil, watchRoomStreamSpan{})
 		if ok || event != nil {
 			t.Fatalf("a revoked sender changed playback: %+v ok=%v", event, ok)
 		}

@@ -51,6 +51,29 @@ const env = readWatchRoomEnv();
 // its own; real media needs the browser to allow that.
 test.use({ launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] } });
 
+const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
+
+/** The bar tells the film's time, and the video's own clock has to run there. */
+async function expectPlayingNear(page: Page, targetSec: number, timeout: number) {
+  let lastSec = Infinity;
+  await expect
+    .poll(
+      async () => {
+        const shown = Number(await seekBar(page).inputValue()) - targetSec;
+        const { loaded, currentSec } = await page.locator("video").evaluate(element => {
+          const video = element as HTMLVideoElement;
+          return { loaded: video.readyState >= 3 && !video.paused, currentSec: video.currentTime };
+        });
+        const inPlace = loaded && shown > 2 && shown < 90;
+        const runs = inPlace && currentSec > lastSec;
+        lastSec = inPlace ? currentSec : Infinity;
+        return runs;
+      },
+      { timeout },
+    )
+    .toBe(true);
+}
+
 /**
  * An owner (the configured admin) and invitees, each in their own browser.
  * Every page they open is watched for browser issues. A setup that fails
@@ -312,7 +335,6 @@ test.describe("Watch room HLS playback with real media", () => {
           .poll(() => videoCurrentTime(guestPage), { timeout: env.responseTimeoutMs })
           .toBeGreaterThan(2);
 
-        const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
         const filmSec = Number(await seekBar(ownerPage).getAttribute("max"));
         for (const target of [Math.floor(filmSec / 2), 0]) {
           const startSec = (response: Response) =>
@@ -326,20 +348,14 @@ test.describe("Watch room HLS playback with real media", () => {
           await seekBar(ownerPage).fill(String(target));
           for (const [index, page] of pages.entries()) {
             const streamStartSec = startSec(await opened[index]);
-            // The bar tells the film's time; the element's clock starts with its stream.
+            await expectPlayingNear(page, target, env.responseTimeoutMs);
+            // The element's clock starts with its stream.
             await expect
-              .poll(
-                async () => {
-                  const shownSec = Number(await seekBar(page).inputValue());
-                  const playedSec = streamStartSec + (await videoCurrentTime(page));
-                  const loaded = await page.locator("video").evaluate(
-                    video => video instanceof HTMLVideoElement && video.readyState >= 3,
-                  );
-                  return loaded && playedSec > target + 2 && Math.abs(playedSec - shownSec) < 2;
-                },
-                { timeout: env.responseTimeoutMs },
-              )
-              .toBe(true);
+              .poll(async () => {
+                const playedSec = streamStartSec + (await videoCurrentTime(page));
+                return Math.abs(playedSec - Number(await seekBar(page).inputValue()));
+              })
+              .toBeLessThan(2);
           }
         }
       } finally {
@@ -347,4 +363,67 @@ test.describe("Watch room HLS playback with real media", () => {
       }
     });
   }
+
+  test("changes what both viewers of a playing room see, and keeps their place", async ({
+    browser,
+    browserIssues,
+  }) => {
+    test.skip(!env.movieId, "Set E2E_WATCH_ROOM_MOVIE_ID to run the settings test.");
+    const party = await openRoomParty(browser, 1, browserIssues);
+    let roomId: number | null = null;
+
+    try {
+      roomId = await createWatchRoom(party.ownerContext.request, env.movieId!, [
+        party.guests[0].id,
+      ]);
+      const ownerPage = await party.ownerContext.newPage();
+      const guestPage = await party.guestContexts[0].newPage();
+      const pages = [ownerPage, guestPage];
+      // The stream window that each page loaded last.
+      const windows = pages.map(() => 0);
+      pages.forEach((page, index) =>
+        page.on("request", request => {
+          const { pathname, searchParams } = new URL(request.url());
+          if (pathname.endsWith("/playlist.m3u8")) windows[index] = Number(searchParams.get("window"));
+        }),
+      );
+      await Promise.all(pages.map(page => page.goto(`/watch-rooms/${roomId}`)));
+      for (const page of pages) await expectLive(page, 2, env.responseTimeoutMs);
+      const target = 120;
+      await seekBar(ownerPage).fill(String(target));
+      await roomPlayButton(ownerPage).click();
+      for (const page of pages) await expectPlayingNear(page, target, env.responseTimeoutMs);
+
+      const settings = ownerPage.getByRole("button", { name: /^Playback settings for/ });
+      for (const { mode, streams } of [
+        { mode: "Original video, adjusted audio", streams: true },
+        { mode: "720p", streams: true },
+        { mode: "Original file", streams: false },
+      ]) {
+        const before = Math.max(...windows);
+        await settings.click();
+        const dialog = ownerPage.getByRole("dialog", { name: "Playback Settings" });
+        await dialog.getByLabel("Playback").click();
+        await ownerPage.getByRole("option", { name: mode }).click();
+        await dialog.getByRole("button", { name: "Save for everyone" }).click();
+        await expect(dialog).toBeHidden({ timeout: env.responseTimeoutMs });
+
+        // Together, since a notice goes away.
+        await Promise.all(
+          pages.map(page =>
+            expect(page.getByText(`Quality changed to ${mode}`)).toBeVisible(),
+          ),
+        );
+        for (const page of pages) {
+          await expectPlayingNear(page, target, env.responseTimeoutMs);
+          // A stream starts near the room; the file has all of the film.
+          const inElement = await videoCurrentTime(page);
+          expect(inElement < target).toBe(streams);
+        }
+        if (streams) expect(Math.min(...windows)).toBeGreaterThan(before);
+      }
+    } finally {
+      await party.close(roomId);
+    }
+  });
 });

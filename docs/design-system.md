@@ -2075,12 +2075,16 @@ require the full playback test pass.
   the watch room's transport row uses the same two, so a room reads as the
   same player. They stay plain buttons on the `PLAYER_*` recipes, not
   `Button` variants (§2.3). The room's header actions are `sm` pills: the
-  owner's Edit invitees (`outline`) and Close room (`destructive`), an
+  owner's Playback settings and Edit invitees (`outline`) and Close room
+  (`destructive`), an
   invitee's Leave room (`outline-destructive`, a removal outside a
   confirmation), and everyone's Back home (`outline`). A room card repeats
   them as `icon-sm` row icons (`ghost-muted` edit, `ghost-destructive` close
   or leave), and all of them are named by what the pill shows ("Close room for
-  Arrival"). The "N connected now" chip keeps its place, invisible, while the
+  Arrival"). Playback settings, which a card does not repeat, opens the movie
+  page's dialog with a "Save for everyone" action; when it is saved, an info
+  toast tells every member what changed ("Room playback changed", "Subtitles
+  changed to English."). The "N connected now" chip keeps its place, invisible, while the
   room is not live, and a phone gives each chip its own row, so the player
   does not move when the room connects (the longer reconnecting text may
   still wrap on a phone). While the room's socket

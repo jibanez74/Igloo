@@ -1389,6 +1389,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.updateUserPinStmt, err = db.PrepareContext(ctx, updateUserPin); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateUserPin: %w", err)
 	}
+	if q.updateWatchRoomSettingsStmt, err = db.PrepareContext(ctx, updateWatchRoomSettings); err != nil {
+		return nil, fmt.Errorf("error preparing query UpdateWatchRoomSettings: %w", err)
+	}
 	if q.upsertAlbumStmt, err = db.PrepareContext(ctx, upsertAlbum); err != nil {
 		return nil, fmt.Errorf("error preparing query UpsertAlbum: %w", err)
 	}
@@ -3744,6 +3747,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing updateUserPinStmt: %w", cerr)
 		}
 	}
+	if q.updateWatchRoomSettingsStmt != nil {
+		if cerr := q.updateWatchRoomSettingsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing updateWatchRoomSettingsStmt: %w", cerr)
+		}
+	}
 	if q.upsertAlbumStmt != nil {
 		if cerr := q.upsertAlbumStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing upsertAlbumStmt: %w", cerr)
@@ -4363,6 +4371,7 @@ type Queries struct {
 	updateUserNameStmt                             *sql.Stmt
 	updateUserPasswordStmt                         *sql.Stmt
 	updateUserPinStmt                              *sql.Stmt
+	updateWatchRoomSettingsStmt                    *sql.Stmt
 	upsertAlbumStmt                                *sql.Stmt
 	upsertArtistStmt                               *sql.Stmt
 	upsertCastStmt                                 *sql.Stmt
@@ -4849,6 +4858,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		updateUserNameStmt:                             q.updateUserNameStmt,
 		updateUserPasswordStmt:                         q.updateUserPasswordStmt,
 		updateUserPinStmt:                              q.updateUserPinStmt,
+		updateWatchRoomSettingsStmt:                    q.updateWatchRoomSettingsStmt,
 		upsertAlbumStmt:                                q.upsertAlbumStmt,
 		upsertArtistStmt:                               q.upsertArtistStmt,
 		upsertCastStmt:                                 q.upsertCastStmt,

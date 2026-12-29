@@ -1,5 +1,20 @@
-import type { WatchRoomServerEventType, WatchRoomStreamType } from "@/types/watch-rooms";
+import type { MovieTechnicalDetailsResponse } from "@/types/movies";
+import type {
+  WatchRoomDetailType,
+  WatchRoomServerEventType,
+  WatchRoomSettingsType,
+  WatchRoomStreamType,
+} from "@/types/watch-rooms";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
+import { NO_HEVC_COPY } from "@/lib/hevc-copy";
+import { formatPlaybackAudioLabel, formatSubtitleLabel, playbackModeLabel } from "@/lib/playback";
+
+/** For the modes a room offers: the server never copies HEVC into one. */
+export const watchRoomCapabilities = () => ({
+  canPlay: browserCapabilities.canPlay,
+  hevcCopy: NO_HEVC_COPY,
+});
 
 /** An element this close to its stream's reported length has all of it. */
 export const STREAM_LENGTH_TOLERANCE_SEC = 0.05;
@@ -23,13 +38,23 @@ export function openWatchRoomSource(
   return { stream, openAtSec, reloadKey: 0 };
 }
 
-/** Without a source: the file itself, for a direct room. */
-export function watchRoomStreamUrl(roomId: number, source: WatchRoomSource | null) {
-  if (!source) return `/api/watch-rooms/${roomId}/stream`;
+/**
+ * Without a source: the file itself, for a direct room. The version of the
+ * settings that a player starts again for is another URL, as a reload is.
+ */
+export function watchRoomStreamUrl(
+  roomId: number,
+  source: WatchRoomSource | null | undefined,
+  restartVersion = 0,
+) {
+  const query = new URLSearchParams();
+  if (source) query.set("window", String(source.stream.window));
+  if (restartVersion > 0) query.set("settings_version", String(restartVersion));
+  if (source && source.reloadKey > 0) query.set("reload", String(source.reloadKey));
 
-  const { stream, reloadKey } = source;
-  const reload = reloadKey > 0 ? `&reload=${reloadKey}` : "";
-  return `/api/watch-rooms/${roomId}/hls/playlist.m3u8?window=${stream.window}${reload}`;
+  const file = source ? "hls/playlist.m3u8" : "stream";
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return `/api/watch-rooms/${roomId}/${file}${suffix}`;
 }
 
 /** The stream in a member's player, in seconds of the film. */
@@ -76,11 +101,11 @@ export function watchRoomWebSocketUrl(roomId: number) {
  */
 export async function watchRoomStreamConflicted(
   streamUrl: string,
-  playbackMode: string,
+  isHls: boolean,
 ): Promise<boolean> {
   try {
     const response = await fetch(streamUrl, {
-      method: playbackMode === "direct" ? "HEAD" : "GET",
+      method: isHls ? "GET" : "HEAD",
       credentials: "same-origin",
       cache: "no-store",
     });
@@ -109,4 +134,58 @@ export function watchRoomAnnouncement(
     default:
       return undefined;
   }
+}
+
+export function watchRoomSettingsOf(room: WatchRoomDetailType): WatchRoomSettingsType {
+  const { playback_mode, audio_track, subtitle_track, settings_version: version } = room;
+  return { playback_mode, audio_track, subtitle_track, version };
+}
+
+/** `incoming`, but for settings no newer than the known ones, and what an older room had. */
+export function withNewestWatchRoomSettings(
+  known: WatchRoomDetailType,
+  incoming: WatchRoomDetailType,
+): WatchRoomDetailType {
+  const newer = incoming.settings_version > known.settings_version;
+  const { playback_mode, audio_track, subtitle_track, settings_version } = newer ? incoming : known;
+  const older = incoming.settings_version < known.settings_version;
+  const { movie_duration_sec } = older ? known : incoming;
+  const leftWindow =
+    older ||
+    (incoming.stream?.window ?? Infinity) < (known.stream?.window ?? 0);
+  const { stream } = leftWindow ? known : incoming;
+  return {
+    ...incoming, playback_mode, audio_track, subtitle_track, settings_version, movie_duration_sec, stream,
+  };
+}
+
+/**
+ * `streams` name the tracks; without them their numbers do. Empty for a repair,
+ * which changes the version alone.
+ */
+export function watchRoomSettingsNotice(
+  before: WatchRoomSettingsType,
+  after: WatchRoomSettingsType,
+  streams: Pick<MovieTechnicalDetailsResponse, "audio_streams" | "subtitles"> | undefined,
+): string {
+  const changes: string[] = [];
+  const { playback_mode: mode, audio_track: audioTrack, subtitle_track: subtitleTrack } = after;
+  if (mode !== before.playback_mode) {
+    changes.push(`Quality changed to ${playbackModeLabel(mode, streams?.audio_streams)}.`);
+  }
+  if (audioTrack !== before.audio_track) {
+    const audio = streams?.audio_streams[audioTrack];
+    const label = audio ? formatPlaybackAudioLabel(audio, audioTrack) : `Track ${audioTrack + 1}`;
+    changes.push(`Audio changed to ${label}.`);
+  }
+  if (subtitleTrack === null) {
+    if (before.subtitle_track !== null) changes.push("Subtitles turned off.");
+  } else if (subtitleTrack !== before.subtitle_track) {
+    const subtitle = streams?.subtitles[subtitleTrack];
+    const label = subtitle
+      ? formatSubtitleLabel(subtitle, subtitleTrack)
+      : `Track ${subtitleTrack + 1}`;
+    changes.push(`Subtitles changed to ${label}.`);
+  }
+  return changes.join(" ");
 }

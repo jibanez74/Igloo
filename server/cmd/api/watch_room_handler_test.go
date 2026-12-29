@@ -101,29 +101,6 @@ func TestDeduplicateAndFilterUserIDs(t *testing.T) {
 	}
 }
 
-func TestIsValidPlaybackMode(t *testing.T) {
-	tests := []struct {
-		mode  string
-		valid bool
-	}{
-		{"direct", true},
-		{"remux", true},
-		{"1080p_8mbps", true},
-		{"720p_3mbps", true},
-		{"", false},
-		{"unknown", false},
-		{"hls", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.mode, func(t *testing.T) {
-			if got := isValidPlaybackMode(tt.mode); got != tt.valid {
-				t.Errorf("isValidPlaybackMode(%q) = %v, want %v", tt.mode, got, tt.valid)
-			}
-		})
-	}
-}
-
 func createTestRoom(t *testing.T, app *Application, ownerID, movieID int64) database.WatchRoom {
 	t.Helper()
 
@@ -302,34 +279,6 @@ func TestCreateWatchRoom_HTTP_RejectsBadRequests(t *testing.T) {
 				t.Errorf("status = %d, want 400: %s", w.Code, w.Body.String())
 			}
 			tt.validate(t, "createWatchRoom", req, w)
-		})
-	}
-}
-
-func TestDirectPlayAudioSelectionUnambiguous(t *testing.T) {
-	stream := func(isDefault bool) database.AudioStream {
-		return database.AudioStream{IsDefault: isDefault}
-	}
-
-	cases := []struct {
-		name    string
-		streams []database.AudioStream
-		want    bool
-	}{
-		{name: "no streams", streams: nil, want: true},
-		{name: "single stream", streams: []database.AudioStream{stream(false)}, want: true},
-		{name: "multiple streams, no defaults", streams: []database.AudioStream{stream(false), stream(false)}, want: true},
-		{name: "single default on stream 0", streams: []database.AudioStream{stream(true), stream(false)}, want: true},
-		{name: "single default on non-zero index", streams: []database.AudioStream{stream(false), stream(true)}, want: false},
-		{name: "multiple defaults", streams: []database.AudioStream{stream(true), stream(true)}, want: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := directPlayAudioSelectionUnambiguous(tc.streams)
-			if got != tc.want {
-				t.Errorf("directPlayAudioSelectionUnambiguous = %v, want %v", got, tc.want)
-			}
 		})
 	}
 }
@@ -525,16 +474,29 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 }
 
 func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T) {
+	seek := func(app *Application, _ http.Handler, roomID, ownerID int64) {
+		member := newWatchRoomClient(nil, roomID, userSummary{ID: ownerID})
+		app.WatchRoomHub.connect(roomID, member)
+		app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
+	}
+	saveSettings := func(body string) func(*Application, http.Handler, int64, int64) {
+		return func(_ *Application, handler http.Handler, roomID, _ int64) {
+			handler.ServeHTTP(httptest.NewRecorder(), settingsRequest(roomID, body))
+		}
+	}
 	refused := errors.New("no transcode permit")
 	for _, tt := range []struct {
 		name     string
+		moveOn   func(app *Application, handler http.Handler, roomID, ownerID int64)
 		startErr error
 		// A client that knows no windows waits for the same start.
 		older bool
 	}{
-		{"a late start", nil, false},
-		{"a late start that fails", refused, false},
-		{"a late start that fails for an older client too", refused, true},
+		{"by a seek", seek, nil, false},
+		{"by a seek, and the warm-up fails", seek, refused, false},
+		{"by a seek, and the warm-up fails for an older client too", seek, refused, true},
+		{"by other settings, and the warm-up fails", saveSettings(`{"mode":"remux"}`), refused, false},
+		{"by other subtitles, and the warm-up fails", saveSettings(fmt.Sprintf(`{"mode":"%s","subtitle_track":0}`, helpers.HLS_PROFILE_720P_3MBPS)), refused, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupSessionTestApp(t)
@@ -544,6 +506,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
 			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
 			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 			handler := authenticatedRouter(t, app, owner.ID)
 
 			created := make(chan *httptest.ResponseRecorder, 1)
@@ -557,8 +520,6 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			<-started
 			rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
 			must.NoErr(t, err)
-			member := newWatchRoomClient(nil, rooms[0].ID, userSummary{ID: owner.ID})
-			must.Eq(t, "connected", app.WatchRoomHub.connect(rooms[0].ID, member), true)
 			playlist := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", rooms[0].ID)
 			var older sync.WaitGroup
 			if tt.older {
@@ -572,7 +533,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 					}
 				}
 			}
-			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(rooms[0].ID))
+			tt.moveOn(app, handler, rooms[0].ID, owner.ID)
 			close(proceed)
 			older.Wait()
 
@@ -581,6 +542,35 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)
 		})
 	}
+}
+
+// The owner's save holds the settings when the warm-up fails: the room is the save's.
+func TestCreateWatchRoom_HTTP_KeepsARoomWhoseSettingsAreBeingSaved(t *testing.T) {
+	app := setupSessionTestApp(t)
+	started, proceed := make(chan struct{}, 1), make(chan struct{})
+	warmUp := hlsRunPlan(safeRemuxFixture)
+	warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, errors.New("no transcode permit")
+	app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp}}
+	owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
+	movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+	handler := authenticatedRouter(t, app, owner.ID)
+
+	created := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body := fmt.Sprintf(`{"movie_id":%d,"mode":"remux"}`, movieID)
+		created <- serveRequest(t, handler, http.MethodPost, "/api/watch-rooms", body)
+	}()
+	<-started
+	rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+	must.NoErr(t, err)
+	app.watchRoomSettingsMu.RLock()
+	close(proceed)
+	waitForSettingsWriter(t, app)
+	app.WatchRoomHub.settingsChanged(database.UpdateWatchRoomSettingsParams{ID: rooms[0].ID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, 0, true)
+	app.watchRoomSettingsMu.RUnlock()
+
+	must.Status(t, <-created, http.StatusCreated)
+	loadTestRoom(t, app, rooms[0].ID, owner.ID)
 }
 
 // The room's fate is decided, but its row is still there: the test holds the only
@@ -625,7 +615,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			must.Eq(t, "connected", app.WatchRoomHub.connect(roomID, member), true)
 			// Far from the window's start, and still in it.
 			written := watchRoomStreamSpan{window: first, endSec: 7200}
-			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, 7200, nil, written)
+			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, nil, written)
 
 			connection, err := app.DB.Conn(t.Context())
 			must.NoErr(t, err)
@@ -635,7 +625,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			for app.DB.Stats().WaitCount == waiting && time.Now().Before(giveUp) {
 				time.Sleep(time.Millisecond)
 			}
-			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
 			stream := app.currentWatchRoomStream(roomID)
 			must.NoErr(t, connection.Close())
 
@@ -652,7 +642,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			must.Eq(t, "disconnected", member.closed(), true)
 			member = newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
 			must.Eq(t, "connected again", app.WatchRoomHub.connect(roomID, member), true)
-			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
 			must.Eq(t, "seek accepted again", accepted, true)
 			next := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", roomID, roomWindow(t, app, roomID))
 			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)

@@ -5,6 +5,9 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 )
 
 const watchRoomPositionDriftFloor = 0.0
@@ -16,8 +19,10 @@ type watchRoomPlaybackState struct {
 	// When the last command was applied; nil until the session's first one. A
 	// client that reconnects sees by it whether the room changed meanwhile.
 	ChangedAt *time.Time `json:"changed_at,omitempty"`
-	// The film's length, 0 if unknown: a playing room's clock stops there.
-	maxPositionSec float64
+	// A playing room's clock stops there. The clients count up to it too, so they
+	// hear of another file's length with the room's place in it. 0 when the file has
+	// none stored, nil until it was read.
+	MovieDurationSec *float64 `json:"movie_duration_sec,omitempty"`
 }
 
 func (state watchRoomPlaybackState) currentPosition(now time.Time) float64 {
@@ -25,18 +30,30 @@ func (state watchRoomPlaybackState) currentPosition(now time.Time) float64 {
 	if !state.Paused {
 		position += now.Sub(state.UpdatedAt).Seconds()
 	}
-	if state.maxPositionSec > 0 {
-		position = min(position, state.maxPositionSec)
+	if state.MovieDurationSec != nil && *state.MovieDurationSec > 0 {
+		position = min(position, *state.MovieDurationSec)
 	}
 	return max(position, watchRoomPositionDriftFloor)
 }
 
 func (state watchRoomPlaybackState) snapshot(now time.Time) watchRoomPlaybackState {
-	return watchRoomPlaybackState{
-		Paused:      state.Paused,
-		PositionSec: state.currentPosition(now),
-		UpdatedAt:   now.UTC(),
-		ChangedAt:   state.ChangedAt,
+	state.PositionSec = state.currentPosition(now)
+	state.UpdatedAt = now.UTC()
+	return state
+}
+
+// The clock goes on from where it is, up to the end of the file that the film has now.
+func (session *watchRoomSession) setMovieDuration(now time.Time, durationSec float64) {
+	session.state = session.state.snapshot(now)
+	session.state.MovieDurationSec = &durationSec
+}
+
+func (hub *WatchRoomHub) setMovieDuration(roomID int64, durationSec float64) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	session, connected := hub.sessions[roomID]
+	if connected {
+		session.setMovieDuration(time.Now().UTC(), durationSec)
 	}
 }
 
@@ -54,12 +71,15 @@ type WatchRoomHub struct {
 	// The HLS rooms' windows. Kept while a room is empty: its stream runs on for a
 	// viewer who comes back.
 	streams    map[int64]watchRoomStream
-	lastWindow int64
+	lastNumber int64
 	// The window that clients which name none play, by room: the room's own from
-	// when that started at 0, or watchRoomWholeFilmWindow for a session of theirs.
+	// when that started at 0, or one of theirs.
 	wholeFilm map[int64]int64
-	// The newest window that was started, by room. The older ones are over for the
-	// clients that name them, also while one is kept for those that do not.
+	// What the rooms play, as their rows say, from when a client first asked.
+	settings map[int64]watchRoomEventSettings
+	// The newest of the room's own windows that was started, by room. The older
+	// ones are over for the clients that name them, also while one is kept for
+	// those that do not.
 	started map[int64]int64
 	// The rooms that are over, while their rows are deleted.
 	ending map[int64]bool
@@ -73,6 +93,7 @@ func NewWatchRoomHub() *WatchRoomHub {
 		sessions:  make(map[int64]*watchRoomSession),
 		streams:   make(map[int64]watchRoomStream),
 		wholeFilm: make(map[int64]int64),
+		settings:  make(map[int64]watchRoomEventSettings),
 		started:   make(map[int64]int64),
 		ending:    make(map[int64]bool),
 	}
@@ -124,7 +145,11 @@ func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
 	session.clients[client] = true
 	session.connectedIDs[client.user.ID] = true
 
-	client.enqueueEvent(hub.buildSnapshotLocked(roomID, session, time.Now().UTC()))
+	now := time.Now().UTC()
+	if client.movieDurationSec != nil {
+		session.setMovieDuration(now, *client.movieDurationSec)
+	}
+	client.enqueueEvent(hub.buildSnapshotLocked(roomID, session, now))
 	if !alreadyConnected {
 		member := client.user
 		broadcastLocked(session, client, watchRoomServerEvent{
@@ -176,12 +201,12 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 	})
 }
 
-// maxPositionSec 0 means unknown. A sender already closed or out of the room
-// changes nothing: its read loop can still deliver a command read after
-// revokeMembers closed it, and the check shares revocation's lock. Only the sender
-// gets its commandID back. A place that span, what the room's stream can play,
-// does not hold gets a new stream window in the same event.
-func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec, maxPositionSec float64, commandID *int64, span watchRoomStreamSpan) (*watchRoomServerEvent, bool) {
+// A sender already closed or out of the room changes nothing: its read loop can
+// still deliver a command read after revokeMembers closed it, and the check shares
+// revocation's lock. Only the sender gets its commandID back. A place that span,
+// what the room's stream can play, does not hold gets a new stream window in the
+// same event.
+func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec float64, commandID *int64, span watchRoomStreamSpan) (*watchRoomServerEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -216,11 +241,11 @@ func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType s
 		positionSec = session.state.currentPosition(now)
 	}
 	session.state = watchRoomPlaybackState{
-		Paused:         paused,
-		PositionSec:    positionSec,
-		UpdatedAt:      now,
-		ChangedAt:      &now,
-		maxPositionSec: maxPositionSec,
+		Paused:           paused,
+		PositionSec:      positionSec,
+		UpdatedAt:        now,
+		ChangedAt:        &now,
+		MovieDurationSec: session.state.MovieDurationSec,
 	}
 
 	snapshot := session.state.snapshot(now)
@@ -263,6 +288,75 @@ func (hub *WatchRoomHub) membersChanged(roomID int64, members []userSummary) {
 		RoomID:  roomID,
 		Members: members,
 	})
+}
+
+func watchRoomEventSettingsOf(row database.UpdateWatchRoomSettingsParams) watchRoomEventSettings {
+	return watchRoomEventSettings{
+		PlaybackMode:  row.PlaybackMode,
+		AudioTrack:    row.AudioTrack,
+		SubtitleTrack: helpers.Int64PtrFromNull(row.SubtitleTrack),
+	}
+}
+
+// A room that has none yet gets one, so a restart gives it a larger one.
+func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSettings {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	settings, ok := hub.settings[room.ID]
+	if !ok {
+		settings = watchRoomEventSettingsOf(watchRoomSettingsOf(room))
+		settings.Version = hub.nextNumberLocked()
+		hub.settings[room.ID] = settings
+	}
+	return settings
+}
+
+// The room's clock and play state go on. An outdated stream gives way to a new one
+// at the room's position, or to the file. Returns the version, which is above the
+// windows of before and below the new one.
+func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, movieDurationSec float64, streamOutdated bool) int64 {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
+	roomID := row.ID
+	settings := watchRoomEventSettingsOf(row)
+	settings.Version = hub.nextNumberLocked()
+	settings.SourceVersion = hub.settings[roomID].SourceVersion
+	if streamOutdated {
+		settings.SourceVersion = settings.Version
+	}
+	hub.settings[roomID] = settings
+
+	now := time.Now().UTC()
+	session, connected := hub.sessions[roomID]
+	if connected {
+		session.setMovieDuration(now, movieDurationSec)
+	}
+	playback := hub.playbackLocked(roomID, now)
+	if settings.PlaybackMode == watchRoomPlaybackModeDirect {
+		delete(hub.streams, roomID)
+	} else if streamOutdated {
+		hub.startStreamLocked(roomID, playback.PositionSec)
+	}
+	if streamOutdated {
+		delete(hub.wholeFilm, roomID)
+	}
+
+	event := watchRoomServerEvent{
+		Type:     "settings_changed",
+		RoomID:   roomID,
+		Playback: &playback,
+		Settings: &settings,
+	}
+	stream, streams := hub.streams[roomID]
+	if streams {
+		event.Stream = &stream
+	}
+	if connected {
+		broadcastLocked(session, nil, event)
+	}
+	return settings.Version
 }
 
 // Each socket's read loop then removes it, telling the rest the user left.
@@ -342,6 +436,7 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 
 	delete(hub.streams, roomID)
 	delete(hub.wholeFilm, roomID)
+	delete(hub.settings, roomID)
 	delete(hub.started, roomID)
 	delete(hub.ending, roomID)
 	session, ok := hub.sessions[roomID]
@@ -401,6 +496,10 @@ func (hub *WatchRoomHub) buildSnapshotLocked(roomID int64, session *watchRoomSes
 	stream, streams := hub.streams[roomID]
 	if streams {
 		event.Stream = &stream
+	}
+	settings, known := hub.settings[roomID]
+	if known {
+		event.Settings = &settings
 	}
 	return event
 }

@@ -211,12 +211,22 @@ const WRAPPER_CALLS: [string, string, () => Promise<unknown>][] = [
     () => api.adminResetUserPassword(1, "secret"),
   ],
   ["createWatchRoom", "POST /api/watch-rooms", () => api.createWatchRoom(BODY)],
+  [
+    "getMovieTechnicalDetails",
+    "GET /api/movies/1/technical-details",
+    () => api.getMovieTechnicalDetails(1),
+  ],
   ["getWatchRoom", "GET /api/watch-rooms/1", () => api.getWatchRoom(1)],
   ["joinWatchRoom", "POST /api/watch-rooms/1/join", () => api.joinWatchRoom(1)],
   [
     "updateWatchRoomMembers",
     "PUT /api/watch-rooms/1/members",
     () => api.updateWatchRoomMembers(1, BODY),
+  ],
+  [
+    "updateWatchRoomSettings",
+    "PUT /api/watch-rooms/1/settings",
+    () => api.updateWatchRoomSettings(1, BODY),
   ],
   ["leaveWatchRoom", "POST /api/watch-rooms/1/leave", () => api.leaveWatchRoom(1)],
   ["deleteWatchRoom", "DELETE /api/watch-rooms/1", () => api.deleteWatchRoom(1)],

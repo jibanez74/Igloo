@@ -3,9 +3,15 @@ import {
   openWatchRoomSource,
   watchRoomAnnouncement,
   watchRoomPictureMove,
+  watchRoomSettingsNotice,
+  watchRoomSettingsOf,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
+  withNewestWatchRoomSettings,
 } from "@/lib/watch-room";
+import { nullableString } from "@/test/helpers/fixtures";
+import { audioStream, subtitleStream } from "@/test/helpers/tech-details";
+import { watchRoomDetail } from "@/test/helpers/watch-rooms";
 import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
@@ -44,6 +50,52 @@ describe("watch-room utilities", () => {
     );
     expect(url.host).toBe(window.location.host);
     expect(url.pathname).toBe("/api/watch-rooms/42/ws");
+  });
+
+  it.each([
+    { version: 1, window: 203, takes: false, keeps: 202 },
+    { version: 2, window: 201, takes: false, keeps: 202 },
+    { version: 2, window: 203, takes: false, keeps: 203 },
+    { version: 3, window: null, takes: true, keeps: null },
+  ])("version 2 in window 202, then $version in $window", ({ version, window, takes, keeps }) => {
+    const known = watchRoomDetail({
+      playback_mode: "remux", settings_version: 2, stream: { window: 202, start_sec: 0 },
+      movie_duration_sec: 120,
+    });
+    const incoming = watchRoomDetail({
+      playback_mode: window === null ? "direct" : "remux",
+      subtitle_track: 1,
+      settings_version: version,
+      stream: window === null ? null : { window, start_sec: 0 },
+      movie_title: "Renamed",
+      movie_duration_sec: 180,
+    });
+
+    const newest = withNewestWatchRoomSettings(known, incoming);
+
+    expect(watchRoomSettingsOf(newest)).toEqual(watchRoomSettingsOf(takes ? incoming : known));
+    expect(newest.stream?.window ?? null).toBe(keeps);
+    // A scan alone can change the length: the version stays.
+    expect(newest.movie_duration_sec).toBe(version < 2 ? 120 : 180);
+    expect(newest.movie_title).toBe("Renamed");
+  });
+
+  it("names what a settings change changed, by number without the movie's streams", () => {
+    const before = { playback_mode: "direct", audio_track: 0, subtitle_track: null, version: 1 } as const;
+    const after = { playback_mode: "remux", audio_track: 1, subtitle_track: 0, version: 2 } as const;
+    const streams = {
+      audio_streams: [audioStream(), audioStream({ language: nullableString("spa") })],
+      subtitles: [subtitleStream()],
+    };
+
+    expect(watchRoomSettingsNotice(before, after, streams)).toBe(
+      "Quality changed to Original video, adjusted audio. Audio changed to Spanish · Stereo. Subtitles changed to English.",
+    );
+    expect(watchRoomSettingsNotice(before, { ...before, audio_track: 1, subtitle_track: 0 }, undefined))
+      .toBe("Audio changed to Track 2. Subtitles changed to Track 1.");
+    expect(watchRoomSettingsNotice(after, { ...after, subtitle_track: null }, streams)).toBe(
+      "Subtitles turned off.",
+    );
   });
 
   it("announces meaningful realtime events", () => {

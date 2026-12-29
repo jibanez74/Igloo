@@ -435,8 +435,8 @@ type Querier interface {
 	// The auth check for every room media request; sql.ErrNoRows covers both "no
 	// such room" and "not a member", which callers deliberately do not distinguish.
 	GetWatchRoomForMember(ctx context.Context, arg GetWatchRoomForMemberParams) (WatchRoom, error)
-	// Adds the member's presence summary and the movie's duration for the websocket
-	// upgrade only; HTTP media requests keep the leaner GetWatchRoomForMember.
+	// Adds the member's presence summary for the websocket upgrade only; HTTP media
+	// requests keep the leaner GetWatchRoomForMember.
 	GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetWatchRoomForMemberWithSummaryParams) (GetWatchRoomForMemberWithSummaryRow, error)
 	// The owner and first invitees join in the same second, owner first, so id
 	// breaks the tie.
@@ -673,6 +673,7 @@ type Querier interface {
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (UpdateUserNameRow, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 	UpdateUserPin(ctx context.Context, arg UpdateUserPinParams) (UpdateUserPinRow, error)
+	UpdateWatchRoomSettings(ctx context.Context, arg UpdateWatchRoomSettingsParams) error
 	// Matches idx_albums_title_musician, which treats a missing musician as '' so
 	// an untagged album cannot be inserted twice.
 	UpsertAlbum(ctx context.Context, arg UpsertAlbumParams) (UpsertAlbumRow, error)

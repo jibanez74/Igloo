@@ -121,7 +121,7 @@ people use:
    `GET /api/movies/library` and each movie's `technical-details`, and export
    them as `E2E_DIRECT_*`, `E2E_HLS_*`, `E2E_EPISODE_ID` and
    `E2E_WATCH_ROOM_*`. The watch-room direct movie must pass the server's
-   direct checks (`watch_room_handler.go`): an MP4 with 8-bit H.264 and AAC
+   direct checks (`watch_room_settings_handler.go`): an MP4 with 8-bit H.264 and AAC
    first.
 4. **Mind the transcoder.** The 4K case runs `2160p_16mbps` by default, which
    only a hardware encoder offers. On a CPU-only server, whose largest

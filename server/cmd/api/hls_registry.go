@@ -718,6 +718,14 @@ func (r *hlsSessionRegistry) dropRoomWindow(roomID, window int64) {
 	cleanupHLSSession(session)
 }
 
+func (r *hlsSessionRegistry) stopRoomWindows(roomID int64, match func(window int64) bool) {
+	r.roomMu.Lock()
+	sessions := r.takeRoomLocked(roomID, match)
+	r.roomMu.Unlock()
+
+	r.retireDisplaced(sessions)
+}
+
 // What the room's members play, by window.
 type roomWindows struct {
 	// The room, or a client of it, still plays a window.

@@ -177,15 +177,12 @@ const getWatchRoomForMemberWithSummary = `-- name: GetWatchRoomForMemberWithSumm
 SELECT
   wr.id, wr.owner_user_id, wr.movie_id, wr.playback_mode, wr.audio_track, wr.subtitle_track, wr.audio_stream_index, wr.audio_language, wr.subtitle_stream_index, wr.subtitle_language, wr.created_at,
   u.name AS member_name,
-  u.avatar AS member_avatar,
-  m.duration AS movie_duration
+  u.avatar AS member_avatar
 FROM watch_rooms AS wr
 INNER JOIN watch_room_members AS wrm
   ON wrm.room_id = wr.id
 INNER JOIN users AS u
   ON u.id = wrm.user_id
-INNER JOIN movies AS m
-  ON m.id = wr.movie_id
 WHERE wr.id = ?
   AND wrm.user_id = ?
 LIMIT 1
@@ -197,24 +194,23 @@ type GetWatchRoomForMemberWithSummaryParams struct {
 }
 
 type GetWatchRoomForMemberWithSummaryRow struct {
-	ID                  int64           `json:"id"`
-	OwnerUserID         int64           `json:"owner_user_id"`
-	MovieID             int64           `json:"movie_id"`
-	PlaybackMode        string          `json:"playback_mode"`
-	AudioTrack          int64           `json:"audio_track"`
-	SubtitleTrack       sql.NullInt64   `json:"subtitle_track"`
-	AudioStreamIndex    sql.NullInt64   `json:"audio_stream_index"`
-	AudioLanguage       sql.NullString  `json:"audio_language"`
-	SubtitleStreamIndex sql.NullInt64   `json:"subtitle_stream_index"`
-	SubtitleLanguage    sql.NullString  `json:"subtitle_language"`
-	CreatedAt           string          `json:"created_at"`
-	MemberName          string          `json:"member_name"`
-	MemberAvatar        sql.NullString  `json:"member_avatar"`
-	MovieDuration       sql.NullFloat64 `json:"movie_duration"`
+	ID                  int64          `json:"id"`
+	OwnerUserID         int64          `json:"owner_user_id"`
+	MovieID             int64          `json:"movie_id"`
+	PlaybackMode        string         `json:"playback_mode"`
+	AudioTrack          int64          `json:"audio_track"`
+	SubtitleTrack       sql.NullInt64  `json:"subtitle_track"`
+	AudioStreamIndex    sql.NullInt64  `json:"audio_stream_index"`
+	AudioLanguage       sql.NullString `json:"audio_language"`
+	SubtitleStreamIndex sql.NullInt64  `json:"subtitle_stream_index"`
+	SubtitleLanguage    sql.NullString `json:"subtitle_language"`
+	CreatedAt           string         `json:"created_at"`
+	MemberName          string         `json:"member_name"`
+	MemberAvatar        sql.NullString `json:"member_avatar"`
 }
 
-// Adds the member's presence summary and the movie's duration for the websocket
-// upgrade only; HTTP media requests keep the leaner GetWatchRoomForMember.
+// Adds the member's presence summary for the websocket upgrade only; HTTP media
+// requests keep the leaner GetWatchRoomForMember.
 func (q *Queries) GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetWatchRoomForMemberWithSummaryParams) (GetWatchRoomForMemberWithSummaryRow, error) {
 	row := q.queryRow(ctx, q.getWatchRoomForMemberWithSummaryStmt, getWatchRoomForMemberWithSummary, arg.ID, arg.UserID)
 	var i GetWatchRoomForMemberWithSummaryRow
@@ -232,7 +228,6 @@ func (q *Queries) GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetW
 		&i.CreatedAt,
 		&i.MemberName,
 		&i.MemberAvatar,
-		&i.MovieDuration,
 	)
 	return i, err
 }
@@ -559,4 +554,42 @@ func (q *Queries) RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoom
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateWatchRoomSettings = `-- name: UpdateWatchRoomSettings :exec
+UPDATE watch_rooms
+SET
+  playback_mode = ?,
+  audio_track = ?,
+  subtitle_track = ?,
+  audio_stream_index = ?,
+  audio_language = ?,
+  subtitle_stream_index = ?,
+  subtitle_language = ?
+WHERE id = ?
+`
+
+type UpdateWatchRoomSettingsParams struct {
+	PlaybackMode        string         `json:"playback_mode"`
+	AudioTrack          int64          `json:"audio_track"`
+	SubtitleTrack       sql.NullInt64  `json:"subtitle_track"`
+	AudioStreamIndex    sql.NullInt64  `json:"audio_stream_index"`
+	AudioLanguage       sql.NullString `json:"audio_language"`
+	SubtitleStreamIndex sql.NullInt64  `json:"subtitle_stream_index"`
+	SubtitleLanguage    sql.NullString `json:"subtitle_language"`
+	ID                  int64          `json:"id"`
+}
+
+func (q *Queries) UpdateWatchRoomSettings(ctx context.Context, arg UpdateWatchRoomSettingsParams) error {
+	_, err := q.exec(ctx, q.updateWatchRoomSettingsStmt, updateWatchRoomSettings,
+		arg.PlaybackMode,
+		arg.AudioTrack,
+		arg.SubtitleTrack,
+		arg.AudioStreamIndex,
+		arg.AudioLanguage,
+		arg.SubtitleStreamIndex,
+		arg.SubtitleLanguage,
+		arg.ID,
+	)
+	return err
 }
