@@ -564,6 +564,47 @@ func TestWatchRoomStream_OutlivesAnEmptyRoom(t *testing.T) {
 	must.Eq(t, "start for a viewer who starts over", s.command("seek", 0).Stream.StartSec, 0)
 }
 
+// The first client back is one that knows no windows, and leaves the room where
+// it is. The next one waits for a stream that has the place.
+func TestWatchRoomStream_ComesToAForgottenRoomThatNobodyPutsBack(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		putBack bool
+	}{{"left alone", false}, {"put back in time", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			previousWait := watchRoomPutBackWait
+			watchRoomPutBackWait = 50 * time.Millisecond
+			t.Cleanup(func() { watchRoomPutBackWait = previousWait })
+			s := newStreamRoomTest(t)
+			s.detail()
+			late := *s.command("seek", 3600).Stream
+			s.window(late.Window, http.StatusOK)
+			s.app.WatchRoomHub.disconnect(s.viewer)
+			for _, userID := range []int64{42, 43} {
+				s.viewer = newWatchRoomClient(nil, s.room.ID, userSummary{ID: userID})
+				must.Eq(t, "connected", s.app.WatchRoomHub.connect(s.room.ID, s.viewer), true)
+			}
+			must.Eq(t, "stream of the snapshot", *s.events()[0].Stream, late)
+			if tt.putBack {
+				s.command("play", 3605)
+				s.events()
+			}
+
+			time.Sleep(4 * watchRoomPutBackWait)
+			events := s.events()
+
+			if tt.putBack {
+				must.Eq(t, "events", len(events), 0)
+				return
+			}
+			must.Eq(t, "events", len(events), 1)
+			must.Eq(t, "event", events[0].Type, "stream_changed")
+			must.Eq(t, "start", events[0].Stream.StartSec, 0)
+			must.Eq(t, "stream of the room", *s.detail().Stream, *events[0].Stream)
+		})
+	}
+}
+
 func TestWatchRoomWebSocket_NamesTheStream(t *testing.T) {
 	app := setupTestApp(t)
 	ownerID, movieID := createTestUserAndMovie(t, app)

@@ -23,6 +23,10 @@ const (
 	watchRoomWholeFilmWindow = int64(0)
 )
 
+// How long the first client back has to put a room that the server forgot where
+// it was: a round trip, and its player's start.
+var watchRoomPutBackWait = 3 * time.Second
+
 // The room's current stream window: one HLS session with a fixed start that
 // every member plays. Windows only grow, across restarts too unless the clock was
 // set back, so a client never takes a new one for one it knows.
@@ -56,6 +60,40 @@ func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) wa
 	}
 	hub.streams[roomID] = stream
 	return stream
+}
+
+// Whether the room's stream outlived its state and starts after its position,
+// where no client can follow. Requires hub.mu.
+func (hub *WatchRoomHub) strandedLocked(roomID int64) bool {
+	session, connected := hub.sessions[roomID]
+	stream, ok := hub.streams[roomID]
+	return connected && ok && session.state.ChangedAt == nil && float64(stream.StartSec) > session.state.PositionSec
+}
+
+// Nobody has put the room back where its stream is, so the stream comes to it.
+func (hub *WatchRoomHub) unstrand(roomID int64) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if hub.closed || hub.ending[roomID] || !hub.strandedLocked(roomID) {
+		return
+	}
+	hub.renewStreamLocked(roomID)
+}
+
+// Opens a window at the room's position and tells its members. Requires hub.mu.
+func (hub *WatchRoomHub) renewStreamLocked(roomID int64) watchRoomStream {
+	playback := hub.playbackLocked(roomID, time.Now().UTC())
+	next := hub.startStreamLocked(roomID, playback.PositionSec)
+	session, connected := hub.sessions[roomID]
+	if connected {
+		broadcastLocked(session, nil, watchRoomServerEvent{
+			Type:     "stream_changed",
+			RoomID:   roomID,
+			Playback: &playback,
+			Stream:   &next,
+		})
+	}
+	return next
 }
 
 // Requires hub.mu. A room nobody is in is paused at 0.
@@ -170,17 +208,10 @@ func (hub *WatchRoomHub) startableStream(roomID int64, idle int64) watchRoomStre
 	if ok && stays {
 		return stream
 	}
-	next := hub.startStreamLocked(roomID, playback.PositionSec)
-	session, connected := hub.sessions[roomID]
-	if ok && connected {
-		broadcastLocked(session, nil, watchRoomServerEvent{
-			Type:     "stream_changed",
-			RoomID:   roomID,
-			Playback: &playback,
-			Stream:   &next,
-		})
+	if !ok {
+		return hub.startStreamLocked(roomID, playback.PositionSec)
 	}
-	return next
+	return hub.renewStreamLocked(roomID)
 }
 
 // Read before the hub's lock is taken: it can wait for the disk.

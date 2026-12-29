@@ -134,6 +134,10 @@ func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
 			ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
 		})
 	}
+	// A client alone in such a room moves it itself.
+	if len(session.clients) > 1 && hub.strandedLocked(roomID) {
+		time.AfterFunc(watchRoomPutBackWait, func() { hub.unstrand(roomID) })
+	}
 	return true
 }
 
