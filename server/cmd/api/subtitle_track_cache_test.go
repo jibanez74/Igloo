@@ -2574,10 +2574,8 @@ func TestCopySubtitleTrack_SharesOnlyAReadOfTheSamePathAndPlan(t *testing.T) {
 		{
 			name: "another path",
 			differ: func(t *testing.T, ref *subtitleTrackRef) {
-				dir, err := filepath.EvalSymlinks(t.TempDir())
-				must.NoErr(t, err, "resolve the temporary directory")
-				ref.SourcePath = filepath.Join(dir, "moved source.mkv")
-				err = os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
+				ref.SourcePath = filepath.Join(t.TempDir(), "moved source.mkv")
+				err := os.WriteFile(ref.SourcePath, []byte("media bytes"), 0o644)
 				must.NoErr(t, err, "write the moved source")
 			},
 		},
