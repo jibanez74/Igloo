@@ -60,10 +60,17 @@ export default function WatchRoomSettingsDialog({
         });
         if (!answer.error || answer.status !== 409) return { answer };
       }
-      const tech = await getMovieTechnicalDetails(room.movie_id);
-      if (tech.error) return { answer: tech };
+      const { queryKey } = techOpts;
+      const stored = () => queryClient.getQueryState(queryKey)?.dataUpdateCount;
+      let tech, before;
+      do {
+        // Again when others were stored meanwhile: those can be newer than this answer.
+        before = stored();
+        tech = await getMovieTechnicalDetails(room.movie_id);
+        if (tech.error) return { answer: tech };
+      } while (stored() !== before);
       // A read that began before would bring the old tracks back.
-      await queryClient.cancelQueries({ queryKey: techOpts.queryKey });
+      await queryClient.cancelQueries({ queryKey });
       return { otherFile: tech };
     },
     onSuccess: ({ answer, otherFile }) => {
@@ -72,7 +79,7 @@ export default function WatchRoomSettingsDialog({
         setKnownTracks(trackList(otherFile.data));
         showInfo(
           "This movie's file has changed",
-          "Nothing was saved. Check the audio track and the subtitles, then save again.",
+          "Nothing was saved. Check the quality, the audio track and the subtitles, then save again.",
         );
         return;
       }

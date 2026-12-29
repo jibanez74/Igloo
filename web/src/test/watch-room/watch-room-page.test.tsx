@@ -5721,6 +5721,44 @@ describe("WatchRoomPageContent", () => {
       },
     );
 
+    // The owner's other device saves while this one reads the tracks after a refusal.
+    it("does not put a late read of the tracks over those of a newer save", async () => {
+      const socket = await openRoom(buildRoom({ subtitle_track: 0 }));
+      await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack).toBeTruthy());
+      const tracks = (...subtitles: ReturnType<typeof subtitleStream>[]) =>
+        jsonResponse(
+          apiSuccess(movieTechnicalDetails({
+            video_streams: [videoStream()],
+            audio_streams: [audioStream({ id: 11 })],
+            subtitles,
+          })),
+        );
+      const late = deferred<Response>();
+      const newest = [subtitleStream({ id: 21, stream_index: 3 }), subtitleStream({ id: 22, stream_index: 4, ...spanish })];
+      const reads = vi.fn<() => Promise<Response>>(async () => tracks(...newest));
+      reads.mockReturnValueOnce(late.promise);
+      const { fetch: others } = globalThis;
+      vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
+        String(args[0]).includes("/technical-details") ? reads() : others(...args));
+      updateWatchRoomSettingsMock.mockResolvedValue(apiFailure("another file", 409));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", settingsButton));
+      const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
+      await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
+      await waitFor(() => expect(reads).toHaveBeenCalledOnce());
+      expect(updateWatchRoomSettingsMock).toHaveBeenCalledOnce();
+
+      await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 1 })));
+      await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack?.srclang).toBe("es"));
+      await answerInFull(late, Promise.resolve(tracks()));
+      await waitFor(() => expect(showInfoMock).toHaveBeenCalledWith(
+        "This movie's file has changed",
+        expect.any(String),
+      ));
+
+      expect(lastVideoPlayerProps.current?.subtitleTrack?.srclang).toBe("es");
+    });
+
     // This browser says that it cannot play the file itself.
     it("keeps the room's quality when the owner changes only the subtitles", async () => {
       updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom({ subtitle_track: 0 })));
