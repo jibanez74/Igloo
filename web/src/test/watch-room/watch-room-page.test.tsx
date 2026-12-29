@@ -5610,6 +5610,8 @@ describe("WatchRoomPageContent", () => {
         mode: "720p_3mbps",
         audio_track: 0,
         subtitle_track: 0,
+        audio_stream_id: 1,
+        subtitle_id: 1,
       });
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await act(async () => {
@@ -5658,6 +5660,10 @@ describe("WatchRoomPageContent", () => {
         const save = () =>
           user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
         expect(audio()).toHaveDisplayValue(/English/);
+        // The server has the file with the tracks 11 and 12.
+        updateWatchRoomSettingsMock.mockImplementation(async (_room, body) =>
+          body.audio_stream_id! < 11 ? apiFailure("another file", 409) : roomEnvelope(buildRoom()),
+        );
         if (byNotice) await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 0 })));
         await waitFor(() => expect(reads).toHaveBeenCalledOnce());
         if (refreshed === "before") await answerInFull(refresh, Promise.resolve(swapped()));
@@ -5668,7 +5674,7 @@ describe("WatchRoomPageContent", () => {
           "This movie's file has changed",
           expect.any(String),
         );
-        expect(updateWatchRoomSettingsMock).not.toHaveBeenCalled();
+        expect(updateWatchRoomSettingsMock).toHaveBeenCalledTimes(refreshed === "before" ? 0 : 1);
         // One that was read before the file changed.
         if (refreshed === "after") {
           await act(async () => refresh.resolve(tracks([english, other])));
@@ -5680,16 +5686,18 @@ describe("WatchRoomPageContent", () => {
           await waitFor(() => expect(audio()).toHaveDisplayValue(/English/));
           await save();
           await waitFor(() => expect(audio()).toHaveDisplayValue(/Spanish/));
-          expect(updateWatchRoomSettingsMock).not.toHaveBeenCalled();
+        }
+        for (const [, body] of updateWatchRoomSettingsMock.mock.calls) {
+          expect(body).toMatchObject({ audio_track: 0, audio_stream_id: 1 });
         }
 
-        updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom()));
+        updateWatchRoomSettingsMock.mockClear();
         await user.selectOptions(audio(), "1");
         await save();
         await waitFor(() =>
           expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(
             7,
-            expect.objectContaining({ audio_track: 1 }),
+            expect.objectContaining({ audio_track: 1, audio_stream_id: 12, subtitle_id: 1 }),
           ),
         );
       },
@@ -5703,6 +5711,8 @@ describe("WatchRoomPageContent", () => {
         mode: "direct",
         audio_track: 0,
         subtitle_track: 0,
+        audio_stream_id: 1,
+        subtitle_id: 1,
       });
     });
 

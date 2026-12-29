@@ -9,13 +9,17 @@ import { watchRoomCapabilities } from "@/lib/watch-room";
 import type { ApiResponseType } from "@/types/api";
 import type { MovieTechnicalDetailsResponse } from "@/types/movies";
 import type { PlaybackSettings } from "@/types/playback";
-import type { WatchRoomDetailType, WatchRoomResponseType } from "@/types/watch-rooms";
+import type {
+  UpdateWatchRoomSettingsRequestType,
+  WatchRoomDetailType,
+  WatchRoomResponseType,
+} from "@/types/watch-rooms";
 
 type WatchRoomSettingsDialogProps = {
   room: WatchRoomDetailType;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (settings: PlaybackSettings) => Promise<ApiResponseType<WatchRoomResponseType>>;
+  onSave: (settings: UpdateWatchRoomSettingsRequestType) => Promise<ApiResponseType<WatchRoomResponseType>>;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
@@ -40,14 +44,24 @@ export default function WatchRoomSettingsDialog({
 
   const mutation = useSessionMutation({
     networkMode: "always",
-    // The server is sent a track's place in the file. In another file that is
-    // another track, for everyone in the room.
-    mutationFn: async ({ settings, tracksAtPress }: { settings: PlaybackSettings; tracksAtPress: string | null }) => {
+    mutationFn: async ({ settings, shown }: { settings: PlaybackSettings; shown: MovieTechnicalDetailsResponse | undefined }) => {
+      const { mode, audioTrack, subtitleTrack } = settings;
+      // A choice is a track's place in the file. In another file that is another
+      // track, for everyone in the room. The server checks the ids against the file
+      // it has; here, whether the owner chose among these tracks: a read that began
+      // before can have brought the old ones back.
+      if (shown && trackList(shown) === knownTracks) {
+        const answer = await onSave({
+          mode,
+          audio_track: audioTrack,
+          subtitle_track: subtitleTrack,
+          audio_stream_id: shown.audio_streams[audioTrack]?.id,
+          subtitle_id: subtitleTrack === null ? undefined : shown.subtitles[subtitleTrack]?.id,
+        });
+        if (!answer.error || answer.status !== 409) return { answer };
+      }
       const tech = await getMovieTechnicalDetails(room.movie_id);
       if (tech.error) return { answer: tech };
-      // Also those on screen: a read that began before can have brought the old ones back.
-      const tracks = trackList(tech.data);
-      if (tracks === knownTracks && tracks === tracksAtPress) return { answer: await onSave(settings) };
       // A read that began before would bring the old tracks back.
       await queryClient.cancelQueries({ queryKey: techOpts.queryKey });
       return { otherFile: tech };
@@ -88,7 +102,7 @@ export default function WatchRoomSettingsDialog({
       keepsSettings
       saveLabel="Save for everyone"
       busy={mutation.isPending}
-      onSave={settings => mutation.mutate({ settings, tracksAtPress: shownTracks })}
+      onSave={settings => mutation.mutate({ settings, shown: techData?.data ?? undefined })}
       restoreFocusRef={restoreFocusRef}
     />
   );

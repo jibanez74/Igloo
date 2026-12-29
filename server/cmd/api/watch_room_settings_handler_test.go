@@ -298,10 +298,16 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 	tests := []struct {
 		name string
 		scan string
-		want int
+		// The request says which tracks the owner saw.
+		named bool
+		want  int
 	}{
 		{name: "moved", scan: `UPDATE audio_streams SET stream_index = stream_index + 3 WHERE movie_id = ?`, want: http.StatusOK},
 		{name: "gone", scan: `DELETE FROM audio_streams WHERE stream_index = 2 AND movie_id = ?`, want: http.StatusBadRequest},
+		{name: "gone, named", scan: `DELETE FROM audio_streams WHERE stream_index = 2 AND movie_id = ?`, named: true, want: http.StatusConflict},
+		{name: "another audio track there", scan: `UPDATE audio_streams SET id = id + 100 WHERE movie_id = ?`, named: true, want: http.StatusConflict},
+		{name: "another subtitle track there", scan: `UPDATE subtitles SET id = id + 100 WHERE movie_id = ?`, named: true, want: http.StatusConflict},
+		{name: "the same tracks", scan: `UPDATE movies SET title = title WHERE id = ?`, named: true, want: http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,6 +315,7 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			ownerID, movieID := createTestUserAndMovie(t, app)
 			insertWatchRoomTestVideoStream(t, app, movieID, "High")
 			insertWatchRoomAudioStreams(t, app, movieID, 2)
+			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID)
@@ -316,11 +323,20 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			_, err := app.movieStreamsFor(t.Context(), movieID)
 			must.NoErr(t, err)
 
+			body := `{"mode":"remux","audio_track":1}`
+			if tt.named {
+				audio, err := app.Queries.GetAudioStreamsByMovieID(t.Context(), movieID)
+				must.NoErr(t, err)
+				subtitles, err := app.Queries.GetSubtitlesByMovieID(t.Context(), movieID)
+				must.NoErr(t, err)
+				body = fmt.Sprintf(`{"mode":"remux","audio_track":1,"audio_stream_id":%d,"subtitle_track":0,"subtitle_id":%d}`, audio[1].ID, subtitles[0].ID)
+			}
+
 			app.watchRoomSettingsMu.RLock()
 			saved := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, settingsRequest(room.ID, `{"mode":"remux","audio_track":1}`))
+				handler.ServeHTTP(w, settingsRequest(room.ID, body))
 				saved <- w
 			}()
 			waitForSettingsWriter(t, app)

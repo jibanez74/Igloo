@@ -1966,7 +1966,7 @@ export interface paths {
         get?: never;
         /**
          * Change what a watch room plays
-         * @description Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. So does any mode but direct for a movie without a stored length or a playable video stream, of which the server can make no stream. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings with a larger version. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner.
+         * @description Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. So does any mode but direct for a movie without a stored length or a playable video stream, of which the server can make no stream. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings with a larger version. A client that sends the ids of the tracks it showed cannot save a track of another file: 409 when a rescan has replaced them, checked together with the write; it then shows the new tracks and asks again. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner.
          */
         put: operations["updateWatchRoomSettings"];
         post?: never;
@@ -4423,6 +4423,16 @@ export interface components {
              * @default null
              */
             subtitle_track?: number | null;
+            /**
+             * Format: int64
+             * @description Optional id of the audio stream that the owner was shown at audio_track (technical details). The save is refused with 409 when the movie has another one there now.
+             */
+            audio_stream_id?: number | null;
+            /**
+             * Format: int64
+             * @description Optional id of the subtitle that the owner was shown at subtitle_track, checked in the same way. Ignored when subtitle_track is null.
+             */
+            subtitle_id?: number | null;
         };
         WatchRoomsEnvelope: components["schemas"]["JsonSuccess"] & {
             data: {
@@ -10118,6 +10128,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalServerError"];
         };
     };

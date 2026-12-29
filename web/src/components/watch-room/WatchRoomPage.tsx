@@ -87,8 +87,8 @@ import {
   type WatchRoomConnectionState,
 } from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
-import type { PlaybackSettings } from "@/types/playback";
 import type {
+  UpdateWatchRoomSettingsRequestType,
   WatchRoomDetailType,
   WatchRoomMemberType,
   WatchRoomSettingsType,
@@ -338,13 +338,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const takeRoomSettings = (current: WatchRoomDetailType) =>
     takeSettings(watchRoomSettingsOf(current), current.stream);
 
-  const saveSettings = async ({ mode, audioTrack, subtitleTrack: track }: PlaybackSettings) => {
+  const saveSettings = async (settings: UpdateWatchRoomSettingsRequestType) => {
     const session = sessionStamp();
-    const res = await updateWatchRoomSettings(roomId, {
-      mode,
-      audio_track: audioTrack,
-      subtitle_track: track,
-    });
+    const res = await updateWatchRoomSettings(roomId, settings);
     if (!res.error && !sessionEndedSince(session)) takeRoomSettings(res.data.room);
     return res;
   };

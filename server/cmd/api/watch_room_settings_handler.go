@@ -19,6 +19,39 @@ type watchRoomSettingsRequest struct {
 	SubtitleTrack *int64 `json:"subtitle_track"`
 }
 
+// The ids say which tracks the owner saw at those places. A scan of another file
+// never uses them again.
+type updateWatchRoomSettingsRequest struct {
+	watchRoomSettingsRequest
+	AudioStreamID *int64 `json:"audio_stream_id"`
+	SubtitleID    *int64 `json:"subtitle_id"`
+}
+
+var errWatchRoomTracksReplaced = errors.New("this movie's file has changed; choose its tracks again")
+
+// errWatchRoomTracksReplaced when the movie has other tracks than the owner chose.
+func (req updateWatchRoomSettingsRequest) checkTracks(ctx context.Context, queries *database.Queries, movieID int64) error {
+	if req.AudioStreamID != nil {
+		streams, err := queries.GetAudioStreamsByMovieID(ctx, movieID)
+		if err != nil {
+			return fmt.Errorf("load audio streams of movie %d: %w", movieID, err)
+		}
+		if req.AudioTrack >= int64(len(streams)) || streams[req.AudioTrack].ID != *req.AudioStreamID {
+			return errWatchRoomTracksReplaced
+		}
+	}
+	if req.SubtitleID != nil && req.SubtitleTrack != nil {
+		subtitles, err := queries.GetSubtitlesByMovieID(ctx, movieID)
+		if err != nil {
+			return fmt.Errorf("load subtitles of movie %d: %w", movieID, err)
+		}
+		if *req.SubtitleTrack >= int64(len(subtitles)) || subtitles[*req.SubtitleTrack].ID != *req.SubtitleID {
+			return errWatchRoomTracksReplaced
+		}
+	}
+	return nil
+}
+
 func (req watchRoomSettingsRequest) validate() error {
 	if req.Mode == "" {
 		return errors.New("mode is required")
@@ -203,7 +236,7 @@ func (app *Application) UpdateWatchRoomSettings(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	var req watchRoomSettingsRequest
+	var req updateWatchRoomSettingsRequest
 	ok = readRequestJSON(w, r, &req)
 	if !ok {
 		return
@@ -230,6 +263,10 @@ func (app *Application) UpdateWatchRoomSettings(w http.ResponseWriter, r *http.R
 	isRefused := errors.As(err, &refused)
 	if isRefused {
 		helpers.ErrorJSON(w, refused, http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, errWatchRoomTracksReplaced) {
+		helpers.ErrorJSON(w, err, http.StatusConflict)
 		return
 	}
 	if err != nil {
@@ -262,7 +299,7 @@ func watchRoomStreamOutdated(before, after database.UpdateWatchRoomSettingsParam
 		before.AudioLanguage != after.AudioLanguage
 }
 
-func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req watchRoomSettingsRequest) error {
+func (app *Application) changeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req updateWatchRoomSettingsRequest) error {
 	firstWindow, err := app.storeWatchRoomSettings(ctx, owner, req)
 	if err != nil {
 		return err
@@ -275,7 +312,7 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 // Returns a number below which the room's windows are over, 0 when it keeps its
 // stream; sql.ErrNoRows when it was deleted meanwhile.
 // One change at a time, so the members hear them in the order the database took them.
-func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req watchRoomSettingsRequest) (int64, error) {
+func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req updateWatchRoomSettingsRequest) (int64, error) {
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
@@ -292,7 +329,11 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		if err != nil {
 			return err
 		}
-		settings, err := resolveWatchRoomSettings(ctx, qtx, movie, req)
+		err = req.checkTracks(ctx, qtx, movieID)
+		if err != nil {
+			return err
+		}
+		settings, err := resolveWatchRoomSettings(ctx, qtx, movie, req.watchRoomSettingsRequest)
 		if err != nil {
 			return err
 		}
