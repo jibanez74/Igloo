@@ -103,6 +103,8 @@ func setupWatchRoomWSTestServer(t *testing.T, app *Application) *httptest.Server
 	app.InitRouter()
 
 	t.Cleanup(func() {
+		// As the server does: a socket still upgrading must not join the wait.
+		app.HLS.shutdown()
 		app.WatchRoomHub.Shutdown()
 		app.Wait.Wait()
 	})
