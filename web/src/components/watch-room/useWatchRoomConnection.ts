@@ -69,8 +69,6 @@ type OwnCommand = {
 };
 
 type WaitingPlay = {
-  /** What the video had to play then. */
-  source: string;
   pressedAt: number;
   /** Pressed while the page said that presses do not reach the room. */
   reconnecting: boolean;
@@ -114,7 +112,7 @@ export const PLAY_REFUSED_MESSAGE =
 /** What the room does while this member's stream has yet to reach it. */
 type WatchRoomCatchUp = "playing" | "paused" | null;
 
-type WatchRoomEndReason = "deleted" | "revoked";
+type WatchRoomEndReason = "deleted" | "revoked" | "file-changed";
 
 type UseWatchRoomConnectionOptions = {
   currentRoomId: number | null;
@@ -126,10 +124,7 @@ type UseWatchRoomConnectionOptions = {
   streamWindow: number;
   /** Where the loaded source's own clock starts in the film. */
   originSec: () => number;
-  /**
-   * Infinite while the stream is still being written, 0 when unknown. Infinite for
-   * an old file in a direct player too: its end is not the film's.
-   */
+  /** Infinite while the stream is still being written, 0 when unknown. */
   streamLengthSec: number;
   videoRef: RefObject<HTMLVideoElement | null>;
   onCurrentTimeChange: (time: number) => void;
@@ -138,9 +133,7 @@ type UseWatchRoomConnectionOptions = {
   onStreamChanged: (stream: WatchRoomStreamType | null, positionSec: number) => void;
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
   /** False for settings older than those the page has. */
-  onSettings: (settings: WatchRoomSettingsType, durationSec: number | undefined) => boolean;
-  /** 0 when it is unknown. The version is that of the settings the socket has come to. */
-  onMovieDuration: (durationSec: number, settingsVersion: number) => void;
+  onSettings: (settings: WatchRoomSettingsType) => boolean;
   /** Member changes while the socket was down never arrived: re-read. */
   onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
@@ -174,7 +167,6 @@ export function useWatchRoomConnection({
   onStreamChanged,
   onMembersChanged,
   onSettings,
-  onMovieDuration,
   onReconnected,
   onRoomEnded,
 }: UseWatchRoomConnectionOptions) {
@@ -182,7 +174,6 @@ export function useWatchRoomConnection({
   const heartbeatRef = useRef<number | null>(null);
   // Nothing has come from the server since the last ping.
   const awaitsPongRef = useRef(false);
-  const askedRef = useRef(false);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const stableConnectionTimeoutRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
@@ -218,17 +209,12 @@ export function useWatchRoomConnection({
   useLayoutEffect(() => {
     streamLengthRef.current = streamLengthSec;
   }, [streamLengthSec]);
-  const streamUrlRef = useRef(streamUrl);
-  useLayoutEffect(() => {
-    streamUrlRef.current = streamUrl;
-  }, [streamUrl]);
 
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [syncAnnouncementState, setSyncAnnouncementState] = useState<
     { text: string; token: number } | undefined
   >(undefined);
   const [connectedUserIds, setConnectedUserIds] = useState<number[]>([]);
-  const [answers, setAnswers] = useState(0);
   const [catchingUpWith, setCatchingUpWith] = useState<WatchRoomCatchUp>(null);
   const [connectionState, setConnectionState] = useState<WatchRoomConnectionState>("connecting");
   const [reconnectKey, setReconnectKey] = useState(0);
@@ -457,7 +443,7 @@ export function useWatchRoomConnection({
     // A read over HTTP told of newer settings than this socket has yet: the
     // `settings_changed` on its way names their window, or the file.
     const settings = socketSettingsRef.current;
-    if (settings && !onSettings(settings, playback.movie_duration_sec)) return false;
+    if (settings && !onSettings(settings)) return false;
     roomWindowRef.current = stream.window;
     onStreamChanged(stream, playback.position_sec);
     return true;
@@ -577,8 +563,7 @@ export function useWatchRoomConnection({
 
   /**
    * The only place where a waiting Play is sent, kept or dropped. The source of the
-   * next window, or of a repaired file, cuts `play()` short, but not the press. A
-   * Play that is due is kept
+   * next window cuts `play()` short, but not the press. A Play that is due is kept
    * - before the room's first state, since a stream can start anywhere;
    * - while a command of this viewer's that the page has followed others over is
    *   unanswered, which a Play from their place would undo;
@@ -589,9 +574,7 @@ export function useWatchRoomConnection({
     const own = ownRef.current;
     const { play, command } = own;
     if (!play) return;
-    const isOtherFile = loadedWindowRef.current === 0 && play.source !== streamUrlRef.current;
-    const hasNewSource = changesWindow() || isOtherFile;
-    if (news === "withdrawn" || (news === "interrupted" && !hasNewSource)) {
+    if (news === "withdrawn" || (news === "interrupted" && !changesWindow())) {
       own.play = null;
       return;
     }
@@ -673,7 +656,7 @@ export function useWatchRoomConnection({
     const changesMode = (namedStream === undefined) !== (roomWindowRef.current === 0);
     const modeStream = changesMode && !restores ? namedStream : undefined;
     socketSettingsRef.current = settings ?? null;
-    const outdated = settings && !onSettings(settings, playback.movie_duration_sec);
+    const outdated = settings && !onSettings(settings);
     if (settings && !outdated && changesMode) enterRoomSettings(modeStream, playback);
     const stream = outdated ? undefined : namedStream;
 
@@ -721,8 +704,6 @@ export function useWatchRoomConnection({
 
   const handleSocketMessage = useEffectEvent(async (rawEvent: MessageEvent) => {
     awaitsPongRef.current = false;
-    if (askedRef.current) setAnswers(count => count + 1);
-    askedRef.current = false;
     let event: WatchRoomServerEventType;
     try {
       if (typeof rawEvent.data !== "string") {
@@ -732,12 +713,6 @@ export function useWatchRoomConnection({
     } catch {
       return;
     }
-    // With the source that the same message can open.
-    const durationSec = event.playback?.movie_duration_sec;
-    if (durationSec !== undefined) {
-      const { version } = event.settings ?? socketSettingsRef.current ?? { version: Infinity };
-      onMovieDuration(durationSec, version);
-    }
 
     switch (event.type) {
       case WATCH_ROOM_EVENT_TYPES.ROOM_DELETED:
@@ -746,12 +721,15 @@ export function useWatchRoomConnection({
       case WATCH_ROOM_EVENT_TYPES.ROOM_ACCESS_REVOKED:
         endRoom("revoked");
         return;
+      case WATCH_ROOM_EVENT_TYPES.MOVIE_FILE_CHANGED:
+        endRoom("file-changed");
+        return;
       case WATCH_ROOM_EVENT_TYPES.MEMBERS_CHANGED:
         if (event.members) onMembersChanged(event.members);
         return;
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
         socketSettingsRef.current = event.settings ?? null;
-        if (event.settings && event.playback && onSettings(event.settings, durationSec)) {
+        if (event.settings && event.playback && onSettings(event.settings)) {
           // A press on its way takes the room from there to its own place.
           const { command, play } = ownRef.current;
           const goesElsewhere = command !== null || play?.startsOver === true;
@@ -759,12 +737,6 @@ export function useWatchRoomConnection({
             const pressed = goesElsewhere && roomPlaybackRef.current;
             if (pressed) pendingPlaybackRef.current = { room: pressed };
             await (pressed ? flushPendingPlayback() : followRoom(event.playback));
-          } else if (!goesElsewhere) {
-            // For a player that starts again: a longer file moves the clock on from
-            // where it stood, not from where this page has counted to.
-            const room = { state: event.playback, receivedAt: Date.now() };
-            roomPlaybackRef.current = room;
-            if (pendingPlaybackRef.current) pendingPlaybackRef.current = { room };
           }
         }
         return;
@@ -1050,7 +1022,6 @@ export function useWatchRoomConnection({
   /** Rejects as `play()` does. */
   const play = async (video: HTMLVideoElement) => {
     const press = {
-      source: streamUrlRef.current,
       pressedAt: Date.now(),
       reconnecting: connectionState === "reconnecting",
       due: false,
@@ -1110,28 +1081,12 @@ export function useWatchRoomConnection({
   const ended = (video: HTMLVideoElement) => {
     const { command } = ownRef.current;
     const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
-    // The room goes on in the new file: this viewer waits for it.
-    const isOldFile = streamWindow === 0 && streamCanGrow(video);
-    const room = roomPlaybackRef.current;
-    if (isOldFile && room && !pendingPlaybackRef.current) {
-      pendingPlaybackRef.current = { room };
-      waitsForStreamRef.current = true;
-      noteCatchUp();
-    }
-    if (isOldFile || seeks || changesWindow() || roomAwaySec(video) !== null) {
+    if (seeks || changesWindow() || roomAwaySec(video) !== null) {
       // Nor is it its viewer's pause.
       sourcePlayedRef.current = false;
       return;
     }
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
-  };
-
-  /** `answers` counts up with the next word of the server, on this link or after a reconnect. */
-  const askServer = () => {
-    askedRef.current = true;
-    const socket = socketRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: WATCH_ROOM_CLIENT_EVENT_TYPES.PING }));
   };
 
   /** The socket's own room_deleted must not end it a second time. */
@@ -1159,8 +1114,6 @@ export function useWatchRoomConnection({
     seek,
     ended,
     playheadSec,
-    askServer,
-    answers,
     markRoomEndHandled,
   };
 }

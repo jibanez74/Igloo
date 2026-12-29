@@ -315,7 +315,7 @@ func (app *Application) loadWatchRoomStreamRequest(w http.ResponseWriter, r *htt
 	if !ok {
 		return watchRoomStreamRequest{}, false
 	}
-	request := watchRoomStreamRequest{room: room, window: window, sourceVersion: app.WatchRoomHub.settingsOf(room).SourceVersion}
+	request := watchRoomStreamRequest{room: room, window: window, sourceVersion: app.WatchRoomHub.settingsOf(room).sourceVersion}
 	if window == watchRoomWholeFilmWindow {
 		return request, true
 	}
@@ -337,9 +337,10 @@ func (app *Application) connectWatchRoomClient(ctx context.Context, client *watc
 	room, err := app.loadAuthorizedWatchRoom(ctx, client.roomID, client.user.ID)
 	if err == nil {
 		app.playingWatchRoomOf(room)
-		app.watchRoomDurationMu.Lock()
-		defer app.watchRoomDurationMu.Unlock()
-		client.movieDurationSec = app.readWatchRoomMovieDuration(ctx, room.MovieID)
+		movie, movieErr := app.Queries.GetMovieByID(ctx, room.MovieID)
+		if movieErr == nil {
+			client.movieDurationSec = movie.Duration.Float64
+		}
 	}
 	return app.WatchRoomHub.connect(client.roomID, client)
 }
@@ -384,7 +385,7 @@ func (app *Application) wholeFilmWatchRoomWindow(request watchRoomStreamRequest)
 	defer app.watchRoomSettingsMu.RUnlock()
 
 	roomID := request.room.ID
-	if app.WatchRoomHub.settingsOf(request.room).SourceVersion != request.sourceVersion {
+	if app.WatchRoomHub.settingsOf(request.room).sourceVersion != request.sourceVersion {
 		return 0, false
 	}
 	window := app.WatchRoomHub.wholeFilmWindow(roomID)

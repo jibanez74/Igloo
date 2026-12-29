@@ -90,10 +90,6 @@ type Application struct {
 	// Read-held while a room's row and its stream window are read together, so that
 	// one cannot come from before a settings change and the other from after it.
 	watchRoomSettingsMu sync.RWMutex
-	// Held from a read of a film's length until its room has it: an older length
-	// that came after a newer one would take the room back. Taken after
-	// watchRoomSettingsMu.
-	watchRoomDurationMu sync.Mutex
 	StreamFileCache     *generationCache[streamFile]
 	MovieStreamsCache   *generationCache[movieStreams]
 	// Ends when shutdown begins. All background work runs on it, not only scans.
@@ -403,6 +399,7 @@ func (app *Application) initScanners(musicApple music.AppleProvider) {
 		},
 		InvalidateCommittedMovie:    app.invalidateCommittedMovie,
 		InvalidateDeletedWatchRooms: app.invalidateDeletedWatchRooms,
+		StopWatchRooms:              app.stopWatchRooms,
 		ScanFinished:                app.scanFinished,
 	})
 
@@ -562,6 +559,14 @@ func (app *Application) invalidateDeletedWatchRooms(roomIDs []int64) {
 	app.HLS.markRoomsDeleted(roomIDs)
 	for _, roomID := range roomIDs {
 		app.WatchRoomHub.deleteRoom(roomID)
+	}
+}
+
+// Runs after a scan stored another file for the rooms' movie. The rooms stay, and
+// start over when they are opened again.
+func (app *Application) stopWatchRooms(roomIDs []int64) {
+	for _, roomID := range roomIDs {
+		app.WatchRoomHub.closeRoom(roomID, "movie_file_changed")
 	}
 }
 

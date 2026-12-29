@@ -30,6 +30,8 @@ type Dependencies struct {
 	CurrentMoviesDirectory      func() sql.NullString
 	InvalidateCommittedMovie    func(movieID int64)
 	InvalidateDeletedWatchRooms func(roomIDs []int64)
+	// The movie of these rooms has another file under its path now.
+	StopWatchRooms func(roomIDs []int64)
 	// ScanFinished runs when each run ends, to download the artwork it
 	// brought; scoped marks a run of watcher-detected changes.
 	ScanFinished func(scoped bool)
@@ -65,6 +67,9 @@ func New(deps Dependencies) *Scanner {
 	}
 	if deps.InvalidateCommittedMovie == nil {
 		deps.InvalidateCommittedMovie = func(int64) {}
+	}
+	if deps.StopWatchRooms == nil {
+		deps.StopWatchRooms = func([]int64) {}
 	}
 	if deps.InvalidateDeletedWatchRooms == nil {
 		deps.InvalidateDeletedWatchRooms = func([]int64) {}

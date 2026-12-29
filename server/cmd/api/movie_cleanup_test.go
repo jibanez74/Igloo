@@ -249,10 +249,19 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 		CurrentMoviesDirectory:      func() sql.NullString { return sql.NullString{String: root, Valid: true} },
 		InvalidateCommittedMovie:    app.invalidateCommittedMovie,
 		InvalidateDeletedWatchRooms: app.invalidateDeletedWatchRooms,
+		StopWatchRooms:              app.stopWatchRooms,
 	})
-	for _, content := range []string{"original", "changed bytes"} {
-		err = os.WriteFile(path, []byte(content), 0600)
-		must.NoErr(t, err)
+	for _, step := range []struct {
+		change func() error
+		stops  bool
+	}{
+		{change: func() error { return nil }},
+		{change: func() error { return os.WriteFile(path, []byte("changed bytes"), 0600) }, stops: true},
+		{change: func() error { return os.Chmod(path, 0640) }},
+	} {
+		must.NoErr(t, conn.WriteJSON(map[string]any{"type": "seek", "position_sec": 30}))
+		readUntilEventType(t, conn, "playback_changed")
+		must.NoErr(t, step.change())
 		result := movieScanner.Start()
 		if result.Status != scanner.StartStarted {
 			t.Fatal(result)
@@ -267,12 +276,24 @@ func TestMovieRescanPreservesWatchRooms(t *testing.T) {
 		if !cached {
 			t.Fatal("rescan invalidated authorization")
 		}
+		if step.stops {
+			readUntilEventType(t, conn, "movie_file_changed")
+			_, _, err = conn.ReadMessage()
+			if err == nil {
+				t.Fatal("the socket of a stopped room stayed open")
+			}
+			conn, _ = dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+			defer conn.Close()
+			snapshot := readUntilEventType(t, conn, "room_snapshot")
+			must.Eq(t, "place of the room opened again", snapshot.Playback.PositionSec, 0.0)
+			continue
+		}
 		err = conn.WriteJSON(map[string]any{"type": "ping"})
 		must.NoErr(t, err)
 		readUntilEventType(t, conn, "pong")
 	}
-	if probe.calls != 2 {
-		t.Fatalf("probes=%d, expected initial and changed-file rescans", probe.calls)
+	if probe.calls != 3 {
+		t.Fatalf("probes=%d, expected the initial scan and one for each change", probe.calls)
 	}
 	_, err = app.Queries.GetWatchRoomByID(context.Background(), room.ID)
 	must.NoErr(t, err)

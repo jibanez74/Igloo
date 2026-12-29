@@ -38,18 +38,13 @@ export function openWatchRoomSource(
   return { stream, openAtSec, reloadKey: 0 };
 }
 
-/**
- * Without a source: the file itself, for a direct room. The version of the
- * settings that a player starts again for is another URL, as a reload is.
- */
+/** Without a source: the file itself, for a direct room. */
 export function watchRoomStreamUrl(
   roomId: number,
   source: WatchRoomSource | null | undefined,
-  restartVersion = 0,
 ) {
   const query = new URLSearchParams();
   if (source) query.set("window", String(source.stream.window));
-  if (restartVersion > 0) query.set("settings_version", String(restartVersion));
   if (source && source.reloadKey > 0) query.set("reload", String(source.reloadKey));
 
   const file = source ? "hls/playlist.m3u8" : "stream";
@@ -149,20 +144,16 @@ export function withNewestWatchRoomSettings(
   const newer = incoming.settings_version > known.settings_version;
   const { playback_mode, audio_track, subtitle_track, settings_version } = newer ? incoming : known;
   const older = incoming.settings_version < known.settings_version;
-  const { movie_duration_sec } = older ? known : incoming;
   const leftWindow =
     older ||
     (incoming.stream?.window ?? Infinity) < (known.stream?.window ?? 0);
   const { stream } = leftWindow ? known : incoming;
   return {
-    ...incoming, playback_mode, audio_track, subtitle_track, settings_version, movie_duration_sec, stream,
+    ...incoming, playback_mode, audio_track, subtitle_track, settings_version, stream,
   };
 }
 
-/**
- * `streams` name the tracks; without them their numbers do. Empty for a repair,
- * which changes the version alone.
- */
+/** `streams` name the tracks; without them their numbers do. */
 export function watchRoomSettingsNotice(
   before: WatchRoomSettingsType,
   after: WatchRoomSettingsType,

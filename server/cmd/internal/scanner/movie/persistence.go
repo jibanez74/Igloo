@@ -34,6 +34,10 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 	var movieID int64
 	var tmdbID sql.NullInt64
 	var pending bool
+	// A rename or a change of permissions leaves both, and a room playing.
+	before, after := movie.baseline.FileFingerprint, movie.inspection.Fingerprint
+	contentChanged := movie.baseline.HasFingerprint && (before.Size != after.Size || before.MtimeNS != after.MtimeNS)
+	var roomIDs []int64
 	err := s.tx.Run(ctx, func(qtx *database.Queries) error {
 		current, err := qtx.GetMovieByPath(ctx, movie.params.FilePath)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -88,6 +92,12 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 				return err
 			}
 		}
+		if contentChanged {
+			roomIDs, err = qtx.ListWatchRoomIDsByMovieID(ctx, movieID)
+			if err != nil {
+				return err
+			}
+		}
 		err = ctx.Err()
 		if err != nil {
 			return err
@@ -97,6 +107,7 @@ func (s *Scanner) persistLocalMovie(ctx context.Context, scan *movieScanContext,
 		// Evicting before commit lets a concurrent reader republish the
 		// pre-rescan file path after the new one commits.
 		s.InvalidateCommittedMovie(movieID)
+		s.StopWatchRooms(roomIDs)
 	})
 	if err != nil {
 		return err

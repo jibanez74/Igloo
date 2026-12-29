@@ -17,8 +17,6 @@ import (
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
-
-	"github.com/gorilla/websocket"
 )
 
 func TestIsValidPlaybackMode(t *testing.T) {
@@ -255,7 +253,7 @@ func TestUpdateWatchRoomSettings_RefusesAStreamTheMovieCannotHave(t *testing.T) 
 
 // A replaced file moved the pinned track. The same choice again pins the file's
 // current tracks, and the room plays.
-func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
+func TestUpdateWatchRoomSettings_PinsTheTracksOfAChangedFile(t *testing.T) {
 	app := setupSessionTestApp(t)
 	ownerID, movieID := createTestUserAndMovie(t, app)
 	insertWatchRoomTestVideoStream(t, app, movieID, "High")
@@ -276,10 +274,10 @@ func TestUpdateWatchRoomSettings_RepairsARoomWithChangedTracks(t *testing.T) {
 
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, body), http.StatusOK)
 	_, err = app.verifyWatchRoomStreamPins(context.Background(), loadTestRoom(t, app, room.ID, ownerID))
-	must.NoErr(t, err, "pin check after the repair")
-	repaired := app.WatchRoomHub.settingsOf(room).Version
-	if repaired <= version {
-		t.Fatalf("version after the repair = %d, want one above %d", repaired, version)
+	must.NoErr(t, err, "pin check after saving again")
+	saved := app.WatchRoomHub.settingsOf(room).Version
+	if saved <= version {
+		t.Fatalf("version after saving again = %d, want one above %d", saved, version)
 	}
 }
 
@@ -301,16 +299,10 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 	tests := []struct {
 		name string
 		scan string
-		// The request says which tracks the owner saw.
-		named bool
-		want  int
+		want int
 	}{
 		{name: "moved", scan: `UPDATE audio_streams SET stream_index = stream_index + 3 WHERE movie_id = ?`, want: http.StatusOK},
 		{name: "gone", scan: `DELETE FROM audio_streams WHERE stream_index = 2 AND movie_id = ?`, want: http.StatusBadRequest},
-		{name: "gone, named", scan: `DELETE FROM audio_streams WHERE stream_index = 2 AND movie_id = ?`, named: true, want: http.StatusConflict},
-		{name: "another audio track there", scan: `UPDATE audio_streams SET id = id + 100 WHERE movie_id = ?`, named: true, want: http.StatusConflict},
-		{name: "another subtitle track there", scan: `UPDATE subtitles SET id = id + 100 WHERE movie_id = ?`, named: true, want: http.StatusConflict},
-		{name: "the same tracks", scan: `UPDATE movies SET title = title WHERE id = ?`, named: true, want: http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,24 +310,14 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			ownerID, movieID := createTestUserAndMovie(t, app)
 			insertWatchRoomTestVideoStream(t, app, movieID, "High")
 			insertWatchRoomAudioStreams(t, app, movieID, 2)
-			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID)
-			body := `{"mode":"remux","audio_track":1}`
-			if tt.named {
-				audio, err := app.Queries.GetAudioStreamsByMovieID(t.Context(), movieID)
-				must.NoErr(t, err)
-				subtitles, err := app.Queries.GetSubtitlesByMovieID(t.Context(), movieID)
-				must.NoErr(t, err)
-				body = fmt.Sprintf(`{"mode":"remux","audio_track":1,"audio_stream_id":%d,"subtitle_track":0,"subtitle_id":%d}`, audio[1].ID, subtitles[0].ID)
-			}
-
 			app.watchRoomSettingsMu.RLock()
 			saved := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, settingsRequest(room.ID, body))
+				handler.ServeHTTP(w, settingsRequest(room.ID, `{"mode":"remux","audio_track":1}`))
 				saved <- w
 			}()
 			waitForSettingsWriter(t, app)
@@ -395,149 +377,6 @@ func TestUpdateWatchRoomSettings_WaitsForAScanToClearItsCaches(t *testing.T) {
 	must.Eq(t, "subtitle language", stored.SubtitleLanguage.String, "spa")
 	_, err = app.verifyWatchRoomStreamPins(context.Background(), stored)
 	must.NoErr(t, err, "pin check after the save")
-}
-
-// A start of the replaced file can still be under way: in the room's next window it is
-// not the one that is served.
-func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
-	for _, tt := range []struct {
-		name, scan, save string
-		moves            bool
-		// The replaced file has no audio, and its subtitles no language.
-		bare bool
-	}{
-		{"the audio track moved", `UPDATE audio_streams SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, false},
-		{"a silent film got audio", `INSERT INTO audio_streams (movie_id, stream_index, codec, bit_rate, channels) VALUES (?, 1, 'aac', 2, 2)`, `{"mode":"remux","subtitle_track":0}`, true, true},
-		{"the subtitles got a language", `UPDATE subtitles SET language = 'spa' WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, true},
-		{"the subtitles moved", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":0}`, true, false},
-		{"the subtitles moved, others chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux","subtitle_track":1}`, true, false},
-		{"the subtitles moved, none chosen", `UPDATE subtitles SET stream_index = stream_index + 9 WHERE movie_id = ?`, `{"mode":"remux"}`, true, false},
-		{"the same file, others chosen", `UPDATE movies SET title = title WHERE id = ?`, `{"mode":"remux","subtitle_track":1}`, false, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			app := setupSessionTestApp(t)
-			ownerID, movieID := createTestUserAndMovie(t, app)
-			insertWatchRoomTestVideoStream(t, app, movieID, "High")
-			insertWatchRoomAudioStreams(t, app, movieID, 1)
-			insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
-			insertTestSubtitle(t, app, movieID, 6, "subrip", "spa")
-			if tt.bare {
-				_, err := app.DB.Exec(`DELETE FROM audio_streams; UPDATE subtitles SET language = NULL`)
-				must.NoErr(t, err)
-			}
-			handler := authenticatedRouter(t, app, ownerID)
-			room := createTestRoomWithMode(t, app, ownerID, movieID, "remux")
-			addMembersToRoom(t, app, room.ID, ownerID)
-			serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"remux","subtitle_track":0}`), http.StatusOK)
-			first := roomWindow(t, app, room.ID)
-
-			_, err := app.DB.Exec(tt.scan, movieID)
-			must.NoErr(t, err)
-			app.invalidateCommittedMovie(movieID)
-			serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, tt.save), http.StatusOK)
-
-			must.Eq(t, "another window", roomWindow(t, app, room.ID) != first, tt.moves)
-			settings := app.WatchRoomHub.settings[room.ID]
-			must.Eq(t, "another source", settings.SourceVersion == settings.Version, tt.moves)
-		})
-	}
-}
-
-// A repair gives the room another file, and everybody stays connected.
-func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
-	app := setupTestApp(t)
-	ownerID, movieID := createTestUserAndMovie(t, app)
-	insertWatchRoomTestVideoStream(t, app, movieID, "High")
-	insertWatchRoomAudioStreams(t, app, movieID, 1)
-	_, err := app.DB.Exec(`UPDATE movies SET duration = 120 WHERE id = ?`, movieID)
-	must.NoErr(t, err)
-	room := createTestRoom(t, app, ownerID, movieID)
-	addMembersToRoom(t, app, room.ID, ownerID)
-	handler := authenticatedRouter(t, app, ownerID)
-	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
-	// As a restart of the server does.
-	delete(app.WatchRoomHub.settings, room.ID)
-	server := setupWatchRoomWSTestServer(t, app)
-	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
-	defer conn.Close()
-	send := func(message string) {
-		must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(message)))
-	}
-	snapshot := readUntilEventType(t, conn, "room_snapshot")
-	must.Eq(t, "length in the snapshot", *snapshot.Playback.MovieDurationSec, 120.0)
-	must.Eq(t, "source after a restart", snapshot.Settings.SourceVersion, 0)
-	send(`{"type":"play","position_sec":150}`)
-	must.Eq(t, "place in the old file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 120.0)
-
-	_, err = app.DB.Exec(`UPDATE movies SET duration = 180; UPDATE audio_streams SET stream_index = stream_index + 9`)
-	must.NoErr(t, err)
-	app.invalidateCommittedMovie(movieID)
-	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
-	// Not at the place that the clock would have without the old end.
-	change := readUntilEventType(t, conn, "settings_changed")
-	must.Eq(t, "source of the repair", change.Settings.SourceVersion, change.Settings.Version)
-	event := change.Playback
-	repaired := event.PositionSec
-	must.Eq(t, "place after the repair", repaired, 120.0)
-	must.Eq(t, "length after the repair", *event.MovieDurationSec, 180.0)
-	time.Sleep(20 * time.Millisecond)
-	send(`{"type":"join"}`)
-	later := readUntilEventType(t, conn, "room_snapshot").Playback.PositionSec
-	if later <= repaired || later > 130 {
-		t.Fatalf("place a moment later = %v, want the clock to go on from %v", later, repaired)
-	}
-
-	// This socket has read no length since the repair, and now it cannot.
-	_, err = app.DB.Exec(`ALTER TABLE movies RENAME TO movies_away`)
-	must.NoErr(t, err)
-	send(`{"type":"seek","position_sec":150}`)
-	must.Eq(t, "place in the new file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 150.0)
-	_, err = app.DB.Exec(`ALTER TABLE movies_away RENAME TO movies`)
-	must.NoErr(t, err)
-
-	// Without a repair: these tracks still match.
-	_, err = app.DB.Exec(`UPDATE movies SET duration = 200`)
-	must.NoErr(t, err)
-	send(`{"type":"seek","position_sec":190}`)
-	event = readUntilEventType(t, conn, "playback_changed").Playback
-	must.Eq(t, "place after a scan alone", event.PositionSec, 190.0)
-	must.Eq(t, "length after a scan alone", *event.MovieDurationSec, 200.0)
-}
-
-// A read of the length waits for the one before it to reach the room. Otherwise the
-// older length could come last, and take back a room that is past it.
-func TestWatchRoomWebSocket_ReadsTheLengthInTurn(t *testing.T) {
-	for _, reader := range []string{"a connection", "a command"} {
-		t.Run(reader, func(t *testing.T) {
-			app := setupTestApp(t)
-			ownerID, movieID := createTestUserAndMovie(t, app)
-			_, err := app.DB.Exec(`UPDATE movies SET duration = 120`)
-			must.NoErr(t, err)
-			room := createTestRoom(t, app, ownerID, movieID)
-			addMembersToRoom(t, app, room.ID, ownerID)
-			server := setupWatchRoomWSTestServer(t, app)
-			first, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
-			defer first.Close()
-			readUntilEventType(t, first, "room_snapshot")
-
-			app.watchRoomDurationMu.Lock()
-			conn, event := first, "playback_changed"
-			if reader == "a connection" {
-				event = "room_snapshot"
-				conn, _ = dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
-				defer conn.Close()
-			} else {
-				must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"seek","position_sec":150}`)))
-			}
-			// Long enough for one that does not wait.
-			time.Sleep(100 * time.Millisecond)
-			_, err = app.DB.Exec(`UPDATE movies SET duration = 180`)
-			app.watchRoomDurationMu.Unlock()
-			must.NoErr(t, err)
-
-			must.Eq(t, "length", *readUntilEventType(t, conn, event).Playback.MovieDurationSec, 180.0)
-		})
-	}
 }
 
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {
@@ -651,7 +490,7 @@ func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T
 
 func TestUpdateWatchRoomSettings_StartsNoStreamFromZeroForOlderSettings(t *testing.T) {
 	s := newStreamRoomTest(t)
-	read := watchRoomStreamRequest{room: s.room, sourceVersion: s.app.WatchRoomHub.settingsOf(s.room).SourceVersion}
+	read := watchRoomStreamRequest{room: s.room, sourceVersion: s.app.WatchRoomHub.settingsOf(s.room).sourceVersion}
 	s.saveSettings(`{"mode":"720p_3mbps"}`)
 
 	_, err := s.app.requestedWatchRoomSession(t.Context(), read, nil)

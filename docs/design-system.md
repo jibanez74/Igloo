@@ -2096,7 +2096,11 @@ require the full playback test pass.
   one, so a handshake that hangs reads as reconnecting instead of connecting
   forever. So is one from which nothing came between two pings
   (`WATCH_ROOM_HEARTBEAT_INTERVAL_MS`, 25 s), so a link that died silently
-  does not read as connected. Its "Back home" on an unavailable room is the status
+  does not read as connected. When the movie's file changes on the server, a
+  card in the player's place says so (`WatchRoomFileChanged`, `role="alert"`,
+  "This movie's file has changed") and what to do next; its "Open room again"
+  loads the room as a new visit and focuses its title. The sync chips and
+  presence are hidden with the player. The page's "Back home" on an unavailable room is the status
   screens' `xl` call to action. In a room the **player card** (video plus
   transport row), not the page, is what goes fullscreen or into the expanded
   view (where the browser lacks element fullscreen, never the video's own

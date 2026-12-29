@@ -56,7 +56,7 @@ func TestWatchRoomPlaybackState_CurrentPosition(t *testing.T) {
 				Paused:           false,
 				PositionSec:      115,
 				UpdatedAt:        now.Add(-10 * time.Second),
-				MovieDurationSec: new(120.0),
+				movieDurationSec: 120,
 			},
 			at:  now,
 			min: 120,
@@ -146,7 +146,7 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 
 	t.Run("a room that ran to the end of the film plays on from a seek back", func(t *testing.T) {
 		hub, client := newHubWithSession(1)
-		hub.setMovieDuration(client.roomID, 120)
+		hub.sessions[1].state.movieDurationSec = 120
 		_, _ = hub.applyPlaybackEvent(client, "play", 119.9, nil, watchRoomStreamSpan{})
 		time.Sleep(150 * time.Millisecond)
 		hub.mu.Lock()
@@ -155,7 +155,6 @@ func TestWatchRoomHub_ApplyPlaybackEventTransitions(t *testing.T) {
 		if snapshot.Playback.PositionSec != 120 {
 			t.Fatalf("position past the end = %.3f, want 120", snapshot.Playback.PositionSec)
 		}
-		hub.setMovieDuration(client.roomID, 120)
 		event, ok := hub.applyPlaybackEvent(client, "seek", 60, nil, watchRoomStreamSpan{})
 		if !ok || event.Playback.Paused || event.Playback.PositionSec != 60 {
 			t.Fatalf("unexpected seek event: %+v ok=%v", event, ok)

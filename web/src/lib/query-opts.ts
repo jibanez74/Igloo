@@ -890,7 +890,7 @@ export function setWatchRoomSettings(
   queryClient: QueryClient,
   roomId: number,
   { version, playback_mode, audio_track, subtitle_track }: WatchRoomSettingsType,
-  { stream, movie_duration_sec }: Partial<Pick<WatchRoomDetailType, "stream" | "movie_duration_sec">>,
+  { stream }: Partial<Pick<WatchRoomDetailType, "stream">>,
 ) {
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
   const cached = queryClient.getQueryData(roomKey);
@@ -903,7 +903,6 @@ export function setWatchRoomSettings(
     audio_track,
     subtitle_track,
     settings_version: version,
-    movie_duration_sec: movie_duration_sec === undefined ? room.movie_duration_sec : movie_duration_sec,
     stream: playback_mode === "direct" ? null : stream ?? room.stream,
   });
   queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
