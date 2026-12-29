@@ -4419,6 +4419,22 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.paused).toBe(false);
     });
 
+    it("sends a Play again from where the room then is, though its stream was renewed", async () => {
+      const socket = await openPlayingRoom();
+      // Paused with the browser's own controls, which the room does not hear of.
+      act(() => screen.getByTestId<HTMLVideoElement>("video-player").pause());
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      expect(sent(socket)).toEqual([{ type: "play", position_sec: 50 }]);
+      await act(async () =>
+        socket.emitMessage({ ...playback("room_snapshot", false, 50), type: "stream_changed" }),
+      );
+      mockVideoController.currentTime = 59;
+
+      const next = await rejoinPlayingRoom(socket);
+
+      expect(sent(next)).toEqual([{ type: "play", position_sec: 59 }]);
+    });
+
     it("sends a press made between the reconnect and the snapshot once", async () => {
       const socket = await openPlayingRoom();
       await dropAndReconnect(socket);

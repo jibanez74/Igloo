@@ -116,9 +116,12 @@ func (s *HLSSession) landedStartSec() float64 {
 	return actual
 }
 
-// From where to where, in the title, this session's output reaches now.
+// From where to where, in the title, this session's output reaches now for every
+// client: one whose playlist came before the measurement counts from the
+// requested start, and cannot go to an earlier keyframe.
 func (s *HLSSession) playableSpan() (float64, float64) {
-	start := s.landedStartSec()
+	landed := s.landedStartSec()
+	start := max(landed, s.StartSec)
 	exited, exitErr := s.exitStatus()
 	if exited && exitErr == nil {
 		return start, max(start, s.DurationSec)
@@ -127,7 +130,7 @@ func (s *HLSSession) playableSpan() (float64, float64) {
 	if err != nil {
 		return start, start
 	}
-	return start, start + parseHLSPublishedOutput(playlist).totalSec
+	return start, max(start, landed+parseHLSPublishedOutput(playlist).totalSec)
 }
 
 func (s *HLSSession) measuringActualStart() bool {
