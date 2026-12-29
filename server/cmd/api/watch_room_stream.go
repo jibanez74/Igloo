@@ -132,12 +132,17 @@ func (hub *WatchRoomHub) replaced(roomID, window, next int64) bool {
 	return next == hub.streams[roomID].Window && window != next && window != hub.wholeFilm[roomID]
 }
 
-// Whether a window's session ends so that `next` can start on a full server: only
-// the one of clients that know no windows, and only for the room's present window.
+// Whether a window's session ends so that `next` can start on a full server: the
+// one of clients that know no windows for the room's present window, and one that
+// the room has left for any.
 func (hub *WatchRoomHub) givesWay(roomID, window, next int64) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	return next == hub.streams[roomID].Window && window == hub.wholeFilm[roomID] && window != next
+	present := hub.streams[roomID].Window
+	if window == next || window == present {
+		return false
+	}
+	return next == present || window != hub.wholeFilm[roomID]
 }
 
 func (hub *WatchRoomHub) markStarted(roomID, window int64) {

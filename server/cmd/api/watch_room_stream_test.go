@@ -364,6 +364,19 @@ func TestWatchRoomStream_WithoutAWindowGivesWayOnAFullPool(t *testing.T) {
 	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
 }
 
+// The room can leave its first stream before a client that knows no windows asks.
+func TestWatchRoomStream_WithoutAWindowTakesThePermitOfAStreamTheRoomLeft(t *testing.T) {
+	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
+	s.app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	first := s.detail().Stream
+	s.window(first.Window, http.StatusOK)
+	s.command("seek", 3600)
+
+	s.manifest("", http.StatusOK)
+	s.file("", http.StatusOK)
+	must.Eq(t, "sessions", len(s.fake.Calls()), 2)
+}
+
 // Its FFmpeg has the only permit before the registry has its session.
 func TestWatchRoomStream_WithoutAWindowGivesWayWhileItStarts(t *testing.T) {
 	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
@@ -400,7 +413,9 @@ func TestWatchRoomStream_OnlyTheOlderClientsStreamGivesWay(t *testing.T) {
 	must.Eq(t, "to a window the room left", hub.givesWay(s.room.ID, oldest, late), false)
 	must.Eq(t, "the room's window to a late one", hub.givesWay(s.room.ID, current, late), false)
 	must.Eq(t, "to the room's window", hub.givesWay(s.room.ID, oldest, current), true)
-	must.Eq(t, "a late one to the room's window", hub.givesWay(s.room.ID, late, current), false)
+	must.Eq(t, "one the room left to the room's window", hub.givesWay(s.room.ID, late, current), true)
+	must.Eq(t, "one the room left to theirs", hub.givesWay(s.room.ID, late, oldest), true)
+	must.Eq(t, "the room's window to theirs", hub.givesWay(s.room.ID, current, oldest), false)
 }
 
 // Members play what is left of the last window until the next one is requested.
