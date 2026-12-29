@@ -374,6 +374,14 @@ test.describe("Watch room HLS playback with real media", () => {
       const ownerPage = await party.ownerContext.newPage();
       const guestPage = await party.guestContexts[0].newPage();
       const pages = [ownerPage, guestPage];
+      // The stream window that each page loaded last.
+      const windows = pages.map(() => 0);
+      pages.forEach((page, index) =>
+        page.on("request", request => {
+          const { pathname, searchParams } = new URL(request.url());
+          if (pathname.endsWith("/playlist.m3u8")) windows[index] = Number(searchParams.get("window"));
+        }),
+      );
       await Promise.all(pages.map(page => page.goto(`/watch-rooms/${roomId}`)));
       for (const page of pages) await expectLive(page, 2, env.responseTimeoutMs);
       const target = 120;
@@ -387,6 +395,7 @@ test.describe("Watch room HLS playback with real media", () => {
         { mode: "720p", streams: true },
         { mode: "Original file", streams: false },
       ]) {
+        const before = Math.max(...windows);
         await settings.click();
         const dialog = ownerPage.getByRole("dialog", { name: "Playback Settings" });
         await dialog.getByLabel("Playback").click();
@@ -406,6 +415,7 @@ test.describe("Watch room HLS playback with real media", () => {
           const inElement = await videoCurrentTime(page);
           expect(inElement < target).toBe(streams);
         }
+        if (streams) expect(Math.min(...windows)).toBeGreaterThan(before);
       }
     } finally {
       await party.close(roomId);
