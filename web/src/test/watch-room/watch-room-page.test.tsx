@@ -2685,6 +2685,8 @@ describe("WatchRoomPageContent", () => {
         await act(async () =>
           socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
         );
+        // The bar's own keys count from the place it shows.
+        expect(screen.getByTestId("progress-bar")).toHaveAttribute("data-current-time", "600");
         await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS));
         expect(screen.getByText("Catching up with the room…", { selector: "p" })).toBeVisible();
 

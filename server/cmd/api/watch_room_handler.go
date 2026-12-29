@@ -327,11 +327,15 @@ func (app *Application) insertWatchRoom(ctx context.Context, ownerID, movieID in
 		}
 	}
 
+	// Before anybody can find the room and move it: a failed start of this window
+	// ends the room only while it is still the room's.
+	first := app.watchRoomStreamOf(room)
 	err = tx.Commit()
 	if err != nil {
+		app.WatchRoomHub.deleteRoom(room.ID)
 		return database.WatchRoom{}, nil, fmt.Errorf("commit: %w", err)
 	}
-	return room, app.watchRoomStreamOf(room), nil
+	return room, first, nil
 }
 
 // Deletes a room whose first stream failed, unless it has moved on from that window:

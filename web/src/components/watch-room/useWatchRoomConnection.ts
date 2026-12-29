@@ -383,6 +383,8 @@ export function useWatchRoomConnection({
     const move = pictureMove(video, adjustedPlayback.position_sec, !pending.room.unanswered);
     if (move === "wait" || move === "reload") {
       waitsForStreamRef.current = true;
+      // The seek bar's keys count from the time it shows.
+      onCurrentTimeChange(adjustedPlayback.position_sec);
       noteCatchUp();
       return;
     }
