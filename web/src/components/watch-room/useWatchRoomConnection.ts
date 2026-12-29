@@ -76,7 +76,10 @@ type WaitingPlay = {
   reconnecting: boolean;
   /** Nothing to wait for in this source: it plays, or another one has to. */
   due: boolean;
-  /** Pressed at the film's end: `roomPlaybackRef` has its start until the room moves. */
+  /**
+   * Pressed at the film's end. The page then takes the room to be at the start,
+   * whatever it says of the old end, until someone moves it.
+   */
   startsOver: boolean;
 };
 
@@ -622,11 +625,14 @@ export function useWatchRoomConnection({
     playback: WatchRoomPlaybackStateType,
     unanswered = false,
   ) => {
-    const room = { state: playback, receivedAt: Date.now(), unanswered };
+    const state = ownRef.current.play?.startsOver
+      ? { ...playback, paused: true, position_sec: 0 }
+      : playback;
+    const room = { state, receivedAt: Date.now(), unanswered };
     pendingPlaybackRef.current = { room };
     roomPlaybackRef.current = room;
     const flushed = flushPendingPlayback();
-    settlePlay("room", playback.position_sec);
+    settlePlay("room", state.position_sec);
     await flushed;
   });
 
@@ -794,6 +800,7 @@ export function useWatchRoomConnection({
           settlePlay("withdrawn", playback.position_sec);
         }
         const renewal = event.type === WATCH_ROOM_EVENT_TYPES.STREAM_CHANGED;
+        if (own.play && !renewal) own.play.startsOver = false;
         if (own.command && !(renewal && own.command.overtaken)) {
           own.command.overtaken = renewal ? "renewal" : "member";
         }
@@ -1091,6 +1098,7 @@ export function useWatchRoomConnection({
   };
 
   const seek = (video: HTMLVideoElement, sec: number) => {
+    if (ownRef.current.play) ownRef.current.play.startsOver = false;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, sec);
     if (pictureMove(video, sec, false) === "go") setElementSec(video, sec);
   };

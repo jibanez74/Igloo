@@ -5836,6 +5836,67 @@ describe("WatchRoomPageContent", () => {
       expect(sent(socket)).toEqual([{ type: "play", position_sec: sentAt }]);
     });
 
+    describe("a Play that starts an ended film over, while the video loads", () => {
+      type Room = ReturnType<typeof playback>;
+      const news: Record<string, (socket: FakeWebSocket, room: Room) => Promise<void>> = {
+        "a reconnect that tells of a repair": async (socket, room) => {
+          closeAndRunReconnect(socket, timeout => timeout === 1000);
+          const next = await waitForSocket(2);
+          const settings = settingsOf({ version: 2, source_version: 2 });
+          const state = { ...room.playback, movie_duration_sec: 180 };
+          await act(async () => next.emitMessage(snapshot({ settings, playback: state })));
+        },
+        "the renewal of its stream": async (socket, room) => {
+          const stream = { window: 202, start_sec: 110 };
+          await act(async () => socket.emitMessage({ ...room, type: "stream_changed", stream }));
+        },
+        "the answer to the Pause at the end": async socket => {
+          await act(async () => socket.emitMessage(answer(socket, true, 120)));
+        },
+        "another member's seek": async socket => {
+          await act(async () => socket.emitMessage(playback("playback_changed", true, 50)));
+        },
+        "this viewer's own seek": async socket => {
+          const skip = `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds`;
+          fireEvent.click(screen.getByRole("button", { name: skip }));
+          await waitFor(() => expect(sent(socket).at(-1)?.type).toBe("seek"));
+          await act(async () => socket.emitMessage(answer(socket, true, MOVIE_SEEK_STEP_SEC)));
+        },
+      };
+
+      it.each([
+        ["a reconnect that tells of a repair", "direct", 0],
+        ["the renewal of its stream", "remux", 0],
+        ["the answer to the Pause at the end", "direct", 0],
+        ["another member's seek", "direct", 50],
+        ["this viewer's own seek", "direct", MOVIE_SEEK_STEP_SEC],
+      ] as const)("after %s (%s): Play from %s", async (step, playback_mode, sentAt) => {
+        const stream = playback_mode === "remux" ? { window: 201, start_sec: 0 } : undefined;
+        const socket = await openRoom(
+          guestRoom({ playback_mode, stream, movie_duration_sec: 120 }),
+          snapshot({ stream }),
+        );
+        mockVideoController.duration = 120;
+        act(() => mockVideoController.onDurationChange?.(120));
+        const room = playback("playback_changed", true, 120);
+        await act(async () => socket.emitMessage(room));
+        if (step === "the answer to the Pause at the end") act(() => mockVideoController.onEnded?.());
+        const { started } = await pressPlayWithoutData();
+
+        await news[step](socket, room);
+        const changesSource = step.includes("repair") || step.includes("renewal");
+        if (changesSource) mockVideoController.readyState = 0;
+        await act(async () =>
+          changesSource
+            ? started.reject(new DOMException("a new load", "AbortError"))
+            : started.resolve(),
+        );
+
+        const command = lastSent(FakeWebSocket.instances.at(-1)!);
+        expect(command).toEqual({ type: "play", position_sec: sentAt });
+      });
+    });
+
     it("starts a failed player again for the settings it knows, not for older ones that come late", async () => {
       const old = guestRoom({ movie_duration_sec: 120 });
       stubMovie();
