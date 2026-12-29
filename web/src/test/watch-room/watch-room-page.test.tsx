@@ -5327,12 +5327,18 @@ describe("WatchRoomPageContent", () => {
       { version: 1, player: "failed", restarts: false, loadsSubtitles: false },
       { version: 2, player: "healthy", restarts: false, loadsSubtitles: true },
       { version: 2, player: "failed", restarts: true, loadsSubtitles: true },
+      { version: 2, player: "failed and then paused", restarts: true, loadsSubtitles: true },
     ])("the same settings with version $version, $player player", async expected => {
       const { version, player, restarts, loadsSubtitles } = expected;
       const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
       const track = () => lastVideoPlayerProps.current?.subtitleTrack;
       await waitFor(() => expect(track()).toMatchObject({ srclang: "es" }));
-      if (player === "failed") await failPlayer();
+      if (player.startsWith("failed")) await failPlayer();
+      if (player.endsWith("paused")) {
+        expect(screen.getByRole("alert")).toBeVisible();
+        await act(async () => socket.emitMessage(playback("playback_changed", true, 30)));
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      }
       const { src } = lastVideoPlayerProps.current!;
       const { url } = track()!;
 

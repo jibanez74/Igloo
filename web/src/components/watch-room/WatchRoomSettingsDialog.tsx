@@ -42,12 +42,12 @@ export default function WatchRoomSettingsDialog({
     networkMode: "always",
     // The server is sent a track's place in the file. In another file that is
     // another track, for everyone in the room.
-    mutationFn: async ({ settings, shownTracks }: { settings: PlaybackSettings; shownTracks: string | null }) => {
+    mutationFn: async ({ settings, tracksAtPress }: { settings: PlaybackSettings; tracksAtPress: string | null }) => {
       const tech = await getMovieTechnicalDetails(room.movie_id);
       if (tech.error) return { answer: tech };
       // Also those on screen: a read that began before can have brought the old ones back.
       const tracks = trackList(tech.data);
-      if (tracks === knownTracks && tracks === shownTracks) return { answer: await onSave(settings) };
+      if (tracks === knownTracks && tracks === tracksAtPress) return { answer: await onSave(settings) };
       // A read that began before would bring the old tracks back.
       await queryClient.cancelQueries({ queryKey: techOpts.queryKey });
       return { otherFile: tech };
@@ -88,7 +88,7 @@ export default function WatchRoomSettingsDialog({
       keepsSettings
       saveLabel="Save for everyone"
       busy={mutation.isPending}
-      onSave={settings => mutation.mutate({ settings, shownTracks })}
+      onSave={settings => mutation.mutate({ settings, tracksAtPress: shownTracks })}
       restoreFocusRef={restoreFocusRef}
     />
   );

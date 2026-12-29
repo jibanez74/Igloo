@@ -130,6 +130,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // the one that the player's source was started with.
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
+  const sourceFailedRef = useRef(false);
   const knownSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   // What the last notice told of.
   const announcedSettingsRef = useRef<WatchRoomSettingsType | null>(null);
@@ -261,6 +262,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const noteSourceStart = useEffectEvent(() => {
     startedVersionRef.current = settingsVersion;
+    sourceFailedRef.current = false;
     // The player's own effect ran first: until then its element had the last source.
     playerUrlRef.current = streamUrl;
   });
@@ -281,8 +283,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     if (!before) announcedSettingsRef.current = settings;
     if (!before || !settings) return;
     void announceSettings(settings);
-    // A refused play is no fault of the source.
-    if (playbackError === null || playbackError === PLAY_REFUSED_MESSAGE) return;
+    // A refused play is no fault of the source, and a pause of the room clears
+    // the message of one that failed.
+    const noFault = playbackError === null || playbackError === PLAY_REFUSED_MESSAGE;
+    if (noFault && !sourceFailedRef.current) return;
     setPlaybackError(null);
     restartFailedPlayer();
   });
@@ -315,6 +319,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // the stream route.
   const handlePlayerError = (message: string) => {
     if (restartFailedPlayer()) return;
+    sourceFailedRef.current = true;
     setPlaybackError(message);
     if (!room) return;
     const failedVersion = startedVersionRef.current;
@@ -379,6 +384,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         if (decision.atSec === null) reloadSource();
         else void recoverStream();
       } else if (decision.kind === "give-up" && !restartFailedPlayer()) {
+        sourceFailedRef.current = true;
         setPlaybackError(
           decision.cause === "session-lost"
             ? "The playback session expired. Reload to keep watching."
