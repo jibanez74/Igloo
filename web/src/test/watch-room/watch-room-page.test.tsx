@@ -3023,6 +3023,20 @@ describe("WatchRoomPageContent", () => {
           await act(() => vi.advanceTimersByTimeAsync(1000));
           await snapshot(600, AT_600);
         },
+        "another's seek as the link drops, and Play on the next link before its snapshot": async () => {
+          await act(async () => {
+            const socket = socketNow();
+            socket.emitMessage(
+              playback("playback_changed", true, 600, { command: "seek", stream: AT_600 }),
+            );
+            socket.serverClose();
+          });
+          await act(() => vi.advanceTimersByTimeAsync(1000));
+          await waitForSocket(2);
+          await steps["Play without data"]();
+        },
+        "the snapshot: 600": () => snapshot(600, AT_600),
+        "the snapshot: 1200": () => snapshot(1200, { window: 202, start_sec: 1190 }),
         "half a minute without a link, then 3600, renewed": async () => {
           await dropAndReconnect(socketNow());
           await waitForSocket(2);
@@ -3075,6 +3089,17 @@ describe("WatchRoomPageContent", () => {
         ],
         [["Play without data", "404", "details: 201", "another's seek"], [[201, 600]], [play(600)]],
         [["404", "details: 201", "Play without data", "another's seek"], [[201, 600]], [play(600)]],
+        // The next link says first whether the room has changed meanwhile.
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "the snapshot: 600"],
+          [[201, 600]],
+          [play(600)],
+        ],
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "the snapshot: 1200"],
+          [[201, 600], [202, 1200]],
+          [],
+        ],
         [["Play without data", "404", "details: 201", "another's Pause"], [[201, 600]], []],
         [["Play without data", "404", "details: 201", "a reconnect to 600"], [[201, 600]], []],
         [

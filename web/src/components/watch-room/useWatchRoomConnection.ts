@@ -175,6 +175,8 @@ export function useWatchRoomConnection({
   // What the server last said, never this viewer's own press: another
   // `changed_at` after a reconnect means that the room changed meanwhile.
   const serverPlaybackRef = useRef<WatchRoomPlaybackStateType | null>(null);
+  // The connection that said it: a new one has yet to say what it missed.
+  const serverSocketRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const intentionalCloseRef = useRef(false);
   const socketInstanceIdRef = useRef(0);
@@ -540,8 +542,8 @@ export function useWatchRoomConnection({
   /**
    * The only place where a waiting Play is sent, kept or dropped. The next
    * window's source cuts `play()` short, but not the press. A Play that is due
-   * is kept while its place is not known: before the room's first state, since
-   * a stream can start anywhere, and while a command of this viewer's that the
+   * is kept while its place is not known: before the connection's first state, since
+   * a stream can start anywhere and the room can have changed, and while a command of this viewer's that the
    * page has followed others over is unanswered, which a Play from their place
    * would undo. It also waits for the answer to this viewer's own seek, unless the
    * picture already plays there: until then another member's Pause takes it back.
@@ -559,7 +561,10 @@ export function useWatchRoomConnection({
     const video = videoRef.current;
     // No longer paused by its viewer: it plays with the room's next state.
     if (video?.paused) sourcePlayedRef.current = false;
-    const beforeFirstState = streamWindow > 0 && serverPlaybackRef.current === null;
+    const socket = socketRef.current;
+    const unheard = socket?.readyState === WebSocket.OPEN && serverSocketRef.current !== socket;
+    const beforeFirstState =
+      streamWindow > 0 && (serverPlaybackRef.current === null || unheard);
     const seeks =
       command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK &&
       command.id !== undefined &&
@@ -608,6 +613,7 @@ export function useWatchRoomConnection({
     // Before other settings change the source that it is counted in.
     const ownPosition = keepsPlace ? press.positionSec : playheadSec(video);
     const last = serverPlaybackRef.current;
+    serverSocketRef.current = socketRef.current;
 
     // Without the member list, overwriting the room could undo others'
     // playback.
@@ -733,6 +739,7 @@ export function useWatchRoomConnection({
       const { playback } = event;
       const own = ownRef.current;
       serverPlaybackRef.current = playback;
+      serverSocketRef.current = socketRef.current;
       if (event.command_id === undefined) {
         const announcement = watchRoomAnnouncement(event, movieTitle);
         if (announcement) announce(announcement);
