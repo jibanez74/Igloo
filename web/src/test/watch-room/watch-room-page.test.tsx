@@ -2932,6 +2932,19 @@ describe("WatchRoomPageContent", () => {
           await dropAndReconnect(socketNow());
           await snapshot(3600, RENEWED);
         },
+        // Before the player has taken the next source.
+        "another's seek as the link drops, and a reconnect to 600": async () => {
+          await act(async () => {
+            const socket = socketNow();
+            socket.emitMessage(
+              playback("playback_changed", true, 600, { command: "seek", stream: AT_600 }),
+            );
+            socket.serverClose();
+          });
+          await takeSource();
+          await act(() => vi.advanceTimersByTimeAsync(1000));
+          await snapshot(600, AT_600);
+        },
         "half a minute without a link, then 3600, renewed": async () => {
           await dropAndReconnect(socketNow());
           await waitForSocket(2);
@@ -2977,6 +2990,11 @@ describe("WatchRoomPageContent", () => {
         [["404", "details fail"], [[200, 3600]], []],
         // With this viewer's Play waiting.
         [["Play without data", "another's seek"], [[201, 600]], [play(600)]],
+        [
+          ["Play without data", "another's seek as the link drops, and a reconnect to 600"],
+          [[201, 600]],
+          [play(600)],
+        ],
         [["Play without data", "404", "details: 201", "another's seek"], [[201, 600]], [play(600)]],
         [["404", "details: 201", "Play without data", "another's seek"], [[201, 600]], [play(600)]],
         [["Play without data", "404", "details: 201", "another's Pause"], [[201, 600]], []],

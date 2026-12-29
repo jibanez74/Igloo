@@ -66,6 +66,7 @@ type OwnCommand = {
 };
 
 type WaitingPlay = {
+  pressedAt: number;
   /** Pressed while the page said that presses do not reach the room. */
   reconnecting: boolean;
   /** Nothing to wait for in this source: it plays, or another one has to. */
@@ -527,7 +528,12 @@ export function useWatchRoomConnection({
       return;
     }
     own.play = null;
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PLAY, positionSec);
+    const { PLAY } = WATCH_ROOM_CLIENT_EVENT_TYPES;
+    sendPlaybackEvent(PLAY, positionSec);
+    // Pressed for the room, so it is a press like any other that the link broke under.
+    if (own.command === null && !play.reconnecting) {
+      own.command = { type: PLAY, positionSec, pressedAt: play.pressedAt, socket: null };
+    }
   };
 
   const followRoom = useEffectEvent(async (
@@ -916,7 +922,11 @@ export function useWatchRoomConnection({
 
   /** Rejects as `play()` does. */
   const play = async (video: HTMLVideoElement) => {
-    const press = { reconnecting: connectionState === "reconnecting", due: false };
+    const press = {
+      pressedAt: Date.now(),
+      reconnecting: connectionState === "reconnecting",
+      due: false,
+    };
     ownRef.current.play = press;
     syncToPendingPlayback(video);
     const awaySec = roomAwaySec(video);
