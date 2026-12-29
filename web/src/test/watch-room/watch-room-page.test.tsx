@@ -2945,6 +2945,7 @@ describe("WatchRoomPageContent", () => {
           // The page does not ask the video when the picture has to go elsewhere first.
           run.play.started.promise.catch(() => {});
         },
+        "the old picture plays on": async () => act(async () => run.play!.started.resolve()),
         "Home": async () => void pressKey("Home"),
         "the seek leaves": () => act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS)),
         // Over HTTP.
@@ -3113,7 +3114,17 @@ describe("WatchRoomPageContent", () => {
           [[201, 3600], [202, 0]],
           [SEEK_0, SEEK_0, play(0)],
         ],
+        [
+          ["Play without data", "Home", "the seek leaves", "the old picture plays on", "the answer"],
+          [[202, 0]],
+          [SEEK_0, play(0)],
+        ],
         // Until its answer, another member can still take that Play back.
+        [
+          ["Play without data", "Home", "the seek leaves", "the old picture plays on", "another's Pause", "the answer"],
+          [[201, 600], [202, 0]],
+          [SEEK_0],
+        ],
         [["Home", "the seek leaves", "Play without data", "another's Pause", "the answer"], [[201, 600], [202, 0]], [SEEK_0]],
         [
           ["Home", "the seek leaves", "a reconnect to 3600, renewed", "Play without data", "another's Pause after the reconnect", "the answer"],
