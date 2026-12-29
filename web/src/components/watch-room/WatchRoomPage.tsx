@@ -127,10 +127,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // With the newest settings. The cache tells its observers a moment later, when
   // the page has their stream window already.
   const [changedRoom, setChangedRoom] = useState<WatchRoomDetailType | null>(null);
-  // The version of the settings that a failed player was started again for, and
-  // the one that the player's source was started with.
+  // The version of the settings that a player was started again for, and the one
+  // that its source was started with, with the film's length then.
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
+  const startedDurationRef = useRef(0);
   // Of the settings that the socket has named.
   const [roomVersion, setRoomVersion] = useState(0);
   const settledVersionRef = useRef(0);
@@ -264,9 +265,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       setMovieDurationSec(durationSec);
       // The player still has the file from before a repair. It would skip no further
       // than that one's end, and pause the room when it gets there.
-      const repaired = settings && settings.version > settingsVersion;
+      // Only newer settings say that the new file can be opened.
       const keepsFile = !isHls && settings?.playback_mode === "direct";
-      if (repaired && keepsFile && durationSec !== knownDurationSec) {
+      const isRepaired = (settings?.version ?? 0) > startedVersionRef.current;
+      if (keepsFile && isRepaired && durationSec !== startedDurationRef.current) {
         setRestartVersion(settings.version);
       }
     },
@@ -294,6 +296,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const noteSourceStart = useEffectEvent(() => {
     startedVersionRef.current = settingsVersion;
+    startedDurationRef.current = knownDurationSec;
     if (playbackError !== PLAY_REFUSED_MESSAGE) setPlaybackError(null);
     sourceFailedRef.current = false;
     // The player's own effect ran first: until then its element had the last source.

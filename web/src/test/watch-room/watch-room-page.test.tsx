@@ -5464,29 +5464,58 @@ describe("WatchRoomPageContent", () => {
       expect(getWatchRoomMock).toHaveBeenCalledTimes(via === "a repair" ? 0 : 1);
     }, 10_000);
 
-    it("opens the new file of a direct room after a repair, when it has another length", async () => {
-      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      act(() => mockVideoController.onDurationChange?.(120));
-      const change = async (version: number, durationSec: number) => {
-        const event = settingsChanged({ version });
-        const place = { ...event.playback, position_sec: 115, movie_duration_sec: durationSec };
-        await act(async () => socket.emitMessage({ ...event, playback: place }));
-      };
-      const file = "/api/watch-rooms/7/stream";
+    // What can tell the page of the new length or of the repair before its event does.
+    it.each(["nothing", "a command", "a read of the room"])(
+      "opens the new file of a direct room after a repair with another length, when %s came first",
+      async first => {
+        const old = guestRoom({ movie_duration_sec: 120 });
+        stubMovie();
+        const { queryClient } = renderRoomPage(old);
+        const socket = await waitForSocketAndVideo();
+        await act(async () => socket.emitMessage(snapshot()));
+        act(() => mockVideoController.onDurationChange?.(120));
+        const place = (sec: number, durationSec: number) => ({
+          ...settingsChanged({}).playback, position_sec: sec, movie_duration_sec: durationSec,
+        });
+        const change = (version: number, durationSec: number) =>
+          act(async () =>
+            socket.emitMessage({ ...settingsChanged({ version }), playback: place(115, durationSec) }),
+          );
+        const file = "/api/watch-rooms/7/stream";
+        const opened = () => lastVideoPlayerProps.current?.src;
 
-      await change(2, 120);
-      expect(lastVideoPlayerProps.current?.src).toBe(file);
+        await change(2, 120);
+        expect(opened()).toBe(file);
 
-      await change(3, 180);
-      expect(lastVideoPlayerProps.current?.src).toBe(`${file}?settings_version=3`);
-      mockVideoController.duration = 180;
-      await loadSource(0);
-      expect(mockVideoController.currentTime).toBe(115);
-      fireEvent.click(
-        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-      );
-      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
-    });
+        if (first === "a command") {
+          const command = playback("playback_changed", true, 60);
+          await act(async () => socket.emitMessage({ ...command, playback: place(60, 180) }));
+        } else if (first === "a read of the room") {
+          const read = roomEnvelope({ ...old, settings_version: 3, movie_duration_sec: 180 });
+          getWatchRoomMock.mockResolvedValue(read);
+          await act(async () => {
+            await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+            // The cache tells the page a moment later.
+            await new Promise(resolve => setTimeout(resolve, 0));
+          });
+          expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(read);
+        }
+        // Until the repair the room's media routes can refuse the new file.
+        expect(opened()).toBe(file);
+
+        await change(3, 180);
+        expect(opened()).toBe(`${file}?settings_version=3`);
+        mockVideoController.duration = 180;
+        await loadSource(0);
+        expect(mockVideoController.currentTime).toBe(115);
+        fireEvent.click(
+          screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+        );
+        await waitFor(() =>
+          expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }),
+        );
+      },
+    );
 
     it("does not stop a skip at the old end when the new file has no known length", async () => {
       const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });

@@ -201,11 +201,11 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 	})
 }
 
-// A sender already closed or out of the room
-// changes nothing: its read loop can still deliver a command read after
-// revokeMembers closed it, and the check shares revocation's lock. Only the sender
-// gets its commandID back. A place that span, what the room's stream can play,
-// does not hold gets a new stream window in the same event.
+// A sender already closed or out of the room changes nothing: its read loop can
+// still deliver a command read after revokeMembers closed it, and the check shares
+// revocation's lock. Only the sender gets its commandID back. A place that span,
+// what the room's stream can play, does not hold gets a new stream window in the
+// same event.
 func (hub *WatchRoomHub) applyPlaybackEvent(sender *watchRoomClient, eventType string, positionSec float64, commandID *int64, span watchRoomStreamSpan) (*watchRoomServerEvent, bool) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
