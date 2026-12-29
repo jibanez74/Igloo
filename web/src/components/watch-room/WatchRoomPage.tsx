@@ -261,20 +261,18 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onMovieDuration: (durationSec, settings) => {
-      setMovieDurationSec(durationSec);
-      // The player still has the file from before a repair. It would skip no further
-      // than that one's end, and pause the room when it gets there.
-      // Only newer settings say that the new file can be opened.
-      const keepsFile = !isHls && settings?.playback_mode === "direct";
-      const isRepaired = (settings?.version ?? 0) > startedVersionRef.current;
-      if (keepsFile && isRepaired && durationSec !== startedDurationRef.current) {
-        setRestartVersion(settings.version);
-      }
-    },
-    onSettings: settings => {
+    onMovieDuration: setMovieDurationSec,
+    onSettings: (settings, durationSec) => {
       setRoomVersion(version => Math.max(version, settings.version));
-      return takeSettings(settings);
+      if (!takeSettings(settings)) return false;
+      // The player still has the file from before a repair. It would skip no further
+      // than that one's end, and pause the room when it gets there. Settings that the
+      // socket has named before do not say that the new file can be opened.
+      const keepsFile = !isHls && settings.playback_mode === "direct";
+      const isRepaired = settings.version > Math.max(startedVersionRef.current, roomVersion);
+      const isOtherFile = durationSec !== undefined && durationSec !== startedDurationRef.current;
+      if (keepsFile && isRepaired && isOtherFile) setRestartVersion(settings.version);
+      return true;
     },
     onReconnected: () => {
       const session = sessionStamp();
@@ -319,7 +317,12 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       announcedSettingsRef.current = settings;
       settledVersionRef.current = settingsVersion;
     }
-    if (before && settings) void announceSettings(settings);
+    // Tracks from before this page opened can be those of a file that is gone. The
+    // query reads them again itself only when they are stale.
+    const tracks = queryClient.getQueryState(techDetailsOpts.queryKey);
+    const keepsOldTracks =
+      subtitleTrackIndex !== null && tracks?.data !== undefined && tracks.fetchStatus === "idle";
+    if (settings && (before || keepsOldTracks)) void announceSettings(settings);
   });
   useEffect(() => noteSettings(), [settingsVersion]);
 

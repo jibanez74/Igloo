@@ -128,9 +128,9 @@ type UseWatchRoomConnectionOptions = {
   onStreamChanged: (stream: WatchRoomStreamType | null, positionSec: number) => void;
   onMembersChanged: (members: WatchRoomMemberType[]) => void;
   /** False for settings older than those the page has. */
-  onSettings: (settings: WatchRoomSettingsType) => boolean;
-  /** 0 when it is unknown. Comes before `onSettings` for settings of the same message. */
-  onMovieDuration: (durationSec: number, settings: WatchRoomSettingsType | undefined) => void;
+  onSettings: (settings: WatchRoomSettingsType, durationSec: number | undefined) => boolean;
+  /** 0 when it is unknown. */
+  onMovieDuration: (durationSec: number) => void;
   /** Member changes while the socket was down never arrived: re-read. */
   onReconnected: () => void;
   onRoomEnded: (reason: WatchRoomEndReason) => void;
@@ -442,7 +442,7 @@ export function useWatchRoomConnection({
     // A read over HTTP told of newer settings than this socket has yet: the
     // `settings_changed` on its way names their window, or the file.
     const settings = socketSettingsRef.current;
-    if (settings && !onSettings(settings)) return false;
+    if (settings && !onSettings(settings, playback.movie_duration_sec)) return false;
     roomWindowRef.current = stream.window;
     onStreamChanged(stream, playback.position_sec);
     return true;
@@ -653,7 +653,7 @@ export function useWatchRoomConnection({
     const changesMode = (namedStream === undefined) !== (roomWindowRef.current === 0);
     const modeStream = changesMode && !restores ? namedStream : undefined;
     socketSettingsRef.current = settings ?? null;
-    const outdated = settings && !onSettings(settings);
+    const outdated = settings && !onSettings(settings, playback.movie_duration_sec);
     if (settings && !outdated && changesMode) enterRoomSettings(modeStream, playback);
     const stream = outdated ? undefined : namedStream;
 
@@ -714,7 +714,7 @@ export function useWatchRoomConnection({
     }
     // With the source that the same message can open.
     const durationSec = event.playback?.movie_duration_sec;
-    if (durationSec !== undefined) onMovieDuration(durationSec, event.settings);
+    if (durationSec !== undefined) onMovieDuration(durationSec);
 
     switch (event.type) {
       case WATCH_ROOM_EVENT_TYPES.ROOM_DELETED:
@@ -728,7 +728,7 @@ export function useWatchRoomConnection({
         return;
       case WATCH_ROOM_EVENT_TYPES.SETTINGS_CHANGED:
         socketSettingsRef.current = event.settings ?? null;
-        if (event.settings && event.playback && onSettings(event.settings)) {
+        if (event.settings && event.playback && onSettings(event.settings, durationSec)) {
           if (enterRoomSettings(event.stream, event.playback)) {
             // A press on its way takes the room from there to its own place.
             const pressed = ownRef.current.command && roomPlaybackRef.current;

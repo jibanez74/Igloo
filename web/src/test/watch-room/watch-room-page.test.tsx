@@ -23,6 +23,7 @@ import {
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
 } from "@/lib/constants";
+import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
 import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
@@ -5516,6 +5517,62 @@ describe("WatchRoomPageContent", () => {
         );
       },
     );
+
+    const fileChange = (settings: Record<string, unknown>, durationSec: number) => {
+      const event = settingsChanged(settings);
+      return { ...event, playback: { ...event.playback, movie_duration_sec: durationSec } };
+    };
+
+    it("keeps its file for a repair older than the settings it has read", async () => {
+      const old = guestRoom({ movie_duration_sec: 120 });
+      stubMovie();
+      const { queryClient } = renderRoomPage(old);
+      const socket = await waitForSocketAndVideo();
+      await act(async () => socket.emitMessage(snapshot()));
+      const read = { ...old, playback_mode: "remux" as const, settings_version: 3, stream: STREAM };
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(read));
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+
+      // The room plays a stream by now: the server refuses the file.
+      await act(async () => socket.emitMessage(fileChange({ version: 2 }, 180)));
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+    });
+
+    it("keeps its file after a scan until the room is repaired, through a reconnect too", async () => {
+      let socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      const file = "/api/watch-rooms/7/stream";
+      const opened = () => lastVideoPlayerProps.current?.src;
+      await act(async () => socket.emitMessage(fileChange({ subtitle_track: 0, version: 2 }, 120)));
+
+      act(() => socket.close());
+      socket = await waitForSocket(2);
+      const { settings, playback: place } = fileChange({ subtitle_track: 0, version: 2 }, 180);
+      await act(async () => socket.emitMessage({ ...snapshot(), settings, playback: place }));
+      expect(opened()).toBe(file);
+
+      await act(async () => socket.emitMessage(fileChange({ subtitle_track: 0, version: 3 }, 180)));
+      expect(opened()).toBe(`${file}?settings_version=3`);
+    }, 10_000);
+
+    it("reads the tracks again that it has from before it opened", async () => {
+      stubMovie();
+      const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
+      const queryClient = createTestQueryClient();
+      seedSelf(queryClient, room);
+      queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
+      // Fresh for ten minutes, and of a file without subtitles.
+      const { queryKey } = movieTechnicalDetailsQueryOpts(22);
+      queryClient.setQueryData(queryKey, apiSuccess(movieTechnicalDetails()));
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+
+      await waitFor(() =>
+        expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
+      );
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
 
     it("does not stop a skip at the old end when the new file has no known length", async () => {
       const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
