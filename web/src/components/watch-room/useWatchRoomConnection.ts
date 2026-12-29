@@ -538,8 +538,8 @@ export function useWatchRoomConnection({
    * is kept while its place is not known: before the room's first state, since
    * a stream can start anywhere, and while a command of this viewer's that the
    * page has followed others over is unanswered, which a Play from their place
-   * would undo. One that nothing plays for yet also waits for the answer to this
-   * viewer's own seek: until then another member's Pause takes it back.
+   * would undo. It also waits for the answer to this viewer's own seek, unless the
+   * picture already plays there: until then another member's Pause takes it back.
    */
   const settlePlay = (news: PlayNews, positionSec: number) => {
     const own = ownRef.current;
@@ -551,14 +551,16 @@ export function useWatchRoomConnection({
     }
     if (news !== "room") play.due = true;
     if (!play.due) return;
+    const video = videoRef.current;
     // No longer paused by its viewer: it plays with the room's next state.
-    if (videoRef.current?.paused) sourcePlayedRef.current = false;
+    if (video?.paused) sourcePlayedRef.current = false;
     const beforeFirstState = streamWindow > 0 && serverPlaybackRef.current === null;
     const seeks =
       command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK &&
       command.id !== undefined &&
       command.socket?.readyState === WebSocket.OPEN;
-    const waitsForSeek = seeks && videoRef.current?.paused === true;
+    const playsThere = !!video && !video.paused && roomAwaySec(video) === null;
+    const waitsForSeek = seeks && !playsThere;
     if (beforeFirstState || command?.overtaken || waitsForSeek) {
       noteCatchUp();
       return;
