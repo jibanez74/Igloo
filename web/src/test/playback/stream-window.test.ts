@@ -336,6 +336,28 @@ describe("stream window session recovery", () => {
     expect(onTime.decisions.at(-1)).toEqual({ kind: "reload", atSec: 3_600 });
   });
 
+  it("does not prolong the incident by an attempt that the room's next window gives back", () => {
+    const { controller, decisions } = openWindow(null);
+    controller.enterWindow("room:200", 200);
+    for (let reload = 1; reload < HLS_SESSION_LOST_MAX_ATTEMPTS; reload++) {
+      if (reload > 1) vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+      controller.sessionLost(42);
+      controller.enterWindow(`room:200:${reload}`, 200);
+    }
+    vi.advanceTimersByTime(HLS_SESSION_LOST_INCIDENT_WINDOW_MS - 1);
+    controller.sessionLost(42);
+    controller.enterWindow("room:201", 201);
+    vi.advanceTimersByTime(1);
+
+    decisions.length = 0;
+    for (let attempt = 0; attempt < HLS_SESSION_LOST_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 0) vi.advanceTimersByTime(HLS_SESSION_LOST_MIN_INTERVAL_MS);
+      controller.sessionLost(42);
+      controller.enterWindow(`room:201:${attempt}`, 201);
+    }
+    expect(reloads(decisions)).toHaveLength(HLS_SESSION_LOST_MAX_ATTEMPTS);
+  });
+
   it("restores the budget and drops a pending retry on reset", () => {
     const { controller, decisions } = openWindow();
 
