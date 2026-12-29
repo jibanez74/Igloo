@@ -63,6 +63,8 @@ export type VideoPlayerHandle = {
   leaveWindow: () => void;
   /** The page answers the seeks so far in this window, also when it was leaving. */
   stayInWindow: () => void;
+  /** Where the loaded source's own clock starts in the title. */
+  originSec: () => number;
 };
 
 /**
@@ -508,6 +510,7 @@ export default function VideoPlayer({
       leavingRef.current = false;
       if (run?.held) moveElement(run.targetSec);
     },
+    originSec: () => sourceOriginRef.current,
   }));
 
   const reportHeldSeek = useEffectEvent(() => {

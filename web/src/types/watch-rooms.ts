@@ -13,4 +13,5 @@ export type LeaveWatchRoomResponseType = Schema["LeaveWatchRoomData"];
 export type WatchRoomResponseType = Schema["WatchRoomData"];
 export type JoinWatchRoomResponseType = Schema["JoinWatchRoomData"];
 export type WatchRoomPlaybackStateType = Schema["WatchRoomPlaybackState"];
+export type WatchRoomStreamType = Schema["WatchRoomStream"];
 export type WatchRoomServerEventType = Schema["WatchRoomServerEvent"];

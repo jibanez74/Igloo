@@ -25,6 +25,7 @@ type watchRoomWSTestEvent struct {
 	Type             string                  `json:"type"`
 	RoomID           int64                   `json:"room_id"`
 	Playback         *watchRoomPlaybackState `json:"playback"`
+	Stream           *watchRoomStream        `json:"stream"`
 	Member           *userSummary            `json:"member"`
 	Members          []userSummary           `json:"members"`
 	ConnectedUserIDs []int64                 `json:"connected_user_ids"`
@@ -102,6 +103,8 @@ func setupWatchRoomWSTestServer(t *testing.T, app *Application) *httptest.Server
 	app.InitRouter()
 
 	t.Cleanup(func() {
+		// As the server does: a socket still upgrading must not join the wait.
+		app.HLS.shutdown()
 		app.WatchRoomHub.Shutdown()
 		app.Wait.Wait()
 	})

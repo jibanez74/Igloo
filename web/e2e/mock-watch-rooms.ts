@@ -121,6 +121,9 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
     ...listItem(room, viewerId),
     audio_track: room.audioTrack,
     subtitle_track: room.subtitleTrack,
+    // Rooms here play the file itself.
+    movie_duration_sec: null,
+    stream: null,
   });
 
   /** Closes the given users' sockets in a room, telling each it lost access. */

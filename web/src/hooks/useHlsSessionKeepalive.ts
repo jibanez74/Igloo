@@ -8,7 +8,7 @@ type HlsSessionKeepaliveOptions = {
   /**
    * Makes pings refresh-only: an evicted session answers 404, reported once
    * per URL, instead of being recreated at the window start. Watch rooms omit
-   * it: their stream starts at 0 and the room sync restores the position.
+   * it: the server opens their next one where the room is, and names it.
    */
   onSessionLost?: () => void;
 };

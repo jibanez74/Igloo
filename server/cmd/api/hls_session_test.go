@@ -86,7 +86,7 @@ func TestHLSSessionKey(t *testing.T) {
 		t.Errorf("episode key %q does not name its media kind", variants["media kind"])
 	}
 
-	roomKey := roomHLSSessionKey(123)
+	roomKey := roomHLSSessionKey(123, 0)
 	if roomKey == base || !strings.HasPrefix(roomKey, "room:") || strings.HasPrefix(base, "room:") {
 		t.Errorf("room key %q is not distinct from personal key %q", roomKey, base)
 	}
@@ -189,7 +189,7 @@ func TestGetOrCreateRoomHLSSession_UsesLegacyAudioMode(t *testing.T) {
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 
-	session, err := app.GetOrCreateRoomHLSSession(context.Background(), 9, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
+	session, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: 9, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, watchRoomStream{}, nil, nil)
 	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer app.HLS.stopRoom(9)
 
@@ -436,7 +436,7 @@ func TestGetOrCreateRoomHLSSession_PreflightOutlivesItsStarter(t *testing.T) {
 	}
 	result := make(chan created, 1)
 	go func() {
-		session, err := app.GetOrCreateRoomHLSSession(ctx, 77, movieID, helpers.HLS_PROFILE_REMUX, 0, nil, nil)
+		session, err := app.GetOrCreateRoomHLSSession(ctx, database.WatchRoom{ID: 77, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_REMUX}, watchRoomStream{}, nil, nil)
 		result <- created{session, err}
 	}()
 	<-started
@@ -566,7 +566,7 @@ func TestGetOrCreateHLSSession_EvictsLRUBeforeStartingReplacement(t *testing.T) 
 	userID := int64(100)
 	oldKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: testOtherPlaybackSessionID}, userID)
 	otherOwnerKey := HLSSessionKey(hlsRequestParams{Media: movieRef(movieID), Profile: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: testIntPtr(0), PlaybackSession: "11111111-1111-4111-8111-111111111111"}, userID+1)
-	roomKey := roomHLSSessionKey(9)
+	roomKey := roomHLSSessionKey(9, 0)
 	app.HLS.sessions.Set(oldKey, &HLSSession{
 		Media:  movieRef(movieID),
 		FileID: movieID, OwnerUserID: userID, PlaybackSession: testOtherPlaybackSessionID,
@@ -1186,13 +1186,13 @@ func TestGetOrCreateRoomHLSSession_RejectsDeletedRoomCacheHit(t *testing.T) {
 	app := setupTestApp(t)
 
 	const roomID = int64(52)
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 	sentinel := &HLSSession{TempDir: "sentinel"}
 
 	app.HLS.sessions.SetDefault(key, sentinel)
 	app.HLS.stopRoom(roomID)
 
-	session, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, 999, "720p_3mbps", 0, nil, nil)
+	session, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: roomID, MovieID: 999, PlaybackMode: "720p_3mbps"}, watchRoomStream{}, nil, nil)
 	if err == nil {
 		t.Fatal("expected deleted room cache hit to fail")
 	}
@@ -1214,7 +1214,7 @@ func TestWarmUpRoomHLSSession_FailsWhenMovieHasNoVideoStream(t *testing.T) {
 	_, err := app.DB.Exec(`UPDATE movies SET duration = 3600.0 WHERE id = ?`, movieID)
 	must.NoErr(t, err, "set movie duration")
 
-	_, err = app.GetOrCreateRoomHLSSession(context.Background(), 1, movieID, "720p_3mbps", 0, nil, nil)
+	_, err = app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: 1, MovieID: movieID, PlaybackMode: "720p_3mbps"}, watchRoomStream{}, nil, nil)
 	if err == nil {
 		t.Fatal("expected error from warm-up when movie has no video streams")
 	}
@@ -1222,7 +1222,7 @@ func TestWarmUpRoomHLSSession_FailsWhenMovieHasNoVideoStream(t *testing.T) {
 		t.Errorf("error = %v, want mention of 'no playable video track'", err)
 	}
 
-	key := roomHLSSessionKey(1)
+	key := roomHLSSessionKey(1, 0)
 	if _, ok := app.HLS.sessions.Get(key); ok {
 		t.Error("expected no cache entry when warm-up failed")
 	}
@@ -1232,12 +1232,12 @@ func TestWarmUpRoomHLSSession_IdempotentWhenAlreadyCached(t *testing.T) {
 	app := setupTestApp(t)
 
 	const roomID = int64(7)
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 
 	sentinel := &HLSSession{TempDir: "sentinel"}
 	app.HLS.sessions.SetDefault(key, sentinel)
 
-	_, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, 999, "1080p_8mbps", 0, nil, nil)
+	_, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: roomID, MovieID: 999, PlaybackMode: "1080p_8mbps"}, watchRoomStream{}, nil, nil)
 	must.NoErr(t, err, "unexpected error on second warm-up call")
 
 	raw, ok := app.HLS.sessions.Get(key)
@@ -1263,15 +1263,7 @@ func TestGetOrCreateRoomHLSSession_RemuxUnsafeFallsBackAndCachesRoomKey(t *testi
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	roomID := int64(77)
 
-	session, err := app.GetOrCreateRoomHLSSession(
-		context.Background(),
-		roomID,
-		movieID,
-		helpers.HLS_PROFILE_REMUX,
-		0,
-		nil,
-		nil,
-	)
+	session, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: roomID, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_REMUX}, watchRoomStream{}, nil, nil)
 	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer cleanupHLSSession(session)
 
@@ -1280,7 +1272,7 @@ func TestGetOrCreateRoomHLSSession_RemuxUnsafeFallsBackAndCachesRoomKey(t *testi
 		t.Fatal("CopyVideo = true, want false after room fallback")
 	}
 
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 	raw, ok := app.HLS.sessions.Get(key)
 	if !ok {
 		t.Fatalf("expected room session cache entry for key %q", key)
@@ -1317,15 +1309,7 @@ func TestGetOrCreateRoomHLSSession_UsesPreloadedMovieAndAudioStreams(t *testing.
 	_, err = app.DB.Exec(`DELETE FROM audio_streams WHERE movie_id = ?`, movieID)
 	must.NoErr(t, err, "delete audio streams")
 
-	session, err := app.GetOrCreateRoomHLSSession(
-		context.Background(),
-		91,
-		movieID,
-		helpers.HLS_PROFILE_720P_3MBPS,
-		1,
-		&movie,
-		audioStreams,
-	)
+	session, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: 91, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS, AudioTrack: 1}, watchRoomStream{}, &movie, audioStreams)
 	must.NoErr(t, err, "GetOrCreateRoomHLSSession returned error")
 	defer cleanupHLSSession(session)
 
@@ -1345,7 +1329,7 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 
 	movieID := insertTestHLSMovieFixture(t, app, "h264", 1080)
 	const roomID = int64(31)
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 	oldDir := t.TempDir()
 	old := &HLSSession{
 		Media:   movieRef(movieID),
@@ -1357,12 +1341,12 @@ func TestGetOrCreateRoomHLSSession_ReplacesFailedSession(t *testing.T) {
 	}
 	app.HLS.sessions.Set(key, old, hlsRoomSessionTTL)
 
-	segmentSession, found, err := app.HLS.roomAsset(roomID)
+	segmentSession, found, err := app.HLS.roomAsset(roomID, 0)
 	if err != nil || !found || segmentSession != old {
 		t.Fatalf("segment lookup = (%p, %v, %v), want the failed session", segmentSession, found, err)
 	}
 
-	session, err := app.GetOrCreateRoomHLSSession(context.Background(), roomID, movieID, helpers.HLS_PROFILE_720P_3MBPS, 0, nil, nil)
+	session, err := app.GetOrCreateRoomHLSSession(context.Background(), database.WatchRoom{ID: roomID, MovieID: movieID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, watchRoomStream{}, nil, nil)
 	must.NoErr(t, err, "GetOrCreateRoomHLSSession error")
 	defer cleanupHLSSession(session)
 

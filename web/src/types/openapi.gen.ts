@@ -1881,7 +1881,7 @@ export interface paths {
         };
         /**
          * Get watch-room details
-         * @description Authenticates the requester and authorizes current room membership. Successful membership lookups may be cached for up to 30 seconds and are dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of.
+         * @description Authenticates the requester and authorizes current room membership. Successful membership lookups may be cached for up to 30 seconds and are dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of. In an HLS room it names the stream window the room plays now; when that window's session is gone and the room has left its start, the server opens another one at the room's position first.
          */
         get: operations["getWatchRoom"];
         put?: never;
@@ -1965,7 +1965,7 @@ export interface paths {
         };
         /**
          * Open a watch-room WebSocket
-         * @description Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every connection the user has, cookie and device alike, since it also revokes the user's device tokens. A browser that changed its own password holds a renewed cookie and can connect again; every other connection, devices included, gets 401 when it tries. When an administrator resets another user's password, all of that user's connections close and get 401 when they reconnect. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.
+         * @description Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), stream_changed tells every connection of an HLS room that it moved to another stream window without a command, member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. The stream window outlives that reset while its session runs, so a snapshot can name a stream that starts after the room's position: a client that is alone and does not put its own position back then sends seek with the position of the snapshot. One that is not alone sends nothing: the first one back can be about to put the room where it was. If nobody has after three seconds, the server opens a window at the room's position and sends stream_changed. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every connection the user has, cookie and device alike, since it also revokes the user's device tokens. A browser that changed its own password holds a renewed cookie and can connect again; every other connection, devices included, gets 401 when it tries. When an administrator resets another user's password, all of that user's connections close and get 401 when they reconnect. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.
          */
         get: operations["watchRoomWebSocket"];
         put?: never;
@@ -2009,7 +2009,7 @@ export interface paths {
         };
         /**
          * Get the HLS playlist for a watch room
-         * @description Creates or reuses the room's single HLS session, which always starts at 0, and returns its media playlist. Every member must authenticate every manifest and asset request; room membership is authorized on each request, with successful membership lookups cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request waits returns 404. Credentials are not embedded in playlist URLs. Rewritten asset URLs carry the room's selected audio_track. Any member's manifest or asset request keeps the session alive; after 30 minutes without one, after its FFmpeg process fails, or after a scan reprocesses the changed movie file, the next manifest request starts a new session from the beginning, unless the scan changed a selected track (409, below). Room sessions never wait for transcode capacity: a full pool returns 503 at once. A cold room can spend up to 30 seconds on a remux preflight and up to 30 seconds waiting for the first output before a retryable 503. A direct-mode room returns 400. 404 means the session was stopped while the request waited (request the manifest again) or has no playable media. Returns 409 when a pinned selected audio or subtitle ordinal is out of range after rescanning, selects a different stream_index, or its pinned non-null language changes. Recreate the room to select current tracks. The audio check is skipped when the room was created for a movie without audio, and the subtitle check when subtitle_track is null. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.
+         * @description Creates or reuses the HLS session of the room's stream window, which every member shares, and returns its media playlist. A window starts 10 seconds before the position the room had when it opened, and its media at X-Igloo-Actual-Start: a time in the stream plus that start is a time in the film. A play, pause or seek that puts the room before the window's start, or more than 30 seconds past what FFmpeg has written of it, moves the room to a new window; the WebSocket event of that command names it. The playlists of the older windows then answer 404. The first request for the new window ends their FFmpeg, whose transcode permit it needs, and their assets then answer 404 too, also when that start fails; those of a session that a client without a window still plays do so once the new one has started. A 404 means that the window is over or has to be loaded again: read the room's details, and request the window again if they still name it. A newer one also comes over the WebSocket, with the room's position. Every member must authenticate every manifest and asset request; room membership is authorized on each request, with successful membership lookups cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request waits returns 404. Credentials are not embedded in playlist URLs. Rewritten asset URLs carry the room's selected audio_track and the window. Any member's manifest or asset request keeps the session alive; after 30 minutes without one, after its FFmpeg process fails, or after a scan reprocesses the changed movie file, the next manifest request starts the window again, or finds it over when the room has left its start, unless the scan changed a selected track (409, below). Room sessions never wait for transcode capacity: a full pool returns 503, at the latest once another start of the same room is over. A cold room can spend up to 30 seconds on a remux preflight and up to 30 seconds waiting for the first output before a retryable 503. For a copied stream that is starting, a request with a window waits, up to 30 seconds from the session's start, until the output reaches the room's position. A request without a window gets a stream that starts at 0: the room's own if that one does, otherwise a second session. Such clients share it and stay in it when the room moves on; its asset URLs carry no window. The server ends it when the room's own next stream finds no transcode capacity. A direct-mode room returns 400. 404 also means the session was stopped while the request waited or has no playable media. Returns 409 when a pinned selected audio or subtitle ordinal is out of range after rescanning, selects a different stream_index, or its pinned non-null language changes. Recreate the room to select current tracks. The audio check is skipped when the room was created for a movie without audio, and the subtitle check when subtitle_track is null. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header.
          */
         get: operations["watchRoomHLSManifest"];
         put?: never;
@@ -2029,7 +2029,7 @@ export interface paths {
         };
         /**
          * Get a watch-room HLS initialization file or media segment
-         * @description Serves an asset from a room HLS session after independently authenticating the requester and authorizing current room membership. Successful membership lookups are cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request is served returns 404. Request the room manifest first and follow its rewritten asset URLs. The session is selected by the room alone; query parameters on asset URLs are ignored. A ready file supports conditional and byte-range requests. A file that FFmpeg has not completed yet can wait up to 120 seconds before a retryable 503. Ready assets use video/mp4 and Last-Modified, without ETag. If-Match with a specific entity tag fails with empty 412; If-None-Match: * returns 304. If-Range supports date validators; a nonmatching validator causes a full 200 response. Asset requests refresh the session's 30-minute idle timer but never create a session; with no live session, including in a direct-mode room, they return 404. A 500 can mean FFmpeg failed before writing this file; the next manifest request replaces the failed session. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header; the plain-text 416 generated by Go's http.ServeContent strips it.
+         * @description Serves an asset from a room HLS session after independently authenticating the requester and authorizing current room membership. Successful membership lookups are cached for up to 30 seconds and dropped at once when the owner changes the members or a member leaves. An unknown room returns 403, the same as a room the caller is not a member of; a room deleted while the request is served returns 404. Request the room manifest first and follow its rewritten asset URLs. The session is selected by the room and the window in the asset URL; other query parameters are ignored, and a window the room has left returns 404 from the first request for the next one on, or, while a client without a window plays the same session, once that next one has started. On a server without capacity for another stream it can return 404 earlier, when a client without a window needs one. A ready file supports conditional and byte-range requests. A file that FFmpeg has not completed yet can wait up to 120 seconds before a retryable 503. Ready assets use video/mp4 and Last-Modified, without ETag. If-Match with a specific entity tag fails with empty 412; If-None-Match: * returns 304. If-Range supports date validators; a nonmatching validator causes a full 200 response. Asset requests refresh the session's 30-minute idle timer but never create a session; with no live session, including in a direct-mode room, they return 404. A 500 can mean FFmpeg failed before writing this file; the next manifest request replaces the failed session. Responses generated by this handler carry Cache-Control: no-store, including handler errors. Authentication or session middleware failures (401 or 500) can omit this header; the plain-text 416 generated by Go's http.ServeContent strips it.
          */
         get: operations["watchRoomHLSSegment"];
         put?: never;
@@ -4353,6 +4353,10 @@ export interface components {
             audio_track: number;
             /** Format: int64 */
             subtitle_track: number | null;
+            /** @description The film's stored length in seconds, where the room's position stops. Null when unknown. A copied stream still being written knows only its own end. */
+            movie_duration_sec: number | null;
+            /** @description Null in a direct-mode room. */
+            stream: components["schemas"]["WatchRoomStream"] | null;
         };
         CreateWatchRoomRequest: {
             /** Format: int64 */
@@ -4429,13 +4433,14 @@ export interface components {
              */
             changed_at?: string;
         };
-        /** @description Server JSON message. room_snapshot carries playback and connected_user_ids; playback_changed carries playback, the command that caused it and, for the sender of a command with a command_id, that id; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id. */
+        /** @description Server JSON message. room_snapshot carries playback, connected_user_ids and, in an HLS room, stream; playback_changed carries playback, the command that caused it, in an HLS room the stream that holds the new position and, for the sender of a command with a command_id, that id; stream_changed carries playback and stream; member_joined and member_left carry member and connected_user_ids; members_changed carries members; room_deleted, room_access_revoked and pong carry only type and room_id. */
         WatchRoomServerEvent: {
             /** @enum {string} */
-            type: "room_snapshot" | "playback_changed" | "member_joined" | "member_left" | "members_changed" | "room_deleted" | "room_access_revoked" | "pong";
+            type: "room_snapshot" | "playback_changed" | "stream_changed" | "member_joined" | "member_left" | "members_changed" | "room_deleted" | "room_access_revoked" | "pong";
             /** Format: int64 */
             room_id: number;
             playback?: components["schemas"]["WatchRoomPlaybackState"];
+            stream?: components["schemas"]["WatchRoomStream"];
             member?: components["schemas"]["UserSummary"];
             /** @description The room's members after the change, the owner included, in the order they joined. */
             members?: components["schemas"]["UserSummary"][];
@@ -5823,6 +5828,16 @@ export interface components {
         };
         PersonEnvelope: components["schemas"]["JsonSuccess"] & {
             data: components["schemas"]["PersonData"];
+        };
+        /** @description The HLS stream every member of a room plays now: one session with a fixed start. The server alone decides when the room moves to another one; clients follow. See the room's playlist route for how to play it. */
+        WatchRoomStream: {
+            /**
+             * Format: int64
+             * @description Identifies the stream window. A new window always has a larger number, across server restarts too unless the server's clock was set back. Pass it as `window` to the room's playlist route.
+             */
+            window: number;
+            /** @description Where the window was asked to start, in seconds of the film. Copied video can start a little earlier: X-Igloo-Actual-Start on the playlist says where. */
+            start_sec: number;
         };
     };
     responses: {
@@ -7247,6 +7262,8 @@ export interface components {
         TopAlbumsLimitQuery: number;
         /** @description Default 20; capped at 50. Positive integers above the cap are clamped. Missing, empty, non-integer, nonpositive, and int64-overflow values use the default. The response limit reports the effective value. */
         RecentlyPlayedLimitQuery: number;
+        /** @description The room's stream window, as `stream.window` names it in the room details and the room's WebSocket events. Omit it for a stream that covers the film from 0: clients that know no windows do. */
+        HLSRoomWindowQuery: number;
     };
     requestBodies: {
         LoginRequest: {
@@ -10262,7 +10279,10 @@ export interface operations {
     };
     watchRoomHLSManifest: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The room's stream window, as `stream.window` names it in the room details and the room's WebSocket events. Omit it for a stream that covers the film from 0: clients that know no windows do. */
+                window?: components["parameters"]["HLSRoomWindowQuery"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["IdPath"];
@@ -10292,7 +10312,10 @@ export interface operations {
     };
     watchRoomHLSSegment: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The room's stream window, as `stream.window` names it in the room details and the room's WebSocket events. Omit it for a stream that covers the film from 0: clients that know no windows do. */
+                window?: components["parameters"]["HLSRoomWindowQuery"];
+            };
             header?: {
                 /** @description Byte ranges, including suffix and multiple ranges. A single satisfiable range returns 206 with Content-Range; multiple ranges return multipart/byteranges with per-part Content-Type and Content-Range. Malformed or non-overlapping ranges return plain-text 416. Ranges whose summed length exceeds the file size are ignored. HEAD also honors Range, but sends no body. */
                 Range?: components["parameters"]["RangeHeader"];

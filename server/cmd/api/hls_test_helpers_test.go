@@ -602,6 +602,12 @@ func liveHLSPlaylist(durations ...float64) string {
 	return b.String()
 }
 
+var playsAnyWindow = roomWindows{
+	plays:    func(int64) bool { return true },
+	replaced: func(int64) bool { return false },
+	givesWay: func(int64) bool { return false },
+}
+
 func uniformSegments(count int, duration float64) []float64 {
 	durations := make([]float64, count)
 	for i := range durations {

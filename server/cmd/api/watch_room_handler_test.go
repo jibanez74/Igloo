@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/ffmpeg/fmp4testutil"
@@ -496,7 +498,7 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpStoresRoomSession(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(roomID)); !ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(roomID, roomWindow(t, app, roomID))); !ok {
 		t.Fatal("expected warmed room HLS session to be stored in cache")
 	}
 	if app.FFmpeg.(*fakeFFmpeg).CallCount() != 1 {
@@ -519,6 +521,142 @@ func TestCreateWatchRoom_HTTP_HLSWarmUpFailureRollsBackRoom(t *testing.T) {
 	must.NoErr(t, err, "get rooms after rollback")
 	if len(rooms) != 0 {
 		t.Fatalf("expected no rooms after failed HLS warm-up rollback, got %d", len(rooms))
+	}
+}
+
+func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T) {
+	refused := errors.New("no transcode permit")
+	for _, tt := range []struct {
+		name     string
+		startErr error
+		// A client that knows no windows waits for the same start.
+		older bool
+	}{
+		{"a late start", nil, false},
+		{"a late start that fails", refused, false},
+		{"a late start that fails for an older client too", refused, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			started, proceed := make(chan struct{}, 1), make(chan struct{})
+			warmUp := hlsRunPlan(safeRemuxFixture)
+			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, tt.startErr
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
+			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+			handler := authenticatedRouter(t, app, owner.ID)
+
+			created := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
+				recorder := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
+				handler.ServeHTTP(recorder, request)
+				created <- recorder
+			}()
+			<-started
+			rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+			must.NoErr(t, err)
+			member := newWatchRoomClient(nil, rooms[0].ID, userSummary{ID: owner.ID})
+			must.Eq(t, "connected", app.WatchRoomHub.connect(rooms[0].ID, member), true)
+			playlist := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8", rooms[0].ID)
+			var older sync.WaitGroup
+			if tt.older {
+				older.Go(func() {
+					handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, playlist, nil))
+				})
+				for giveUp := time.Now().Add(5 * time.Second); app.WatchRoomHub.wholeFilmWindow(rooms[0].ID) == 0; time.Sleep(time.Millisecond) {
+					if time.Now().After(giveUp) {
+						close(proceed)
+						t.Fatal("the older client has no stream")
+					}
+				}
+			}
+			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(rooms[0].ID))
+			close(proceed)
+			older.Wait()
+
+			must.Status(t, <-created, http.StatusCreated)
+			next := fmt.Sprintf("%s?window=%d", playlist, roomWindow(t, app, rooms[0].ID))
+			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)
+		})
+	}
+}
+
+// The room's fate is decided, but its row is still there: the test holds the only
+// database connection that the deletion waits for.
+func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		deletionFail bool
+	}{
+		{"the row is deleted", false},
+		{"the deletion fails", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupSessionTestApp(t)
+			started, proceed := make(chan struct{}, 1), make(chan struct{})
+			warmUp := hlsRunPlan(safeRemuxFixture)
+			warmUp.Started, warmUp.Continue, warmUp.StartErr = started, proceed, errors.New("broken file")
+			app.FFmpeg = &fakeFFmpeg{plans: []fakeFFmpegRunPlan{warmUp, hlsRunPlan(safeRemuxFixture)}}
+			owner := createTestUser(t, app, "HLS Owner", "hls-owner@example.com", false)
+			movieID := insertTestHLSMovieFixture(t, app, "h264", 720)
+			handler := authenticatedRouter(t, app, owner.ID)
+			if tt.deletionFail {
+				_, err := app.DB.ExecContext(t.Context(), `CREATE TRIGGER keep_rooms BEFORE DELETE ON watch_rooms
+					BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+				must.NoErr(t, err)
+			}
+
+			created := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				body := fmt.Sprintf(`{"movie_id":%d,"mode":"%s","audio_track":0,"invited_user_ids":[]}`, movieID, helpers.HLS_PROFILE_720P_3MBPS)
+				recorder := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodPost, "/api/watch-rooms", strings.NewReader(body))
+				handler.ServeHTTP(recorder, request)
+				created <- recorder
+			}()
+			<-started
+			rooms, err := app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+			must.NoErr(t, err)
+			roomID := rooms[0].ID
+			first := roomWindow(t, app, roomID)
+			member := newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
+			must.Eq(t, "connected", app.WatchRoomHub.connect(roomID, member), true)
+			// Far from the window's start, and still in it.
+			written := watchRoomStreamSpan{window: first, endSec: 7200}
+			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, 7200, nil, written)
+
+			connection, err := app.DB.Conn(t.Context())
+			must.NoErr(t, err)
+			waiting := app.DB.Stats().WaitCount
+			close(proceed)
+			giveUp := time.Now().Add(5 * time.Second)
+			for app.DB.Stats().WaitCount == waiting && time.Now().Before(giveUp) {
+				time.Sleep(time.Millisecond)
+			}
+			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			stream := app.currentWatchRoomStream(roomID)
+			must.NoErr(t, connection.Close())
+
+			must.Status(t, <-created, http.StatusInternalServerError)
+			must.Eq(t, "seek accepted", accepted, false)
+			must.Eq(t, "window", stream.Window, first)
+			rooms, err = app.Queries.GetWatchRoomsForUser(t.Context(), owner.ID)
+			must.NoErr(t, err)
+			must.Eq(t, "room is still there", len(rooms) == 1, tt.deletionFail)
+			if !tt.deletionFail {
+				return
+			}
+			// The member's client reconnects and sends its seek again.
+			must.Eq(t, "disconnected", member.closed(), true)
+			member = newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
+			must.Eq(t, "connected again", app.WatchRoomHub.connect(roomID, member), true)
+			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			must.Eq(t, "seek accepted again", accepted, true)
+			next := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", roomID, roomWindow(t, app, roomID))
+			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)
+		})
 	}
 }
 
@@ -663,7 +801,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	handler := authenticatedRouter(t, app, ownerID)
 
-	app.HLS.sessions.SetDefault(roomHLSSessionKey(room.ID), &HLSSession{
+	app.HLS.sessions.SetDefault(roomHLSSessionKey(room.ID, 0), &HLSSession{
 		TempDir: "",
 	})
 
@@ -671,7 +809,7 @@ func TestDeleteWatchRoom_HTTP_CleansUpRoomHLSSession(t *testing.T) {
 
 	must.Status(t, w, http.StatusOK)
 
-	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(room.ID)); ok {
+	if _, ok := app.HLS.sessions.Get(roomHLSSessionKey(room.ID, 0)); ok {
 		t.Fatal("expected room HLS session cache entry to be removed after delete")
 	}
 }
@@ -812,7 +950,7 @@ func TestCreateWatchRoom_HTTP_HLSRoomForMovieWithoutAudio(t *testing.T) {
 	err = json.NewDecoder(w.Body).Decode(&resp)
 	must.NoErr(t, err, "decode response")
 	roomID := int64(resp.Data.(map[string]any)["room_id"].(float64))
-	_, found, err := app.HLS.roomAsset(roomID)
+	_, found, err := app.HLS.roomAsset(roomID, roomWindow(t, app, roomID))
 	if err != nil || !found {
 		t.Fatalf("room session found = %v (%v), want the warmed session", found, err)
 	}

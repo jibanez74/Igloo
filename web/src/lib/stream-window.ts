@@ -86,6 +86,8 @@ export function createStreamWindowController() {
   // The window whose player is live. It trails `inputs.windowKey` from a
   // commit until the old player is torn down.
   let enteredKey: string | null = null;
+  // Of a watch room, whose key stays the same from one window to the next.
+  let enteredRoomWindow: number | undefined;
   // Until the switched-to window is entered, the failed stream's late reports
   // would rebase or recover it in the failed mode.
   let switchedFromKey: string | null = null;
@@ -106,6 +108,9 @@ export function createStreamWindowController() {
   let recoveryAttempts = 0;
   let lastRecoveryAt = 0;
   let lastRecoveryWasRebase = false;
+  // Counted, though the room can have moved on and nothing be reloaded.
+  let unsettledRecoveries = 0;
+  let settledRecoveryAt = 0;
   let recoveryTimer: number | null = null;
   // Until the next source is entered: one reports its loss once, and a newer
   // seek can come back to it.
@@ -166,10 +171,30 @@ export function createStreamWindowController() {
   };
 
   const renewBudget = () => {
-    if (Date.now() - lastRecoveryAt >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+    if (Date.now() - lastRecoveryAt < HLS_SESSION_LOST_INCIDENT_WINDOW_MS) return;
+    recoveryAttempts = 0;
+    unsettledRecoveries = 0;
   };
 
   const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
+
+  /**
+   * The session was over because the room had moved on: nothing was reloaded.
+   * Entering its next window says so too, and can come first.
+   */
+  const uncountRecoveries = () => {
+    if (unsettledRecoveries === 0) return;
+    recoveryAttempts -= unsettledRecoveries;
+    lastRecoveryAt = settledRecoveryAt;
+    unsettledRecoveries = 0;
+  };
+
+  const roomMovedOn = (roomWindow: number) => {
+    if (enteredRoomWindow !== roomWindow) return;
+    uncountRecoveries();
+    // Nothing answers this loss, so the next report asks again.
+    sourceLost = false;
+  };
 
   const forgetLoss = () => {
     cancelRecoveryRetry();
@@ -180,6 +205,7 @@ export function createStreamWindowController() {
 
   const resetRecovery = () => {
     recoveryAttempts = 0;
+    unsettledRecoveries = 0;
     lastRecoveryAt = 0;
     forgetLoss();
   };
@@ -189,11 +215,14 @@ export function createStreamWindowController() {
   };
 
   /** The player for `windowKey` is now the live one, on a source of its own. */
-  const enterWindow = (windowKey: string) => {
+  const enterWindow = (windowKey: string, roomWindow?: number) => {
     // The old source's keepalive can report the loss after a rebase.
     forgetLoss();
     const sameWait = capacityRetrying;
     capacityRetrying = false;
+    if (enteredRoomWindow !== roomWindow) uncountRecoveries();
+    unsettledRecoveries = 0;
+    enteredRoomWindow = roomWindow;
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -277,6 +306,8 @@ export function createStreamWindowController() {
   };
 
   const giveUpRecovery = (atSec?: number) => {
+    // The same source can be played again in a room, and fail again.
+    if (!inputs?.viewer) sourceLost = false;
     giveUp({
       cause: "session-lost",
       atSec,
@@ -292,6 +323,10 @@ export function createStreamWindowController() {
       giveUpRecovery();
       return;
     }
+    if (!inputs?.viewer) {
+      if (unsettledRecoveries === 0) settledRecoveryAt = lastRecoveryAt;
+      unsettledRecoveries += 1;
+    }
     countRecovery(false);
     recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
@@ -300,6 +335,8 @@ export function createStreamWindowController() {
 
   const sessionLost = (atSec: number) => {
     if (switchedAway()) return;
+    // A room is asked for its window first, and can take longer than the interval.
+    if (sourceLost && !inputs?.viewer) return;
     sourceLost = true;
     const sinceLastAttemptMs = Date.now() - lastRecoveryAt;
     const viewer = inputs?.viewer;
@@ -399,8 +436,10 @@ export function createStreamWindowController() {
     directPlayStalled,
     sessionLost,
     capacityBusy,
+    cancelCapacityRetry,
     manifestLoaded,
     seekOutsideSession,
+    roomMovedOn,
     resetRecovery,
     subscribe,
     getView,

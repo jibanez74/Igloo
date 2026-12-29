@@ -22,7 +22,6 @@ import {
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
   WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS,
-  WATCH_ROOM_CLIENT_EVENT_TYPES,
 } from "@/lib/constants";
 import { formatTimecode } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -39,10 +38,16 @@ import { movieMediaRef } from "@/lib/media-ref";
 import {
   buildSubtitleTrackInfo,
   clampPlaybackTime,
+  displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
-import { watchRoomStreamConflicted, watchRoomStreamUrl } from "@/lib/watch-room";
+import {
+  openWatchRoomSource,
+  watchRoomStreamConflicted,
+  watchRoomStreamUrl,
+  type WatchRoomSource,
+} from "@/lib/watch-room";
 import { showInfo } from "@/lib/toast-helpers";
 import { getWatchRoom } from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
@@ -56,7 +61,10 @@ import { PlayerIconButton, PlayerPlayButton } from "@/components/playback/Player
 import ProgressBar from "@/components/playback/ProgressBar";
 import VolumeControl from "@/components/playback/VolumeControl";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
-import VideoPlayer, { type SubtitleTrackInfo } from "@/components/playback/VideoPlayer";
+import VideoPlayer, {
+  type SubtitleTrackInfo,
+  type VideoPlayerHandle,
+} from "@/components/playback/VideoPlayer";
 import { useVideoMediaSession } from "@/hooks/useVideoMediaSession";
 import { useVideoFullscreen } from "@/hooks/useVideoFullscreen";
 import { useVideoPlaybackKeyboard } from "@/hooks/useVideoPlaybackKeyboard";
@@ -64,7 +72,10 @@ import { useShortcutHints } from "@/hooks/useShortcutHints";
 import { useSuspendMusicPlayback } from "@/hooks/useSuspendMusicPlayback";
 import { useWatchRoomConnection, type WatchRoomConnectionState } from "./useWatchRoomConnection";
 import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
-import type { WatchRoomDetailType, WatchRoomMemberType } from "@/types/watch-rooms";
+import type {
+  WatchRoomDetailType,
+  WatchRoomMemberType,
+} from "@/types/watch-rooms";
 
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
 const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
@@ -77,16 +88,20 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const videoPlayerRef = useRef<VideoPlayerHandle>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [loadedEndSec, setLoadedEndSec] = useState(0);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
-  const [streamReloadKey, setStreamReloadKey] = useState(0);
+  // The window of the room's details as the page opens, then those that the
+  // socket names: only its messages say where the room is in them.
+  const [source, setSource] = useState<WatchRoomSource | null>(null);
+  const [measuredStart, setMeasuredStart] = useState<{ window: number; sec: number } | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
@@ -110,9 +125,18 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const currentRoomId = room?.id ?? null;
   const movieTitle = room?.movie_title ?? "";
   const isHlsRoom = room ? room.playback_mode !== "direct" : false;
-  const streamUrl = room ? watchRoomStreamUrl(room.id, room.playback_mode, streamReloadKey) : "";
-  // Reload changes only the URL, so a rebuild cannot replenish the budgets.
+  const roomStream = room?.stream;
+  if (!source && roomStream) setSource(openWatchRoomSource(roomStream, roomStream.start_sec));
+  const streamWindowId = source?.stream.window ?? 0;
+  const streamUrl = room ? watchRoomStreamUrl(room.id, source) : "";
+  // Another window changes only the URL, as a reload does: a room that plays on
+  // while the server has no capacity gets new ones, and would never give up.
   const streamWindowKey = room ? `${room.id}:${room.playback_mode}` : "";
+  // A copied stream still being written knows only its own end.
+  const duration = displayedMediaDuration(loadedEndSec, {
+    isHlsPlayback: isHlsRoom,
+    mediaDurationSec: room?.movie_duration_sec ?? undefined,
+  });
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
 
@@ -125,20 +149,24 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     connectionState,
     catchingUpWith,
     closeRoomConnection,
-    sendPlaybackEvent,
     play,
+    pause,
+    seek: seekRoom,
+    ended,
     playheadSec,
-    roomAheadSec,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
     selfUserId,
     movieTitle,
     streamUrl,
+    streamWindow: streamWindowId,
+    originSec: () => videoPlayerRef.current?.originSec() ?? 0,
     streamLengthSec,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
+    onStreamChanged: (stream, positionSec) => setSource(openWatchRoomSource(stream, positionSec)),
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
     onReconnected: () => {
       const session = sessionStamp();
@@ -184,8 +212,31 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         resolvedSubtitleTrack: subtitleTrackIndex,
         techLoaded,
         subtitleStreams,
+        actualHlsStartSec:
+          measuredStart?.window === streamWindowId ? measuredStart.sec : source?.stream.start_sec,
       })
     : null;
+
+  const reloadSource = () => {
+    const video = videoRef.current;
+    const openAtSec = video ? viewerSec(video) : 0;
+    // Another source can have come since this one failed.
+    setSource(current => current && current === source
+      ? { ...current, openAtSec, reloadKey: current.reloadKey + 1 }
+      : current);
+  };
+
+  // A newer window is not opened from here, where the room's place in it is not
+  // known. The server queued the message with both before this answer; if the
+  // link is dead, the heartbeat finds out and the next snapshot has them.
+  const recoverStream = async () => {
+    const session = sessionStamp();
+    const res = await getWatchRoom(roomId);
+    if (sessionEndedSince(session)) return;
+    const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? 0);
+    if (roomWindow <= streamWindowId) reloadSource();
+    else streamWindow.roomMovedOn(streamWindowId);
+  };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
   // so participants are not thrown back to the start.
@@ -194,11 +245,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const streamWindow = useStreamWindow({
     windowKey: streamWindowKey,
     streamUrl,
+    roomWindow: streamWindowId,
     isHls: isHlsRoom,
     active: !playbackError,
     onDecision: (decision) => {
       if (decision.kind === "reload") {
-        setStreamReloadKey((prev) => prev + 1);
+        if (decision.atSec === null) reloadSource();
+        else void recoverStream();
       } else if (decision.kind === "give-up") {
         setPlaybackError(
           decision.cause === "session-lost"
@@ -227,16 +280,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     }
   };
 
-  // A member who waits for the room counts from it, past their stream's end:
-  // that is not the film's, whose length only the server knows until then.
-  const clampTime = (video: HTMLVideoElement, timeSec: number) => {
-    const streamEndSec = Number.isFinite(video.duration) ? video.duration : 0;
-    const endSec = roomAheadSec(video) === null ? streamEndSec : Infinity;
-    return clampPlaybackTime(timeSec, endSec, duration);
-  };
+  const clampTime = (timeSec: number) => clampPlaybackTime(timeSec, duration, 0);
 
   // While its source loads, the room's clock can run past the end.
-  const viewerSec = (video: HTMLVideoElement) => clampTime(video, playheadSec(video));
+  const viewerSec = (video: HTMLVideoElement) => clampTime(playheadSec(video));
 
   const pauseVideo = () => {
     const video = videoRef.current;
@@ -245,7 +292,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // A reload leaves the element paused without a `pause` event.
     if (video.paused) setPlaying(false);
     video.pause();
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, viewerSec(video));
+    pause(viewerSec(video));
   };
 
   // While this member's stream catches up, the controls are the room's: it
@@ -270,9 +317,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const video = videoRef.current;
     if (!video) return;
 
-    const nextTime = clampTime(video, newTime);
-    sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK, nextTime);
-    video.currentTime = nextTime;
+    const nextTime = clampTime(newTime);
+    seekRoom(video, nextTime);
     setCurrentTime(nextTime);
   };
 
@@ -283,32 +329,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const seekBackward = () => seekBy(-MOVIE_SEEK_STEP_SEC);
   const seekForward = () => seekBy(MOVIE_SEEK_STEP_SEC);
 
-  // Nothing plays while this member waits, so no event moves the time on. Apart
-  // from `currentTime`, which is the seek bar's too: the bar stays the stream's.
-  const [roomTimeSec, setRoomTimeSec] = useState<number | null>(null);
+  // Nothing plays while this member waits, so no event moves the time on.
   const showRoomTime = useEffectEvent(() => {
     const video = videoRef.current;
-    if (video) setRoomTimeSec(viewerSec(video));
+    if (video) setCurrentTime(viewerSec(video));
   });
   useEffect(() => {
     if (catchingUpWith !== "playing") return;
     showRoomTime();
     const intervalId = window.setInterval(showRoomTime, 1000);
-    return () => {
-      window.clearInterval(intervalId);
-      setRoomTimeSec(null);
-    };
-    // A skip changes `currentTime`, and shows at once.
-  }, [catchingUpWith, currentTime]);
-
-  // The element tells its time only once it has moved: until then the readout
-  // would go back to where the wait began.
-  const showPlayhead = useEffectEvent(() => {
-    const video = videoRef.current;
-    if (video) setCurrentTime(viewerSec(video));
-  });
-  useEffect(() => {
-    if (catchingUpWith === "playing") return () => showPlayhead();
+    return () => window.clearInterval(intervalId);
   }, [catchingUpWith]);
 
   const catchingUp = catchingUpWith !== null;
@@ -427,10 +457,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             room={room}
             posterUrl={posterUrl}
             streamUrl={streamUrl}
-            isHlsRoom={isHlsRoom}
+            videoPlayerRef={videoPlayerRef}
+            source={source}
+            onActualStart={sec => setMeasuredStart({ window: streamWindowId, sec })}
             subtitleTrack={subtitleTrack}
             waitingForCapacity={waitingForCapacity}
-            catchingUp={catchingUp}
             catchUpNotice={showCatchUpNotice}
             reconnecting={connectionState === "reconnecting"}
             onSessionLost={streamWindow.sessionLost}
@@ -440,7 +471,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             videoRef={videoRef}
             playing={showsPause}
             currentTime={currentTime}
-            readoutSec={roomTimeSec ?? currentTime}
             duration={duration}
             playbackError={playbackError}
             playerFullscreenMode={playerFullscreenMode}
@@ -453,14 +483,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
               const video = videoRef.current;
               if (video) setCurrentTime(viewerSec(video));
             }}
-            onDurationChange={setDuration}
+            onDurationChange={setLoadedEndSec}
             onEnded={() => {
               // `ended` follows a `pause`, which already cleared `playing`.
               const video = videoRef.current;
-              sendPlaybackEvent(
-                WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE,
-                video ? video.currentTime : duration,
-              );
+              if (video) ended(video);
             }}
             onSeek={seek}
             onSeekBackward={seekBackward}
@@ -646,19 +673,20 @@ type WatchRoomPlayerPanelProps = {
   room: WatchRoomDetailType;
   posterUrl: string | null;
   streamUrl: string;
-  isHlsRoom: boolean;
+  videoPlayerRef: RefObject<VideoPlayerHandle | null>;
+  /** Null in a direct room. */
+  source: WatchRoomSource | null;
+  onActualStart: (sec: number) => void;
   subtitleTrack: SubtitleTrackInfo | null;
   videoRef: RefObject<HTMLVideoElement | null>;
   playing: boolean;
   currentTime: number;
-  readoutSec: number;
   duration: number;
   playbackError: string | null;
   playerFullscreenMode: boolean;
   isFullscreen: boolean;
   isImmersiveViewport: boolean;
   waitingForCapacity: boolean;
-  catchingUp: boolean;
   catchUpNotice: boolean;
   reconnecting: boolean;
   onSessionLost: (currentTime: number) => void;
@@ -682,19 +710,19 @@ function WatchRoomPlayerPanel({
   room,
   posterUrl,
   streamUrl,
-  isHlsRoom,
+  videoPlayerRef,
+  source,
+  onActualStart,
   subtitleTrack,
   videoRef,
   playing,
   currentTime,
-  readoutSec,
   duration,
   playbackError,
   playerFullscreenMode,
   isFullscreen,
   isImmersiveViewport,
   waitingForCapacity,
-  catchingUp,
   catchUpNotice,
   reconnecting,
   onSessionLost,
@@ -728,9 +756,13 @@ function WatchRoomPlayerPanel({
       >
         <div className="relative flex min-h-0 flex-1">
           <VideoPlayer
+            ref={videoPlayerRef}
             videoRef={videoRef}
             src={streamUrl}
-            isHlsSource={isHlsRoom}
+            isHlsSource={source !== null}
+            startSec={source?.openAtSec}
+            sessionStartSec={source?.stream.start_sec}
+            onActualStart={onActualStart}
             title={room.movie_title}
             posterUrl={posterUrl}
             isFullscreen={playerFullscreenMode}
@@ -812,9 +844,8 @@ function WatchRoomPlayerPanel({
             </div>
             <div className="flex items-center gap-4">
               <p className="hidden text-sm font-medium text-muted-foreground sm:block">
-                {formatTimecode(readoutSec, { forceHours: duration >= 3600 })}
-                {/* The stream's end is no total while this member waits past it. */}
-                {!catchingUp && ` / ${formatTimecode(duration)}`}
+                {formatTimecode(currentTime, { forceHours: duration >= 3600 })}
+                {` / ${formatTimecode(duration)}`}
               </p>
               <VolumeControl mediaRef={videoRef} />
               <PlayerIconButton

@@ -38,6 +38,10 @@ type watchRoomDetail struct {
 	SubtitleTrack *int64        `json:"subtitle_track"`
 	IsOwner       bool          `json:"is_owner"`
 	CreatedAt     string        `json:"created_at"`
+	// Null when the film's length is unknown.
+	MovieDurationSec *float64 `json:"movie_duration_sec"`
+	// Null in a direct-mode room.
+	Stream *watchRoomStream `json:"stream"`
 }
 
 type createWatchRoomRequest struct {
@@ -194,6 +198,12 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		subtitleTrack = &room.SubtitleTrack.Int64
 	}
 
+	var stream *watchRoomStream
+	if room.PlaybackMode != watchRoomPlaybackModeDirect {
+		current := app.currentWatchRoomStream(roomID)
+		stream = &current
+	}
+
 	detail := watchRoomDetail{
 		ID:            room.ID,
 		MovieID:       room.MovieID,
@@ -206,6 +216,9 @@ func (app *Application) writeWatchRoomDetail(w http.ResponseWriter, r *http.Requ
 		SubtitleTrack: subtitleTrack,
 		IsOwner:       room.OwnerUserID == userID,
 		CreatedAt:     room.CreatedAt,
+
+		MovieDurationSec: helpers.Float64PtrFromNull(movie.Duration),
+		Stream:           stream,
 	}
 
 	helpers.WriteJSON(w, http.StatusOK, helpers.JSONResponse{Data: map[string]any{"room": detail}})
@@ -418,15 +431,25 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// Before anybody can find the room and move it: a failed start of this window
+	// ends the room only while it is still the room's.
+	var first watchRoomStream
+	if req.Mode != watchRoomPlaybackModeDirect {
+		first = app.currentWatchRoomStream(room.ID)
+	}
+
 	if err = tx.Commit(); err != nil {
+		app.WatchRoomHub.deleteRoom(room.ID)
 		app.serverError(w, err, "failed to commit watch room transaction", internalServerErrorMessage)
 		return
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room.ID, req.MovieID, req.Mode, int(req.AudioTrack), &movie, audioStreams)
+		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, first, &movie, audioStreams)
+		rolledBack := false
 		if warmErr != nil {
-			deleteErr := app.deleteWatchRoom(context.Background(), room.ID)
+			var deleteErr error
+			rolledBack, deleteErr = app.rollBackWatchRoom(room.ID, first.Window)
 			if deleteErr != nil {
 				app.Logger.Error(
 					"hls warm-up failed and watch room rollback delete failed",
@@ -437,6 +460,11 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 				helpers.ErrorJSON(w, errors.New("failed to start playback session for this room and failed to roll back the room"), http.StatusInternalServerError)
 				return
 			}
+		}
+		if rolledBack {
+			// Another request can have started the stream after all.
+			app.HLS.stopRoom(room.ID)
+			app.WatchRoomHub.deleteRoom(room.ID)
 			// A room start never parks for a permit: a full pool means try again
 			// shortly.
 			atCapacity := isHLSCapacityError(warmErr)
@@ -450,9 +478,29 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 			helpers.ErrorJSON(w, errors.New("failed to start playback session for this room"), http.StatusInternalServerError)
 			return
 		}
+		if warmErr != nil {
+			app.Logger.Warn("hls warm-up failed; kept the watch room, which has moved to another stream", "warm_up_error", warmErr, "room_id", room.ID)
+		}
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
+}
+
+// Deletes a room whose first stream failed, unless it has moved on from that window:
+// an invited member can be there already and take the room elsewhere, also while a
+// client that knows no windows still waits for the stream. Its sessions and its
+// place in the hub are left to the caller.
+func (app *Application) rollBackWatchRoom(roomID, firstWindow int64) (bool, error) {
+	over := app.WatchRoomHub.endInWindow(roomID, firstWindow)
+	if !over {
+		return false, nil
+	}
+	err := app.deleteWatchRoom(context.Background(), roomID)
+	if err != nil {
+		app.WatchRoomHub.keepRoom(roomID)
+		return false, err
+	}
+	return true, nil
 }
 
 func (app *Application) JoinWatchRoom(w http.ResponseWriter, r *http.Request) {

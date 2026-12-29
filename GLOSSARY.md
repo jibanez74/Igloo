@@ -13,7 +13,7 @@ What an **HLS session** streams (profile, tracks, device, and whether video and 
 _Avoid_: playback choice
 
 **Stream window**:
-The stretch of a viewer's playback that one stream serves: one title in one mode, with one audio track, from one start. Changing the mode or track, or seeking where the **HLS session** cannot follow, opens a new one; mode fallbacks and capacity retries are counted per window.
+The stretch of a viewer's or a **Watch room**'s playback that one stream serves: one title in one mode, with one audio track, from one start. Changing the mode or track, or seeking where the **HLS session** cannot follow, opens a new one; mode fallbacks and capacity retries are counted per window. A viewer's page opens its own; a room's are opened by the server, for every member at once.
 _Avoid_: playback window, stream session
 
 **Remux**:
@@ -29,7 +29,7 @@ What the web client's browser can play: whether it plays HLS natively or through
 _Avoid_: browser support, feature detection
 
 **Watch room**:
-A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session**.
+A shared, synchronized viewing of one title by several viewers; when it streams over HLS, they all share one **HLS session** at a time.
 _Avoid_: party, group session
 
 ## Music

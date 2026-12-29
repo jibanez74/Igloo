@@ -636,7 +636,7 @@ func TestHLSRegistryShutdown_RefusesInFlightCreation(t *testing.T) {
 		{
 			name: "room",
 			create: func(r *hlsSessionRegistry, start hlsSessionStart) error {
-				_, err := r.getOrCreateRoom(context.Background(), 7, func() (*HLSSession, error) { return start(context.Background(), 0) })
+				_, err := r.getOrCreateRoom(context.Background(), 7, 0, playsAnyWindow, func() (*HLSSession, error) { return start(context.Background(), 0) })
 				return err
 			},
 		},
@@ -679,7 +679,7 @@ func TestHLSRegistryGetOrCreateRoom_StoppedRoomRefusesCreation(t *testing.T) {
 	r.stopRoom(7)
 
 	created := false
-	_, err := r.getOrCreateRoom(t.Context(), 7, func() (*HLSSession, error) {
+	_, err := r.getOrCreateRoom(t.Context(), 7, 0, playsAnyWindow, func() (*HLSSession, error) {
 		created = true
 		return &HLSSession{IsRoom: true}, nil
 	})
@@ -699,12 +699,12 @@ func TestHLSRegistryGetOrCreateRoom_DeletedDuringFailedTeardownRefusesCreation(t
 	const roomID = int64(7)
 	failed := &HLSSession{IsRoom: true, TempDir: t.TempDir(), Exited: true, ExitErr: errors.New("ffmpeg died")}
 	cleanupStarted, releaseCleanup := blockHLSSessionCleanup(t, failed)
-	r.sessions.SetDefault(roomHLSSessionKey(roomID), failed)
+	r.sessions.SetDefault(roomHLSSessionKey(roomID, 0), failed)
 
 	var created atomic.Bool
 	result := make(chan error, 1)
 	go func() {
-		_, err := r.getOrCreateRoom(context.Background(), roomID, func() (*HLSSession, error) {
+		_, err := r.getOrCreateRoom(context.Background(), roomID, 0, playsAnyWindow, func() (*HLSSession, error) {
 			created.Store(true)
 			return &HLSSession{IsRoom: true, TempDir: t.TempDir()}, nil
 		})
@@ -794,7 +794,7 @@ func TestHLSRegistryStopRoom(t *testing.T) {
 
 	t.Run("removes the cached session and tombstones the room", func(t *testing.T) {
 		const roomID = int64(42)
-		key := roomHLSSessionKey(roomID)
+		key := roomHLSSessionKey(roomID, 0)
 		r.sessions.SetDefault(key, &HLSSession{TempDir: t.TempDir()})
 
 		r.stopRoom(roomID)
@@ -851,9 +851,9 @@ func TestHLSRegistryInvalidateFile(t *testing.T) {
 	personalKeyB := HLSSessionKey(hlsRequestParams{Media: movieRef(2), Profile: "720p_3mbps", PlaybackSession: "session-b"}, 100)
 
 	r.sessions.SetDefault(personalKeyA, &HLSSession{Media: movieRef(1), FileID: 1, TempDir: t.TempDir()})
-	r.sessions.SetDefault(roomHLSSessionKey(roomA), &HLSSession{Media: movieRef(1), FileID: 1, IsRoom: true, TempDir: t.TempDir()})
+	r.sessions.SetDefault(roomHLSSessionKey(roomA, 0), &HLSSession{Media: movieRef(1), FileID: 1, IsRoom: true, TempDir: t.TempDir()})
 	r.sessions.SetDefault(personalKeyB, &HLSSession{Media: movieRef(2), FileID: 2, TempDir: t.TempDir()})
-	r.sessions.SetDefault(roomHLSSessionKey(roomB), &HLSSession{Media: movieRef(2), FileID: 2, IsRoom: true, TempDir: t.TempDir()})
+	r.sessions.SetDefault(roomHLSSessionKey(roomB, 0), &HLSSession{Media: movieRef(2), FileID: 2, IsRoom: true, TempDir: t.TempDir()})
 	// Show files are numbered apart from movies, so a show file 1 is another file.
 	episodeKey := HLSSessionKey(hlsRequestParams{Media: episodeRef(9), Profile: "720p_3mbps", PlaybackSession: "session-c"}, 100)
 	r.sessions.SetDefault(episodeKey, &HLSSession{Media: episodeRef(9), FileID: 1, TempDir: t.TempDir()})
@@ -863,7 +863,7 @@ func TestHLSRegistryInvalidateFile(t *testing.T) {
 	if _, ok := r.sessions.Get(personalKeyA); ok {
 		t.Error("expected movie 1 personal session to be removed")
 	}
-	if _, ok := r.sessions.Get(roomHLSSessionKey(roomA)); ok {
+	if _, ok := r.sessions.Get(roomHLSSessionKey(roomA, 0)); ok {
 		t.Error("expected movie 1 room session to be removed")
 	}
 	if _, ok := r.sessions.Get(personalKeyB); !ok {
@@ -872,13 +872,13 @@ func TestHLSRegistryInvalidateFile(t *testing.T) {
 	if _, ok := r.sessions.Get(episodeKey); !ok {
 		t.Error("expected the episode session on show file 1 to survive")
 	}
-	if _, ok := r.sessions.Get(roomHLSSessionKey(roomB)); !ok {
+	if _, ok := r.sessions.Get(roomHLSSessionKey(roomB, 0)); !ok {
 		t.Error("expected movie 2 room session to survive")
 	}
 
 	// The room was not deleted, so no tombstone: the next manifest request
 	// must be able to recreate the session instead of erroring.
-	session, ok, err := r.roomAsset(roomA)
+	session, ok, err := r.roomAsset(roomA, 0)
 	if err != nil {
 		t.Fatalf("expected no tombstone error for invalidated room, got %v", err)
 	}
@@ -1041,14 +1041,14 @@ func TestHLSRegistryRefresh_PersonalAndRoomTTLs(t *testing.T) {
 
 	audioTrack := 0
 	personalKey := HLSSessionKey(hlsRequestParams{Media: movieRef(5), Profile: helpers.HLS_PROFILE_REMUX, AudioTrack: &audioTrack, PlaybackSession: testPlaybackSessionID}, 100)
-	roomKey := roomHLSSessionKey(9)
+	roomKey := roomHLSSessionKey(9, 0)
 	personalSession := &HLSSession{Media: movieRef(5), FileID: 5, OwnerUserID: 100, PlaybackSession: testPlaybackSessionID}
 
 	before := time.Now()
 	r.sessions.Set(personalKey, personalSession, time.Minute)
 	r.sessions.Set(roomKey, &HLSSession{Media: movieRef(5), FileID: 5, IsRoom: true}, time.Minute)
 	r.refresh(personalKey, personalSession)
-	_, found, err := r.roomAsset(9)
+	_, found, err := r.roomAsset(9, 0)
 	must.NoErr(t, err, "roomAsset")
 	must.Eq(t, "room session found", found, true)
 	after := time.Now()
@@ -1276,14 +1276,14 @@ func TestHLSRegistryStoreRoom_RejectsDeletedRoom(t *testing.T) {
 	r := newTestHLSRegistry(t)
 
 	const roomID = int64(24)
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 
 	tempDir := t.TempDir()
 	session := &HLSSession{TempDir: tempDir}
 
 	r.stopRoom(roomID)
 
-	err := r.storeRoom(roomID, session)
+	err := r.storeRoom(roomID, 0, session)
 	if err == nil {
 		t.Fatal("expected deleted room session storage to fail")
 	}
@@ -1306,7 +1306,7 @@ func TestHLSRegistryStoreRoom_TearsDownAnExpiredPredecessor(t *testing.T) {
 	r := newTestHLSRegistry(t)
 
 	const roomID = int64(77)
-	key := roomHLSSessionKey(roomID)
+	key := roomHLSSessionKey(roomID, 0)
 
 	staleDir := t.TempDir()
 	stale := &HLSSession{TempDir: staleDir, IsRoom: true}
@@ -1314,7 +1314,7 @@ func TestHLSRegistryStoreRoom_TearsDownAnExpiredPredecessor(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 
 	replacement := &HLSSession{TempDir: t.TempDir(), IsRoom: true}
-	err := r.storeRoom(roomID, replacement)
+	err := r.storeRoom(roomID, 0, replacement)
 	must.NoErr(t, err, "unexpected error storing the replacement session")
 
 	// Eviction hands teardown to a goroutine so the sweep never blocks on

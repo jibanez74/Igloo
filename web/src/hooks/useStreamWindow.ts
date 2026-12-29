@@ -25,13 +25,15 @@ type StreamWindowOptions = {
   /** Mode, tracks, session and start: a change is a new stream window. */
   windowKey: string;
   streamUrl: string;
+  /** A watch room's window of its stream. */
+  roomWindow?: number;
   isHls: boolean;
   /** A player is loading or playing the stream. */
   active: boolean;
   onDecision: (decision: StreamWindowDecision) => void;
   /**
-   * Omitted in a watch room: its stream keeps the room's mode and start, the
-   * room sync restores the position, and the session belongs to the room.
+   * Omitted in a watch room: the server moves its stream, the room sync
+   * restores the position, and the session belongs to the room.
    */
   viewer?: ViewerStream;
 };
@@ -43,6 +45,7 @@ type StreamWindowOptions = {
 export function useStreamWindow({
   windowKey,
   streamUrl,
+  roomWindow,
   isHls,
   active,
   onDecision,
@@ -61,8 +64,10 @@ export function useStreamWindow({
   // down: until then its reports, a settling seek among them, are still the
   // failed stream's. A reload changes the URL alone.
   useEffect(() => {
-    controller.enterWindow(windowKey);
-  }, [controller, windowKey, streamUrl]);
+    controller.enterWindow(windowKey, roomWindow);
+    // The next source asks for itself: a room can move to one during the wait.
+    return controller.cancelCapacityRetry;
+  }, [controller, windowKey, roomWindow, streamUrl]);
 
   useEffect(() => {
     return () => {
@@ -160,6 +165,7 @@ export function useStreamWindow({
     capacityBusy: controller.capacityBusy,
     manifestLoaded: controller.manifestLoaded,
     seekOutsideSession: controller.seekOutsideSession,
+    roomMovedOn: controller.roomMovedOn,
     resetRecovery: controller.resetRecovery,
   };
 }

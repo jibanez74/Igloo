@@ -1,17 +1,66 @@
-import type { WatchRoomServerEventType } from "@/types/watch-rooms";
+import type { WatchRoomServerEventType, WatchRoomStreamType } from "@/types/watch-rooms";
 import { WATCH_ROOM_EVENT_TYPES } from "@/lib/constants";
 
-/**
- * `reloadKey` only changes the `src` identity, so the player rebuilds hls.js
- * after a lost session; the server ignores it.
- */
-export function watchRoomStreamUrl(roomId: number, playbackMode: string, reloadKey = 0) {
-  if (playbackMode === "direct") {
-    return `/api/watch-rooms/${roomId}/stream`;
-  }
+/** An element this close to its stream's reported length has all of it. */
+export const STREAM_LENGTH_TOLERANCE_SEC = 0.05;
 
-  const query = reloadKey > 0 ? `?reload=${reloadKey}` : "";
-  return `/api/watch-rooms/${roomId}/hls/playlist.m3u8${query}`;
+/** An HLS room's stream as this member's player opens it. */
+export type WatchRoomSource = {
+  stream: WatchRoomStreamType;
+  /** Where in the film the player starts, fixed while the source is loaded. */
+  openAtSec: number;
+  /**
+   * Only changes the `src` identity, so the player rebuilds hls.js after a lost
+   * session; the server ignores it.
+   */
+  reloadKey: number;
+};
+
+export function openWatchRoomSource(
+  stream: WatchRoomStreamType,
+  openAtSec: number,
+): WatchRoomSource {
+  return { stream, openAtSec, reloadKey: 0 };
+}
+
+/** Without a source: the file itself, for a direct room. */
+export function watchRoomStreamUrl(roomId: number, source: WatchRoomSource | null) {
+  if (!source) return `/api/watch-rooms/${roomId}/stream`;
+
+  const { stream, reloadKey } = source;
+  const reload = reloadKey > 0 ? `&reload=${reloadKey}` : "";
+  return `/api/watch-rooms/${roomId}/hls/playlist.m3u8?window=${stream.window}${reload}`;
+}
+
+/** The stream in a member's player, in seconds of the film. */
+export type WatchRoomPicture = {
+  /** The room has named a newer window than this one. */
+  windowOver: boolean;
+  startSec: number;
+  /** What is written of it; `Infinity` once it holds the rest of the film. */
+  endSec: number;
+};
+
+/**
+ * Whether the picture may leave for a place in the film. Everything that can
+ * move it asks here: the viewer's presses, the room's events and the media's.
+ * - `go`: the stream has the place.
+ * - `follow`: the room is past what is written. The picture goes to that end,
+ *   and on as it grows.
+ * - `wait`: only the room's answer or a longer stream says how to get there.
+ *   The picture stays, while the page shows the place.
+ * - `reload`: the next window's source takes the room's state once it loads.
+ */
+export function watchRoomPictureMove(
+  { windowOver, startSec, endSec }: WatchRoomPicture,
+  targetSec: number,
+  answered: boolean,
+): "go" | "follow" | "wait" | "reload" {
+  if (windowOver) return "reload";
+  // The start the server measured comes rounded.
+  if (targetSec < startSec - STREAM_LENGTH_TOLERANCE_SEC) return "wait";
+  if (targetSec <= endSec) return "go";
+  return answered ? "follow" : "wait";
 }
 
 // In development Vite proxies /api, the socket included.

@@ -1,17 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
+  openWatchRoomSource,
   watchRoomAnnouncement,
+  watchRoomPictureMove,
   watchRoomStreamUrl,
   watchRoomWebSocketUrl,
 } from "@/lib/watch-room";
 import type { WatchRoomServerEventType } from "@/types/watch-rooms";
 
 describe("watch-room utilities", () => {
-  it("builds direct and HLS stream URLs from the room playback mode", () => {
-    expect(watchRoomStreamUrl(7, "direct")).toBe("/api/watch-rooms/7/stream");
-    expect(watchRoomStreamUrl(7, "720p_3mbps")).toBe(
-      "/api/watch-rooms/7/hls/playlist.m3u8",
+  it("builds direct and HLS stream URLs", () => {
+    expect(watchRoomStreamUrl(7, null)).toBe("/api/watch-rooms/7/stream");
+    const source = openWatchRoomSource({ window: 12, start_sec: 90 }, 100);
+    expect(watchRoomStreamUrl(7, source)).toBe("/api/watch-rooms/7/hls/playlist.m3u8?window=12");
+    expect(watchRoomStreamUrl(7, { ...source, reloadKey: 2 })).toBe(
+      "/api/watch-rooms/7/hls/playlist.m3u8?window=12&reload=2",
     );
+  });
+
+  // Written from 90 to 120 so far, or all of the film from 90 on.
+  it.each([
+    ["in the stream", 100, false, 120, "go", "go"],
+    ["at its start, which comes rounded", 89.96, false, 120, "go", "go"],
+    ["before its start", 80, false, 120, "wait", "wait"],
+    ["past what is written", 130, false, 120, "wait", "follow"],
+    ["past what was written, now that all is", 130, false, Infinity, "go", "go"],
+    ["in a window the room has left", 100, true, 120, "reload", "reload"],
+    ["past what is written of one it has left", 130, true, 120, "reload", "reload"],
+    ["before the start of one it has left", 80, true, Infinity, "reload", "reload"],
+  ])("moves the picture to a place %s", (_where, sec, windowOver, endSec, pressed, answered) => {
+    const picture = { windowOver, startSec: 90, endSec };
+    expect(watchRoomPictureMove(picture, sec, false)).toBe(pressed);
+    expect(watchRoomPictureMove(picture, sec, true)).toBe(answered);
   });
 
   // The page's own host and port, in development too: Vite proxies the
