@@ -114,23 +114,20 @@ function PlaybackSettingsDialogForm({
   onSave,
   onCancel,
 }: PlaybackSettingsDialogFormProps) {
-  const normalizedSettings = resolvePlaybackSettings(
-    settings,
-    availableModes,
-    audioStreams,
-    subtitleStreams,
-  );
-
-  const [mode, setMode] = useState<StreamModeId | null>(
-    availableModes.length === 0 ? null : normalizedSettings.mode,
-  );
-  const [audioTrack, setAudioTrack] = useState(normalizedSettings.audioTrack);
+  // Only what was chosen here: the rest follows `settings`, which can change while
+  // the dialog is open. What it shows is what it saves.
+  const [chosenSource, setChosenSource] =
+    useState<Pick<PlaybackSettings, "mode" | "audioTrack"> | null>(null);
+  const [chosenSubtitles, setChosenSubtitles] =
+    useState<Pick<PlaybackSettings, "subtitleTrack"> | null>(null);
+  const isOffered = availableModes.some(option => option.id === chosenSource?.mode);
+  const draft = { ...settings, ...(isOffered ? chosenSource : null), ...chosenSubtitles };
+  const resolved = resolvePlaybackSettings(draft, availableModes, audioStreams, subtitleStreams);
+  const mode = availableModes.length === 0 ? null : resolved.mode;
+  const { audioTrack } = resolved;
   const keepsSubtitles =
-    keepsSettings && settings.subtitleTrack !== null &&
-    settings.subtitleTrack < subtitleStreams.length;
-  const [subtitleTrack, setSubtitleTrack] = useState<number | null>(
-    keepsSubtitles ? settings.subtitleTrack : normalizedSettings.subtitleTrack,
-  );
+    keepsSettings && draft.subtitleTrack !== null && draft.subtitleTrack < subtitleStreams.length;
+  const subtitleTrack = keepsSubtitles ? draft.subtitleTrack : resolved.subtitleTrack;
   const loadingSelectsDisabled = !techLoaded;
   const modeSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
   const audioSelectDisabled = loadingSelectsDisabled || availableModes.length === 0;
@@ -149,15 +146,13 @@ function PlaybackSettingsDialogForm({
 
   // Direct play delivers only the first audio track: the touched control wins.
   const handleModeChange = (next: StreamModeId) => {
-    setMode(next);
-    setAudioTrack(resolveAudioTrackForMode(next, audioTrack));
+    setChosenSource({ mode: next, audioTrack: resolveAudioTrackForMode(next, audioTrack) });
   };
 
   const handleAudioTrackChange = (next: number) => {
     if (mode === null) return;
 
-    setMode(resolveModeForAudioTrack(mode, next));
-    setAudioTrack(next);
+    setChosenSource({ mode: resolveModeForAudioTrack(mode, next), audioTrack: next });
   };
 
   const showAudioTrackNote =
@@ -221,7 +216,9 @@ function PlaybackSettingsDialogForm({
             id="subtitles"
             native={prefersCoarsePointer}
             value={subtitleTrack === null ? SUBTITLE_OFF_VALUE : String(subtitleTrack)}
-            onChange={v => setSubtitleTrack(v === SUBTITLE_OFF_VALUE ? null : Number(v))}
+            onChange={v =>
+              setChosenSubtitles({ subtitleTrack: v === SUBTITLE_OFF_VALUE ? null : Number(v) })
+            }
             disabled={loadingSelectsDisabled}
             options={[
               { value: SUBTITLE_OFF_VALUE, label: SUBTITLES_NONE_LABEL },

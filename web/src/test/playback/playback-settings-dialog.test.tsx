@@ -1,6 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { browserCapabilities } from "@/lib/browser-capabilities";
 import PlaybackSettingsDialog from "@/components/movies/PlaybackSettingsDialog";
 import {
   AUDIO_TRACK_MODE_NOTE,
@@ -94,6 +95,46 @@ describe("PlaybackSettingsDialog", () => {
     expect(onSave).toHaveBeenCalledExactlyOnceWith({
       mode: "720p_3mbps",
       audioTrack: 0,
+      subtitleTrack: 0,
+    });
+  });
+
+  // Another tab of the owner's changes the room from Direct, which this browser cannot
+  // play and offers only while the room has it, to Original video.
+  it.each([
+    ["nothing", [], "remux"],
+    ["another quality", ["720p_3mbps"], "720p_3mbps"],
+    ["the quality that goes", ["remux", "direct"], "remux"],
+  ])("saves what it shows when the settings change after %s was chosen", async (_, choices, saved) => {
+    prefersCoarse.value = true;
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData([MOVIE_TECHNICAL_DETAILS_KEY, 22], technicalDetails());
+    const dialog = (mode: "direct" | "remux", audioTrack: number) => (
+      <PlaybackSettingsDialog
+        movieId={22}
+        open
+        onOpenChange={vi.fn()}
+        settings={{ mode, audioTrack, subtitleTrack: null }}
+        capabilities={{ canPlay: () => "", hevcCopy: browserCapabilities.hevcCopy }}
+        keepsSettings
+        onSave={onSave}
+      />
+    );
+    const { rerender } = renderWithQueryClient(dialog("direct", 0), { queryClient });
+    const quality = screen.getByLabelText("Playback");
+    expect(quality).toHaveValue("direct");
+    for (const choice of choices) await user.selectOptions(quality, choice);
+
+    rerender(dialog("remux", 1));
+    expect(quality).toHaveValue(saved);
+    await user.selectOptions(screen.getByLabelText("Subtitles"), "0");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      mode: saved,
+      audioTrack: choices.length === 1 ? 0 : 1,
       subtitleTrack: 0,
     });
   });
