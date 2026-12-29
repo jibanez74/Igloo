@@ -44,6 +44,7 @@ import {
   displayedMediaDuration,
   isInterruptedPlayError,
   isSourceFailurePlayError,
+  VIDEO_FILE_CHANGED_MESSAGE,
 } from "@/lib/video-playback";
 import {
   openWatchRoomSource,
@@ -331,6 +332,11 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
   // the stream route.
   const handlePlayerError = (message: string) => {
+    // The player's words for a 409, which are meant for a viewer alone.
+    if (message === VIDEO_FILE_CHANGED_MESSAGE) {
+      stopForFile("tracks");
+      return;
+    }
     setPlaybackError(message);
     if (!room) return;
     void watchRoomStreamConflicted(streamUrl, isHls).then(conflicted => {
