@@ -5789,6 +5789,23 @@ describe("WatchRoomPageContent", () => {
       },
     );
 
+    it.each([
+      ["a repair opens the new file", { version: 2, source_version: 2 }, [{ type: "play", position_sec: 30 }]],
+      ["other subtitles leave the file", { version: 2, subtitle_track: 0 }, []],
+    ])("keeps a Play that was cut short only when %s", async (_change, settings, commands) => {
+      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      const started = deferred<void>();
+      stubPlay(() => started.promise);
+      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
+
+      await act(async () => {
+        socket.emitMessage(fileChange(settings, 120));
+      });
+      await act(async () => started.reject(new DOMException("a new load", "AbortError")));
+
+      expect(sent(socket)).toEqual(commands);
+    });
+
     it("starts a failed player again for the settings it knows, not for older ones that come late", async () => {
       const old = guestRoom({ movie_duration_sec: 120 });
       stubMovie();

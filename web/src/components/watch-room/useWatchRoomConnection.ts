@@ -69,6 +69,8 @@ type OwnCommand = {
 };
 
 type WaitingPlay = {
+  /** What the video had to play then. */
+  source: string;
   pressedAt: number;
   /** Pressed while the page said that presses do not reach the room. */
   reconnecting: boolean;
@@ -211,6 +213,10 @@ export function useWatchRoomConnection({
   useLayoutEffect(() => {
     streamLengthRef.current = streamLengthSec;
   }, [streamLengthSec]);
+  const streamUrlRef = useRef(streamUrl);
+  useLayoutEffect(() => {
+    streamUrlRef.current = streamUrl;
+  }, [streamUrl]);
 
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [syncAnnouncementState, setSyncAnnouncementState] = useState<
@@ -565,8 +571,9 @@ export function useWatchRoomConnection({
   };
 
   /**
-   * The only place where a waiting Play is sent, kept or dropped. The next
-   * window's source cuts `play()` short, but not the press. A Play that is due
+   * The only place where a waiting Play is sent, kept or dropped. The source of the
+   * next window, or of a repaired file, cuts `play()` short, but not the press. A
+   * Play that is due
    * is kept
    * - before the room's first state, since a stream can start anywhere;
    * - while a command of this viewer's that the page has followed others over is
@@ -578,7 +585,9 @@ export function useWatchRoomConnection({
     const own = ownRef.current;
     const { play, command } = own;
     if (!play) return;
-    if (news === "withdrawn" || (news === "interrupted" && !changesWindow())) {
+    const isOtherFile = loadedWindowRef.current === 0 && play.source !== streamUrlRef.current;
+    const hasNewSource = changesWindow() || isOtherFile;
+    if (news === "withdrawn" || (news === "interrupted" && !hasNewSource)) {
       own.play = null;
       return;
     }
@@ -1031,6 +1040,7 @@ export function useWatchRoomConnection({
   /** Rejects as `play()` does. */
   const play = async (video: HTMLVideoElement) => {
     const press = {
+      source: streamUrlRef.current,
       pressedAt: Date.now(),
       reconnecting: connectionState === "reconnecting",
       due: false,
