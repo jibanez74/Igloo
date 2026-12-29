@@ -86,6 +86,8 @@ export function createStreamWindowController() {
   // The window whose player is live. It trails `inputs.windowKey` from a
   // commit until the old player is torn down.
   let enteredKey: string | null = null;
+  // Of a watch room, whose key stays the same from one window to the next.
+  let enteredRoomWindow: number | undefined;
   // Until the switched-to window is entered, the failed stream's late reports
   // would rebase or recover it in the failed mode.
   let switchedFromKey: string | null = null;
@@ -106,6 +108,8 @@ export function createStreamWindowController() {
   let recoveryAttempts = 0;
   let lastRecoveryAt = 0;
   let lastRecoveryWasRebase = false;
+  // Counted, though the room can have moved on and nothing be reloaded.
+  let unsettledRecoveries = 0;
   let recoveryTimer: number | null = null;
   // Until the next source is entered: one reports its loss once, and a newer
   // seek can come back to it.
@@ -166,14 +170,24 @@ export function createStreamWindowController() {
   };
 
   const renewBudget = () => {
-    if (Date.now() - lastRecoveryAt >= HLS_SESSION_LOST_INCIDENT_WINDOW_MS) recoveryAttempts = 0;
+    if (Date.now() - lastRecoveryAt < HLS_SESSION_LOST_INCIDENT_WINDOW_MS) return;
+    recoveryAttempts = 0;
+    unsettledRecoveries = 0;
   };
 
   const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
 
-  /** The session was over because the room had moved on: nothing was reloaded. */
-  const uncountRecovery = () => {
-    recoveryAttempts = Math.max(0, recoveryAttempts - 1);
+  /**
+   * The session was over because the room had moved on: nothing was reloaded.
+   * Entering its next window says so too, and can come first.
+   */
+  const uncountRecoveries = () => {
+    recoveryAttempts -= unsettledRecoveries;
+    unsettledRecoveries = 0;
+  };
+
+  const roomMovedOn = (roomWindow: number) => {
+    if (enteredRoomWindow === roomWindow) uncountRecoveries();
   };
 
   const forgetLoss = () => {
@@ -185,6 +199,7 @@ export function createStreamWindowController() {
 
   const resetRecovery = () => {
     recoveryAttempts = 0;
+    unsettledRecoveries = 0;
     lastRecoveryAt = 0;
     forgetLoss();
   };
@@ -194,11 +209,14 @@ export function createStreamWindowController() {
   };
 
   /** The player for `windowKey` is now the live one, on a source of its own. */
-  const enterWindow = (windowKey: string) => {
+  const enterWindow = (windowKey: string, roomWindow?: number) => {
     // The old source's keepalive can report the loss after a rebase.
     forgetLoss();
     const sameWait = capacityRetrying;
     capacityRetrying = false;
+    if (enteredRoomWindow !== roomWindow) uncountRecoveries();
+    unsettledRecoveries = 0;
+    enteredRoomWindow = roomWindow;
     if (enteredKey === windowKey) return;
     enteredKey = windowKey;
 
@@ -298,6 +316,7 @@ export function createStreamWindowController() {
       return;
     }
     countRecovery(false);
+    if (!inputs?.viewer) unsettledRecoveries += 1;
     recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });
@@ -407,7 +426,7 @@ export function createStreamWindowController() {
     cancelCapacityRetry,
     manifestLoaded,
     seekOutsideSession,
-    uncountRecovery,
+    roomMovedOn,
     resetRecovery,
     subscribe,
     getView,

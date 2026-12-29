@@ -361,7 +361,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     // Without a stream other settings took the room to the file: the socket names that too.
     const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? Infinity);
     if (roomWindow <= streamWindowId) reloadSource();
-    else streamWindow.uncountRecovery();
+    else streamWindow.roomMovedOn(streamWindowId);
   };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
@@ -371,6 +371,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const streamWindow = useStreamWindow({
     windowKey: streamWindowKey,
     streamUrl,
+    roomWindow: streamWindowId,
     isHls,
     active: !playbackError,
     onDecision: (decision) => {

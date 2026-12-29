@@ -3050,6 +3050,42 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
+    it("does not hold a last window's loss against the next one while the room's details are on their way", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const socket = await openMidFilm();
+        const lose = async () => {
+          await act(() => vi.advanceTimersByTimeAsync(HLS_SESSION_LOST_MIN_INTERVAL_MS));
+          await act(async () => lastVideoPlayerProps.current?.onSessionLost?.(3600));
+        };
+        getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(LATE) }));
+        for (let reload = 1; reload < HLS_SESSION_LOST_MAX_ATTEMPTS; reload += 1) {
+          await lose();
+          expect(opened()).toEqual(source(LATE, 3600, `&reload=${reload}`));
+          await loadSource(3588);
+        }
+        const late = deferred<unknown>();
+        getWatchRoomMock.mockReturnValueOnce(late.promise);
+        await lose();
+        const next = { window: 201, start_sec: 3590 };
+        await act(async () =>
+          socket.emitMessage(playback("playback_changed", true, 3600, { command: "seek", stream: next })),
+        );
+        getWatchRoomMock.mockResolvedValue(apiSuccess({ room: midFilmRoom(next) }));
+
+        await lose();
+        expect(opened()).toEqual(source(next, 3600, "&reload=1"));
+
+        await act(async () => late.resolve(apiSuccess({ room: midFilmRoom(next) })));
+        await loadSource(3588);
+        await lose();
+        expect(opened()).toEqual(source(next, 3600, "&reload=1"));
+        expect(screen.getByText(/playback session expired/i)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("moves to a window the server opened by itself, and says nothing", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 3990 };
