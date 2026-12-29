@@ -5910,6 +5910,38 @@ describe("WatchRoomPageContent", () => {
         expect(opened()).toBe(`${file}?settings_version=2`);
       });
 
+      // To start again is to join again: at the room's place, which this viewer
+      // had left behind when the player failed.
+      it.each(["holds", "drops before the new source has loaded"])(
+        "takes a player that starts again to where the room is, when the link %s",
+        async link => {
+          const { socket } = await fallBehind(DIRECT);
+          await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 0 })));
+          await failPlayer();
+          await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
+          expect(opened()).toBe(`${file}?settings_version=2`);
+          mockVideoController.currentTime = 0;
+          emptyMedia();
+
+          if (link === "holds") {
+            await act(async () => mockVideoController.setReadyState(4));
+            expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(160);
+            expect(mockVideoController.currentTime).toBeLessThan(165);
+            return;
+          }
+          await dropAndReconnect(socket);
+          const next = await waitForSocket(2);
+          const settings = settingsOf({ subtitle_track: 0, version: 2 });
+          await act(async () =>
+            next.emitMessage(forgottenRoom({ connected_user_ids: [2], settings })),
+          );
+          const [{ type, position_sec: place }] = sent(next);
+          expect(type).toBe("play");
+          expect(place).toBeGreaterThanOrEqual(160);
+          expect(place).toBeLessThan(165);
+        },
+      );
+
       it("keeps the place when the settings change before the room has it back", async () => {
         const { socket: lost } = await fallBehind(DIRECT);
         await dropAndReconnect(lost);
