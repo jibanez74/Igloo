@@ -61,7 +61,7 @@ func TestMissingMovieCleanupLifecycle(t *testing.T) {
 			}
 			must.NoErr(t, err)
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(id int64) {
+			s.InvalidateCommittedMovie = func(id int64, _ bool) {
 				invalidations++
 				count := scannertest.CountRows(t, s.tx.DB, "SELECT count(*) FROM movies WHERE id = ?", id)
 				if count != 0 {
@@ -167,7 +167,7 @@ func TestMissingMovieDeletionTransaction(t *testing.T) {
 				}
 			}
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(id int64) {
+			s.InvalidateCommittedMovie = func(id int64, _ bool) {
 				invalidations++
 				if roomInvalidations != 1 {
 					t.Error("movie invalidation preceded room invalidation")
@@ -270,7 +270,7 @@ func TestMovieCleanupProtectsSeenFilesAndInterruptedScans(t *testing.T) {
 				return nil, errors.New("processing failed")
 			}}
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 			s.scan(root)
 			wantRows, wantInvalidations := 2, 1
 			if scenario == "canceled" || scenario == "root replaced" {

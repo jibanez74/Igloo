@@ -34,7 +34,7 @@ func TestMovieStreamsAreServedFromCacheUntilInvalidated(t *testing.T) {
 
 	// A rescan commits through this, which is what lets the pin checks keep
 	// detecting stream drift.
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 
 	fresh, err := app.movieStreamsFor(context.Background(), movieID)
 	must.NoErr(t, err, "resolve movie streams after invalidation")

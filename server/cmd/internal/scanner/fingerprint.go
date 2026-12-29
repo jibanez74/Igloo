@@ -81,6 +81,12 @@ func (r *FileInspection) ReadAt(p []byte, off int64) (int, error) {
 	return r.file.ReadAt(p, off)
 }
 
+// Whether other was left with the same content, as far as size and modification
+// time tell. A rename or a change of permissions leaves both.
+func (f FileFingerprint) SameContent(other FileFingerprint) bool {
+	return f.Size == other.Size && f.MtimeNS == other.MtimeNS
+}
+
 func (f FileFingerprint) ChangedAt() time.Time {
 	return time.Unix(0, max(f.MtimeNS, f.CtimeNS))
 }

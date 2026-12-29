@@ -256,7 +256,7 @@ func TestShowFileRelinkEvictsTheFormerEpisode(t *testing.T) {
 	err := s.DB.QueryRow("SELECT episode_id FROM show_episode_files").Scan(&former)
 	must.NoErr(t, err)
 	var last []int64
-	s.InvalidateCommittedShowFile = func(_ int64, episodeIDs []int64) {
+	s.InvalidateCommittedShowFile = func(_ int64, episodeIDs []int64, _ bool) {
 		last = append([]int64(nil), episodeIDs...)
 	}
 	rename(t, root, "Show/Season 1/S01E01.mkv", "Show/Season 1/S01E02.mkv")

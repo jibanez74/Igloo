@@ -736,7 +736,7 @@ func TestInvalidateCommitted_RemovesTheFilesCachedTracks(t *testing.T) {
 		writeCachedTrack(t, filepath.Join(dir, "2-1-1.mkv"), time.Now())
 	}
 
-	app.invalidateCommittedMovie(5)
+	app.invalidateCommittedMovie(5, false)
 	app.Wait.Wait()
 
 	requireNoFile(t, movieDir)
@@ -747,7 +747,7 @@ func TestInvalidateCommitted_RemovesTheFilesCachedTracks(t *testing.T) {
 		}
 	}
 
-	app.invalidateCommittedShowFile(5, nil)
+	app.invalidateCommittedShowFile(5, nil, false)
 	app.Wait.Wait()
 	requireNoFile(t, showFileDir)
 }
@@ -1034,7 +1034,7 @@ func TestSubtitleWebVTT_MakesNoCopyWhileTheFilesInvalidationRuns(t *testing.T) {
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "subrip")
 	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
 
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 	select {
 	case <-removing:
 	case <-time.After(5 * time.Second):
@@ -1276,7 +1276,7 @@ func TestSubtitleStream_CopiesATrackIntoTheCacheOnceItsStreamStaysOpen(t *testin
 	movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", "hdmv_pgs_subtitle")
 	cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
 	// A rescan before the stream must not cost it the copy.
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 	app.Wait.Wait()
 
 	served := make(chan *httptest.ResponseRecorder, 1)
@@ -1462,7 +1462,7 @@ func TestSubtitleWebVTT_FirstRequestCopiesTheTrackAndConvertsTheCopy(t *testing.
 			movieID, sourcePath := insertSubtitleStreamMovie(t, app, "mkv", codec)
 			cachePath := expectedCachePath(t, app, testTrackRef(movieID, sourcePath))
 			// A rescan before the request must not cost it the copy.
-			app.invalidateCommittedMovie(movieID)
+			app.invalidateCommittedMovie(movieID, false)
 			app.Wait.Wait()
 
 			recorder := serveSubtitleWebVTTWithQuery(t, app, viewer.ID, movieID, "0", "")
@@ -2450,7 +2450,7 @@ func TestSubtitleWebVTT_AnotherFilesInvalidationNeitherRepeatsNorRefusesTheCopy(
 	case <-time.After(5 * time.Second):
 		t.Fatal("the copy never started")
 	}
-	app.invalidateCommittedMovie(movieID + 100)
+	app.invalidateCommittedMovie(movieID+100, false)
 	after := serve()
 	select {
 	case <-started:
@@ -2720,7 +2720,7 @@ func TestSubtitleWebVTT_ARequestTheCacheAdmitsDoesNotJoinARefusedOnesDirectRead(
 		}
 	}
 
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 	await("the removal of the file's copies", removing)
 	refused := serve()
 	await("the refused request's read of the media file", fake.started)
@@ -2779,7 +2779,7 @@ func TestSubtitleWebVTT_ARequestFromBeforeARescanKeepsTheCopyMadeAfterIt(t *test
 	case <-time.After(5 * time.Second):
 		t.Fatal("the copy never started")
 	}
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 	current := resolvedNow(app, testTrackRef(movieID, sourcePath))
 	current.ConvertToSubRip = true
 	// The removal runs in app.Wait, which the blocked copy holds as well.

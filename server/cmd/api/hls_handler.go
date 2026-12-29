@@ -108,6 +108,8 @@ func (app *Application) serveHLSManifest(w http.ResponseWriter, r *http.Request,
 			app.Logger.Warn("hls session refused for capacity", "error", err, "media", params.Media.String())
 		} else if superseded {
 			app.Logger.Info("hls session start superseded by a newer request", "media", params.Media.String())
+		} else if errors.Is(err, errPlaybackFileChanged) {
+			app.Logger.Info("playback stopped: its file was changed", "media", params.Media.String())
 		} else if !evictedKeepalive {
 			app.Logger.Error("hls session failed", "error", err, "media", params.Media.String())
 		}

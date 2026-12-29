@@ -364,7 +364,7 @@ func TestFailedMovieProbeValidation(t *testing.T) {
 				now := scannertest.SettledNow()
 				s.Now = func() time.Time { return now }
 				calls, waits, invalidations := 0, 0, 0
-				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 				s.waitForRetry = func(ctx context.Context, delay time.Duration) error {
 					status := s.Status()
 					if delay != scanner.FileQuietPeriod || status.Deferred != 1 || status.Failed != 0 || status.Processed != 1 || status.IssueCount != 1 {
@@ -462,7 +462,7 @@ func TestCancellationImmediatelyAfterCommitRetainsAccounting(t *testing.T) {
 	defer cancel()
 	s.ScanContext = ctx
 	s.Ffprobe = &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
-	s.InvalidateCommittedMovie = func(int64) { cancel() }
+	s.InvalidateCommittedMovie = func(int64, bool) { cancel() }
 	s.scan(root)
 	status := s.Status()
 	if status.State != "canceled" || status.Imported != 1 || status.Processed != 1 || status.PendingEnrichment != 1 {
@@ -595,7 +595,7 @@ func TestMovieReplacementAndSymlinkRetarget(t *testing.T) {
 			}
 			must.NoErr(t, err)
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 			s.scan(root)
 			current, err := readTestMovieByPath(context.Background(), s.Queries, path)
 			must.NoErr(t, err)
@@ -924,7 +924,7 @@ func TestMovieAtomicReplacementRefreshesOnlyChangedTechnicalState(t *testing.T) 
 	must.NoErr(t, err)
 	probe.Default = movieScannerMetadataFixture("240")
 	var invalidated []int64
-	s.InvalidateCommittedMovie = func(movieID int64) {
+	s.InvalidateCommittedMovie = func(movieID int64, _ bool) {
 		invalidated = append(invalidated, movieID)
 		movie, err := s.Queries.GetMovieByID(context.Background(), movieID)
 		if err != nil || movie.Duration.Float64 != 240 {

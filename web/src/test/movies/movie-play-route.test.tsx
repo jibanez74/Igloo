@@ -32,6 +32,7 @@ import type { PrerollTrailer } from "@/types/playback";
 import {
   apiFailure,
   apiSuccess,
+  deferred,
   deferredResponse,
   jsonResponse,
   requestURL,
@@ -251,6 +252,8 @@ type MovieApiOptions = {
   /** The first technical-details request answers a 503; later ones succeed. */
   failTechnicalDetailsOnce?: boolean;
   technical?: MovieTechnicalDetailsResponse;
+  /** The file was changed; the technical details asked for from then on. */
+  changedTo?: () => unknown;
   /** The X-Igloo-Effective-Profile the remux manifest answers with. */
   remuxProfile?: string;
   /** The X-Igloo-Actual-Start the remux manifest answers with. */
@@ -279,8 +282,12 @@ function mockMovieApi(options: MovieApiOptions = {}) {
       if (options.failTechnicalDetailsOnce && technicalDetailsRequests === 1) {
         return jsonResponse(apiFailure("failed to read the movie's streams"), 503);
       }
+      if (options.changedTo && technicalDetailsRequests > 1) return options.changedTo();
       return options.technical ?? technicalDetails;
     },
+    // The page asks whether the file is still the one it began with.
+    [`HEAD /api/movies/${MOVIE_ID}/stream`]: () =>
+      new Response(null, { status: options.changedTo ? 409 : 200 }),
     [PREROLL_PATH]: () =>
       options.preroll === "fail"
         ? jsonResponse(apiFailure("failed to build the trailer queue"), 500)
@@ -1334,6 +1341,40 @@ describe("movie play route Try again after a playback failure", () => {
     await waitFor(() => expect(router.state.status).toBe("idle"));
     expect(router.state.location.pathname).toBe("/movies");
     expect(searchOf(router).start).toBeUndefined();
+  });
+
+  it("stops for a changed file, and one press plays the new one in its own tracks", async () => {
+    const { router, video } = await openDirect({
+      changedTo: () => ({
+        ...technicalDetails,
+        audio_streams: [audioStream({ movie_id: MOVIE_ID, is_default: true, codec: "dts" })],
+      }),
+    });
+    fireMediaError(video, MEDIA_ERR_NETWORK);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This video's file was changed on the server, so playback stopped.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(searchOf(router)).toMatchObject({ mode: "remux", start: 4800 }));
+  });
+
+  it("drops the retry of a changed file when the viewer leaves meanwhile", async () => {
+    const details = deferred<unknown>();
+    const { router, video } = await openDirect({
+      changedTo: () => details.promise,
+      onUnhandled: () => {},
+    });
+    await failAndPressTryAgain(video, MEDIA_ERR_NETWORK);
+    fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/movies"));
+    details.resolve(technicalDetails);
+
+    await act(async () => {});
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    expect(router.state.location.pathname).toBe("/movies");
   });
 
   // History can also move to another start of the same film meanwhile.

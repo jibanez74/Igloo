@@ -583,7 +583,7 @@ func TestInvalidateCommittedShowFileHookFiresAfterCommit(t *testing.T) {
 		episodes []int64
 	}
 	var calls []call
-	s.InvalidateCommittedShowFile = func(fileID int64, episodeIDs []int64) {
+	s.InvalidateCommittedShowFile = func(fileID int64, episodeIDs []int64, _ bool) {
 		calls = append(calls, call{fileID: fileID, episodes: append([]int64(nil), episodeIDs...)})
 	}
 	combined := scannertest.WriteFile(t, filepath.Join(root, "Example (2020)/Season 1/S01E01-E02.mkv"), "combined")

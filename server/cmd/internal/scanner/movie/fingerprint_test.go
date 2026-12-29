@@ -27,7 +27,7 @@ func TestFileFingerprintLifecycle(t *testing.T) {
 	stub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 	s.Ffprobe = stub
 	invalidations := 0
-	s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+	s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 	scan := newMovieScanContext(nil)
 	file := scanner.ScanFile{Path: path, Ext: "mkv", Size: 999} // Walking size is deliberately stale.
 	s.Now = time.Now
@@ -130,7 +130,7 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			stub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			s.Ffprobe = stub
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 			scan := newMovieScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "mkv"}
 			outcome, err := s.processFile(ctx, scan, file)
@@ -206,7 +206,7 @@ func TestFileChangesDuringResolutionAndCommit(t *testing.T) {
 			must.NoErr(t, err)
 			baseline := scan.movieIndex[path]
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 			scannertest.WriteFile(t, path, "other")
 			mutate := func() {
 				scannertest.WriteFile(t, path+".new", "replacement")

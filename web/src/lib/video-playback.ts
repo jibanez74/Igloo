@@ -57,6 +57,8 @@ type RebaseOptions = {
   currentVideoTimeSec: number;
 };
 
+const DIRECT_FILE_CHECK_TIMEOUT_MS = 3_000;
+
 const HLS_PLAYBACK_SESSION_ID_PATTERN = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 );
@@ -97,6 +99,27 @@ export async function stopHlsPlaybackSession(
     );
   } catch {
     // Best-effort HLS cleanup; server TTL remains the fallback.
+  }
+}
+
+export const VIDEO_FILE_CHANGED_MESSAGE =
+  "This video's file was changed on the server, so playback stopped. Start it again to watch the new version.";
+
+/**
+ * 409: the file is another one than the player began with. `<video>` hides the
+ * status, so this asks again, after a failure or at an end that can be false.
+ */
+export async function directFileChanged(streamUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(streamUrl, {
+      method: "HEAD",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.timeout(DIRECT_FILE_CHECK_TIMEOUT_MS),
+    });
+    return response.status === 409;
+  } catch {
+    return false;
   }
 }
 
@@ -160,7 +183,9 @@ export function buildStreamUrl(
 ): string {
   const base = mediaApiBasePath(media);
   // resolvePlaybackSettings guarantees audioTrack is the first stream here.
-  if (mode === "direct") return `${base}/stream`;
+  if (mode === "direct") {
+    return `${base}/stream?${HLS_PLAYBACK_SESSION_QUERY_PARAM}=${playbackSessionId}`;
+  }
 
   const startSec = Math.floor(hlsStartTimeSec(true, playbackStartSec));
   const params = new URLSearchParams({

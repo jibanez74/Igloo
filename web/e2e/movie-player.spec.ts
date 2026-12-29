@@ -1,14 +1,16 @@
 import { expect, test } from "./e2e-test";
-import type { Page, Route } from "@playwright/test";
+import type { ConsoleMessage, Page, Response, Route } from "@playwright/test";
 import type { MovieTechnicalDetailsResponse } from "../src/types/movies";
 import { gateRoute, nullableString, readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
+import { isApiResourceEcho } from "./e2e-browser-issues";
 import { requireMockApi } from "./e2e-env";
 import {
   expectURLParams,
   holdMediaRequests,
   openHeldPlayer,
   playButton,
+  serveClip,
 } from "./media-e2e-helpers";
 import { MOCK_MOVIE_ID } from "./fixtures/movies";
 
@@ -330,4 +332,88 @@ test("an HEVC file the browser cannot decode plays a transcode with no declarati
   expect(requestUrl.pathname).not.toBe(`${movieApiPath}/hls/remux/playlist.m3u8`);
   expect(requestUrl.pathname).toMatch(/\/hls\/\d+p_\d+mbps\/playlist\.m3u8$/);
   expect(requestUrl.searchParams.has("video_codecs")).toBe(false);
+});
+
+const fileChangedAnswers = {
+  ignoreConsole: (_type: string, text: string, message: ConsoleMessage) =>
+    isApiResourceEcho(text, message),
+  ignoreResponse: (response: Response) => response.status() === 409,
+};
+const FILE_CHANGED = /This video's file was changed on the server, so playback stopped/;
+
+/** From the call on, the file is refused to every playback that has begun. */
+async function changeFile(page: Page) {
+  const begun = new Set<string | null>();
+  let changed = false;
+  await page.route(`**${movieApiPath}/**`, async route => {
+    const url = new URL(route.request().url());
+    if (!/\/stream$|\/playlist\.m3u8$/.test(url.pathname)) return route.fallback();
+    const playback = url.searchParams.get("playback_session");
+    if (!changed) begun.add(playback);
+    if (!changed || !begun.has(playback)) return route.fallback();
+    await route.fulfill({
+      status: 409,
+      json: { error: true, message: "this video's file was changed on the server" },
+    });
+  });
+  return () => {
+    changed = true;
+  };
+}
+
+function videoTime(page: Page) {
+  return page.locator("video").evaluate(video => (video as HTMLVideoElement).currentTime);
+}
+
+test("a file changed under direct play stops it, and Try again plays the new one", async ({
+  page,
+  browserIssues,
+}) => {
+  browserIssues.ignore(fileChangedAnswers);
+  await serveClip(page, movie);
+  const change = await changeFile(page);
+  const saves: { progress_sec: number; duration_sec: number }[] = [];
+  page.on("request", request => {
+    if (request.method() === "PUT" && request.url().includes("watch-progress")) {
+      saves.push(request.postDataJSON() as (typeof saves)[number]);
+    }
+  });
+  await page.goto(`${moviePath}/play?mode=direct&audio_track=0&subtitle_track=off&start=20`);
+  await playButton(page).click();
+  await expect.poll(() => videoTime(page)).toBeGreaterThan(20.5);
+
+  change();
+  // As Firefox does once the rest of the file is refused.
+  await page.locator("video").evaluate(element => {
+    const video = element as HTMLVideoElement;
+    video.currentTime = video.duration;
+  });
+
+  await expect(page.getByText(FILE_CHANGED)).toBeVisible();
+  expect(saves.filter(save => save.progress_sec >= save.duration_sec)).toEqual([]);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(playButton(page)).toBeVisible();
+  await expect(page.getByText(FILE_CHANGED)).toHaveCount(0);
+  await playButton(page).click();
+  // From where the viewer was, not from the end or the beginning.
+  await expect.poll(() => videoTime(page)).toBeGreaterThan(20.5);
+  expect(await videoTime(page)).toBeLessThan(40);
+});
+
+test("a stream whose file was changed says so instead of moving to the new one", async ({
+  page,
+  browserIssues,
+}) => {
+  browserIssues.ignore(fileChangedAnswers);
+  const mediaRequests = await holdMediaRequests(page, movie);
+  const change = await changeFile(page);
+  await page.goto(`${moviePath}/play?mode=720p_3mbps&audio_track=0&subtitle_track=off&start=0`);
+  await expect.poll(() => mediaRequests.length).toBeGreaterThan(0);
+
+  change();
+  await page.getByRole("button", { name: "Chapters, 2 chapters" }).click();
+  await page.getByRole("menuitem", { name: /The Journey/ }).click();
+
+  await expect(page.getByText(FILE_CHANGED)).toBeVisible();
 });

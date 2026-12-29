@@ -41,6 +41,17 @@ func (app *Application) serveStreamFile(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	playbackSession := r.URL.Query().Get("playback_session")
+	if playbackSession != "" && !hlsPlaybackSessionIDRegexp.MatchString(playbackSession) {
+		helpers.ErrorJSON(w, errors.New("invalid playback_session"), http.StatusBadRequest)
+		return
+	}
+	sameFile := app.playsSameFile(app.userIDFromRequest(r), media, playbackSession, file.Path)
+	if !sameFile {
+		helpers.ErrorJSON(w, errPlaybackFileChanged, http.StatusConflict)
+		return
+	}
+
 	err = serveMediaFile(w, r, file.Path, file.Name, file.ContentType)
 	if err != nil {
 		app.logStreamFailure(err, "failed to stream media file", "path", file.Path, "media", media.String())

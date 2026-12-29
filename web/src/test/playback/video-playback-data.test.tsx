@@ -519,7 +519,7 @@ describe("useVideoPlaybackData", () => {
       expect(result.current.techPending).toBe(false);
     });
     expect(result.current.resolvedMode).toBe("direct");
-    expect(result.current.streamUrl).toBe("/api/movies/93/stream");
+    expect(result.current.streamUrl).toMatch(/^\/api\/movies\/93\/stream\?playback_session=/);
     expect(playbackStatus(result.current, "direct")).toEqual({ kind: "ready" });
   });
 

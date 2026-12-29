@@ -207,7 +207,7 @@ func TestMovieEnrichmentRecovery(t *testing.T) {
 				chapters, err := s.Queries.GetChaptersByMovieID(ctx, movie.ID)
 				must.NoErr(t, err)
 				invalidations := 0
-				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 				client.searchErr = nil
 				client.detailErr = nil
 				s.Tmdb = client
@@ -385,7 +385,7 @@ func TestMovieRetryAtomicityAndStaleResults(t *testing.T) {
 					scannertest.WriteFile(t, path, "changed")
 				}
 				invalidations := 0
-				s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+				s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 				details := retryMovieFixture(t)
 				// identify-same starts from a movie already pinned to 99, so the
 				// scanner refreshes 99 by id; the refetch must lose to the manual

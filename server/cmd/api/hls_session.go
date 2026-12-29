@@ -385,6 +385,10 @@ func (app *Application) GetOrCreateHLSSession(ctx context.Context, params hlsReq
 	if err != nil || cached != nil {
 		return cached, target.key, err
 	}
+	sameFile := app.playsSameFile(ownerUserID, params.Media, params.PlaybackSession, target.source.FilePath)
+	if !sameFile {
+		return nil, target.key, errPlaybackFileChanged
+	}
 
 	window := hlsPlaybackWindow{ownerUserID: ownerUserID, media: params.Media, playbackSession: params.PlaybackSession}
 	session, err := app.HLS.getOrCreatePersonal(ctx, target.key, window, func() (hlsSessionStart, error) {

@@ -133,6 +133,8 @@ function mockEpisodeApi(options: EpisodeApiOptions = {}) {
       next_episode: null,
     },
     [`GET ${episodes(EPISODE_ID)}/technical-details`]: technicalDetails,
+    // The page asks whether the file is still the one it began with.
+    [`HEAD ${episodes(EPISODE_ID)}/stream`]: () => new Response(null),
     [`GET ${episodes(NEXT_EPISODE_ID)}/technical-details`]: technicalDetails,
     [`GET ${episodes(EPISODE_ID)}/watch-progress`]: () =>
       options.progress

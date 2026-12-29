@@ -1598,6 +1598,20 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     expect(video).not.toHaveAttribute("src");
   });
 
+  it("says that the file was changed when the preflight answers 409", async () => {
+    stubNativeFetch(vi.fn().mockResolvedValue(nativeManifestResponse(409).response));
+    const onError = vi.fn();
+
+    const { video } = renderPlayer({ ...nativeHls, onError, onActualStart: vi.fn() });
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("file was changed on the server"),
+      );
+    });
+    expect(video).not.toHaveAttribute("src");
+  });
+
   it.each([
     [
       "assigns a 404 source normally when no onSessionLost consumer exists",

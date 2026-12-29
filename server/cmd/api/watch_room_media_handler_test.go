@@ -230,7 +230,7 @@ func TestWatchRoomHLSManifest_ReturnsConflictOnStreamDrift(t *testing.T) {
 	must.NoErr(t, err, "shift audio stream index")
 	// A real rescan ends by calling this; the raw UPDATE above has to do the
 	// same or the pin check keeps reading the pre-drift streams from cache.
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 
 	driftedRequest := httptest.NewRequest(http.MethodGet, manifestPath, nil)
 	drifted := httptest.NewRecorder()
@@ -259,7 +259,7 @@ func TestWatchRoomMediaSubtitleDriftConformsToOpenAPI(t *testing.T) {
 				must.NoErr(t, err)
 				_, err = app.DB.Exec(mutation.sql, movieID)
 				must.NoErr(t, err)
-				app.invalidateCommittedMovie(movieID)
+				app.invalidateCommittedMovie(movieID, false)
 				path := fmt.Sprintf("/api/watch-rooms/%d/stream", room.ID)
 				operation := "streamWatchRoomMovie"
 				if mode != "direct" {
