@@ -2962,6 +2962,8 @@ describe("WatchRoomPageContent", () => {
           receive(playback("playback_changed", true, 600, { command: "seek", stream: AT_600 })),
         "another's Pause": () =>
           receive(playback("playback_changed", true, 600, { command: "pause", stream: AT_600 })),
+        "another's Pause after the reconnect": () =>
+          receive(playback("playback_changed", true, 3600, { command: "pause", stream: RENEWED })),
         "a renewed stream": () =>
           receive({
             type: "stream_changed",
@@ -3109,6 +3111,22 @@ describe("WatchRoomPageContent", () => {
           ["Play without data", "Home", "the seek leaves", "a renewed stream", "a reconnect to 3600, renewed", "the answer"],
           [[201, 3600], [202, 0]],
           [SEEK_0, SEEK_0, play(0)],
+        ],
+        [
+          ["Play without data", "Home", "the seek leaves", "a reconnect to 3600, renewed", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0, play(0)],
+        ],
+        // Until its answer, another member can still take that Play back.
+        [
+          ["Play without data", "Home", "the seek leaves", "a renewed stream", "a reconnect to 3600, renewed", "another's Pause after the reconnect", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0],
+        ],
+        [
+          ["Play without data", "Home", "the seek leaves", "a reconnect to 3600, renewed", "another's Pause after the reconnect", "the answer"],
+          [[201, 3600], [202, 0]],
+          [SEEK_0, SEEK_0],
         ],
         [
           ["Play without data", "Home", "another's seek", "a renewed stream at 600", "a reconnect to 600"],
