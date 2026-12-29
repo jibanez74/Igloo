@@ -2764,6 +2764,23 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.playCalls).toBe(0);
     });
 
+    it.each(["waits to be sent", "waits for its answer"])(
+      "keeps a seek that %s through the old picture's end, though another member played on",
+      async waits => {
+        const socket = await openMidFilm();
+        mockVideoController.currentTime = 60;
+        pressKey("Home");
+        const seek = [{ type: "seek", position_sec: 0 }];
+        if (waits === "waits for its answer") await waitFor(() => expect(sent(socket)).toEqual(seek));
+        await act(async () => socket.emitMessage(playback("playback_changed", false, 3648)));
+
+        await act(async () => mockVideoController.onEnded?.());
+
+        await act(() => new Promise(resolve => setTimeout(resolve, WATCH_ROOM_SEEK_COALESCE_MS)));
+        await waitFor(() => expect(sent(socket)).toEqual(seek));
+      },
+    );
+
     it("tells the room of a Play pressed while its next window loads, and leaves the old picture", async () => {
       const socket = await openMidFilm();
       const next = { window: 201, start_sec: 590 };
