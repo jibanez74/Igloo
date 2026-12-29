@@ -53,16 +53,21 @@ test.use({ launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"]
 
 const seekBar = (page: Page) => page.getByRole("slider", { name: "Seek through track" });
 
-/** The bar tells the film's time. */
+/** The bar tells the film's time, and the video's own clock has to run there. */
 async function expectPlayingNear(page: Page, targetSec: number, timeout: number) {
+  let lastSec = Infinity;
   await expect
     .poll(
       async () => {
         const shown = Number(await seekBar(page).inputValue()) - targetSec;
-        const loaded = await page.locator("video").evaluate(
-          video => video instanceof HTMLVideoElement && video.readyState >= 3 && !video.paused,
-        );
-        return loaded && shown > 2 && shown < 90;
+        const { loaded, currentSec } = await page.locator("video").evaluate(element => {
+          const video = element as HTMLVideoElement;
+          return { loaded: video.readyState >= 3 && !video.paused, currentSec: video.currentTime };
+        });
+        const inPlace = loaded && shown > 2 && shown < 90;
+        const runs = inPlace && currentSec > lastSec;
+        lastSec = inPlace ? currentSec : Infinity;
+        return runs;
       },
       { timeout },
     )

@@ -4525,7 +4525,8 @@ describe("WatchRoomPageContent", () => {
       );
 
       expect(sent(socket)).toEqual([]);
-      expect(mockVideoController.currentTime).toBe(3600);
+      // The room's clock runs.
+      expect(mockVideoController.currentTime).toBeCloseTo(3600, 0);
     });
 
     it("keeps a Play pressed before the room's first state arrives", async () => {
