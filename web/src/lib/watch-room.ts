@@ -38,22 +38,13 @@ export function openWatchRoomSource(
   return { stream, openAtSec, reloadKey: 0 };
 }
 
-/** The room only moves on to larger windows, and its details can be older. */
-export function latestWatchRoomSource(
-  source: WatchRoomSource | null,
-  stream: WatchRoomStreamType | null | undefined,
-): WatchRoomSource | null {
-  if (!stream || (source && source.stream.window >= stream.window)) return source;
-  return openWatchRoomSource(stream, stream.start_sec);
-}
-
 /**
  * Without a source: the file itself, for a direct room. The version of the
  * settings that a failed player starts again for is another URL, as a reload is.
  */
 export function watchRoomStreamUrl(
   roomId: number,
-  source: WatchRoomSource | null,
+  source: WatchRoomSource | null | undefined,
   restartVersion = 0,
 ) {
   const query = new URLSearchParams();
@@ -110,11 +101,11 @@ export function watchRoomWebSocketUrl(roomId: number) {
  */
 export async function watchRoomStreamConflicted(
   streamUrl: string,
-  playbackMode: string,
+  isHls: boolean,
 ): Promise<boolean> {
   try {
     const response = await fetch(streamUrl, {
-      method: playbackMode === "direct" ? "HEAD" : "GET",
+      method: isHls ? "GET" : "HEAD",
       credentials: "same-origin",
       cache: "no-store",
     });

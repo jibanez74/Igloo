@@ -46,7 +46,6 @@ import {
   isSourceFailurePlayError,
 } from "@/lib/video-playback";
 import {
-  latestWatchRoomSource,
   openWatchRoomSource,
   watchRoomSettingsNotice,
   watchRoomSettingsOf,
@@ -118,9 +117,9 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
-  // The newest stream window an event or a reload named: the room's details can
-  // be older.
-  const [namedSource, setNamedSource] = useState<WatchRoomSource | null>(null);
+  // The window of the room's details as the page opens, or null for the file, then
+  // what the socket names: only its messages say where the room is in it.
+  const [source, setSource] = useState<WatchRoomSource | null>();
   const [measuredStart, setMeasuredStart] = useState<{ window: number; sec: number } | null>(null);
   // With the newest settings. The cache tells its observers a moment later, when
   // the page has their stream window already.
@@ -158,13 +157,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const room = knowsNewer ? changedRoom : cachedRoom;
   const currentRoomId = room?.id ?? null;
   const movieTitle = room?.movie_title ?? "";
-  const roomStream = room?.stream;
   const settingsVersion = room?.settings_version ?? 0;
-  // A room that is put back can have left the file for a stream it has not named
-  // yet: the file stays until then.
-  const source =
-    room && room.playback_mode !== "direct" ? latestWatchRoomSource(namedSource, roomStream) : null;
-  const isHls = source !== null;
+  if (source === undefined && room) {
+    setSource(room.stream ? openWatchRoomSource(room.stream, room.stream.start_sec) : null);
+  }
+  const isHls = !!source;
   const streamWindowId = source?.stream.window ?? 0;
   const streamUrl = room ? watchRoomStreamUrl(room.id, source, restartVersion) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
@@ -233,18 +230,14 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
     streamLengthSec: isHls ? streamLengthSec : 0,
     videoRef,
-    currentTime,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
     onStreamChanged: (stream, positionSec) => {
-      setWatchRoomStream(queryClient, roomId, stream);
-      setNamedSource(named => {
-        const newest = latestWatchRoomSource(named, stream);
-        return newest === named ? named : openWatchRoomSource(stream, positionSec);
-      });
+      setSource(stream && openWatchRoomSource(stream, positionSec));
+      if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onSettings: (settings, stream) => takeSettings(settings, stream),
+    onSettings: settings => takeSettings(settings),
     onReconnected: () => {
       const session = sessionStamp();
       void getWatchRoom(roomId).then(res => {
@@ -320,7 +313,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     setPlaybackError(message);
     if (!room) return;
     const failedVersion = startedVersionRef.current;
-    void watchRoomStreamConflicted(streamUrl, room.playback_mode).then(conflicted => {
+    void watchRoomStreamConflicted(streamUrl, isHls).then(conflicted => {
       if (!conflicted || failedVersion !== startedVersionRef.current) return;
       setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
       // For the host to choose among the tracks of the new file.
@@ -343,26 +336,25 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       })
     : null;
 
-  const reopenSource = (stream: WatchRoomStreamType | null) => {
+  const reloadSource = () => {
     const video = videoRef.current;
     const openAtSec = video ? viewerSec(video) : 0;
-    setNamedSource(named => {
-      const known = latestWatchRoomSource(named, roomStream);
-      const newest = latestWatchRoomSource(known, stream);
-      if (!newest) return named;
-      if (newest !== known) return { ...newest, openAtSec };
-      if (newest.stream.window !== streamWindowId) return newest;
-      return { ...newest, openAtSec, reloadKey: newest.reloadKey + 1 };
-    });
+    // The room can have moved on since the stream failed.
+    setSource(current => current?.stream.window === streamWindowId
+      ? { ...current, openAtSec, reloadKey: current.reloadKey + 1 }
+      : current);
   };
 
-  // The room can have moved on from the window that failed.
+  // A newer window is not opened from here, where the room's place in it is not
+  // known. The server queued the message with both before this answer; if the
+  // link is dead, the heartbeat finds out and the next snapshot has them.
   const recoverStream = async () => {
     const session = sessionStamp();
     const res = await getWatchRoom(roomId);
     if (sessionEndedSince(session)) return;
     if (!res.error) takeRoomSettings(res.data.room);
-    reopenSource(res.error ? null : res.data.room.stream);
+    const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? 0);
+    if (roomWindow <= streamWindowId) reloadSource();
   };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,
@@ -376,7 +368,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     active: !playbackError,
     onDecision: (decision) => {
       if (decision.kind === "reload") {
-        if (decision.atSec === null) reopenSource(null);
+        if (decision.atSec === null) reloadSource();
         else void recoverStream();
       } else if (decision.kind === "give-up" && !restartFailedPlayer()) {
         setPlaybackError(
@@ -586,7 +578,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             posterUrl={posterUrl}
             streamUrl={streamUrl}
             videoPlayerRef={videoPlayerRef}
-            source={source}
+            source={source ?? null}
             onActualStart={sec => setMeasuredStart({ window: streamWindowId, sec })}
             subtitleTrack={subtitleTrack}
             waitingForCapacity={waitingForCapacity}

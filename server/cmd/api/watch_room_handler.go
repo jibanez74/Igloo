@@ -280,6 +280,9 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 			helpers.ErrorJSON(w, errors.New("failed to start playback session for this room"), http.StatusInternalServerError)
 			return
 		}
+		if warmErr != nil {
+			app.Logger.Warn("hls warm-up failed; kept the watch room, which has moved to another stream", "warm_up_error", warmErr, "room_id", room.ID)
+		}
 	}
 
 	helpers.WriteJSON(w, http.StatusCreated, helpers.JSONResponse{Data: map[string]any{"room_id": room.ID}})
