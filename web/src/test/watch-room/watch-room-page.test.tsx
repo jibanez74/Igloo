@@ -4782,6 +4782,26 @@ describe("WatchRoomPageContent", () => {
       expect(sent(next)).toEqual([{ type: "seek", position_sec: 60 }]);
     });
 
+    // The Pause was for another place, and went down with its link.
+    it.each([["changed", 20], ["is as it was", 50]])(
+      "sends only the seek made just before the snapshot of a room that %s, not a Pause of the last link",
+      async (_case, positionSec) => {
+        const socket = await openPlayingRoom();
+        await act(async () => screen.getByRole("button", { name: "Pause playback" }).click());
+        await dropAndReconnect(socket);
+        const next = await waitForSocket(2);
+        await act(async () => forward().click());
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS);
+        });
+        await act(async () =>
+          next.emitMessage(playback("room_snapshot", false, positionSec, { connected_user_ids: [1, 2] })),
+        );
+
+        expect(sent(next)).toEqual([{ type: "seek", position_sec: 60 }]);
+      },
+    );
+
     it("puts a forgotten room back where a seek made just before the snapshot goes, once", async () => {
       const socket = await openPlayingRoom();
       await dropAndReconnect(socket);

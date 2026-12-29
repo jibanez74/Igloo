@@ -64,6 +64,8 @@ type OwnCommand = {
    * room is. After a `renewal` of the stream the room is still where it was.
    */
   overtaken?: "renewal" | "member";
+  /** A Play or a Pause that waits for this connection to say where the room is. */
+  keptOn?: WebSocket;
 };
 
 type WaitingPlay = {
@@ -532,15 +534,17 @@ export function useWatchRoomConnection({
 
     // A Play or a Pause counts from a place that the room can have left while the link
     // was down. The snapshot tells, so it is kept until then as one that the link broke
-    // under, and a seek moves it along.
+    // under, and a seek moves it along. Not one from before: that was for another place.
+    const pressedAt = Date.now();
     const missed = serverPlaybackRef.current !== null && knownSocketRef.current !== socket;
-    const kept = isSeek ? own.command : { type, pressedAt: Date.now() };
-    if (missed && kept && kept.type !== WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK) {
-      own.command = { type: kept.type, positionSec, pressedAt: kept.pressedAt, socket: null };
+    const keptHere = own.command?.keptOn === socket ? own.command.type : null;
+    const kept = isSeek ? keptHere : type;
+    if (missed && kept) {
+      own.command = { type: kept, positionSec, pressedAt, socket: null, keptOn: socket };
       return;
     }
 
-    const command: OwnCommand = { type, positionSec, pressedAt: Date.now(), socket };
+    const command: OwnCommand = { type, positionSec, pressedAt, socket };
     own.command = command;
     const send = () => {
       // Another press or a snapshot can have come first. The room goes on from
