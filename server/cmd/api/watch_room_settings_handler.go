@@ -313,23 +313,24 @@ func (app *Application) changeWatchRoomSettings(ctx context.Context, owner datab
 // stream; sql.ErrNoRows when it was deleted meanwhile.
 // One change at a time, so the members hear them in the order the database took them.
 func (app *Application) storeWatchRoomSettings(ctx context.Context, owner database.GetWatchRoomForMemberParams, req updateWatchRoomSettingsRequest) (int64, error) {
+	// A scan holds it from its write until it has cleared the caches of the old
+	// tracks. Taken first, so that no reader of the settings waits for a scan.
+	app.ScannerDBMu.Lock()
+	defer app.ScannerDBMu.Unlock()
 	app.watchRoomSettingsMu.Lock()
 	defer app.watchRoomSettingsMu.Unlock()
 
-	var movieID int64
 	var before, after database.UpdateWatchRoomSettingsParams
-	// With the write, as a scan can replace the movie's tracks at any time.
 	err := app.inTx(ctx, func(qtx *database.Queries) error {
 		room, err := qtx.GetWatchRoomForMember(ctx, owner)
 		if err != nil {
 			return err
 		}
-		movieID = room.MovieID
-		movie, err := qtx.GetMovieByID(ctx, movieID)
+		movie, err := qtx.GetMovieByID(ctx, room.MovieID)
 		if err != nil {
 			return err
 		}
-		err = req.checkTracks(ctx, qtx, movieID)
+		err = req.checkTracks(ctx, qtx, movie.ID)
 		if err != nil {
 			return err
 		}
@@ -358,8 +359,6 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	}
 
 	app.WatchRoomAuthCache.invalidateRoom(owner.ID)
-	// A scan drops the tracks that the pins are checked against only after its commit.
-	app.MovieStreamsCache.invalidate(movieStreamsKey(movieID))
 	streamOutdated := watchRoomStreamOutdated(before, after)
 	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
 	if !streamOutdated {

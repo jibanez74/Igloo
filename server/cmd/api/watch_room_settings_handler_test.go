@@ -16,6 +16,7 @@ import (
 	"igloo/cmd/internal/database"
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
+	"igloo/cmd/internal/scanner"
 )
 
 func TestIsValidPlaybackMode(t *testing.T) {
@@ -319,7 +320,6 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			handler := authenticatedRouter(t, app, ownerID)
 			room := createTestRoom(t, app, ownerID, movieID)
 			addMembersToRoom(t, app, room.ID, ownerID)
-			// The scan's own hook, after its commit, is not here yet.
 			_, err := app.movieStreamsFor(t.Context(), movieID)
 			must.NoErr(t, err)
 
@@ -341,6 +341,7 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			}()
 			waitForSettingsWriter(t, app)
 			_, err = app.DB.Exec(tt.scan, movieID)
+			app.invalidateCommittedMovie(movieID)
 			app.watchRoomSettingsMu.RUnlock()
 			must.NoErr(t, err)
 
@@ -354,6 +355,48 @@ func TestUpdateWatchRoomSettings_ChecksTheTracksItPins(t *testing.T) {
 			must.NoErr(t, err, "pin check after the save")
 		})
 	}
+}
+
+// Members ask for the new track as soon as they hear of the save, so nothing of the
+// old file may be served by then.
+func TestUpdateWatchRoomSettings_WaitsForAScanToClearItsCaches(t *testing.T) {
+	app := setupSessionTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	insertWatchRoomTestVideoStream(t, app, movieID, "High")
+	insertWatchRoomAudioStreams(t, app, movieID, 1)
+	insertTestSubtitle(t, app, movieID, 5, "subrip", "eng")
+	handler := authenticatedRouter(t, app, ownerID)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	_, err := app.movieStreamsFor(t.Context(), movieID)
+	must.NoErr(t, err)
+	oldCues := helpers.SubtitleCacheKey(string(mediaKindMovie), movieID, 5)
+	app.SubtitleVTTCache.entries.Set(oldCues, []byte("WEBVTT\n"), subtitleCacheTTL)
+
+	saved := make(chan *httptest.ResponseRecorder, 1)
+	scan := scanner.TxRunner{DB: app.DB, Mu: &app.ScannerDBMu, Queries: app.Queries}
+	err = scan.Run(t.Context(), func(*database.Queries) error { return nil }, func() {
+		_, err := app.DB.Exec(`UPDATE subtitles SET language = 'spa' WHERE movie_id = ?`, movieID)
+		must.NoErr(t, err)
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, settingsRequest(room.ID, `{"mode":"remux","subtitle_track":0}`))
+			_, stale := app.SubtitleVTTCache.entries.Get(oldCues)
+			if stale {
+				t.Error("the save answered while the old file's subtitles were still served")
+			}
+			saved <- w
+		}()
+		time.Sleep(200 * time.Millisecond)
+		app.invalidateCommittedMovie(movieID)
+	})
+	must.NoErr(t, err)
+
+	must.Status(t, <-saved, http.StatusOK)
+	stored := loadTestRoom(t, app, room.ID, ownerID)
+	must.Eq(t, "subtitle language", stored.SubtitleLanguage.String, "spa")
+	_, err = app.verifyWatchRoomStreamPins(context.Background(), stored)
+	must.NoErr(t, err, "pin check after the save")
 }
 
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {
