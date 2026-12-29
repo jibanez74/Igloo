@@ -431,13 +431,20 @@ func (app *Application) CreateWatchRoom(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// Before anybody can find the room and move it: a failed start of this window
+	// ends the room only while it is still the room's.
+	var first watchRoomStream
+	if req.Mode != watchRoomPlaybackModeDirect {
+		first = app.currentWatchRoomStream(room.ID)
+	}
+
 	if err = tx.Commit(); err != nil {
+		app.WatchRoomHub.deleteRoom(room.ID)
 		app.serverError(w, err, "failed to commit watch room transaction", internalServerErrorMessage)
 		return
 	}
 
 	if req.Mode != watchRoomPlaybackModeDirect {
-		first := app.currentWatchRoomStream(room.ID)
 		_, warmErr := app.GetOrCreateRoomHLSSession(context.Background(), room, first, &movie, audioStreams)
 		rolledBack := false
 		if warmErr != nil {
