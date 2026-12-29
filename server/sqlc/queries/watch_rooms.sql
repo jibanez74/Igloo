@@ -82,20 +82,17 @@ WHERE wr.id = ?
 LIMIT 1;
 
 -- name: GetWatchRoomForMemberWithSummary :one
--- Adds the member's presence summary and the movie's duration for the websocket
--- upgrade only; HTTP media requests keep the leaner GetWatchRoomForMember.
+-- Adds the member's presence summary for the websocket upgrade only; HTTP media
+-- requests keep the leaner GetWatchRoomForMember.
 SELECT
   wr.*,
   u.name AS member_name,
-  u.avatar AS member_avatar,
-  m.duration AS movie_duration
+  u.avatar AS member_avatar
 FROM watch_rooms AS wr
 INNER JOIN watch_room_members AS wrm
   ON wrm.room_id = wr.id
 INNER JOIN users AS u
   ON u.id = wrm.user_id
-INNER JOIN movies AS m
-  ON m.id = wr.movie_id
 WHERE wr.id = ?
   AND wrm.user_id = ?
 LIMIT 1;

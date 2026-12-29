@@ -733,6 +733,12 @@ export function useWatchRoomConnection({
             const pressed = ownRef.current.command && roomPlaybackRef.current;
             if (pressed) pendingPlaybackRef.current = { room: pressed };
             await (pressed ? flushPendingPlayback() : followRoom(event.playback));
+          } else if (!ownRef.current.command && !ownRef.current.play) {
+            // For a player that starts again: a longer file moves the clock on from
+            // where it stood, not from where this page has counted to.
+            const room = { state: event.playback, receivedAt: Date.now() };
+            roomPlaybackRef.current = room;
+            if (pendingPlaybackRef.current) pendingPlaybackRef.current = { room };
           }
         }
         return;

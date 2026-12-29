@@ -6218,13 +6218,35 @@ describe("WatchRoomPageContent", () => {
         expect(opened()).toBe(`${file}?settings_version=2`);
       });
 
+      /** Other subtitles, while the room plays. */
+      const changedAt = (positionSec: number) => ({
+        ...settingsChanged({ subtitle_track: 0 }),
+        playback: playback("playback_changed", false, positionSec).playback,
+      });
+
+      // The room's clock stood at the end of the shorter file until the repair.
+      it("starts a failed player again where the change says that the room is", async () => {
+        const { socket } = await fallBehind(DIRECT);
+        await failPlayer();
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+        await act(async () => socket.emitMessage(changedAt(165)));
+        expect(opened()).toBe(`${file}?settings_version=2`);
+        mockVideoController.currentTime = 0;
+        emptyMedia();
+        await act(async () => mockVideoController.setReadyState(4));
+
+        expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(165);
+        expect(mockVideoController.currentTime).toBeLessThan(170);
+      });
+
       // To start again is to join again: at the room's place, which this viewer
       // had left behind when the player failed.
       it.each(["holds", "drops before the new source has loaded"])(
         "takes a player that starts again to where the room is, when the link %s",
         async link => {
           const { socket } = await fallBehind(DIRECT);
-          await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 0 })));
+          await act(async () => socket.emitMessage(changedAt(160)));
           await failPlayer();
           await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
           expect(opened()).toBe(`${file}?settings_version=2`);
