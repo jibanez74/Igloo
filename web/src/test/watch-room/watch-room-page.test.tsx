@@ -5825,6 +5825,36 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.subtitleTrack?.srclang).toBe("es");
     });
 
+    it("leaves the tracks to the page that follows once the owner has left during that read", async () => {
+      stubMovie();
+      const { queryClient, unmount } = renderRoomPage(buildRoom({ subtitle_track: 0 }));
+      await waitForSocketAndVideo();
+      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
+      await waitFor(() => expect(srclang()).toBe("es"));
+      const reads = [deferred<Response>(), deferred<Response>()];
+      const fetches = vi.fn<() => Promise<Response>>();
+      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
+      const { fetch: others } = globalThis;
+      vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
+        String(args[0]).includes("/technical-details") ? fetches() : others(...args));
+      updateWatchRoomSettingsMock.mockResolvedValue(apiFailure("another file", 409));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", settingsButton));
+      const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
+      await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
+      await waitFor(() => expect(fetches).toHaveBeenCalledOnce());
+
+      unmount();
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+      await waitFor(() => expect(fetches).toHaveBeenCalledTimes(2));
+      const tracks = (...subtitles: ReturnType<typeof subtitleStream>[]) =>
+        jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles })));
+      await answerInFull(reads[0], Promise.resolve(tracks()));
+      await answerInFull(reads[1], Promise.resolve(tracks(subtitleStream({ language: nullableString("fra") }))));
+
+      await waitFor(() => expect(srclang()).toBe("fr"));
+    });
+
     // This browser says that it cannot play the file itself.
     it("keeps the room's quality when the owner changes only the subtitles", async () => {
       updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom({ subtitle_track: 0 })));

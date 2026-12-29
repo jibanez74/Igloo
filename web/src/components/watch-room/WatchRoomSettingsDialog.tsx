@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaybackSettingsDialog from "@/components/movies/PlaybackSettingsDialog";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
@@ -41,6 +41,14 @@ export default function WatchRoomSettingsDialog({
   const [knownTracks, setKnownTracks] = useState<string | null>(null);
   const shownTracks = techData?.data ? trackList(techData.data) : null;
   if (knownTracks === null && shownTracks !== null) setKnownTracks(shownTracks);
+  // What a later page of the room reads is newer than this dialog's own read.
+  const closedRef = useRef(false);
+  useEffect(() => {
+    closedRef.current = false;
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
 
   const mutation = useSessionMutation({
     networkMode: "always",
@@ -61,6 +69,7 @@ export default function WatchRoomSettingsDialog({
         if (!answer.error || answer.status !== 409) return { answer };
       }
       const { queryKey } = techOpts;
+      void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
       const stored = () => queryClient.getQueryState(queryKey)?.dataUpdateCount;
       let tech, before;
       do {
@@ -70,12 +79,12 @@ export default function WatchRoomSettingsDialog({
         if (tech.error) return { answer: tech };
       } while (stored() !== before);
       // A read that began before would bring the old tracks back.
-      await queryClient.cancelQueries({ queryKey });
+      if (!closedRef.current) await queryClient.cancelQueries({ queryKey });
       return { otherFile: tech };
     },
     onSuccess: ({ answer, otherFile }) => {
       if (otherFile) {
-        queryClient.setQueryData(techOpts.queryKey, otherFile);
+        if (!closedRef.current) queryClient.setQueryData(techOpts.queryKey, otherFile);
         setKnownTracks(trackList(otherFile.data));
         showInfo(
           "This movie's file has changed",
