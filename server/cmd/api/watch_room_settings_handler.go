@@ -312,6 +312,7 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	defer app.watchRoomSettingsMu.Unlock()
 
 	var room database.WatchRoom
+	var maxPositionSec float64
 	var before, after database.UpdateWatchRoomSettingsParams
 	err := app.inTx(ctx, func(qtx *database.Queries) error {
 		var err error
@@ -323,6 +324,7 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		if err != nil {
 			return err
 		}
+		maxPositionSec = watchRoomMaxPositionSec(movie.Duration)
 		err = req.checkTracks(ctx, qtx, movie.ID)
 		if err != nil {
 			return err
@@ -362,7 +364,7 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 	otherSubtitles.SubtitleLanguage = after.SubtitleLanguage
 	keepsStream := before.SubtitleTrack != after.SubtitleTrack && otherSubtitles == after && pinErr == nil
 	streamOutdated := !keepsStream
-	version := app.WatchRoomHub.settingsChanged(after, streamOutdated)
+	version := app.WatchRoomHub.settingsChanged(after, maxPositionSec, streamOutdated)
 	if !streamOutdated {
 		return 0, nil
 	}

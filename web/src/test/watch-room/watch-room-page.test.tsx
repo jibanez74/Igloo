@@ -5375,6 +5375,27 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
+    it("skips up to the end of the new file after a repair", async () => {
+      const before = { playback_mode: "remux", stream: STREAM } as const;
+      const socket = await openRoom(guestRoom({ ...before, movie_duration_sec: 120 }));
+      const next = { ...STREAM, window: STREAM.window + 100 };
+      getWatchRoomMock.mockResolvedValue(
+        roomEnvelope(guestRoom({ playback_mode: "remux", stream: next, movie_duration_sec: 180, settings_version: 2 })),
+      );
+      await act(async () => {
+        socket.emitMessage(settingsChanged({ playback_mode: "remux" }, next));
+      });
+      await loadSource(18);
+      await act(async () => {
+        socket.emitMessage(playback("playback_changed", true, 115));
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
+    });
+
     it("goes from a stream to the file itself, and on with the room there", async () => {
       const socket = await openRoom(guestRoom({ playback_mode: "remux", stream: STREAM }));
 

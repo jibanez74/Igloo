@@ -303,7 +303,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       announcedSettingsRef.current = settings;
       settledVersionRef.current = settingsVersion;
     }
-    if (before && settings) void announceSettings(settings);
+    if (!before || !settings) return;
+    void announceSettings(settings);
+    // The film can have another file by now, of another length.
+    void queryClient.invalidateQueries({ queryKey: watchRoomQueryOpts(roomId).queryKey });
   });
   useEffect(() => noteSettings(), [settingsVersion]);
 

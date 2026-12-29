@@ -17,6 +17,8 @@ import (
 	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 	"igloo/cmd/internal/scanner"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestIsValidPlaybackMode(t *testing.T) {
@@ -437,6 +439,51 @@ func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
 			must.Eq(t, "another window", roomWindow(t, app, room.ID) != first, tt.moves)
 		})
 	}
+}
+
+// A repair gives the room another file, and everybody stays connected.
+func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	insertWatchRoomTestVideoStream(t, app, movieID, "High")
+	insertWatchRoomAudioStreams(t, app, movieID, 1)
+	_, err := app.DB.Exec(`UPDATE movies SET duration = 120 WHERE id = ?`, movieID)
+	must.NoErr(t, err)
+	room := createTestRoom(t, app, ownerID, movieID)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	handler := authenticatedRouter(t, app, ownerID)
+	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
+	server := setupWatchRoomWSTestServer(t, app)
+	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer conn.Close()
+	send := func(message string) {
+		must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(message)))
+	}
+	send(`{"type":"play","position_sec":150}`)
+	must.Eq(t, "place in the old file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 120.0)
+
+	_, err = app.DB.Exec(`UPDATE movies SET duration = 180; UPDATE audio_streams SET stream_index = stream_index + 9`)
+	must.NoErr(t, err)
+	app.invalidateCommittedMovie(movieID)
+	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
+	// Not at the place that the clock would have without the old end.
+	repaired := readUntilEventType(t, conn, "settings_changed").Playback.PositionSec
+	must.Eq(t, "place after the repair", repaired, 120.0)
+	time.Sleep(20 * time.Millisecond)
+	send(`{"type":"join"}`)
+	later := readUntilEventType(t, conn, "room_snapshot").Playback.PositionSec
+	if later <= repaired || later > 130 {
+		t.Fatalf("place a moment later = %v, want the clock to go on from %v", later, repaired)
+	}
+
+	send(`{"type":"seek","position_sec":150}`)
+	must.Eq(t, "place in the new file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 150.0)
+
+	// Without a repair: these tracks still match.
+	_, err = app.DB.Exec(`UPDATE movies SET duration = 200`)
+	must.NoErr(t, err)
+	send(`{"type":"seek","position_sec":190}`)
+	must.Eq(t, "place after a scan alone", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 190.0)
 }
 
 func (s *streamRoomTest) saveSettings(body string) watchRoomDetail {

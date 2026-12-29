@@ -190,10 +190,7 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 		Name:   row.MemberName,
 		Avatar: helpers.StringPtrFromNull(row.MemberAvatar),
 	}
-	maxPositionSec := 0.0
-	if row.MovieDuration.Valid && row.MovieDuration.Float64 > 0 {
-		maxPositionSec = row.MovieDuration.Float64
-	}
+	maxPositionSec := watchRoomMaxPositionSec(row.MovieDuration)
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
 		return isAllowedWatchRoomOrigin(r, app.Config.TrustedProxies)
@@ -262,10 +259,20 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 			if event.PositionSec != nil {
 				positionSec = *event.PositionSec
 			}
+			// A scan can have given the film another file, of another length.
+			movie, err := app.Queries.GetMovieByID(r.Context(), row.MovieID)
+			if err == nil {
+				maxPositionSec = watchRoomMaxPositionSec(movie.Duration)
+			}
 			span := app.watchRoomStreamSpan(row.ID)
 			app.WatchRoomHub.applyPlaybackEvent(client, event.Type, positionSec, maxPositionSec, event.CommandID, span)
 		}
 	}
+}
+
+// 0 when the film's length is unknown.
+func watchRoomMaxPositionSec(duration sql.NullFloat64) float64 {
+	return max(duration.Float64, 0)
 }
 
 func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth {

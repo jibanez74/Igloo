@@ -298,7 +298,7 @@ func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSetti
 // The room's clock and play state go on. An outdated stream gives way to a new one
 // at the room's position, or to the file. Returns the version, which is above the
 // windows of before and below the new one.
-func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, streamOutdated bool) int64 {
+func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsParams, maxPositionSec float64, streamOutdated bool) int64 {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
@@ -311,7 +311,14 @@ func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsPar
 	}
 	hub.settings[roomID] = settings
 
-	playback := hub.playbackLocked(roomID, time.Now().UTC())
+	now := time.Now().UTC()
+	session, connected := hub.sessions[roomID]
+	if connected {
+		// From here on to the end of the file that the film has now.
+		session.state = session.state.snapshot(now)
+		session.state.maxPositionSec = maxPositionSec
+	}
+	playback := hub.playbackLocked(roomID, now)
 	if settings.PlaybackMode == watchRoomPlaybackModeDirect {
 		delete(hub.streams, roomID)
 	} else if streamOutdated {
@@ -331,7 +338,6 @@ func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsPar
 	if streams {
 		event.Stream = &stream
 	}
-	session, connected := hub.sessions[roomID]
 	if connected {
 		broadcastLocked(session, nil, event)
 	}
