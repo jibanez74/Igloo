@@ -761,20 +761,23 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 			starts.Lock()
 		}
 		defer starts.Unlock()
-		// Nobody waits for this start any more, so no stream ends for it.
+		r.roomMu.Lock()
+		// Last whether this start is still wanted: the locks before it can take a while.
+		yielding := r.takeRoomLocked(roomID, func(other int64) bool {
+			session := r.get(roomHLSSessionKey(roomID, other))
+			expired := session == nil
+			return !expired && session.holdsCapacity(createErr) && ctx.Err() == nil && windows.givesWay(other)
+		})
+		r.roomMu.Unlock()
+		r.retireDisplaced(yielding)
+		// So that a live request that joined this one runs it again.
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
 			return nil, ctxErr
 		}
-		r.roomMu.Lock()
-		yielding := r.takeRoomLocked(roomID, func(other int64) bool {
-			return windows.givesWay(other) && r.get(roomHLSSessionKey(roomID, other)).holdsCapacity(createErr)
-		})
-		r.roomMu.Unlock()
 		if startsAlone && len(yielding) == 0 {
 			return nil, createErr
 		}
-		r.retireDisplaced(yielding)
 		return r.startRoom(roomID, window, windows, create)
 	})
 }

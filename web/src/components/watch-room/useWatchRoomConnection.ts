@@ -941,9 +941,14 @@ export function useWatchRoomConnection({
     if (pictureMove(video, sec, false) === "go") setElementSec(video, sec);
   };
 
-  /** The end of a picture that waits to leave says nothing about the room. */
+  /**
+   * The end of a picture that waits to leave says nothing about the room. It
+   * also waits for the answer to a seek that the page has followed others over.
+   */
   const ended = (video: HTMLVideoElement) => {
-    if (changesWindow() || roomAwaySec(video) !== null) return;
+    const { command } = ownRef.current;
+    const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
+    if (seeks || changesWindow() || roomAwaySec(video) !== null) return;
     sendPlaybackEvent(WATCH_ROOM_CLIENT_EVENT_TYPES.PAUSE, elementSec(video));
   };
 
