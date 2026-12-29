@@ -254,6 +254,8 @@ type MovieApiOptions = {
   technical?: MovieTechnicalDetailsResponse;
   /** The file was changed; the technical details asked for from then on. */
   changedTo?: () => unknown;
+  /** Holds back the answer to whether the file was changed. */
+  fileCheck?: Promise<Response>;
   /** The X-Igloo-Effective-Profile the remux manifest answers with. */
   remuxProfile?: string;
   /** The X-Igloo-Actual-Start the remux manifest answers with. */
@@ -287,7 +289,7 @@ function mockMovieApi(options: MovieApiOptions = {}) {
     },
     // The page asks whether the file is still the one it began with.
     [`HEAD /api/movies/${MOVIE_ID}/stream`]: () =>
-      new Response(null, { status: options.changedTo ? 409 : 200 }),
+      options.fileCheck ?? new Response(null, { status: options.changedTo ? 409 : 200 }),
     [PREROLL_PATH]: () =>
       options.preroll === "fail"
         ? jsonResponse(apiFailure("failed to build the trailer queue"), 500)
@@ -1359,6 +1361,19 @@ describe("movie play route Try again after a playback failure", () => {
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     await waitFor(() => expect(searchOf(router)).toMatchObject({ mode: "remux", start: 4800 }));
+  });
+
+  it("keeps a late answer about the direct stream off the mode the viewer changed to", async () => {
+    capabilities.nativeHls = true;
+    const check = deferredResponse();
+    const { router, video } = await openDirect({ fileCheck: check.promise });
+    fireMediaError(video, MEDIA_ERR_NETWORK);
+    await act(() => router.navigate({ to: ".", search: { mode: "remux", start: 4800 } }));
+    await waitFor(() => expect(searchOf(router).mode).toBe("remux"));
+
+    await act(async () => check.resolve(new Response(null, { status: 409 })));
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("drops the retry of a changed file when the viewer leaves meanwhile", async () => {

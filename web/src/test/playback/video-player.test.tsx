@@ -14,6 +14,7 @@ import VideoPlayer, {
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { StreamWindowDecision } from "@/lib/stream-window";
+import { VIDEO_FILE_CHANGED_MESSAGE } from "@/lib/video-playback";
 import {
   HLS_CAPACITY_RETRY_FALLBACK_SEC,
   HLS_JS_LOAD_TIMEOUT_MS,
@@ -1605,9 +1606,7 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     const { video } = renderPlayer({ ...nativeHls, onError, onActualStart: vi.fn() });
 
     await waitFor(() => {
-      expect(onError).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("file was changed on the server"),
-      );
+      expect(onError).toHaveBeenCalledExactlyOnceWith(VIDEO_FILE_CHANGED_MESSAGE);
     });
     expect(video).not.toHaveAttribute("src");
   });

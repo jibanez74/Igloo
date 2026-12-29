@@ -495,7 +495,12 @@ function VideoPlaybackSession({
     const signal = AbortSignal.timeout(DIRECT_FILE_CHECK_TIMEOUT_MS);
     const changed =
       !isHlsPlayback && (await streamConflicted(streamUrl, { method: "HEAD", signal }));
-    setPlaybackError(changed ? VIDEO_FILE_CHANGED_MESSAGE : message);
+    // Not over a stream the viewer has changed to meanwhile.
+    setLeavingError({
+      streamUrl,
+      message: changed ? VIDEO_FILE_CHANGED_MESSAGE : message,
+      stays: true,
+    });
   };
 
   const streamWindow = useStreamWindow({
