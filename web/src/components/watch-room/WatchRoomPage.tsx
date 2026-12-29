@@ -235,6 +235,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     if (sessionEndedSince(session)) return;
     const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? 0);
     if (roomWindow <= streamWindowId) reloadSource();
+    else streamWindow.uncountRecovery();
   };
 
   // Recovery rebuilds the player; the connection re-applies the room's state,

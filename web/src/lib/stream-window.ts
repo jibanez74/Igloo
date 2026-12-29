@@ -171,6 +171,11 @@ export function createStreamWindowController() {
 
   const budgetSpent = () => recoveryAttempts >= HLS_SESSION_LOST_MAX_ATTEMPTS;
 
+  /** The session was over because the room had moved on: nothing was reloaded. */
+  const uncountRecovery = () => {
+    recoveryAttempts = Math.max(0, recoveryAttempts - 1);
+  };
+
   const forgetLoss = () => {
     cancelRecoveryRetry();
     sourceLost = false;
@@ -402,6 +407,7 @@ export function createStreamWindowController() {
     cancelCapacityRetry,
     manifestLoaded,
     seekOutsideSession,
+    uncountRecovery,
     resetRecovery,
     subscribe,
     getView,
