@@ -107,7 +107,7 @@ export const VIDEO_FILE_CHANGED_MESSAGE =
 
 /**
  * 409: the file is another one than the player began with. `<video>` hides the
- * status, so this asks again, after a failure or at an end that can be false.
+ * status, so this asks again after a failure.
  */
 export async function directFileChanged(streamUrl: string): Promise<boolean> {
   try {

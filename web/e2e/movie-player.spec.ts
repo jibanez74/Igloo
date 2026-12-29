@@ -6,6 +6,7 @@ import { loginPageViaApi } from "./e2e-auth";
 import { isApiResourceEcho } from "./e2e-browser-issues";
 import { requireMockApi } from "./e2e-env";
 import {
+  CLIP_SECOND_PART_AT,
   expectURLParams,
   holdMediaRequests,
   openHeldPlayer,
@@ -341,23 +342,40 @@ const fileChangedAnswers = {
 };
 const FILE_CHANGED = /This video's file was changed on the server, so playback stopped/;
 
-/** From the call on, the file is refused to every playback that has begun. */
+/**
+ * From the call on, the file is refused to every playback that has begun. A
+ * direct player still waits for its second part then.
+ */
 async function changeFile(page: Page) {
   const begun = new Set<string | null>();
-  let changed = false;
+  let isChanged = false;
+  let refuse = () => {};
+  const refused = new Promise<void>(resolve => {
+    refuse = resolve;
+  });
   await page.route(`**${movieApiPath}/**`, async route => {
     const url = new URL(route.request().url());
     if (!/\/stream$|\/playlist\.m3u8$/.test(url.pathname)) return route.fallback();
     const playback = url.searchParams.get("playback_session");
-    if (!changed) begun.add(playback);
-    if (!changed || !begun.has(playback)) return route.fallback();
+    if (!isChanged) {
+      begun.add(playback);
+      const headers = route.request().headers();
+      if (!headers.range) return route.fallback();
+      if (headers.range === "bytes=0-") {
+        const range = `bytes=0-${CLIP_SECOND_PART_AT - 1}`;
+        return route.fallback({ headers: { ...headers, range } });
+      }
+      await refused;
+    }
+    if (!begun.has(playback)) return route.fallback();
     await route.fulfill({
       status: 409,
       json: { error: true, message: "this video's file was changed on the server" },
     });
   });
   return () => {
-    changed = true;
+    isChanged = true;
+    refuse();
   };
 }
 
@@ -372,33 +390,22 @@ test("a file changed under direct play stops it, and Try again plays the new one
   browserIssues.ignore(fileChangedAnswers);
   await serveClip(page, movie);
   const change = await changeFile(page);
-  const saves: { progress_sec: number; duration_sec: number }[] = [];
-  page.on("request", request => {
-    if (request.method() === "PUT" && request.url().includes("watch-progress")) {
-      saves.push(request.postDataJSON() as (typeof saves)[number]);
-    }
-  });
   await page.goto(`${moviePath}/play?mode=direct&audio_track=0&subtitle_track=off&start=20`);
   await playButton(page).click();
   await expect.poll(() => videoTime(page)).toBeGreaterThan(20.5);
 
   change();
-  // As Firefox does once the rest of the file is refused.
-  await page.locator("video").evaluate(element => {
-    const video = element as HTMLVideoElement;
-    video.currentTime = video.duration;
+  await page.locator("video").evaluate(video => {
+    (video as HTMLVideoElement).currentTime = 45;
   });
-
   await expect(page.getByText(FILE_CHANGED)).toBeVisible();
-  expect(saves.filter(save => save.progress_sec >= save.duration_sec)).toEqual([]);
 
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(playButton(page)).toBeVisible();
   await expect(page.getByText(FILE_CHANGED)).toHaveCount(0);
   await playButton(page).click();
-  // From where the viewer was, not from the end or the beginning.
-  await expect.poll(() => videoTime(page)).toBeGreaterThan(20.5);
-  expect(await videoTime(page)).toBeLessThan(40);
+  // From where the viewer was, not from the beginning.
+  await expect.poll(() => videoTime(page)).toBeGreaterThan(45.5);
 });
 
 test("a stream whose file was changed says so instead of moving to the new one", async ({

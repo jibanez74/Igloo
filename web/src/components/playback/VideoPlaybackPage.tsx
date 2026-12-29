@@ -74,9 +74,6 @@ import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 /** `warmup`: the last trailer plays over the movie, which already loads. */
 type PrerollStage = "trailers" | "warmup" | "over";
 
-/** An end reached from further away than this was jumped to, not played to. */
-const PLAYED_TO_END_SEC = 5;
-
 type ChapterAnnouncement = { key: number; text: string };
 
 type VideoPlaybackPageProps = {
@@ -170,8 +167,6 @@ function VideoPlaybackSession({
   // played to. Null until one is known. Not the playhead, which a source
   // that has not moved sets to where its own clock starts.
   const retryPositionRef = useRef<number | null>(null);
-  // The last time reported before the end of a source.
-  const playedToRef = useRef(start);
   // Position navigations still to render. Until then the old source plays
   // on, and its reports must not replace the position just chosen.
   const positionNavigationsRef = useRef(0);
@@ -359,12 +354,7 @@ function VideoPlaybackSession({
     if (changing) return;
     setCurrentTime(timeSec);
     if (moved) retryPositionRef.current = timeSec;
-    if (moved && timeSec < durationRef.current) playedToRef.current = timeSec;
   };
-
-  // Firefox does so when the rest of a direct file is refused.
-  const jumpedToEnd = () =>
-    !isHlsPlayback && durationRef.current - playedToRef.current > PLAYED_TO_END_SEC;
 
   const displayedDuration = displayedMediaDuration(duration, playbackTiming);
 
@@ -502,21 +492,6 @@ function VideoPlaybackSession({
   const failPlayback = async (message: string) => {
     const changed = !isHlsPlayback && (await directFileChanged(streamUrl));
     setPlaybackError(changed ? VIDEO_FILE_CHANGED_MESSAGE : message);
-  };
-
-  const finishTitle = async () => {
-    if (jumpedToEnd() && (await directFileChanged(streamUrl))) {
-      // Nobody watched to the end, so it is neither saved nor started from.
-      endedStreamUrlRef.current = null;
-      setPlayhead(playedToRef.current);
-      retryPositionRef.current = playedToRef.current;
-      setPlaybackError(VIDEO_FILE_CHANGED_MESSAGE);
-      return;
-    }
-    // Played again meanwhile.
-    if (endedStreamUrlRef.current !== streamUrl) return;
-    setUpNextCard((card) => (card === "dismissed" ? card : "offered"));
-    await handleEndedSave();
   };
 
   const streamWindow = useStreamWindow({
@@ -865,8 +840,6 @@ function VideoPlaybackSession({
           // The next window opens paused too.
           pendingAutoPlayOnLoadRef.current = false;
         }
-        // Nor is such an end saved before `ended` has asked whether it is one.
-        if (videoRef.current?.ended && jumpedToEnd()) return;
         void handlePauseSave();
       }}
       onEnded={() => {
@@ -875,7 +848,8 @@ function VideoPlaybackSession({
         pendingAutoPlayOnLoadRef.current = false;
         setPlaying(false);
         endedStreamUrlRef.current = streamUrl;
-        void finishTitle();
+        setUpNextCard((card) => (card === "dismissed" ? card : "offered"));
+        void handleEndedSave();
       }}
       onTimeUpdate={reportPlayhead}
       onDurationChange={(streamEndSec) => {
