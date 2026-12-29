@@ -1,9 +1,13 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaybackSettingsDialog from "@/components/movies/PlaybackSettingsDialog";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
-import { showActionFailed } from "@/lib/toast-helpers";
+import { getMovieTechnicalDetails } from "@/lib/api";
+import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
+import { showActionFailed, showInfo } from "@/lib/toast-helpers";
 import { watchRoomCapabilities } from "@/lib/watch-room";
 import type { ApiResponseType } from "@/types/api";
+import type { MovieTechnicalDetailsResponse } from "@/types/movies";
 import type { PlaybackSettings } from "@/types/playback";
 import type { WatchRoomDetailType, WatchRoomResponseType } from "@/types/watch-rooms";
 
@@ -15,6 +19,9 @@ type WatchRoomSettingsDialogProps = {
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
+const trackList = ({ audio_streams, subtitles }: MovieTechnicalDetailsResponse) =>
+  JSON.stringify([audio_streams, subtitles]);
+
 /** The page announces the change, to its owner as to everybody. */
 export default function WatchRoomSettingsDialog({
   room,
@@ -23,12 +30,37 @@ export default function WatchRoomSettingsDialog({
   onSave,
   restoreFocusRef,
 }: WatchRoomSettingsDialogProps) {
+  const queryClient = useQueryClient();
+  const techOpts = movieTechnicalDetailsQueryOpts(room.movie_id);
+  const { data: techData } = useQuery(techOpts);
+  // The tracks that the owner was shown first, or told of since.
+  const [knownTracks, setKnownTracks] = useState<string | null>(null);
+  if (knownTracks === null && techData?.data) setKnownTracks(trackList(techData.data));
+
   const mutation = useSessionMutation({
     networkMode: "always",
-    mutationFn: onSave,
-    onSuccess: data => {
-      if (data.error) {
-        showActionFailed("change the playback settings", data);
+    // The server is sent a track's place in the file. In another file that is
+    // another track, for everyone in the room.
+    mutationFn: async (settings: PlaybackSettings) => {
+      const tech = await getMovieTechnicalDetails(room.movie_id);
+      if (tech.error) return { answer: tech };
+      if (trackList(tech.data) === knownTracks) return { answer: await onSave(settings) };
+      // A read that began before would bring the old tracks back.
+      await queryClient.cancelQueries({ queryKey: techOpts.queryKey });
+      return { otherFile: tech };
+    },
+    onSuccess: ({ answer, otherFile }) => {
+      if (otherFile) {
+        queryClient.setQueryData(techOpts.queryKey, otherFile);
+        setKnownTracks(trackList(otherFile.data));
+        showInfo(
+          "This movie's file has changed",
+          "Nothing was saved. Check the audio track and the subtitles, then save again.",
+        );
+        return;
+      }
+      if (answer.error) {
+        showActionFailed("change the playback settings", answer);
         return;
       }
       onOpenChange(false);

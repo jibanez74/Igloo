@@ -5363,6 +5363,70 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
+    it.each(["before", "after"])(
+      "asks again when the file's new tracks come %s the save of a repair",
+      async refreshed => {
+        prefersCoarse.value = true;
+        const user = userEvent.setup();
+        await openRoom(buildRoom({ subtitle_track: 0 }));
+        await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack).toBeTruthy());
+        const [english, other] = [
+          audioStream(),
+          audioStream({ id: 2, stream_index: 2, ...spanish }),
+        ];
+        const subtitles = [subtitleStream({ stream_index: 3, ...spanish })];
+        const tracks = (audio_streams: ReturnType<typeof audioStream>[]) =>
+          jsonResponse(
+            apiSuccess(movieTechnicalDetails({
+              video_streams: [videoStream()],
+              audio_streams,
+              subtitles,
+            })),
+          );
+        const swapped = () => tracks([{ ...other, id: 11 }, { ...english, id: 12 }]);
+        const refresh = deferred<Response>();
+        const reads = vi.fn<() => Promise<Response>>(async () => swapped());
+        reads.mockReturnValueOnce(refresh.promise);
+        const { fetch: others } = globalThis;
+        vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
+          String(args[0]).includes("/technical-details") ? reads() : others(...args));
+        await failPlayer();
+        await waitFor(() => expect(reads).toHaveBeenCalledOnce());
+
+        await user.click(screen.getByRole("button", settingsButton));
+        const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
+        const audio = () => within(dialog).getByLabelText("Audio Track");
+        const save = () =>
+          user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
+        expect(audio()).toHaveDisplayValue(/English/);
+        if (refreshed === "before") await answerInFull(refresh, Promise.resolve(swapped()));
+        await save();
+
+        await waitFor(() => expect(audio()).toHaveDisplayValue(/Spanish/));
+        expect(showInfoMock).toHaveBeenCalledWith(
+          "This movie's file has changed",
+          expect.any(String),
+        );
+        expect(updateWatchRoomSettingsMock).not.toHaveBeenCalled();
+        // One that was read before the file changed.
+        if (refreshed === "after") {
+          await act(async () => refresh.resolve(tracks([english, other])));
+          await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+          expect(audio()).toHaveDisplayValue(/Spanish/);
+        }
+
+        updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom()));
+        await user.selectOptions(audio(), "1");
+        await save();
+        await waitFor(() =>
+          expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(
+            7,
+            expect.objectContaining({ audio_track: 1 }),
+          ),
+        );
+      },
+    );
+
     // This browser says that it cannot play the file itself.
     it("keeps the room's quality when the owner changes only the subtitles", async () => {
       updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom({ subtitle_track: 0 })));

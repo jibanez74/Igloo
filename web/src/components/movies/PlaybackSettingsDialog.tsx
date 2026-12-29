@@ -371,7 +371,11 @@ export default function PlaybackSettingsDialog({
       : [];
   const availableModes = [...keptMode, ...playableModes];
 
-  const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? "ready" : "loading"}`;
+  // A draft counts the tracks of one file: those of another begin a new one.
+  const tracksKey = [...audioStreams, "/", ...subtitleStreams]
+    .map(stream => (typeof stream === "string" ? stream : stream.id))
+    .join();
+  const dialogFormKey = `${movieId}-${formResetKey}-${techLoaded ? tracksKey : "loading"}`;
   return (
     <Dialog open={open} busy={busy} onOpenChange={onOpenChange}>
       <DialogContent
