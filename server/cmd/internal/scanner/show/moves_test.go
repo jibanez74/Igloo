@@ -41,6 +41,9 @@ func TestShowFolderRenameKeepsTheShowAndItsProgress(t *testing.T) {
 			revision := s.Status().CatalogRevision
 			_, err := s.DB.Exec("UPDATE show_tmdb_retries SET attempts = 3, last_attempt_at = 1")
 			must.NoErr(t, err)
+			// By the move, and by the re-probe that the new ctime brings.
+			var sameFile []bool
+			s.InvalidateCommittedShowFile = func(_ int64, _ []int64, same bool) { sameFile = append(sameFile, same) }
 
 			err = os.Rename(filepath.Join(root, "Show"), filepath.Join(root, "Show (2020)"))
 			must.NoErr(t, err)
@@ -72,6 +75,9 @@ func TestShowFolderRenameKeepsTheShowAndItsProgress(t *testing.T) {
 			err = s.DB.QueryRow("SELECT count(*) FROM show_episode_watch_progress WHERE episode_id = ?", episodeID).Scan(&progress)
 			if err != nil || progress != 1 {
 				t.Fatalf("the rename lost the episode's watch progress: %d %v", progress, err)
+			}
+			if len(sameFile) == 0 || slices.Contains(sameFile, false) {
+				t.Fatalf("the rename was reported as the same file: %v, want only true", sameFile)
 			}
 		})
 	}

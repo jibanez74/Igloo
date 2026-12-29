@@ -581,10 +581,11 @@ func TestInvalidateCommittedShowFileHookFiresAfterCommit(t *testing.T) {
 	type call struct {
 		fileID   int64
 		episodes []int64
+		sameFile bool
 	}
 	var calls []call
-	s.InvalidateCommittedShowFile = func(fileID int64, episodeIDs []int64, _ bool) {
-		calls = append(calls, call{fileID: fileID, episodes: append([]int64(nil), episodeIDs...)})
+	s.InvalidateCommittedShowFile = func(fileID int64, episodeIDs []int64, sameFile bool) {
+		calls = append(calls, call{fileID: fileID, episodes: append([]int64(nil), episodeIDs...), sameFile: sameFile})
 	}
 	combined := scannertest.WriteFile(t, filepath.Join(root, "Example (2020)/Season 1/S01E01-E02.mkv"), "combined")
 	scanOK(t, s, root)
@@ -598,11 +599,22 @@ func TestInvalidateCommittedShowFileHookFiresAfterCommit(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatal("an unchanged scan invalidated caches")
 	}
+	err = os.Chmod(combined, 0640)
+	must.NoErr(t, err)
+	scanOK(t, s, root)
+	if len(calls) != 2 || !calls[1].sameFile {
+		t.Fatalf("permission change hook calls = %+v, want a second call for the same file", calls)
+	}
+	scannertest.WriteFile(t, combined, "another file")
+	scanOK(t, s, root)
+	if len(calls) != 3 || calls[2].sameFile {
+		t.Fatalf("replacement hook calls = %+v, want a third call for another file", calls)
+	}
 	err = os.Remove(combined)
 	must.NoErr(t, err)
 	scanOK(t, s, root)
-	if len(calls) != 2 || calls[1].fileID != file.ID || len(calls[1].episodes) != 2 {
-		t.Fatalf("deletion hook calls = %+v, want a second call for file %d with both episodes", calls, file.ID)
+	if len(calls) != 4 || calls[3].fileID != file.ID || len(calls[3].episodes) != 2 {
+		t.Fatalf("deletion hook calls = %+v, want a fourth call for file %d with both episodes", calls, file.ID)
 	}
 }
 

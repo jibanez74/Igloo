@@ -130,7 +130,11 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			stub := &scannertest.CountingProbe{Default: movieScannerMetadataFixture("120")}
 			s.Ffprobe = stub
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
+			var sameFile bool
+			s.InvalidateCommittedMovie = func(_ int64, same bool) {
+				invalidations++
+				sameFile = same
+			}
 			scan := newMovieScanContext(nil)
 			file := scanner.ScanFile{Path: path, Ext: "mkv"}
 			outcome, err := s.processFile(ctx, scan, file)
@@ -183,6 +187,9 @@ func TestFingerprintRollbackPreservesBaseline(t *testing.T) {
 			if scan.movieIndex[path] == baseline {
 				t.Fatal("retry did not advance baseline")
 			}
+			// Running streams go on after a change of permissions, not in another file.
+			must.Eq(t, "invalidations", invalidations, 2)
+			must.Eq(t, "reported as the same file", sameFile, identical)
 			outcome, err = s.processFile(ctx, scan, file)
 			if err != nil || outcome != scanner.FileUnchanged {
 				t.Fatalf("repeat after commit: %v %v", outcome, err)
