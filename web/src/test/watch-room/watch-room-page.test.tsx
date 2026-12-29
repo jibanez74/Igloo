@@ -2964,6 +2964,7 @@ describe("WatchRoomPageContent", () => {
           // The page does not ask the video when the picture has to go elsewhere first.
           run.play.started.promise.catch(() => {});
         },
+        "Pause": async () => act(async () => screen.getByRole("button", { name: "Pause playback" }).click()),
         "the old picture plays on": async () => act(async () => run.play!.started.resolve()),
         "Home": async () => void pressKey("Home"),
         "the seek leaves": () => act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_SEEK_COALESCE_MS)),
@@ -3093,6 +3094,26 @@ describe("WatchRoomPageContent", () => {
         ],
         [
           ["another's seek as the link drops, and Play on the next link before its snapshot", "the snapshot: 1200"],
+          [[201, 600], [202, 1200]],
+          [],
+        ],
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "Pause", "the snapshot: 600"],
+          [[201, 600]],
+          [{ type: "pause", position_sec: 600 }],
+        ],
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "Pause", "the snapshot: 1200"],
+          [[201, 600], [202, 1200]],
+          [],
+        ],
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "Home", "the seek leaves", "the snapshot: 600", "the answer"],
+          [[201, 600], [202, 0]],
+          [play(0)],
+        ],
+        [
+          ["another's seek as the link drops, and Play on the next link before its snapshot", "Home", "the seek leaves", "the snapshot: 1200"],
           [[201, 600], [202, 1200]],
           [],
         ],
