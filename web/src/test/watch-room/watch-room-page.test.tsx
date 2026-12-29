@@ -5464,6 +5464,43 @@ describe("WatchRoomPageContent", () => {
       expect(getWatchRoomMock).toHaveBeenCalledTimes(via === "a repair" ? 0 : 1);
     }, 10_000);
 
+    it("opens the new file of a direct room after a repair, when it has another length", async () => {
+      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      act(() => mockVideoController.onDurationChange?.(120));
+      const change = async (version: number, durationSec: number) => {
+        const event = settingsChanged({ version });
+        const place = { ...event.playback, position_sec: 115, movie_duration_sec: durationSec };
+        await act(async () => socket.emitMessage({ ...event, playback: place }));
+      };
+      const file = "/api/watch-rooms/7/stream";
+
+      await change(2, 120);
+      expect(lastVideoPlayerProps.current?.src).toBe(file);
+
+      await change(3, 180);
+      expect(lastVideoPlayerProps.current?.src).toBe(`${file}?settings_version=3`);
+      mockVideoController.duration = 180;
+      await loadSource(0);
+      expect(mockVideoController.currentTime).toBe(115);
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
+    });
+
+    it("does not stop a skip at the old end when the new file has no known length", async () => {
+      const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
+      const socket = await openRoom(room);
+      const event = settingsChanged({});
+      const place = { ...event.playback, position_sec: 115, movie_duration_sec: 0 };
+      await act(async () => socket.emitMessage({ ...event, playback: place }));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+      );
+      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
+    });
+
     it("goes from a stream to the file itself, and on with the room there", async () => {
       const socket = await openRoom(guestRoom({ playback_mode: "remux", stream: STREAM }));
 

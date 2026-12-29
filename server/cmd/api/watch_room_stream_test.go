@@ -60,7 +60,7 @@ func newStreamRoomTestInMode(t *testing.T, mode string) *streamRoomTest {
 
 func (s *streamRoomTest) command(eventType string, positionSec float64) *watchRoomServerEvent {
 	s.t.Helper()
-	event, ok := s.app.WatchRoomHub.applyPlaybackEvent(s.viewer, eventType, positionSec, 7200, nil, s.app.watchRoomStreamSpan(s.room.ID))
+	event, ok := s.app.WatchRoomHub.applyPlaybackEvent(s.viewer, eventType, positionSec, nil, s.app.watchRoomStreamSpan(s.room.ID))
 	must.Eq(s.t, "command applied", ok, true)
 	return event
 }
@@ -336,7 +336,7 @@ func TestWatchRoomStream_WithoutAWindowIsNotSentToAStreamThatEnded(t *testing.T)
 	left.ExitMu.Lock()
 	late := s.request(t.Context(), "")
 	time.Sleep(3 * hlsSegmentPoll)
-	moved, _ := s.app.WatchRoomHub.applyPlaybackEvent(s.viewer, "seek", 3600, 7200, nil, watchRoomStreamSpan{})
+	moved, _ := s.app.WatchRoomHub.applyPlaybackEvent(s.viewer, "seek", 3600, nil, watchRoomStreamSpan{})
 	next := s.request(t.Context(), fmt.Sprintf("?window=%d", moved.Stream.Window))
 	for giveUp := time.Now().Add(5 * time.Second); s.app.HLS.get(roomHLSSessionKey(s.room.ID, first.Window)) != nil; time.Sleep(time.Millisecond) {
 		if time.Now().After(giveUp) {

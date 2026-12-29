@@ -477,7 +477,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomThatMovedOnDuringItsWarmUp(t *testing.T)
 	seek := func(app *Application, _ http.Handler, roomID, ownerID int64) {
 		member := newWatchRoomClient(nil, roomID, userSummary{ID: ownerID})
 		app.WatchRoomHub.connect(roomID, member)
-		app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+		app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
 	}
 	saveSettings := func(body string) func(*Application, http.Handler, int64, int64) {
 		return func(_ *Application, handler http.Handler, roomID, _ int64) {
@@ -615,7 +615,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			must.Eq(t, "connected", app.WatchRoomHub.connect(roomID, member), true)
 			// Far from the window's start, and still in it.
 			written := watchRoomStreamSpan{window: first, endSec: 7200}
-			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, 7200, nil, written)
+			app.WatchRoomHub.applyPlaybackEvent(member, "seek", 1800, nil, written)
 
 			connection, err := app.DB.Conn(t.Context())
 			must.NoErr(t, err)
@@ -625,7 +625,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			for app.DB.Stats().WaitCount == waiting && time.Now().Before(giveUp) {
 				time.Sleep(time.Millisecond)
 			}
-			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			_, accepted := app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
 			stream := app.currentWatchRoomStream(roomID)
 			must.NoErr(t, connection.Close())
 
@@ -642,7 +642,7 @@ func TestCreateWatchRoom_HTTP_TakesNoCommandWhileItIsRolledBack(t *testing.T) {
 			must.Eq(t, "disconnected", member.closed(), true)
 			member = newWatchRoomClient(nil, roomID, userSummary{ID: owner.ID})
 			must.Eq(t, "connected again", app.WatchRoomHub.connect(roomID, member), true)
-			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, 7200, nil, app.watchRoomStreamSpan(roomID))
+			_, accepted = app.WatchRoomHub.applyPlaybackEvent(member, "seek", 3600, nil, app.watchRoomStreamSpan(roomID))
 			must.Eq(t, "seek accepted again", accepted, true)
 			next := fmt.Sprintf("/api/watch-rooms/%d/hls/playlist.m3u8?window=%d", roomID, roomWindow(t, app, roomID))
 			must.Status(t, serveRequest(t, handler, http.MethodGet, next, ""), http.StatusOK)

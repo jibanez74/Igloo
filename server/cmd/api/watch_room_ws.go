@@ -72,8 +72,8 @@ type watchRoomClient struct {
 	roomID int64
 	user   userSummary
 	auth   watchRoomClientAuth
-	// As last read; 0 when unknown.
-	movieDurationSec float64
+	// As read for the connection; nil when that failed.
+	movieDurationSec *float64
 	send             chan []byte
 	done             chan struct{}
 	closeOnce        sync.Once
@@ -270,13 +270,16 @@ func watchRoomMovieDurationSec(movie database.Movie) float64 {
 	return max(movie.Duration.Float64, 0)
 }
 
-// A scan can have given the film another file, of another length. Requires
-// watchRoomSettingsMu, so that no change of the settings comes between.
-func (app *Application) readWatchRoomMovieDuration(ctx context.Context, client *watchRoomClient, movieID int64) {
+// A scan can have given the film another file, of another length; nil when the
+// read failed. Requires watchRoomSettingsMu, so that no change of the settings
+// comes between the read and its use.
+func (app *Application) readWatchRoomMovieDuration(ctx context.Context, movieID int64) *float64 {
 	movie, err := app.Queries.GetMovieByID(ctx, movieID)
-	if err == nil {
-		client.movieDurationSec = watchRoomMovieDurationSec(movie)
+	if err != nil {
+		return nil
 	}
+	durationSec := watchRoomMovieDurationSec(movie)
+	return &durationSec
 }
 
 func (app *Application) applyWatchRoomCommand(ctx context.Context, client *watchRoomClient, movieID int64, eventType string, positionSec float64, commandID *int64) {
@@ -284,8 +287,11 @@ func (app *Application) applyWatchRoomCommand(ctx context.Context, client *watch
 
 	app.watchRoomSettingsMu.RLock()
 	defer app.watchRoomSettingsMu.RUnlock()
-	app.readWatchRoomMovieDuration(ctx, client, movieID)
-	app.WatchRoomHub.applyPlaybackEvent(client, eventType, positionSec, client.movieDurationSec, commandID, span)
+	durationSec := app.readWatchRoomMovieDuration(ctx, movieID)
+	if durationSec != nil {
+		app.WatchRoomHub.setMovieDuration(client.roomID, *durationSec)
+	}
+	app.WatchRoomHub.applyPlaybackEvent(client, eventType, positionSec, commandID, span)
 }
 
 func (app *Application) watchRoomClientAuth(r *http.Request) watchRoomClientAuth {

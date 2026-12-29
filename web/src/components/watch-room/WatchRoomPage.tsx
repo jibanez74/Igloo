@@ -180,9 +180,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     : "";
   // A copied stream still being written knows only its own end.
   const loadedEndSec = loadedEnd.url === streamUrl ? loadedEnd.sec : 0;
+  const knownDurationSec = movieDurationSec ?? room?.movie_duration_sec ?? 0;
   const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHls || loadedEndSec === 0,
-    mediaDurationSec: movieDurationSec ?? room?.movie_duration_sec ?? undefined,
+    mediaDurationSec: knownDurationSec,
   });
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
@@ -259,7 +260,16 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onMovieDuration: setMovieDurationSec,
+    onMovieDuration: (durationSec, settings) => {
+      setMovieDurationSec(durationSec);
+      // The player still has the file from before a repair. It would skip no further
+      // than that one's end, and pause the room when it gets there.
+      const repaired = settings && settings.version > settingsVersion;
+      const keepsFile = !isHls && settings?.playback_mode === "direct";
+      if (repaired && keepsFile && durationSec !== knownDurationSec) {
+        setRestartVersion(settings.version);
+      }
+    },
     onSettings: settings => {
       setRoomVersion(version => Math.max(version, settings.version));
       return takeSettings(settings);

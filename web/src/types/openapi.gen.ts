@@ -4477,7 +4477,7 @@ export interface components {
             position_sec: number;
             /** Format: date-time */
             updated_at: string;
-            /** @description The length in seconds of the file that the movie has now, up to which commands and the room's clock count. It can differ from the one in the room's details read before: a rescan can have replaced the file. Absent when unknown. */
+            /** @description The length in seconds of the file that the movie has now, up to which commands and the room's clock count. It can differ from the one in the room's details read before: a rescan can have replaced the file. 0 when the file has no stored length; absent when the server could not read it. */
             movie_duration_sec?: number;
             /**
              * Format: date-time

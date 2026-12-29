@@ -40,7 +40,7 @@ export function openWatchRoomSource(
 
 /**
  * Without a source: the file itself, for a direct room. The version of the
- * settings that a failed player starts again for is another URL, as a reload is.
+ * settings that a player starts again for is another URL, as a reload is.
  */
 export function watchRoomStreamUrl(
   roomId: number,
