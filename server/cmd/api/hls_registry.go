@@ -769,8 +769,15 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 			starts.Lock()
 		}
 		defer starts.Unlock()
+		// Nobody waits for this start any more, so no stream ends for it.
+		ctxErr := ctx.Err()
+		if ctxErr != nil {
+			return nil, ctxErr
+		}
 		r.roomMu.Lock()
-		yielding := r.takeRoomLocked(roomID, windows.givesWay)
+		yielding := r.takeRoomLocked(roomID, func(other int64) bool {
+			return windows.givesWay(other) && r.get(roomHLSSessionKey(roomID, other)).holdsCapacity(createErr)
+		})
 		r.roomMu.Unlock()
 		if startsAlone && len(yielding) == 0 {
 			return nil, createErr
@@ -778,6 +785,17 @@ func (r *hlsSessionRegistry) getOrCreateRoom(ctx context.Context, roomID, window
 		r.retireDisplaced(yielding)
 		return r.startRoom(roomID, window, windows, create)
 	})
+}
+
+// Whether ending the session helps a start that failed with capacityErr. On a full
+// pool, output that is complete holds nothing.
+func (session *HLSSession) holdsCapacity(capacityErr error) bool {
+	poolFull, isPoolFull := errors.AsType[*hlsTranscodeCapacityError](capacityErr)
+	if !isPoolFull {
+		return true
+	}
+	exited, _ := session.exitStatus()
+	return session.TranscodePool == poolFull.Pool && !exited
 }
 
 // Requires the room's lock in roomStarts.

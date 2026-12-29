@@ -110,6 +110,7 @@ export function createStreamWindowController() {
   let lastRecoveryWasRebase = false;
   // Counted, though the room can have moved on and nothing be reloaded.
   let unsettledRecoveries = 0;
+  let settledRecoveryAt = 0;
   let recoveryTimer: number | null = null;
   // Until the next source is entered: one reports its loss once, and a newer
   // seek can come back to it.
@@ -182,7 +183,9 @@ export function createStreamWindowController() {
    * Entering its next window says so too, and can come first.
    */
   const uncountRecoveries = () => {
+    if (unsettledRecoveries === 0) return;
     recoveryAttempts -= unsettledRecoveries;
+    lastRecoveryAt = settledRecoveryAt;
     unsettledRecoveries = 0;
   };
 
@@ -315,8 +318,11 @@ export function createStreamWindowController() {
       giveUpRecovery();
       return;
     }
+    if (!inputs?.viewer) {
+      if (unsettledRecoveries === 0) settledRecoveryAt = lastRecoveryAt;
+      unsettledRecoveries += 1;
+    }
     countRecovery(false);
-    if (!inputs?.viewer) unsettledRecoveries += 1;
     recoveringAtSec = Math.floor(atSec);
     setView({ recoveryAttempt: view.recoveryAttempt + 1 });
     decide({ kind: "reload", atSec });

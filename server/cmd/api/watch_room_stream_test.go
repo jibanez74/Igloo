@@ -401,6 +401,51 @@ func TestWatchRoomStream_WithoutAWindowGivesWayWhileItStarts(t *testing.T) {
 	s.window(next.Window, http.StatusOK)
 }
 
+func TestWatchRoomStream_NobodyWaitsForTheStartThatWouldEndTheOlderClientsStream(t *testing.T) {
+	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
+	s.app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	started, proceed := make(chan struct{}, 1), make(chan struct{})
+	s.fake.plans[0].Started, s.fake.plans[0].Continue = started, proceed
+	s.detail()
+	older := s.request(t.Context(), "")
+	<-started
+	next := s.command("seek", 3600).Stream
+
+	ctx, leave := context.WithCancel(t.Context())
+	left := s.request(ctx, fmt.Sprintf("?window=%d", next.Window))
+	time.Sleep(3 * hlsSegmentPoll)
+	leave()
+	close(proceed)
+	must.Status(t, <-older, http.StatusOK)
+	<-left
+	s.file("", http.StatusOK)
+}
+
+func TestWatchRoomStream_CompleteOutputOfTheOlderClientsStays(t *testing.T) {
+	s := newStreamRoomTestInMode(t, helpers.HLS_PROFILE_720P_3MBPS)
+	s.app.HLS.cpuLimiter = newHLSTranscodeLimiter(hlsTranscodePoolCPU, 1)
+	s.fake.plans[0].RunBinary = fakebin.Write(t, "ffmpeg", "exit 0")
+	s.detail()
+	next := s.command("seek", 3600).Stream
+	s.manifest("", http.StatusOK)
+	older := s.app.HLS.get(roomHLSSessionKey(s.room.ID, s.app.WatchRoomHub.wholeFilmWindow(s.room.ID)))
+	for giveUp := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		exited, _ := older.exitStatus()
+		if exited {
+			break
+		}
+		if time.Now().After(giveUp) {
+			t.Fatal("the older clients' stream did not finish")
+		}
+	}
+	releaseOther, err := s.app.HLS.cpuLimiter.tryAcquire()
+	must.NoErr(t, err)
+	defer releaseOther()
+
+	s.window(next.Window, http.StatusServiceUnavailable)
+	s.file("", http.StatusOK)
+}
+
 // A start that the room has moved on from must not end the stream of the next one.
 func TestWatchRoomStream_OnlyTheOlderClientsStreamGivesWay(t *testing.T) {
 	s := newStreamRoomTest(t)
