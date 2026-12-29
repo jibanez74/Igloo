@@ -2704,6 +2704,22 @@ describe("WatchRoomPageContent", () => {
       }
     });
 
+    it("counts a press from the room, not from a seek of its viewer's that another member overtook", async () => {
+      const socket = await openMidFilm();
+      const next = { window: 201, start_sec: 590 };
+      pressKey("Home");
+      await act(async () =>
+        socket.emitMessage(playback("playback_changed", true, 600, { stream: next })),
+      );
+      // The next source has yet to load.
+      mockVideoController.readyState = 0;
+
+      press(fastForward);
+
+      const target = 600 + MOVIE_SEEK_STEP_SEC;
+      await waitFor(() => expect(sent(socket)).toEqual([{ type: "seek", position_sec: target }]));
+    });
+
     it("keeps the picture on a seek before the stream until the answer names its window", async () => {
       const socket = await openMidFilm();
 
@@ -4304,6 +4320,26 @@ describe("WatchRoomPageContent", () => {
 
       await act(async () => started.resolve());
       expect(sent(socket)).toEqual([{ type: "play", position_sec: position }]);
+    });
+
+    it("does not send a Play pressed before the page knows the room, once the video plays", async () => {
+      FakeWebSocket.autoOpen = false;
+      renderRoomPage(buildRoom());
+      const socket = await waitForSocketAndVideo();
+      socket.readyState = FakeWebSocket.CONNECTING;
+      mockVideoController.duration = 7200;
+      loadMedia();
+      await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
+      expect(mockVideoController.playCalls).toBe(1);
+
+      socket.readyState = FakeWebSocket.OPEN;
+      act(() => socket.dispatch("open", new Event("open")));
+      await act(async () =>
+        socket.emitMessage(playback("room_snapshot", false, 3600, { connected_user_ids: [1, 2] })),
+      );
+
+      expect(sent(socket)).toEqual([]);
+      expect(mockVideoController.currentTime).toBe(3600);
     });
 
     it("keeps a Play pressed before the room's first state arrives", async () => {

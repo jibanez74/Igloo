@@ -469,7 +469,9 @@ export function useWatchRoomConnection({
       return roomAwaySec(video) ?? elementSec(video);
     }
     const { command } = ownRef.current;
-    if (command && command.id === undefined) return command.positionSec;
+    // The page shows the room's place once that has taken it to another window.
+    const left = command?.overtaken && changesWindow();
+    if (command && command.id === undefined && !left) return command.positionSec;
     const room = pendingPlaybackRef.current?.room ?? roomPlaybackRef.current;
     if (room) return projectedPosition(room);
     return video ? elementSec(video) : 0;
@@ -556,8 +558,9 @@ export function useWatchRoomConnection({
     own.play = null;
     const { PLAY } = WATCH_ROOM_CLIENT_EVENT_TYPES;
     sendPlaybackEvent(PLAY, positionSec);
-    // Pressed for the room, so it is a press like any other that the link broke under.
-    if (own.command === null && !play.reconnecting) {
+    // Pressed for the room, so it is a press like any other that the link broke
+    // under. Before the page knows the room, there is nothing to compare it with.
+    if (own.command === null && !play.reconnecting && serverPlaybackRef.current) {
       own.command = { type: PLAY, positionSec, pressedAt: play.pressedAt, socket: null };
     }
   };
