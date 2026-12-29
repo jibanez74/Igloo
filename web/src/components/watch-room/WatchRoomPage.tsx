@@ -130,7 +130,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // that its source was started with, with the film's length then.
   const [restartVersion, setRestartVersion] = useState(0);
   const startedVersionRef = useRef(0);
-  const startedDurationRef = useRef(0);
+  const [startedFile, setStartedFile] = useState({ url: "", durationSec: 0 });
   // Of the settings that the socket has named.
   const [roomVersion, setRoomVersion] = useState(0);
   const settledVersionRef = useRef(0);
@@ -183,8 +183,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // A read of the room can be ahead of the socket.
   const namesNewest = movieDuration !== null && movieDuration.version >= settingsVersion;
   const knownDurationSec = namesNewest ? movieDuration.sec : room?.movie_duration_sec ?? 0;
+  if (startedFile.url !== streamUrl) {
+    setStartedFile({ url: streamUrl, durationSec: knownDurationSec });
+  }
+  // A scan gave the film another one since the player opened it.
+  const isOldFile = knownDurationSec !== startedFile.durationSec;
   const duration = displayedMediaDuration(loadedEndSec, {
-    isHlsPlayback: isHls || loadedEndSec === 0,
+    isHlsPlayback: isHls || isOldFile || loadedEndSec === 0,
     mediaDurationSec: knownDurationSec,
   });
   const posterUrl =
@@ -270,7 +275,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       // socket has named before do not say that the new file can be opened.
       const keepsFile = !isHls && settings.playback_mode === "direct";
       const isRepaired = settings.version > Math.max(startedVersionRef.current, roomVersion);
-      const isOtherLength = durationSec !== undefined && durationSec !== startedDurationRef.current;
+      const isOtherLength = durationSec !== undefined && durationSec !== startedFile.durationSec;
       const isOtherSource = (settings.source_version ?? 0) > startedVersionRef.current;
       if (keepsFile && (isOtherSource || (isRepaired && isOtherLength))) {
         setRestartVersion(settings.version);
@@ -297,7 +302,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const noteSourceStart = useEffectEvent(() => {
     startedVersionRef.current = settingsVersion;
-    startedDurationRef.current = knownDurationSec;
     if (playbackError !== PLAY_REFUSED_MESSAGE) setPlaybackError(null);
     sourceFailedRef.current = false;
     // The player's own effect ran first: until then its element had the last source.
@@ -666,7 +670,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
             onEnded={() => {
               // `ended` follows a `pause`, which already cleared `playing`.
               const video = videoRef.current;
-              if (video) ended(video);
+              if (video) ended(video, isOldFile);
             }}
             onSeek={seek}
             onSeekBackward={seekBackward}

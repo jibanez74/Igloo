@@ -1073,11 +1073,12 @@ export function useWatchRoomConnection({
   /**
    * The end of a picture that waits to leave says nothing about the room. It
    * also waits for the answer to a seek that the page has followed others over.
+   * Nor does the end of a file that the film no longer has.
    */
-  const ended = (video: HTMLVideoElement) => {
+  const ended = (video: HTMLVideoElement, isOldFile: boolean) => {
     const { command } = ownRef.current;
     const seeks = command?.type === WATCH_ROOM_CLIENT_EVENT_TYPES.SEEK && command.overtaken;
-    if (seeks || changesWindow() || roomAwaySec(video) !== null) {
+    if (isOldFile || seeks || changesWindow() || roomAwaySec(video) !== null) {
       // Nor is it its viewer's pause.
       sourcePlayedRef.current = false;
       return;

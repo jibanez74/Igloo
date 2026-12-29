@@ -5542,6 +5542,60 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
     });
 
+    describe.each(["a read of the repaired room", "a command after a scan alone", "nothing"])(
+      "a direct room of 120 seconds, when %s names another length",
+      namedBy => {
+        const isOldFile = namedBy !== "nothing";
+
+        async function openFile() {
+          const old = guestRoom({ movie_duration_sec: 120 });
+          stubMovie();
+          const { queryClient } = renderRoomPage(old);
+          const socket = await waitForSocketAndVideo();
+          const place = (durationSec: number) => ({
+            ...settingsChanged({}).playback, position_sec: 115, movie_duration_sec: durationSec,
+          });
+          const settings = settingsOf({ version: 1 });
+          await act(async () =>
+            socket.emitMessage({ ...snapshot(), settings, playback: place(120) }),
+          );
+          act(() => mockVideoController.onDurationChange?.(120));
+          if (namedBy === "a read of the repaired room") {
+            const read = roomEnvelope({ ...old, settings_version: 2, movie_duration_sec: 180 });
+            getWatchRoomMock.mockResolvedValue(read);
+            await act(async () => {
+              await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+              await new Promise(resolve => setTimeout(resolve, 0));
+            });
+          } else if (isOldFile) {
+            const command = playback("playback_changed", true, 115);
+            await act(async () => socket.emitMessage({ ...command, playback: place(180) }));
+          }
+          return socket;
+        }
+
+        it("pauses the room at the end of its file, but not of an old one", async () => {
+          const socket = await openFile();
+          mockVideoController.currentTime = 120;
+          act(() => mockVideoController.onEnded?.());
+
+          const sent = sentCommands(socket).map(({ command }) => command);
+          const pause = { type: "pause", position_sec: 120 };
+          if (isOldFile) expect(sent).not.toContainEqual(pause);
+          else expect(sent).toContainEqual(pause);
+        });
+
+        it("skips up to the end of the film", async () => {
+          const socket = await openFile();
+          fireEvent.click(
+            screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
+          );
+          const position_sec = isOldFile ? 125 : 120;
+          await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec }));
+        });
+      },
+    );
+
     // The socket is behind the read: it has yet to name the repair.
     it.each(["nothing", "a change before it", "a command before it"])(
       "skips up to the end that a read of the repaired room names, when %s comes after it",
