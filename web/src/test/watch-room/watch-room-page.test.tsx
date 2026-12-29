@@ -5371,6 +5371,25 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
+    it("waits for the event when its lost stream turns out to have given way to the file", async () => {
+      const socket = await openRoom(
+        guestRoom({ playback_mode: "remux", stream: STREAM }),
+        snapshot({ stream: STREAM }),
+      );
+      getWatchRoomMock.mockResolvedValue(
+        apiSuccess({ room: guestRoom({ settings_version: 2, stream: null }) }),
+      );
+      act(() => lastVideoPlayerProps.current?.onSessionLost?.(30));
+      await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
+      expect(lastVideoPlayerProps.current?.src).toBe(
+        "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
+      );
+
+      await act(async () => socket.emitMessage(settingsChanged({})));
+
+      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+    });
+
     it("keeps the dialog and the room when the save is refused", async () => {
       const refused = apiFailure("direct playback is only available for MP4 movies", 400);
       updateWatchRoomSettingsMock.mockResolvedValue(refused);
@@ -5540,6 +5559,8 @@ describe("WatchRoomPageContent", () => {
           }),
         );
 
+        // Too long for the command itself to be sent again.
+        await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_PRESS_RESEND_MS));
         await dropAndReconnect(socket);
         const again = await waitForSocket(3);
         await act(async () =>
@@ -5548,8 +5569,9 @@ describe("WatchRoomPageContent", () => {
 
         const [command] = sent(again);
         expect(command.type).toBe("play");
+        const waitedSec = WATCH_ROOM_PRESS_RESEND_MS / 1000;
         expect(command.position_sec).toBeGreaterThanOrEqual(125);
-        expect(command.position_sec).toBeLessThan(130);
+        expect(command.position_sec).toBeLessThan(130 + waitedSec);
       });
     });
 

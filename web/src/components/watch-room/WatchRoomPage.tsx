@@ -353,7 +353,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const res = await getWatchRoom(roomId);
     if (sessionEndedSince(session)) return;
     if (!res.error) takeRoomSettings(res.data.room);
-    const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? 0);
+    // Without a stream other settings took the room to the file: the socket names that too.
+    const roomWindow = res.error ? 0 : (res.data.room.stream?.window ?? Infinity);
     if (roomWindow <= streamWindowId) reloadSource();
   };
 
