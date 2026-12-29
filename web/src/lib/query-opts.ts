@@ -888,7 +888,7 @@ export async function forgetWatchRoom(
 export function setWatchRoomSettings(
   queryClient: QueryClient,
   roomId: number,
-  { version, ...settings }: WatchRoomSettingsType,
+  { version, playback_mode, audio_track, subtitle_track }: WatchRoomSettingsType,
   stream?: WatchRoomStreamType | null,
 ) {
   const roomKey = watchRoomQueryOpts(roomId).queryKey;
@@ -898,9 +898,11 @@ export function setWatchRoomSettings(
   if (version < room.settings_version) return null;
   const changed = withNewestWatchRoomSettings(room, {
     ...room,
-    ...settings,
+    playback_mode,
+    audio_track,
+    subtitle_track,
     settings_version: version,
-    stream: settings.playback_mode === "direct" ? null : stream ?? room.stream,
+    stream: playback_mode === "direct" ? null : stream ?? room.stream,
   });
   queryClient.setQueryData(roomKey, { ...cached, data: { ...cached.data, room: changed } });
   return changed;

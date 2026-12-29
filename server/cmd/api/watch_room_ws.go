@@ -42,8 +42,10 @@ type watchRoomEventSettings struct {
 	SubtitleTrack *int64 `json:"subtitle_track"`
 	// Grows with every change, as windows do: the larger one is the newer.
 	Version int64 `json:"version"`
-	// The version that the room's streams are for: other subtitles alone leave it.
-	streamVersion int64
+	// The last version that gave the room another source, a file of its own or a
+	// stream; other subtitles alone leave it. 0 until there is one: a member whose
+	// player goes on through a restart of the server need not open anything again.
+	SourceVersion int64 `json:"source_version,omitempty"`
 }
 
 type watchRoomServerEvent struct {

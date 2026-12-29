@@ -437,6 +437,8 @@ func TestUpdateWatchRoomSettings_LeavesTheStreamOfAReplacedFile(t *testing.T) {
 			serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, tt.save), http.StatusOK)
 
 			must.Eq(t, "another window", roomWindow(t, app, room.ID) != first, tt.moves)
+			settings := app.WatchRoomHub.settings[room.ID]
+			must.Eq(t, "another source", settings.SourceVersion == settings.Version, tt.moves)
 		})
 	}
 }
@@ -453,13 +455,17 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	addMembersToRoom(t, app, room.ID, ownerID)
 	handler := authenticatedRouter(t, app, ownerID)
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
+	// As a restart of the server does.
+	delete(app.WatchRoomHub.settings, room.ID)
 	server := setupWatchRoomWSTestServer(t, app)
 	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
 	defer conn.Close()
 	send := func(message string) {
 		must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(message)))
 	}
-	must.Eq(t, "length in the snapshot", *readUntilEventType(t, conn, "room_snapshot").Playback.MovieDurationSec, 120.0)
+	snapshot := readUntilEventType(t, conn, "room_snapshot")
+	must.Eq(t, "length in the snapshot", *snapshot.Playback.MovieDurationSec, 120.0)
+	must.Eq(t, "source after a restart", snapshot.Settings.SourceVersion, 0)
 	send(`{"type":"play","position_sec":150}`)
 	must.Eq(t, "place in the old file", readUntilEventType(t, conn, "playback_changed").Playback.PositionSec, 120.0)
 
@@ -468,7 +474,9 @@ func TestUpdateWatchRoomSettings_GoesOnToTheEndOfTheNewFile(t *testing.T) {
 	app.invalidateCommittedMovie(movieID)
 	serveOpenAPIExchange(t, handler, "updateWatchRoomSettings", settingsRequest(room.ID, `{"mode":"direct"}`), http.StatusOK)
 	// Not at the place that the clock would have without the old end.
-	event := readUntilEventType(t, conn, "settings_changed").Playback
+	change := readUntilEventType(t, conn, "settings_changed")
+	must.Eq(t, "source of the repair", change.Settings.SourceVersion, change.Settings.Version)
+	event := change.Playback
 	repaired := event.PositionSec
 	must.Eq(t, "place after the repair", repaired, 120.0)
 	must.Eq(t, "length after the repair", *event.MovieDurationSec, 180.0)
@@ -607,7 +615,7 @@ func TestUpdateWatchRoomSettings_EndsAStreamFromZeroThatWasStarting(t *testing.T
 
 func TestUpdateWatchRoomSettings_StartsNoStreamFromZeroForOlderSettings(t *testing.T) {
 	s := newStreamRoomTest(t)
-	read := watchRoomStreamRequest{room: s.room, streamVersion: s.app.WatchRoomHub.settingsOf(s.room).streamVersion}
+	read := watchRoomStreamRequest{room: s.room, sourceVersion: s.app.WatchRoomHub.settingsOf(s.room).SourceVersion}
 	s.saveSettings(`{"mode":"720p_3mbps"}`)
 
 	_, err := s.app.requestedWatchRoomSession(t.Context(), read, nil)

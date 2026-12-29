@@ -270,8 +270,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       // socket has named before do not say that the new file can be opened.
       const keepsFile = !isHls && settings.playback_mode === "direct";
       const isRepaired = settings.version > Math.max(startedVersionRef.current, roomVersion);
-      const isOtherFile = durationSec !== undefined && durationSec !== startedDurationRef.current;
-      if (keepsFile && isRepaired && isOtherFile) setRestartVersion(settings.version);
+      const isOtherLength = durationSec !== undefined && durationSec !== startedDurationRef.current;
+      const isOtherSource = (settings.source_version ?? 0) > startedVersionRef.current;
+      if (keepsFile && (isOtherSource || (isRepaired && isOtherLength))) {
+        setRestartVersion(settings.version);
+      }
       return true;
     },
     onReconnected: () => {

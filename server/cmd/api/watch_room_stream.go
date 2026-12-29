@@ -296,7 +296,7 @@ type watchRoomStreamRequest struct {
 	window int64
 	// The room's own; unset for clients that know no windows.
 	stream        watchRoomStream
-	streamVersion int64
+	sourceVersion int64
 }
 
 func (app *Application) loadWatchRoomStreamRequest(w http.ResponseWriter, r *http.Request) (watchRoomStreamRequest, bool) {
@@ -315,7 +315,7 @@ func (app *Application) loadWatchRoomStreamRequest(w http.ResponseWriter, r *htt
 	if !ok {
 		return watchRoomStreamRequest{}, false
 	}
-	request := watchRoomStreamRequest{room: room, window: window, streamVersion: app.WatchRoomHub.settingsOf(room).streamVersion}
+	request := watchRoomStreamRequest{room: room, window: window, sourceVersion: app.WatchRoomHub.settingsOf(room).SourceVersion}
 	if window == watchRoomWholeFilmWindow {
 		return request, true
 	}
@@ -366,7 +366,7 @@ func (app *Application) requestedWatchRoomSession(ctx context.Context, request w
 // or runs: another from 0 would be written again up to where they are. One flight
 // for all of them, so none chooses while the session of another's choice starts.
 func (app *Application) wholeFilmWatchRoomSession(ctx context.Context, request watchRoomStreamRequest, audioStreams []database.AudioStream) (*HLSSession, error) {
-	key := fmt.Sprintf("room:%d:whole-film:%d", request.room.ID, request.streamVersion)
+	key := fmt.Sprintf("room:%d:whole-film:%d", request.room.ID, request.sourceVersion)
 	return app.HLS.flight(ctx, key, func() (*HLSSession, error) {
 		window, ok := app.wholeFilmWatchRoomWindow(request)
 		if !ok {
@@ -382,7 +382,7 @@ func (app *Application) wholeFilmWatchRoomWindow(request watchRoomStreamRequest)
 	defer app.watchRoomSettingsMu.RUnlock()
 
 	roomID := request.room.ID
-	if app.WatchRoomHub.settingsOf(request.room).streamVersion != request.streamVersion {
+	if app.WatchRoomHub.settingsOf(request.room).SourceVersion != request.sourceVersion {
 		return 0, false
 	}
 	window := app.WatchRoomHub.wholeFilmWindow(roomID)

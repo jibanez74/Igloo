@@ -307,7 +307,6 @@ func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSetti
 	if !ok {
 		settings = watchRoomEventSettingsOf(watchRoomSettingsOf(room))
 		settings.Version = hub.nextNumberLocked()
-		settings.streamVersion = settings.Version
 		hub.settings[room.ID] = settings
 	}
 	return settings
@@ -323,9 +322,9 @@ func (hub *WatchRoomHub) settingsChanged(row database.UpdateWatchRoomSettingsPar
 	roomID := row.ID
 	settings := watchRoomEventSettingsOf(row)
 	settings.Version = hub.nextNumberLocked()
-	settings.streamVersion = hub.settings[roomID].streamVersion
+	settings.SourceVersion = hub.settings[roomID].SourceVersion
 	if streamOutdated {
-		settings.streamVersion = settings.Version
+		settings.SourceVersion = settings.Version
 	}
 	hub.settings[roomID] = settings
 

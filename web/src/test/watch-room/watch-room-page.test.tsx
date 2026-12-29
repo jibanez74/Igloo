@@ -5574,6 +5574,23 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
     });
 
+    it("opens the new file of a direct room after a repair with the same length", async () => {
+      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
+      const file = "/api/watch-rooms/7/stream";
+      const change = async (settings: Record<string, unknown>) => {
+        await act(async () => socket.emitMessage(fileChange(settings, 120)));
+        return lastVideoPlayerProps.current?.src;
+      };
+
+      expect(await change({ version: 2, subtitle_track: 0 })).toBe(file);
+      // Its audio track is another one now, under the same number.
+      const repaired = `${file}?settings_version=3`;
+      expect(await change({ version: 3, source_version: 3, subtitle_track: 0 })).toBe(repaired);
+      await loadSource(0);
+      expect(mockVideoController.currentTime).toBe(30);
+      expect(await change({ version: 4, source_version: 3 })).toBe(repaired);
+    });
+
     it("does not stop a skip at the old end when the new file has no known length", async () => {
       const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
       const socket = await openRoom(room);

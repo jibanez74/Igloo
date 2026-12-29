@@ -4491,6 +4491,11 @@ export interface components {
              * @description Grows with every change of the room's settings, a repair included, which leaves the other fields as they were. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one with its stream, keeps the larger stream window with an equal one, and with a larger one loads its subtitles again, and its source too if the mode, the audio track or the stream window differs or its player has failed. It also grows when the server restarts, unless the clock was set back.
              */
             version: number;
+            /**
+             * Format: int64
+             * @description The last version that gave the room another source: another mode or audio track, or a repair after the file was replaced. Other subtitles alone leave it. A client that plays the file itself (playback_mode direct) opens it again when this is larger than the version it opened it with; one that plays a stream gets a new stream window instead. Absent until there is such a change, and again after a restart of the server.
+             */
+            source_version?: number;
             playback_mode: components["schemas"]["PlaybackMode"];
             /** Format: int64 */
             audio_track: number;
