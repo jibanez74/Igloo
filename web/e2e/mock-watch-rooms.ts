@@ -354,17 +354,30 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
   /**
    * Test controls, outside the contract: `drop` closes every socket in a room,
    * or only those of `?user=`, the way a network blip does, so a spec can watch
-   * the page reconnect;
+   * the page reconnect; `change-file` ends playback the way a scan that finds
+   * another file for the movie does;
    * `stall` leaves the room's next socket upgrade unanswered, the way a proxy
    * that accepted the connection and then hung would.
    */
   function handleTestRoute(response: ServerResponse, url: URL): boolean {
-    const match = url.pathname.match(/^\/api\/e2e\/watch-rooms\/(\d+)\/(drop|stall)$/);
+    const match = url.pathname.match(/^\/api\/e2e\/watch-rooms\/(\d+)\/(drop|stall|change-file)$/);
     if (!match) return false;
     const roomId = Number(match[1]);
     if (match[2] === "stall") {
       stallNextUpgrade.add(roomId);
       deps.sendSuccess(response, { stalled: true });
+      return true;
+    }
+    const room = rooms.get(roomId);
+    if (match[2] === "change-file" && room) {
+      broadcast(roomId, { type: WATCH_ROOM_EVENT_TYPES.MOVIE_FILE_CHANGED, room_id: roomId });
+      for (const socket of [...sockets]) {
+        if (socket.roomId === roomId) socket.ws.close();
+      }
+      const now = Date.now();
+      room.playback = { paused: true, positionSec: 0, updatedAt: now, changedAt: new Date(now).toISOString() };
+      room.settingsVersion += 1;
+      deps.sendSuccess(response, { changed: true });
       return true;
     }
     const dropped = url.searchParams.get("user");

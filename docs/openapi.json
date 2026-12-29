@@ -4664,14 +4664,11 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. So does any mode but direct for a movie without a stored length or a playable video stream, of which the server can make no stream. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream, unless a rescan had changed the room's tracks. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings with a larger version. The new file can have another length, which every playback state names (movie_duration_sec). Any change made then opens a new stream window too, unless the new mode is direct. A client that sends the ids of the tracks it showed cannot save a track of another file: 409 when a rescan has replaced them, checked together with the write; it then shows the new tracks and asks again. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner."
+        "description": "Only the room owner may change the playback mode and the tracks, for every member. The body replaces all three, with the defaults and the checks of creating a room: a combination that a new room would refuse returns 400. So does any mode but direct for a movie without a stored length or a playable video stream, of which the server can make no stream. On a change every open connection receives settings_changed, the owner's included. Another mode or audio track opens a new stream window at the room's position, or none when the new mode is direct; another subtitle track alone keeps the stream. The room's position and play state go on. The answer does not wait for the new stream: it starts when the first member asks for its playlist, where a lack of capacity shows too. Sending what the room already plays changes nothing and sends no event, unless a rescan of a replaced file had changed the room's tracks (its media routes answer 409): then the choice is pinned to the file's current tracks, and settings_changed names the same settings with a larger version. Returns the room's details; 404 for an unknown room and 403 for a caller who is not the owner."
       }
     },
     "/api/watch-rooms/{id}/ws": {
@@ -4746,7 +4743,7 @@
             }
           }
         },
-        "description": "Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), stream_changed tells every connection of an HLS room that it moved to another stream window without a command, member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. The stream window outlives that reset while its session runs, so a snapshot can name a stream that starts after the room's position: a client that is alone and does not put its own position back then sends seek with the position of the snapshot. One that is not alone sends nothing: the first one back can be about to put the room where it was. If nobody has after three seconds, the server opens a window at the room's position and sends stream_changed. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every connection the user has, cookie and device alike, since it also revokes the user's device tokens. A browser that changed its own password holds a renewed cookie and can connect again; every other connection, devices included, gets 401 when it tries. When an administrator resets another user's password, all of that user's connections close and get 401 when they reconnect. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.",
+        "description": "Requires an authenticated room member before upgrading. Invalid room IDs, authentication failures, membership denial (including nonexistent rooms), and database failures use JSON error envelopes. Upgrade failures use text/plain: 400 for malformed handshake headers or key/version, 403 for a rejected Origin, and 500 for an unsupported server upgrade. Origin may be absent; otherwise it must be the request host over http or https (a TLS-terminating proxy that keeps the Host header serves the page over https while this server sees http), the first host in X-Forwarded-Host over http or https when the TCP peer is a proxy listed in the TRUSTED_PROXIES startup setting, or, while the VITE_DEV_SERVER startup setting names a development server, that origin or HTTP port 3000 on the same local hostname (localhost, 127.0.0.1, or ::1). On connection the server sends room_snapshot immediately. Client JSON messages follow WatchRoomClientEvent; server messages follow WatchRoomServerEvent. Any member may send playback commands. join requests another snapshot, ping receives pong, playback commands broadcast playback_changed to all room connections, the sender's included, in the order the server applied them (a command_id sent with a command comes back to its sender alone), stream_changed tells every connection of an HLS room that it moved to another stream window without a command, member_joined goes to the other connections when a user opens their first connection, and member_left when a user's last connection closes while others remain. Playback state lives in server memory and resets to paused at 0, without a changed_at, when the last connection leaves. The stream window outlives that reset while its session runs, so a snapshot can name a stream that starts after the room's position: a client that is alone and does not put its own position back then sends seek with the position of the snapshot. One that is not alone sends nothing: the first one back can be about to put the room where it was. If nobody has after three seconds, the server opens a window at the room's position and sends stream_changed. Room deletion, including the removal of its movie or of its owner's account, sends room_deleted and closes connections. When a scan stores a changed file for the movie (another size or modification time), every connection gets movie_file_changed and is closed: the room and its members stay, but its position and stream are gone, and a client that opens the room again starts at 0 with the new file. A member removed by the owner, or who leaves, gets room_access_revoked on each of their connections, which are then closed; the connections still open get members_changed, as they do when a member's account is deleted. Revoking the credential a connection opened with (logging that cookie session out, revoking or logging out the device, deleting the account) closes it without a message; reconnecting then fails with 401. A password change closes every connection the user has, cookie and device alike, since it also revokes the user's device tokens. A browser that changed its own password holds a renewed cookie and can connect again; every other connection, devices included, gets 401 when it tries. When an administrator resets another user's password, all of that user's connections close and get 401 when they reconnect. Invalid JSON and unknown event types are ignored. A message larger than 4 KiB closes the connection. A playback position past the movie's known duration is clamped to it, and a playing room's position stops there. The server sends a ping control frame every 40 seconds and closes a connection that sends no message or pong for 60 seconds, or that falls 256 messages behind.",
         "x-websocket-client-event": {
           "$ref": "#/components/schemas/WatchRoomClientEvent"
         },
@@ -15342,22 +15339,6 @@
             "minimum": 0,
             "description": "Null disables subtitles. Otherwise a zero-based ordinal into subtitle rows ordered by stream_index, strictly less than the current subtitle count. Non-null values are invalid for a movie without subtitles.",
             "default": null
-          },
-          "audio_stream_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Optional id of the audio stream that the owner was shown at audio_track (technical details). The save is refused with 409 when the movie has another one there now."
-          },
-          "subtitle_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Optional id of the subtitle that the owner was shown at subtitle_track, checked in the same way. Ignored when subtitle_track is null."
           }
         },
         "additionalProperties": false
@@ -15564,10 +15545,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "movie_duration_sec": {
-            "type": "number",
-            "description": "The length in seconds of the file that the movie has now, up to which commands and the room's clock count. It can differ from the one in the room's details read before: a rescan can have replaced the file. 0 when the file has no stored length; absent when the server could not read it."
-          },
           "changed_at": {
             "type": "string",
             "format": "date-time",
@@ -15590,14 +15567,7 @@
             "format": "int64",
             "minimum": 1,
             "maximum": 9007199254740991,
-            "description": "Grows with every change of the room's settings, a repair included, which leaves the other fields as they were. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one with its stream, keeps the larger stream window with an equal one, and with a larger one loads its subtitles again, and its source too if the mode, the audio track or the stream window differs, if source_version says so, or if its player has failed. It also grows when the server restarts, unless the clock was set back."
-          },
-          "source_version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
-            "maximum": 9007199254740991,
-            "description": "The last version that gave the room another source: another mode or audio track, or a repair after the file was replaced. Other subtitles alone leave it. A client that plays the file itself (playback_mode direct) opens it again when this is larger than the version it opened it with; one that plays a stream gets a new stream window instead. Absent until there is such a change, and again after a restart of the server."
+            "description": "Grows with every change of the room's settings, and when they are saved again after a rescan changed the room's tracks. The larger version is the newer one, whatever brought it (a room's details, room_snapshot or settings_changed): a client ignores a smaller one with its stream, keeps the larger stream window with an equal one, and with a larger one takes its settings, with another source if the mode, the audio track or the stream window differs. It also grows when the server restarts, unless the clock was set back, and when the movie's file changes."
           },
           "playback_mode": {
             "$ref": "#/components/schemas/PlaybackMode"
@@ -15618,7 +15588,7 @@
       },
       "WatchRoomServerEvent": {
         "type": "object",
-        "description": "Server JSON message. room_snapshot carries playback, settings, connected_user_ids and, in an HLS room, stream; playback_changed carries playback, the command that caused it, in an HLS room the stream that holds the new position and, for the sender of a command with a command_id, that id; stream_changed carries playback and stream; member_joined and member_left carry member and connected_user_ids; members_changed carries members; settings_changed carries settings, playback and, in an HLS room, stream; room_deleted, room_access_revoked and pong carry only type and room_id.",
+        "description": "Server JSON message. room_snapshot carries playback, settings, connected_user_ids and, in an HLS room, stream; playback_changed carries playback, the command that caused it, in an HLS room the stream that holds the new position and, for the sender of a command with a command_id, that id; stream_changed carries playback and stream; member_joined and member_left carry member and connected_user_ids; members_changed carries members; settings_changed carries settings, playback and, in an HLS room, stream; movie_file_changed, room_deleted, room_access_revoked and pong carry only type and room_id.",
         "required": [
           "type",
           "room_id"
@@ -15634,6 +15604,7 @@
               "member_left",
               "members_changed",
               "settings_changed",
+              "movie_file_changed",
               "room_deleted",
               "room_access_revoked",
               "pong"

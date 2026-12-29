@@ -1,4 +1,5 @@
-import { AlertCircle, ArrowLeft } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { AlertCircle, ArrowLeft, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -34,5 +35,31 @@ export function WatchRoomUnavailable({ message, onBackHome }: WatchRoomUnavailab
         </Button>
       </div>
     </div>
+  );
+}
+
+type WatchRoomFileChangedProps = { message: string; onReopen: () => void };
+
+/** In the player's place, inside the room's page. */
+export function WatchRoomFileChanged({ message, onReopen }: WatchRoomFileChangedProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // The player took the focused control with it.
+  useEffect(() => {
+    if (document.activeElement === document.body) buttonRef.current?.focus();
+  }, []);
+
+  return (
+    <section
+      role="alert"
+      className="flex min-h-[50vh] flex-col items-center justify-center rounded-2xl border border-border bg-card/90 p-6 text-center"
+    >
+      <AlertCircle className="mb-4 size-10 text-destructive" aria-hidden="true" />
+      <h2 className="mb-2 text-xl font-semibold text-foreground">This movie's file has changed</h2>
+      <p className="mb-6 max-w-md text-muted-foreground">{message}</p>
+      <Button ref={buttonRef} size="xl" shape="pill" onClick={onReopen}>
+        <RotateCcw className="size-5" aria-hidden="true" />
+        Open room again
+      </Button>
+    </section>
   );
 }

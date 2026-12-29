@@ -18,13 +18,11 @@ import {
   WATCH_ROOM_HEARTBEAT_INTERVAL_MS,
   WATCH_ROOM_KEY,
   WATCH_ROOM_PRESS_RESEND_MS,
-  WATCH_ROOM_TRACKS_RETRY_MS,
   WATCH_ROOM_SEEK_COALESCE_MS,
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
 } from "@/lib/constants";
 import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
-import type { SubtitleType } from "@/types/movies";
 import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
@@ -581,6 +579,9 @@ async function dropAndReconnect(socket: FakeWebSocket) {
     await vi.advanceTimersByTimeAsync(1000);
   });
 }
+
+/** The movie's file itself, under the address of this visit. */
+const ROOM_FILE = /^\/api\/watch-rooms\/7\/stream\?visit=\d+$/;
 
 describe("WatchRoomPageContent", () => {
   const originalWebSocket = globalThis.WebSocket;
@@ -1570,7 +1571,7 @@ describe("WatchRoomPageContent", () => {
 
     await waitFor(() => {
       expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({
-        url: "/api/movies/22/subtitles/1/web.vtt?settings_version=1",
+        url: "/api/movies/22/subtitles/1/web.vtt",
         srclang: "es",
       });
     });
@@ -3482,12 +3483,12 @@ describe("WatchRoomPageContent", () => {
       );
       await openMidFilm({ ...midFilmRoom(), subtitle_track: 0 });
       await waitFor(() =>
-        expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3590&/),
+        expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3590$/),
       );
 
       act(() => lastVideoPlayerProps.current?.onActualStart?.(3588.5));
 
-      expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3588.5&/);
+      expect(lastVideoPlayerProps.current?.subtitleTrack?.url).toMatch(/start=3588.5$/);
     });
   });
 
@@ -4384,11 +4385,11 @@ describe("WatchRoomPageContent", () => {
 
       await waitFor(() => {
         expect(screen.getByRole("alert")).toHaveTextContent(
-          /file changed since the room was made/i,
+          "This movie's file has changed",
         );
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/watch-rooms/7/stream",
+        expect.stringMatching(ROOM_FILE),
         expect.objectContaining({ method: "HEAD" }),
       );
     });
@@ -5394,18 +5395,6 @@ describe("WatchRoomPageContent", () => {
       await act(async () => onError("Stream error"));
     }
 
-    /** Until the page has read the answer and done what follows from it. */
-    async function answerInFull(read: ReturnType<typeof deferred<Response>>, answer: Promise<Response>) {
-      const response = await answer;
-      const body = vi.spyOn(response, "json");
-      await act(async () => {
-        read.resolve(response);
-        await vi.waitFor(() => expect(body).toHaveBeenCalled());
-        await body.mock.results[0].value;
-        await new Promise(resolve => setTimeout(resolve, 0));
-      });
-    }
-
     const settingsChanged = (
       settings: Record<string, unknown>,
       stream?: WatchRoomStreamType,
@@ -5441,411 +5430,9 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
-    it.each(["a repair", "a reconnect after one"])("skips up to the end of the new file from %s on", async via => {
-      const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
-      let socket = await openRoom(room);
-      const next = { ...STREAM, window: STREAM.window + 100 };
-      const repaired = settingsChanged({ playback_mode: "remux" }, next);
-      const place = { ...repaired.playback, position_sec: 115, movie_duration_sec: 180 };
-      if (via === "a repair") {
-        await act(async () => socket.emitMessage({ ...repaired, playback: place }));
-      } else {
-        act(() => socket.close());
-        socket = await waitForSocket(2);
-        await act(async () =>
-          socket.emitMessage({
-            ...repaired, type: "room_snapshot", playback: place, connected_user_ids: [1, 2],
-          }),
-        );
-      }
-
-      // Before its source has loaded, and without another request.
-      fireEvent.click(
-        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-      );
-      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
-      expect(getWatchRoomMock).toHaveBeenCalledTimes(via === "a repair" ? 0 : 1);
-    }, 10_000);
-
-    // What can tell the page of the new length or of the repair before its event does.
-    it.each(["nothing", "a command", "a read of the room"])(
-      "opens the new file of a direct room after a repair with another length, when %s came first",
-      async first => {
-        const old = guestRoom({ movie_duration_sec: 120 });
-        stubMovie();
-        const { queryClient } = renderRoomPage(old);
-        const socket = await waitForSocketAndVideo();
-        await act(async () => socket.emitMessage(snapshot()));
-        act(() => mockVideoController.onDurationChange?.(120));
-        const place = (sec: number, durationSec: number) => ({
-          ...settingsChanged({}).playback, position_sec: sec, movie_duration_sec: durationSec,
-        });
-        const change = (version: number, durationSec: number) =>
-          act(async () =>
-            socket.emitMessage({ ...settingsChanged({ version }), playback: place(115, durationSec) }),
-          );
-        const file = "/api/watch-rooms/7/stream";
-        const opened = () => lastVideoPlayerProps.current?.src;
-
-        await change(2, 120);
-        expect(opened()).toBe(file);
-
-        if (first === "a command") {
-          const command = playback("playback_changed", true, 60);
-          await act(async () => socket.emitMessage({ ...command, playback: place(60, 180) }));
-        } else if (first === "a read of the room") {
-          const read = roomEnvelope({ ...old, settings_version: 3, movie_duration_sec: 180 });
-          getWatchRoomMock.mockResolvedValue(read);
-          await act(async () => {
-            await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
-            // The cache tells the page a moment later.
-            await new Promise(resolve => setTimeout(resolve, 0));
-          });
-          expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(read);
-        }
-        // Until the repair the room's media routes can refuse the new file.
-        expect(opened()).toBe(file);
-
-        await change(3, 180);
-        expect(opened()).toBe(`${file}?settings_version=3`);
-        mockVideoController.duration = 180;
-        await loadSource(0);
-        expect(mockVideoController.currentTime).toBe(115);
-        fireEvent.click(
-          screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-        );
-        await waitFor(() =>
-          expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }),
-        );
-      },
-    );
-
-    const fileChange = (settings: Record<string, unknown>, durationSec: number) => {
-      const event = settingsChanged(settings);
-      return { ...event, playback: { ...event.playback, movie_duration_sec: durationSec } };
-    };
-
-    it("keeps its file for a repair older than the settings it has read", async () => {
-      const old = guestRoom({ movie_duration_sec: 120 });
-      stubMovie();
-      const { queryClient } = renderRoomPage(old);
-      const socket = await waitForSocketAndVideo();
-      await act(async () => socket.emitMessage(snapshot()));
-      const read = { ...old, playback_mode: "remux" as const, settings_version: 3, stream: STREAM };
-      getWatchRoomMock.mockResolvedValue(roomEnvelope(read));
-      await act(async () => {
-        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
-        await new Promise(resolve => setTimeout(resolve, 0));
-      });
-
-      // The room plays a stream by now: the server refuses the file.
-      await act(async () => socket.emitMessage(fileChange({ version: 2 }, 180)));
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
-    });
-
-    describe.each([
-      "a read of the repaired room",
-      "a command after a scan alone",
-      "a command after a scan to a file of unknown length",
-      "nothing",
-    ])(
-      "a direct room of 120 seconds, when %s names another length",
-      namedBy => {
-        const isOldFile = namedBy !== "nothing";
-
-        async function openFile() {
-          const old = guestRoom({ movie_duration_sec: 120 });
-          stubMovie();
-          const { queryClient } = renderRoomPage(old);
-          const socket = await waitForSocketAndVideo();
-          const place = (durationSec: number) => ({
-            ...settingsChanged({}).playback, position_sec: 115, movie_duration_sec: durationSec,
-          });
-          const settings = settingsOf({ version: 1 });
-          await act(async () =>
-            socket.emitMessage({ ...snapshot(), settings, playback: place(120) }),
-          );
-          act(() => mockVideoController.onDurationChange?.(120));
-          if (namedBy === "a read of the repaired room") {
-            const read = roomEnvelope({ ...old, settings_version: 2, movie_duration_sec: 180 });
-            getWatchRoomMock.mockResolvedValue(read);
-            await act(async () => {
-              await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
-              await new Promise(resolve => setTimeout(resolve, 0));
-            });
-          } else if (isOldFile) {
-            const command = playback("playback_changed", true, 115);
-            const durationSec = namedBy.includes("unknown") ? 0 : 180;
-            await act(async () =>
-              socket.emitMessage({ ...command, playback: place(durationSec) }),
-            );
-          }
-          return socket;
-        }
-
-        it("pauses the room at the end of its file, but not of an old one", async () => {
-          const socket = await openFile();
-          mockVideoController.currentTime = 120;
-          act(() => mockVideoController.onEnded?.());
-
-          const sent = sentCommands(socket).map(({ command }) => command);
-          const pause = { type: "pause", position_sec: 120 };
-          if (isOldFile) expect(sent).not.toContainEqual(pause);
-          else expect(sent).toContainEqual(pause);
-        });
-
-        it.runIf(isOldFile)("goes on with the room after the end of an old file, not from the start", async () => {
-          const socket = await openFile();
-          const roomPlaysAt = (position_sec: number) =>
-            act(async () => socket.emitMessage(playback("playback_changed", false, position_sec)));
-          await roomPlaysAt(119.9);
-          const video = mockVideoController.element!;
-          Object.defineProperty(video, "ended", {
-            configurable: true,
-            get: () => mockVideoController.currentTime >= mockVideoController.duration,
-          });
-          mockVideoController.currentTime = 120;
-          mockVideoController.paused = true;
-          await act(async () => {
-            mockVideoController.onPause?.();
-            mockVideoController.onEnded?.();
-          });
-          const { playCalls } = mockVideoController;
-          await new Promise(resolve => setTimeout(resolve, 200));
-
-          await act(async () => screen.getByRole("button", { name: "Play playback" }).click());
-          const { type, position_sec: playedSec } = lastSent(socket) as {
-            type: string; position_sec: number;
-          };
-          expect(type).toBe("play");
-          expect(playedSec).toBeCloseTo(120, 0);
-          await roomPlaysAt(120.3);
-          expect(mockVideoController.playCalls).toBe(playCalls);
-        });
-
-        it("skips up to the end of the film", async () => {
-          const socket = await openFile();
-          fireEvent.click(
-            screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-          );
-          const position_sec = isOldFile ? 125 : 120;
-          await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec }));
-        });
-      },
-    );
-
-    it.each([
-      ["an old file longer than the new one", 120, 90, false],
-      ["the new file, which its first details did not know", 180, 180, true],
-    ])("at the end of %s pauses the room: %s seconds, film %s, %s", async (_file, loadedSec, filmSec, pauses) => {
-      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      mockVideoController.duration = loadedSec;
-      act(() => mockVideoController.onDurationChange?.(loadedSec));
-      const command = playback("playback_changed", true, 60);
-      const place = { ...settingsChanged({}).playback, position_sec: 60, movie_duration_sec: filmSec };
-      await act(async () => socket.emitMessage({ ...command, playback: place }));
-
-      mockVideoController.currentTime = loadedSec;
-      act(() => mockVideoController.onEnded?.());
-      const sent = sentCommands(socket).map(({ command }) => command.type);
-      expect(sent.includes("pause")).toBe(pauses);
-    });
-
-    // The socket is behind the read: it has yet to name the repair.
-    it.each(["nothing", "a change before it", "a command before it"])(
-      "skips up to the end that a read of the repaired room names, when %s comes after it",
-      async delayed => {
-        const old = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
-        stubMovie();
-        const { queryClient } = renderRoomPage(old);
-        const socket = await waitForSocketAndVideo();
-        const named = (version: number) => {
-          const event = settingsChanged({ playback_mode: "remux", version }, STREAM);
-          return {
-            ...event, playback: { ...event.playback, position_sec: 115, movie_duration_sec: 120 },
-          };
-        };
-        const { settings, stream, playback: place } = named(1);
-        await act(async () =>
-          socket.emitMessage({ ...snapshot(), settings, stream, playback: place }),
-        );
-        const read = roomEnvelope({ ...old, settings_version: 3, movie_duration_sec: 180 });
-        getWatchRoomMock.mockResolvedValue(read);
-        await act(async () => {
-          await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
-          await new Promise(resolve => setTimeout(resolve, 0));
-        });
-        if (delayed === "a change before it") {
-          await act(async () => socket.emitMessage(named(2)));
-        } else if (delayed === "a command before it") {
-          const command = playback("playback_changed", true, 115);
-          await act(async () => socket.emitMessage({ ...command, playback: place }));
-        }
-
-        fireEvent.click(
-          screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-        );
-        await waitFor(() =>
-          expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }),
-        );
-      },
-      10_000,
-    );
-
-    it("keeps its file after a scan until the room is repaired, through a reconnect too", async () => {
-      let socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      const file = "/api/watch-rooms/7/stream";
-      const opened = () => lastVideoPlayerProps.current?.src;
-      await act(async () => socket.emitMessage(fileChange({ subtitle_track: 0, version: 2 }, 120)));
-
-      act(() => socket.close());
-      socket = await waitForSocket(2);
-      const { settings, playback: place } = fileChange({ subtitle_track: 0, version: 2 }, 180);
-      await act(async () => socket.emitMessage({ ...snapshot(), settings, playback: place }));
-      expect(opened()).toBe(file);
-
-      await act(async () => socket.emitMessage(fileChange({ subtitle_track: 0, version: 3 }, 180)));
-      expect(opened()).toBe(`${file}?settings_version=3`);
-    }, 10_000);
-
-    it("reads the tracks again that it has from before it opened", async () => {
-      stubMovie();
-      const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
-      const queryClient = createTestQueryClient();
-      seedSelf(queryClient, room);
-      queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
-      // Fresh for ten minutes, and of a file without subtitles.
-      const { queryKey } = movieTechnicalDetailsQueryOpts(22);
-      queryClient.setQueryData(queryKey, apiSuccess(movieTechnicalDetails()));
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
-
-      await waitFor(() =>
-        expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
-      );
-      expect(showInfoMock).not.toHaveBeenCalled();
-    });
-
-    it("opens the new file of a direct room after a repair with the same length", async () => {
-      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      const file = "/api/watch-rooms/7/stream";
-      const change = async (settings: Record<string, unknown>) => {
-        await act(async () => socket.emitMessage(fileChange(settings, 120)));
-        return lastVideoPlayerProps.current?.src;
-      };
-
-      expect(await change({ version: 2, subtitle_track: 0 })).toBe(file);
-      // Its audio track is another one now, under the same number.
-      const repaired = `${file}?settings_version=3`;
-      expect(await change({ version: 3, source_version: 3, subtitle_track: 0 })).toBe(repaired);
-      await loadSource(0);
-      expect(mockVideoController.currentTime).toBe(30);
-      expect(await change({ version: 4, source_version: 3 })).toBe(repaired);
-    });
-
-    it("does not stop a skip at the old end when the new file has no known length", async () => {
-      const room = guestRoom({ playback_mode: "remux", stream: STREAM, movie_duration_sec: 120 });
-      const socket = await openRoom(room);
-      const event = settingsChanged({});
-      const place = { ...event.playback, position_sec: 115, movie_duration_sec: 0 };
-      await act(async () => socket.emitMessage({ ...event, playback: place }));
-
-      fireEvent.click(
-        screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
-      );
-      await waitFor(() => expect(lastSent(socket)).toMatchObject({ type: "seek", position_sec: 125 }));
-    });
-
-    // As the page of the movie does for its settings.
-    it.each(["first", "last"])(
-      "does not keep tracks that were on their way before it opened and come %s",
-      async order => {
-        stubMovie();
-        const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
-        const queryClient = createTestQueryClient();
-        seedSelf(queryClient, room);
-        queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
-        const others = globalThis.fetch;
-        const reads: ReturnType<typeof deferred<Response>>[] = [];
-        vi.stubGlobal("fetch", vi.fn((...args: Parameters<typeof fetch>) => {
-          if (!String(args[0]).includes("/technical-details")) return others(...args);
-          const read = deferred<Response>();
-          reads.push(read);
-          return read.promise;
-        }));
-        void queryClient.query(movieTechnicalDetailsQueryOpts(22)).catch(() => {});
-        await waitFor(() => expect(reads).toHaveLength(1));
-        renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
-        await waitFor(() => expect(reads).toHaveLength(2));
-
-        const tracks = (subtitles: SubtitleType[]) =>
-          jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles })));
-        const answers = [
-          () => answerInFull(reads[0], tracks([])),
-          () => answerInFull(reads[1], tracks([subtitleStream({ stream_index: 3, ...spanish })])),
-        ];
-        for (const answer of order === "first" ? answers : answers.reverse()) await answer();
-        await waitFor(() =>
-          expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
-        );
-      },
-    );
-
-    it.each([
-      ["a repair opens the new file", { version: 2, source_version: 2 }, [{ type: "play", position_sec: 30 }]],
-      ["other subtitles leave the file", { version: 2, subtitle_track: 0 }, []],
-    ])("keeps a Play that was cut short only when %s", async (_change, settings, commands) => {
-      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      const started = deferred<void>();
-      stubPlay(() => started.promise);
-      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
-
-      await act(async () => {
-        socket.emitMessage(fileChange(settings, 120));
-      });
-      await act(async () => started.reject(new DOMException("a new load", "AbortError")));
-
-      expect(sent(socket)).toEqual(commands);
-    });
-
-    // The room played on past the old end by this page's clock, not by the server's.
-    it.each([
-      ["the place that the repair names", 115, false, "direct", 119],
-      ["the start of a film that had ended", 120, true, "direct", 0],
-      ["the start of a film that had ended, in a stream", 120, true, "remux", 0],
-    ])("sends a Play that a repair cuts short from %s", async (_place, pressedAt, paused, playback_mode, sentAt) => {
-      const socket = await openRoom(guestRoom({ movie_duration_sec: 120 }));
-      const started = deferred<void>();
-      stubPlay(() => started.promise);
-      mockVideoController.currentTime = pressedAt;
-      const room = playback("playback_changed", paused, pressedAt);
-      await act(async () => socket.emitMessage(room));
-      mockVideoController.paused = true;
-      await act(async () => mockVideoController.onPause?.());
-      fireEvent.click(screen.getByRole("button", { name: "Play playback" }));
-
-      const stream = playback_mode === "remux" ? STREAM : undefined;
-      const event = settingsChanged({ playback_mode, version: 2, source_version: 2 }, stream);
-      const place = { paused: true, position_sec: paused ? 120 : 119, movie_duration_sec: 180 };
-      await act(async () =>
-        socket.emitMessage({ ...event, playback: { ...event.playback, ...place } }),
-      );
-      // The new source has yet to load.
-      mockVideoController.readyState = 0;
-      await act(async () => started.reject(new DOMException("a new load", "AbortError")));
-
-      expect(sent(socket)).toEqual([{ type: "play", position_sec: sentAt }]);
-    });
-
     describe("a Play that starts an ended film over, while the video loads", () => {
       type Room = ReturnType<typeof playback>;
       const news: Record<string, (socket: FakeWebSocket, room: Room) => Promise<void>> = {
-        "a reconnect that tells of a repair": async (socket, room) => {
-          closeAndRunReconnect(socket, timeout => timeout === 1000);
-          const next = await waitForSocket(2);
-          const settings = settingsOf({ version: 2, source_version: 2 });
-          const state = { ...room.playback, movie_duration_sec: 180 };
-          await act(async () => next.emitMessage(snapshot({ settings, playback: state })));
-        },
         "the renewal of its stream": async (socket, room) => {
           const stream = { window: 202, start_sec: 110 };
           await act(async () => socket.emitMessage({ ...room, type: "stream_changed", stream }));
@@ -5865,7 +5452,6 @@ describe("WatchRoomPageContent", () => {
       };
 
       it.each([
-        ["a reconnect that tells of a repair", "direct", 0],
         ["the renewal of its stream", "remux", 0],
         ["the answer to the Pause at the end", "direct", 0],
         ["another member's seek", "direct", 50],
@@ -5884,7 +5470,7 @@ describe("WatchRoomPageContent", () => {
         const { started } = await pressPlayWithoutData();
 
         await news[step](socket, room);
-        const changesSource = step.includes("repair") || step.includes("renewal");
+        const changesSource = step.includes("renewal");
         if (changesSource) mockVideoController.readyState = 0;
         await act(async () =>
           changesSource
@@ -5897,27 +5483,6 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
-    it("starts a failed player again for the settings it knows, not for older ones that come late", async () => {
-      const old = guestRoom({ movie_duration_sec: 120 });
-      stubMovie();
-      const { queryClient } = renderRoomPage(old);
-      const socket = await waitForSocketAndVideo();
-      await act(async () => socket.emitMessage(snapshot()));
-      await failPlayer();
-      getWatchRoomMock.mockResolvedValue(roomEnvelope({ ...old, settings_version: 3 }));
-      await act(async () => {
-        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
-        await new Promise(resolve => setTimeout(resolve, 0));
-      });
-      const file = "/api/watch-rooms/7/stream";
-
-      await act(async () => socket.emitMessage(fileChange({ version: 2 }, 120)));
-      expect(lastVideoPlayerProps.current?.src).toBe(file);
-
-      await act(async () => socket.emitMessage(fileChange({ version: 3, source_version: 3 }, 120)));
-      expect(lastVideoPlayerProps.current?.src).toBe(`${file}?settings_version=3`);
-    });
-
     it("goes from a stream to the file itself, and on with the room there", async () => {
       const socket = await openRoom(guestRoom({ playback_mode: "remux", stream: STREAM }));
 
@@ -5927,7 +5492,7 @@ describe("WatchRoomPageContent", () => {
 
       await waitFor(() => {
         expect(lastVideoPlayerProps.current).toMatchObject({
-          src: "/api/watch-rooms/7/stream",
+          src: expect.stringMatching(ROOM_FILE),
           isHlsSource: false,
         });
       });
@@ -5957,7 +5522,7 @@ describe("WatchRoomPageContent", () => {
       let lastSrc = lastVideoPlayerProps.current?.src;
 
       await act(async () => socket.emitMessage(settingsChanged({})));
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       fireEvent.click(
         screen.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }),
       );
@@ -5994,7 +5559,7 @@ describe("WatchRoomPageContent", () => {
       expect(mockVideoController.currentTime).toBe(600);
       await receive(settingsChanged({ version: 3 }));
 
-      expect([...sources]).toEqual(["/api/watch-rooms/7/stream"]);
+      expect([...sources]).toEqual([expect.stringMatching(ROOM_FILE)]);
     });
 
     it.each([
@@ -6014,19 +5579,15 @@ describe("WatchRoomPageContent", () => {
       expect(lastVideoPlayerProps.current?.src).toBe(src);
     });
 
-    it("keeps the subtitles when the tracks for the notice cannot be read", async () => {
-      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
-      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
-      await waitFor(() => expect(srclang()).toBe("es"));
+    it("names the tracks by number when they cannot be read", async () => {
+      const socket = await openRoom();
       stubApi(
         { "/api/movies/22/technical-details": () => jsonResponse(apiFailure("unavailable"), 503) },
         { user: null },
       );
 
       await act(async () => {
-        socket.emitMessage(
-          settingsChanged({ playback_mode: "remux", audio_track: 1, subtitle_track: 0 }, STREAM),
-        );
+        socket.emitMessage(settingsChanged({ playback_mode: "remux", audio_track: 1 }, STREAM));
       });
 
       await waitFor(() => {
@@ -6035,175 +5596,12 @@ describe("WatchRoomPageContent", () => {
           expect.stringContaining("Audio changed to Track 2."),
         );
       });
-      expect(srclang()).toBe("es");
     });
 
-    it("keeps the newest tracks when the read for the change before ends last", async () => {
-      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
-      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
-      await waitFor(() => expect(srclang()).toBe("es"));
-      const reads: ReturnType<typeof deferred<Response>>[] = [];
-      vi.stubGlobal("fetch", vi.fn(() => {
-        const read = deferred<Response>();
-        reads.push(read);
-        return read.promise;
-      }));
-      for (const version of [2, 3]) {
-        await act(async () => {
-          socket.emitMessage(settingsChanged({ subtitle_track: 0, version }));
-        });
-      }
-      expect(reads).toHaveLength(2);
-
-      const french = subtitleStream({ stream_index: 3, language: nullableString("fra") });
-      const stale = jsonResponse(
-        apiSuccess(movieTechnicalDetails({ subtitles: [subtitleStream()] })),
-      );
-      await act(async () =>
-        reads[1].resolve(jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles: [french] })))),
-      );
-      await waitFor(() => expect(srclang()).toBe("fr"));
-      await answerInFull(reads[0], stale);
-
-      expect(srclang()).toBe("fr");
-    });
-
-    it("tells of two quick changes in one notice, whichever read ends last", async () => {
-      const socket = await openRoom();
-      const reads = [deferred<Response>(), deferred<Response>()];
-      const fetches = vi.fn<() => Promise<Response>>();
-      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
-      vi.stubGlobal("fetch", fetches);
-      const quality = { playback_mode: "remux" } as const;
-      await act(async () => socket.emitMessage(settingsChanged(quality, STREAM)));
-      await act(async () =>
-        socket.emitMessage(settingsChanged({ ...quality, audio_track: 1, version: 3 }, STREAM)),
-      );
-
-      const tracks = () => jsonResponse(apiSuccess(movieTechnicalDetails()));
-      await answerInFull(reads[1], tracks());
-      await answerInFull(reads[0], tracks());
-
-      expect(showInfoMock).toHaveBeenCalledExactlyOnceWith(
-        "Room playback changed",
-        expect.stringMatching(/^Quality changed to .+ Audio changed to .+/),
-      );
-    });
-
-    it("leaves the tracks to the page that follows it", async () => {
-      stubMovie();
-      const { queryClient, unmount } = renderRoomPage(guestRoom({ subtitle_track: 0 }));
-      const socket = await waitForSocketAndVideo();
-      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
-      await waitFor(() => expect(srclang()).toBe("es"));
-      const reads = [deferred<Response>(), deferred<Response>()];
-      const fetches = vi.fn<() => Promise<Response>>();
-      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
-      vi.stubGlobal("fetch", fetches);
-      const settings = { playback_mode: "remux", audio_track: 1, subtitle_track: 0 };
-      await act(async () => socket.emitMessage(settingsChanged(settings, STREAM)));
-
-      unmount();
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
-      await waitFor(() => expect(fetches).toHaveBeenCalledTimes(2));
-      const tracks = (language: string) =>
-        jsonResponse(apiSuccess(movieTechnicalDetails({
-          subtitles: [subtitleStream({ language: nullableString(language) })],
-        })));
-      await answerInFull(reads[1], tracks("fra"));
-      await waitFor(() => expect(srclang()).toBe("fr"));
-      await answerInFull(reads[0], tracks("eng"));
-
-      expect(srclang()).toBe("fr");
-      expect(showInfoMock).not.toHaveBeenCalled();
-    });
-
-    // A repair pins the same choice to the tracks that the file has now: only the
-    // version tells of it.
     it.each([
-      { version: 1, player: "healthy", restarts: false, loadsSubtitles: false },
-      { version: 1, player: "failed", restarts: false, loadsSubtitles: false },
-      { version: 2, player: "healthy", restarts: false, loadsSubtitles: true },
-      { version: 2, player: "failed", restarts: true, loadsSubtitles: true },
-      { version: 2, player: "failed and then paused", restarts: true, loadsSubtitles: true },
-    ])("the same settings with version $version, $player player", async expected => {
-      const { version, player, restarts, loadsSubtitles } = expected;
-      const socket = await openRoom(guestRoom({ subtitle_track: 0 }));
-      const track = () => lastVideoPlayerProps.current?.subtitleTrack;
-      await waitFor(() => expect(track()).toMatchObject({ srclang: "es" }));
-      if (player.startsWith("failed")) await failPlayer();
-      if (player.endsWith("paused")) {
-        expect(screen.getByRole("alert")).toBeVisible();
-        await act(async () => socket.emitMessage(playback("playback_changed", true, 30)));
-        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      }
-      const { src } = lastVideoPlayerProps.current!;
-      const { url } = track()!;
-
-      await act(async () => {
-        socket.emitMessage(settingsChanged({ subtitle_track: 0, version }));
-      });
-
-      expect(lastVideoPlayerProps.current?.src !== src).toBe(restarts);
-      expect(track()?.url !== url).toBe(loadsSubtitles);
-      const failure = screen.queryByText(/file changed since the room was made/i);
-      expect(failure !== null).toBe(player === "failed" && !restarts);
-      expect(showInfoMock).not.toHaveBeenCalled();
-    });
-
-    it("shows new subtitles once the tracks can be read, when that fails at first", async () => {
-      const details = (codec: string) =>
-        jsonResponse(apiSuccess(movieTechnicalDetails({
-          subtitles: [
-            subtitleStream({ stream_index: 3, ...spanish }),
-            subtitleStream({ id: 2, stream_index: 4, codec, ...spanish }),
-          ],
-        })));
-      const reads = vi.fn<() => Promise<Response>>(async () => details("subrip"));
-      reads.mockReturnValueOnce(details("hdmv_pgs_subtitle"));
-      reads.mockReturnValueOnce(jsonResponse(apiFailure("unavailable"), 503));
-      stubApi({ "/api/movies/22/technical-details": () => reads() }, { user: null });
-      renderRoomPage(guestRoom({ subtitle_track: 0 }));
-      const socket = await waitForSocketAndVideo();
-      const track = () => lastVideoPlayerProps.current?.subtitleTrack;
-      await waitFor(() => expect(track()).toBeTruthy());
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      try {
-        await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 1 })));
-        await waitFor(() => expect(showInfoMock).toHaveBeenCalledOnce());
-        expect(track()).toBeNull();
-
-        await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_TRACKS_RETRY_MS));
-
-        await waitFor(() => expect(track()?.url).toContain("/subtitles/1/web.vtt"));
-        expect(showInfoMock).toHaveBeenCalledOnce();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("starts a player that fails only after a repair again, once", async () => {
-      const socket = await openRoom();
-      await act(async () => {
-        socket.emitMessage(settingsChanged({}));
-      });
-      const { src } = lastVideoPlayerProps.current!;
-
-      // Not before the server has been heard: the link can be dead without a word.
-      await failPlayer();
-      expect(lastVideoPlayerProps.current?.src).toBe(src);
-      await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
-      const again = lastVideoPlayerProps.current?.src;
-      expect(again).not.toBe(src);
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-      await failPlayer();
-      await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
-      expect(lastVideoPlayerProps.current?.src).toBe(again);
-      expect(screen.getByRole("alert")).toBeVisible();
-    });
-
-    it("ignores a tracks-changed answer that the repair overtook", async () => {
+      ["the host has chosen again", settingsChanged({}), null],
+      ["the room has stopped", { type: "movie_file_changed", room_id: 7 }, /playback stopped for everyone/],
+    ])("ignores a tracks-changed answer that comes once %s", async (_what, event, message) => {
       const socket = await openRoom();
       const { onError } = lastVideoPlayerProps.current as unknown as {
         onError: (message: string) => void;
@@ -6215,14 +5613,113 @@ describe("WatchRoomPageContent", () => {
       ));
       act(() => onError("Stream error"));
       await act(async () => {
-        socket.emitMessage(settingsChanged({}));
+        socket.emitMessage(event);
       });
 
       await act(async () => {
         probe.resolve(new Response(null, { status: 409 }));
       });
 
+      if (message) expect(screen.getByRole("alert")).toHaveTextContent(message);
+      else expect(screen.queryByText("This movie's file has changed")).not.toBeInTheDocument();
+    });
+
+    const reopenButton = { name: "Open room again" };
+    const changeFile = (socket: FakeWebSocket) =>
+      act(async () => {
+        socket.emitMessage({ type: "movie_file_changed", room_id: 7 });
+        socket.serverClose();
+      });
+
+    // Chrome would mix the new file with what it kept of the old one.
+    it("opens the changed file of a direct room under another address", async () => {
+      const socket = await openRoom();
+      const before = lastVideoPlayerProps.current?.src;
+      expect(before).toMatch(ROOM_FILE);
+      await changeFile(socket);
+      await act(() => new Promise(resolve => setTimeout(resolve, 2)));
+
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom()));
+      fireEvent.click(screen.getByRole("button", reopenButton));
+
+      await waitForSocket(2);
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
+      expect(lastVideoPlayerProps.current?.src).not.toBe(before);
+    });
+
+    it("keeps the message of a stopped room when its details are read again", async () => {
+      stubMovie();
+      const { queryClient } = renderRoomPage(guestRoom());
+      const socket = await waitForSocketAndVideo();
+      await act(async () => socket.emitMessage(snapshot()));
+      await changeFile(socket);
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(guestRoom({ settings_version: 9 })));
+
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+
+      expect(screen.getByRole("button", reopenButton)).toBeVisible();
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(showInfoMock).not.toHaveBeenCalled();
+    });
+
+    it("reads the tracks again that it has from before it opened", async () => {
+      stubMovie();
+      const room = guestRoom({ subtitle_track: 0, settings_version: 2 });
+      const queryClient = createTestQueryClient();
+      seedSelf(queryClient, room);
+      queryClient.setQueryData([WATCH_ROOM_KEY, 7], roomEnvelope(room));
+      // Fresh for ten minutes, and of a file without subtitles.
+      const { queryKey } = movieTechnicalDetailsQueryOpts(22);
+      queryClient.setQueryData(queryKey, apiSuccess(movieTechnicalDetails()));
+      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
+
+      await waitFor(() =>
+        expect(lastVideoPlayerProps.current?.subtitleTrack).toMatchObject({ srclang: "es" }),
+      );
+    });
+
+    it("stops for a changed file and opens the room again as a new visit", async () => {
+      const socket = await openRoom();
+      const reads = getWatchRoomMock.mock.calls.length;
+      await changeFile(socket);
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/playback stopped for everyone/);
+      expect(screen.queryByRole("group", { name: "Playback controls" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/realtime sync|reconnecting/i)).not.toBeInTheDocument();
+      expect(FakeWebSocket.instances).toHaveLength(1);
+
+      lastVideoPlayerProps.current = null;
+      getWatchRoomMock.mockResolvedValue(
+        roomEnvelope(guestRoom({ playback_mode: "remux", settings_version: 9, stream: STREAM })),
+      );
+      fireEvent.click(screen.getByRole("button", reopenButton));
+
+      await waitForSocket(2);
+      expect(getWatchRoomMock).toHaveBeenCalledTimes(reads + 1);
+      expect(lastVideoPlayerProps.current).toMatchObject({
+        src: "/api/watch-rooms/7/hls/playlist.m3u8?window=201",
+      });
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    });
+
+    it.each([
+      ["the host", buildRoom, /Choose the playback settings again/],
+      ["a guest", guestRoom, /The host has to choose/],
+    ])("tells %s who chooses again, and opens the room once that is done", async (_who, build, text) => {
+      const socket = await openRoom(build());
+      await failPlayer();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(text);
+
+      getWatchRoomMock.mockResolvedValue(roomEnvelope(build({ settings_version: 2 })));
+      await act(async () => socket.emitMessage(settingsChanged({})));
+
+      await waitForSocket(2);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(showInfoMock).not.toHaveBeenCalled();
     });
 
     it("offers the settings to the owner alone", async () => {
@@ -6254,8 +5751,6 @@ describe("WatchRoomPageContent", () => {
         mode: "720p_3mbps",
         audio_track: 0,
         subtitle_track: 0,
-        audio_stream_id: 1,
-        subtitle_id: 1,
       });
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await act(async () => {
@@ -6268,153 +5763,6 @@ describe("WatchRoomPageContent", () => {
       );
     });
 
-    it.each(["before", "after", "after a notice reads the old ones and"])(
-      "asks again when the file's new tracks come %s the save of a repair",
-      async refreshed => {
-        prefersCoarse.value = true;
-        const user = userEvent.setup();
-        const socket = await openRoom(buildRoom({ subtitle_track: 0 }));
-        await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack).toBeTruthy());
-        const [english, other] = [
-          audioStream(),
-          audioStream({ id: 2, stream_index: 2, ...spanish }),
-        ];
-        const subtitles = [subtitleStream({ stream_index: 3, ...spanish })];
-        const tracks = (audio_streams: ReturnType<typeof audioStream>[]) =>
-          jsonResponse(
-            apiSuccess(movieTechnicalDetails({
-              video_streams: [videoStream()],
-              audio_streams,
-              subtitles,
-            })),
-          );
-        const swapped = () => tracks([{ ...other, id: 11 }, { ...english, id: 12 }]);
-        const refresh = deferred<Response>();
-        const reads = vi.fn<() => Promise<Response>>(async () => swapped());
-        reads.mockReturnValueOnce(refresh.promise);
-        const { fetch: others } = globalThis;
-        vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
-          String(args[0]).includes("/technical-details") ? reads() : others(...args));
-        const byNotice = refreshed.includes("notice");
-        if (!byNotice) await failPlayer();
-
-        await user.click(screen.getByRole("button", settingsButton));
-        const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
-        const audio = () => within(dialog).getByLabelText("Audio Track");
-        const save = () =>
-          user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
-        expect(audio()).toHaveDisplayValue(/English/);
-        // The server has the file with the tracks 11 and 12.
-        updateWatchRoomSettingsMock.mockImplementation(async (_room, body) =>
-          body.audio_stream_id! < 11 ? apiFailure("another file", 409) : roomEnvelope(buildRoom()),
-        );
-        if (byNotice) await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 0 })));
-        await waitFor(() => expect(reads).toHaveBeenCalledOnce());
-        if (refreshed === "before") await answerInFull(refresh, Promise.resolve(swapped()));
-        await save();
-
-        await waitFor(() => expect(audio()).toHaveDisplayValue(/Spanish/));
-        expect(showInfoMock).toHaveBeenCalledWith(
-          "This movie's file has changed",
-          expect.any(String),
-        );
-        expect(updateWatchRoomSettingsMock).toHaveBeenCalledTimes(refreshed === "before" ? 0 : 1);
-        // One that was read before the file changed.
-        if (refreshed === "after") {
-          await act(async () => refresh.resolve(tracks([english, other])));
-          await act(() => new Promise(resolve => setTimeout(resolve, 0)));
-          expect(audio()).toHaveDisplayValue(/Spanish/);
-        }
-        if (byNotice) {
-          await act(async () => refresh.resolve(tracks([english, other])));
-          await waitFor(() => expect(audio()).toHaveDisplayValue(/English/));
-          await save();
-          await waitFor(() => expect(audio()).toHaveDisplayValue(/Spanish/));
-        }
-        for (const [, body] of updateWatchRoomSettingsMock.mock.calls) {
-          expect(body).toMatchObject({ audio_track: 0, audio_stream_id: 1 });
-        }
-
-        updateWatchRoomSettingsMock.mockClear();
-        await user.selectOptions(audio(), "1");
-        await save();
-        await waitFor(() =>
-          expect(updateWatchRoomSettingsMock).toHaveBeenCalledExactlyOnceWith(
-            7,
-            expect.objectContaining({ audio_track: 1, audio_stream_id: 12, subtitle_id: 1 }),
-          ),
-        );
-      },
-    );
-
-    // The owner's other device saves while this one reads the tracks after a refusal.
-    it("does not put a late read of the tracks over those of a newer save", async () => {
-      const socket = await openRoom(buildRoom({ subtitle_track: 0 }));
-      await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack).toBeTruthy());
-      const tracks = (...subtitles: ReturnType<typeof subtitleStream>[]) =>
-        jsonResponse(
-          apiSuccess(movieTechnicalDetails({
-            video_streams: [videoStream()],
-            audio_streams: [audioStream({ id: 11 })],
-            subtitles,
-          })),
-        );
-      const late = deferred<Response>();
-      const newest = [subtitleStream({ id: 21, stream_index: 3 }), subtitleStream({ id: 22, stream_index: 4, ...spanish })];
-      const reads = vi.fn<() => Promise<Response>>(async () => tracks(...newest));
-      reads.mockReturnValueOnce(late.promise);
-      const { fetch: others } = globalThis;
-      vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
-        String(args[0]).includes("/technical-details") ? reads() : others(...args));
-      updateWatchRoomSettingsMock.mockResolvedValue(apiFailure("another file", 409));
-      const user = userEvent.setup();
-      await user.click(screen.getByRole("button", settingsButton));
-      const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
-      await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
-      await waitFor(() => expect(reads).toHaveBeenCalledOnce());
-      expect(updateWatchRoomSettingsMock).toHaveBeenCalledOnce();
-
-      await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 1 })));
-      await waitFor(() => expect(lastVideoPlayerProps.current?.subtitleTrack?.srclang).toBe("es"));
-      await answerInFull(late, Promise.resolve(tracks()));
-      await waitFor(() => expect(showInfoMock).toHaveBeenCalledWith(
-        "This movie's file has changed",
-        expect.any(String),
-      ));
-
-      expect(lastVideoPlayerProps.current?.subtitleTrack?.srclang).toBe("es");
-    });
-
-    it("leaves the tracks to the page that follows once the owner has left during that read", async () => {
-      stubMovie();
-      const { queryClient, unmount } = renderRoomPage(buildRoom({ subtitle_track: 0 }));
-      await waitForSocketAndVideo();
-      const srclang = () => lastVideoPlayerProps.current?.subtitleTrack?.srclang;
-      await waitFor(() => expect(srclang()).toBe("es"));
-      const reads = [deferred<Response>(), deferred<Response>()];
-      const fetches = vi.fn<() => Promise<Response>>();
-      for (const read of reads) fetches.mockReturnValueOnce(read.promise);
-      const { fetch: others } = globalThis;
-      vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) =>
-        String(args[0]).includes("/technical-details") ? fetches() : others(...args));
-      updateWatchRoomSettingsMock.mockResolvedValue(apiFailure("another file", 409));
-      const user = userEvent.setup();
-      await user.click(screen.getByRole("button", settingsButton));
-      const dialog = await screen.findByRole("dialog", { name: "Playback Settings" });
-      await user.click(within(dialog).getByRole("button", { name: "Save for everyone" }));
-      await waitFor(() => expect(fetches).toHaveBeenCalledOnce());
-
-      unmount();
-      renderWithQueryClient(<WatchRoomPageContent roomId={7} />, { queryClient });
-      await waitFor(() => expect(fetches).toHaveBeenCalledTimes(2));
-      const tracks = (...subtitles: ReturnType<typeof subtitleStream>[]) =>
-        jsonResponse(apiSuccess(movieTechnicalDetails({ subtitles })));
-      await answerInFull(reads[0], Promise.resolve(tracks()));
-      await answerInFull(reads[1], Promise.resolve(tracks(subtitleStream({ language: nullableString("fra") }))));
-
-      await waitFor(() => expect(srclang()).toBe("fr"));
-    });
-
     // This browser says that it cannot play the file itself.
     it("keeps the room's quality when the owner changes only the subtitles", async () => {
       updateWatchRoomSettingsMock.mockResolvedValue(roomEnvelope(buildRoom({ subtitle_track: 0 })));
@@ -6423,8 +5771,6 @@ describe("WatchRoomPageContent", () => {
         mode: "direct",
         audio_track: 0,
         subtitle_track: 0,
-        audio_stream_id: 1,
-        subtitle_id: 1,
       });
     });
 
@@ -6444,7 +5790,7 @@ describe("WatchRoomPageContent", () => {
         older.resolve(roomEnvelope(remux));
       });
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(
         roomEnvelope(guestRoom({ settings_version: 2 })),
       );
@@ -6457,7 +5803,7 @@ describe("WatchRoomPageContent", () => {
       );
       const socket = await saveAsOwner("remux");
       await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
 
       await act(async () => {
         socket.emitMessage(settingsChanged(saved, STREAM));
@@ -6485,7 +5831,7 @@ describe("WatchRoomPageContent", () => {
 
       await act(async () => socket.emitMessage(settingsChanged({})));
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
     });
 
     it("keeps the dialog and the room when the save is refused", async () => {
@@ -6530,7 +5876,7 @@ describe("WatchRoomPageContent", () => {
       });
       await loadSource(0);
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(mockVideoController.currentTime).toBe(30);
     });
 
@@ -6560,7 +5906,7 @@ describe("WatchRoomPageContent", () => {
       const DIRECT = guestRoom({ movie_duration_sec: 7200 });
       const REMUX = guestRoom({ playback_mode: "remux", movie_duration_sec: 7200, stream: STREAM });
       const startWindow = { window: 301, start_sec: 0 };
-      const file = "/api/watch-rooms/7/stream";
+      const file = expect.stringMatching(ROOM_FILE);
       const stream = "/api/watch-rooms/7/hls/playlist.m3u8?window=201";
       const next = { window: 302, start_sec: 115 };
       const opened = () => lastVideoPlayerProps.current?.src;
@@ -6602,7 +5948,7 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(kept);
+        expect(opened()).toEqual(kept);
         if (!named) return;
 
         const command_id = sentCommands(socket).at(-1)?.id;
@@ -6618,12 +5964,8 @@ describe("WatchRoomPageContent", () => {
       });
 
       // A browser that comes back online reads the room before the socket is there.
-      it.each([
-        "a player that plays",
-        "a player that failed",
-      ])("puts it back where the picture was after a read of the room named the stream, with %s", async player => {
+      it("puts it back where the picture was after a read of the room named the stream", async () => {
         const { socket: lost, queryClient } = await fallBehind(DIRECT);
-        if (player === "a player that failed") await failPlayer();
         await act(async () => lost.serverClose());
         const change = { playback_mode: "remux" as const, settings_version: 2 };
         getWatchRoomMock.mockResolvedValue(
@@ -6631,7 +5973,7 @@ describe("WatchRoomPageContent", () => {
         );
         await act(() => queryClient.invalidateQueries({ queryKey: [WATCH_ROOM_KEY, 7] }));
         await waitFor(() => expect(showInfoMock).toHaveBeenCalled());
-        expect(opened()).toBe(file);
+        expect(opened()).toEqual(file);
 
         await act(() => vi.advanceTimersByTimeAsync(1000));
         const socket = await waitForSocket(2);
@@ -6646,81 +5988,8 @@ describe("WatchRoomPageContent", () => {
         );
 
         expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(file);
+        expect(opened()).toEqual(file);
       });
-
-      // To start it again empties the player, and with it the place.
-      it("starts a player that failed without a link again once it has put the room back", async () => {
-        const { socket: lost } = await fallBehind(DIRECT);
-        const settings = settingsOf({ subtitle_track: 0, version: 2 });
-        await act(async () => lost.emitMessage(settingsChanged({ subtitle_track: 0 })));
-        await act(async () => lost.serverClose());
-        await failPlayer();
-        expect(opened()).toBe(file);
-
-        await act(() => vi.advanceTimersByTimeAsync(1000));
-        const socket = await waitForSocket(2);
-        await act(async () =>
-          socket.emitMessage(forgottenRoom({ connected_user_ids: [2], settings })),
-        );
-
-        expect(sent(socket)).toEqual([{ type: "play", position_sec: 125 }]);
-        expect(opened()).toBe(`${file}?settings_version=2`);
-      });
-
-      /** Other subtitles, while the room plays. */
-      const changedAt = (positionSec: number) => ({
-        ...settingsChanged({ subtitle_track: 0 }),
-        playback: playback("playback_changed", false, positionSec).playback,
-      });
-
-      // The room's clock stood at the end of the shorter file until the repair.
-      it("starts a failed player again where the change says that the room is", async () => {
-        const { socket } = await fallBehind(DIRECT);
-        await failPlayer();
-        await act(() => vi.advanceTimersByTimeAsync(60_000));
-
-        await act(async () => socket.emitMessage(changedAt(165)));
-        expect(opened()).toBe(`${file}?settings_version=2`);
-        mockVideoController.currentTime = 0;
-        emptyMedia();
-        await act(async () => mockVideoController.setReadyState(4));
-
-        expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(165);
-        expect(mockVideoController.currentTime).toBeLessThan(170);
-      });
-
-      // To start again is to join again: at the room's place, which this viewer
-      // had left behind when the player failed.
-      it.each(["holds", "drops before the new source has loaded"])(
-        "takes a player that starts again to where the room is, when the link %s",
-        async link => {
-          const { socket } = await fallBehind(DIRECT);
-          await act(async () => socket.emitMessage(changedAt(160)));
-          await failPlayer();
-          await act(async () => socket.emitMessage({ type: "pong", room_id: 7 }));
-          expect(opened()).toBe(`${file}?settings_version=2`);
-          mockVideoController.currentTime = 0;
-          emptyMedia();
-
-          if (link === "holds") {
-            await act(async () => mockVideoController.setReadyState(4));
-            expect(mockVideoController.currentTime).toBeGreaterThanOrEqual(160);
-            expect(mockVideoController.currentTime).toBeLessThan(165);
-            return;
-          }
-          await dropAndReconnect(socket);
-          const next = await waitForSocket(2);
-          const settings = settingsOf({ subtitle_track: 0, version: 2 });
-          await act(async () =>
-            next.emitMessage(forgottenRoom({ connected_user_ids: [2], settings })),
-          );
-          const [{ type, position_sec: place }] = sent(next);
-          expect(type).toBe("play");
-          expect(place).toBeGreaterThanOrEqual(160);
-          expect(place).toBeLessThan(165);
-        },
-      );
 
       it("keeps the place when the settings change before the room has it back", async () => {
         const { socket: lost } = await fallBehind(DIRECT);
@@ -6755,7 +6024,7 @@ describe("WatchRoomPageContent", () => {
       const settings = settingsOf({ playback_mode: "remux", version: 1 });
       await openRoom(guestRoom({ settings_version: 2 }), snapshot({ settings, stream: STREAM }));
 
-      expect(lastVideoPlayerProps.current?.src).toBe("/api/watch-rooms/7/stream");
+      expect(lastVideoPlayerProps.current?.src).toMatch(ROOM_FILE);
       expect(mockVideoController.currentTime).toBe(30);
     });
   });

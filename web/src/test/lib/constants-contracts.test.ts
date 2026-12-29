@@ -163,6 +163,7 @@ describe("constants contracts", () => {
       "member_left",
       "members_changed",
       "settings_changed",
+      "movie_file_changed",
       "room_deleted",
       "room_access_revoked",
       "pong",

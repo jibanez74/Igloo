@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { noop, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -23,7 +23,6 @@ import {
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
   WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS,
-  WATCH_ROOM_TRACKS_RETRY_MS,
 } from "@/lib/constants";
 import { formatTimecode } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -55,11 +54,7 @@ import {
   type WatchRoomSource,
 } from "@/lib/watch-room";
 import { showInfo } from "@/lib/toast-helpers";
-import {
-  getMovieTechnicalDetails,
-  getWatchRoom,
-  updateWatchRoomSettings,
-} from "@/lib/api";
+import { getWatchRoom, updateWatchRoomSettings } from "@/lib/api";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import { cn } from "@/lib/utils";
@@ -86,7 +81,7 @@ import {
   useWatchRoomConnection,
   type WatchRoomConnectionState,
 } from "./useWatchRoomConnection";
-import { WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
+import { WatchRoomFileChanged, WatchRoomLoading, WatchRoomUnavailable } from "./WatchRoomStatus";
 import type {
   UpdateWatchRoomSettingsRequestType,
   WatchRoomDetailType,
@@ -95,12 +90,33 @@ import type {
 } from "@/types/watch-rooms";
 
 const CATCHING_UP_MESSAGE = "Catching up with the room…";
-const WATCH_ROOM_TRACKS_CHANGED_MESSAGE =
-  "This movie's file changed since the room was made, so its audio or subtitles no longer match. The host can choose the playback settings again to go on.";
+
+function fileChangeMessage(change: "stopped" | "tracks", isOwner: boolean) {
+  if (change === "stopped") {
+    return "It was changed on the server, so playback stopped for everyone. Open the room again to play the new version from the beginning.";
+  }
+  const next = isOwner
+    ? "Choose the playback settings again to go on."
+    : "The host has to choose the playback settings again.";
+  return `It was changed on the server, and this room's audio or subtitles no longer match it. ${next}`;
+}
 
 type WatchRoomPageProps = { roomId: number };
 
+/** A room whose movie got another file is opened again as if for the first time. */
 export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
+  const queryClient = useQueryClient();
+  const [visit, setVisit] = useState(0);
+  const reopen = () => {
+    queryClient.removeQueries({ queryKey: watchRoomQueryOpts(roomId).queryKey, exact: true });
+    setVisit(current => current + 1);
+  };
+  return <WatchRoomVisit key={visit} roomId={roomId} reopened={visit > 0} onReopen={reopen} />;
+}
+
+type WatchRoomVisitProps = { roomId: number; reopened: boolean; onReopen: () => void };
+
+function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<HTMLElement>(null);
@@ -110,6 +126,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const [visitedAt] = useState(() => Date.now());
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   // Of the source that reported it: a copied stream's end is not the file's.
@@ -126,21 +143,11 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   // With the newest settings. The cache tells its observers a moment later, when
   // the page has their stream window already.
   const [changedRoom, setChangedRoom] = useState<WatchRoomDetailType | null>(null);
-  // The version of the settings that a player was started again for, and the one
-  // that its source was started with, with the film's length then.
-  const [restartVersion, setRestartVersion] = useState(0);
-  const startedVersionRef = useRef(0);
-  const [startedFile, setStartedFile] = useState({ url: "", durationSec: 0 });
-  // Of the settings that the socket has named.
-  const [roomVersion, setRoomVersion] = useState(0);
-  const settledVersionRef = useRef(0);
-  const sourceFailedRef = useRef(false);
   const knownSettingsRef = useRef<WatchRoomSettingsType | null>(null);
-  // What the last notice told of.
-  const announcedSettingsRef = useRef<WatchRoomSettingsType | null>(null);
   const [streamLengthSec, setStreamLengthSec] = useState(0);
-  // As the socket last named it: the file can be another one since the details were read.
-  const [movieDuration, setMovieDuration] = useState<{ sec: number; version: number } | null>(null);
+  // The movie has another file: "stopped" while the room played, "tracks" when the
+  // room's audio or subtitles are not in it.
+  const [fileChange, setFileChange] = useState<"stopped" | "tracks" | null>(null);
   // From the start, through loading and error states too.
   useSuspendMusicPlayback();
 
@@ -172,68 +179,53 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   }
   const isHls = !!source;
   const streamWindowId = source?.stream.window ?? 0;
-  const streamUrl = room ? watchRoomStreamUrl(room.id, source, restartVersion) : "";
+  const streamUrl = room ? watchRoomStreamUrl(room.id, source, visitedAt) : "";
   // Another window changes only the URL, as a reload does: a room that plays on
   // while the server has no capacity gets new ones, and would never give up.
   const streamWindowKey = room
-    ? `${room.id}:${room.playback_mode}:${room.audio_track}:${restartVersion}`
+    ? `${room.id}:${room.playback_mode}:${room.audio_track}`
     : "";
   // A copied stream still being written knows only its own end.
   const loadedEndSec = loadedEnd.url === streamUrl ? loadedEnd.sec : 0;
-  // A read of the room can be ahead of the socket.
-  const namesNewest = movieDuration !== null && movieDuration.version >= settingsVersion;
-  const knownDurationSec = namesNewest ? movieDuration.sec : room?.movie_duration_sec ?? 0;
-  if (startedFile.url !== streamUrl) {
-    setStartedFile({ url: streamUrl, durationSec: knownDurationSec });
-  }
-  // A scan gave the film another one since the player opened it. Not if it is as long
-  // as the film: then the details that this page began with were the old ones.
-  const isFilmsLength = loadedEndSec > 0 && Math.abs(loadedEndSec - knownDurationSec) < 1;
-  const isOldFile = knownDurationSec !== startedFile.durationSec && !isFilmsLength;
-  const filmDurationSec = displayedMediaDuration(loadedEndSec, {
+  const duration = displayedMediaDuration(loadedEndSec, {
     isHlsPlayback: isHls || loadedEndSec === 0,
-    mediaDurationSec: knownDurationSec,
+    mediaDurationSec: room?.movie_duration_sec ?? 0,
   });
-  const duration = isOldFile ? knownDurationSec : filmDurationSec;
   const posterUrl =
     room?.movie_poster != null ? buildTmdbImageUrl(room.movie_poster, TMDB_POSTER_SIZE) : null;
 
   const subtitleTrackIndex = room?.subtitle_track ?? null;
   const techDetailsOpts = movieTechnicalDetailsQueryOpts(room?.movie_id ?? 0);
-  // What `announceSettings` reads for each version of the settings. A read of the
-  // query's own could join one from before a repair, with the old file's tracks.
-  const { data: techData } = useQuery({ ...techDetailsOpts, enabled: false });
+  const { data: techData } = useQuery({
+    ...techDetailsOpts,
+    enabled: room !== null && subtitleTrackIndex !== null,
+    // Those of the movie's page can be of a file that is gone.
+    staleTime: 0,
+  });
   const techLoaded = techData?.data != null;
   const subtitleStreams = techData?.data?.subtitles ?? [];
-  const announceSettings = async (settings: WatchRoomSettingsType) => {
+
+  const announceSettings = async (before: WatchRoomSettingsType, after: WatchRoomSettingsType) => {
     const session = sessionStamp();
-    const outdated = () =>
-      sessionEndedSince(session) || knownSettingsRef.current?.version !== settings.version;
-    const { queryKey } = techDetailsOpts;
-    const readTracks = async () => {
-      const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
-      if (tech.error || outdated()) return undefined;
-      // One that began before would undo this answer.
-      await queryClient.cancelQueries({ queryKey });
-      if (outdated()) return undefined;
-      queryClient.setQueryData(queryKey, tech);
-      return tech.data;
-    };
-    // The file can be another one since this page read its tracks. Without an
-    // answer the player goes on with those, and the next page reads them again.
-    void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
-    let tracks = await readTracks();
-    const before = announcedSettingsRef.current;
-    // The notice of the newer settings names these changes too.
-    if (!before || outdated()) return;
-    announcedSettingsRef.current = settings;
-    const notice = watchRoomSettingsNotice(before, settings, tracks);
+    const tech = await queryClient.query(techDetailsOpts).catch(noop);
+    if (sessionEndedSince(session) || knownSettingsRef.current === null) return;
+    const notice = watchRoomSettingsNotice(before, after, tech?.error === false ? tech.data : undefined);
     if (notice) showInfo("Room playback changed", notice);
-    // The old tracks can lack the subtitles that the room has now.
-    while (!tracks && settings.subtitle_track !== null && !outdated()) {
-      await new Promise(resolve => setTimeout(resolve, WATCH_ROOM_TRACKS_RETRY_MS));
-      if (!outdated()) tracks = await readTracks();
-    }
+  };
+
+  const stopForFile = (change: "stopped" | "tracks") => {
+    // The first message stays: a late answer to a failed player must not replace it.
+    setFileChange(current => current ?? change);
+    setPlaying(false);
+    exitFullscreenIfActive();
+    setSettingsDialogOpen(false);
+    // The host chooses among the tracks of the new file.
+    void queryClient.resetQueries({ queryKey: techDetailsOpts.queryKey });
+    // For a later visit: the length can be another one.
+    void queryClient.invalidateQueries({
+      queryKey: watchRoomQueryOpts(roomId).queryKey,
+      refetchType: "none",
+    });
   };
 
   const {
@@ -250,8 +242,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     seek: seekRoom,
     ended,
     playheadSec,
-    askServer,
-    answers,
     markRoomEndHandled,
   } = useWatchRoomConnection({
     currentRoomId,
@@ -260,7 +250,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     streamWindow: streamWindowId,
     originSec: () => videoPlayerRef.current?.originSec() ?? 0,
-    streamLengthSec: isHls ? streamLengthSec : isOldFile ? Infinity : 0,
+    streamLengthSec: isHls ? streamLengthSec : 0,
     videoRef,
     onCurrentTimeChange: setCurrentTime,
     onPlayingChange: setPlaying,
@@ -269,22 +259,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
       if (stream) setWatchRoomStream(queryClient, roomId, stream);
     },
     onMembersChanged: members => setWatchRoomMembers(queryClient, roomId, members),
-    onMovieDuration: (sec, version) => setMovieDuration({ sec, version }),
-    onSettings: (settings, durationSec) => {
-      if (!takeSettings(settings, { movie_duration_sec: durationSec })) return false;
-      setRoomVersion(version => Math.max(version, settings.version));
-      // The player still has the file from before a repair. It would skip no further
-      // than that one's end, and pause the room when it gets there. Settings that the
-      // socket has named before do not say that the new file can be opened.
-      const keepsFile = !isHls && settings.playback_mode === "direct";
-      const isRepaired = settings.version > Math.max(startedVersionRef.current, roomVersion);
-      const isOtherLength = durationSec !== undefined && durationSec !== startedFile.durationSec;
-      const isOtherSource = (settings.source_version ?? 0) > startedVersionRef.current;
-      if (keepsFile && (isOtherSource || (isRepaired && isOtherLength))) {
-        setRestartVersion(settings.version);
-      }
-      return true;
-    },
+    onSettings: settings => takeSettings(settings),
     onReconnected: () => {
       const session = sessionStamp();
       void getWatchRoom(roomId).then(res => {
@@ -294,6 +269,10 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     },
     // Drop it from the cache so Home and the loader cannot offer it again.
     onRoomEnded: reason => {
+      if (reason === "file-changed") {
+        stopForFile("stopped");
+        return;
+      }
       if (reason === "deleted") {
         showInfo("Watch room closed", `"${movieTitle}" is no longer available.`);
       } else {
@@ -304,52 +283,26 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   });
 
   const noteSourceStart = useEffectEvent(() => {
-    startedVersionRef.current = settingsVersion;
     if (playbackError !== PLAY_REFUSED_MESSAGE) setPlaybackError(null);
-    sourceFailedRef.current = false;
     // The player's own effect ran first: until then its element had the last source.
     playerUrlRef.current = streamUrl;
   });
   useEffect(() => noteSourceStart(), [streamUrl]);
-
-  const failSource = (message: string) => {
-    sourceFailedRef.current = true;
-    setPlaybackError(message);
-    if (roomVersion > startedVersionRef.current) askServer();
-  };
 
   // Whatever brought them: an event, a snapshot, a read or the answer to a save.
   const noteSettings = useEffectEvent(() => {
     const before = knownSettingsRef.current;
     const settings = room && watchRoomSettingsOf(room);
     knownSettingsRef.current = settings;
-    if (!before) {
-      announcedSettingsRef.current = settings;
-      settledVersionRef.current = settingsVersion;
+    if (!before || !settings) return;
+    if (fileChange) {
+      // A stopped room's version grows by itself: its message waits for a press.
+      if (fileChange === "tracks") onReopen();
+      return;
     }
-    // Tracks from before this page opened can be those of a file that is gone.
-    if (settings && (before || subtitleTrackIndex !== null)) void announceSettings(settings);
+    void announceSettings(before, settings);
   });
   useEffect(() => noteSettings(), [settingsVersion]);
-
-  /**
-   * Starts a failed player again, once for each newer version of the settings.
-   * That empties it, and after a lost link this viewer's picture can be the only
-   * memory of where the room was: so not before the server has been heard since.
-   */
-  const settleFailure = useEffectEvent(() => {
-    const named = roomVersion > settledVersionRef.current;
-    settledVersionRef.current = Math.max(settledVersionRef.current, roomVersion);
-    // A pause of the room clears the message of a source that failed.
-    const refused = playbackError === PLAY_REFUSED_MESSAGE;
-    const failed = sourceFailedRef.current || (named && playbackError !== null && !refused);
-    // Another mode plays from a source of its own, which the room names.
-    const changesMode = isHls === (room?.playback_mode === "direct");
-    if (!failed || changesMode || roomVersion <= startedVersionRef.current) return;
-    setPlaybackError(null);
-    setRestartVersion(roomVersion);
-  });
-  useEffect(() => settleFailure(), [roomVersion, answers]);
   // A notice still on its way ends with the page.
   useEffect(() => () => {
     knownSettingsRef.current = null;
@@ -357,7 +310,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
 
   const takeSettings = (
     settings: WatchRoomSettingsType,
-    named: Parameters<typeof setWatchRoomSettings>[3],
+    named: Parameters<typeof setWatchRoomSettings>[3] = {},
   ) => {
     const changed = setWatchRoomSettings(queryClient, roomId, settings, named);
     if (changed) setChangedRoom(changed);
@@ -369,21 +322,20 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
   const saveSettings = async (settings: UpdateWatchRoomSettingsRequestType) => {
     const session = sessionStamp();
     const res = await updateWatchRoomSettings(roomId, settings);
-    if (!res.error && !sessionEndedSince(session)) takeRoomSettings(res.data.room);
+    if (res.error || sessionEndedSince(session)) return res;
+    takeRoomSettings(res.data.room);
+    if (fileChange === "stopped") onReopen();
     return res;
   };
 
   // A 409 (tracks no longer match the file) is not fixed by a reload, so ask
   // the stream route.
   const handlePlayerError = (message: string) => {
-    failSource(message);
+    setPlaybackError(message);
     if (!room) return;
-    const failedVersion = startedVersionRef.current;
     void watchRoomStreamConflicted(streamUrl, isHls).then(conflicted => {
-      if (!conflicted || failedVersion !== startedVersionRef.current) return;
-      setPlaybackError(WATCH_ROOM_TRACKS_CHANGED_MESSAGE);
-      // For the host to choose among the tracks of the new file.
-      void queryClient.invalidateQueries({ queryKey: techDetailsOpts.queryKey });
+      // Not if the host has chosen again since.
+      if (conflicted && knownSettingsRef.current?.version === settingsVersion) stopForFile("tracks");
     });
   };
 
@@ -395,7 +347,6 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
         subtitleStreams,
         actualHlsStartSec:
           measuredStart?.window === streamWindowId ? measuredStart.sec : source?.stream.start_sec,
-        settingsVersion,
       })
     : null;
 
@@ -431,13 +382,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     streamUrl,
     roomWindow: streamWindowId,
     isHls,
-    active: !playbackError,
+    active: !playbackError && !fileChange,
     onDecision: (decision) => {
       if (decision.kind === "reload") {
         if (decision.atSec === null) reloadSource();
         else void recoverStream();
       } else if (decision.kind === "give-up") {
-        failSource(
+        setPlaybackError(
           decision.cause === "session-lost"
             ? "The playback session expired. Reload to keep watching."
             : decision.message,
@@ -525,7 +476,7 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     return () => window.clearInterval(intervalId);
   }, [catchingUpWith]);
 
-  const catchingUp = catchingUpWith !== null;
+  const catchingUp = catchingUpWith !== null && !fileChange;
   const [catchUpNoticeDue, setCatchUpNoticeDue] = useState(false);
   useEffect(() => {
     if (!catchingUp) return;
@@ -552,13 +503,13 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     onPause: pauseVideo,
     onSeek: seek,
     onSeekBy: seekBy,
-    enabled: !!room && !playbackError,
+    enabled: !!room && !playbackError && !fileChange,
   });
 
   useVideoPlaybackKeyboard({
     containerRef,
     videoRef,
-    enabled: !!room,
+    enabled: !!room && !fileChange,
     // Escape works even while loading or failed.
     fullscreenActive: playerFullscreenMode,
     onTogglePlay: () => void togglePlay(),
@@ -626,7 +577,8 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           inert={playerFullscreenMode}
           room={room}
           connectedCount={connectedMembers.length}
-          connectionState={connectionState}
+          connectionState={fileChange ? null : connectionState}
+          focusHeading={reopened}
           deleteButtonRef={deleteButtonRef}
           editButtonRef={editButtonRef}
           leaveButtonRef={leaveButtonRef}
@@ -638,55 +590,62 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
           onBackHome={() => navigate({ to: "/" })}
         />
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <WatchRoomPlayerPanel
-            playerRef={playerRef}
-            room={room}
-            posterUrl={posterUrl}
-            streamUrl={streamUrl}
-            videoPlayerRef={videoPlayerRef}
-            source={source ?? null}
-            onActualStart={sec => setMeasuredStart({ window: streamWindowId, sec })}
-            subtitleTrack={subtitleTrack}
-            waitingForCapacity={waitingForCapacity}
-            catchUpNotice={showCatchUpNotice}
-            reconnecting={connectionState === "reconnecting"}
-            onSessionLost={streamWindow.sessionLost}
-            onCapacityBusy={streamWindow.capacityBusy}
-            onManifestLoaded={streamWindow.manifestLoaded}
-            onStreamLength={setStreamLengthSec}
-            videoRef={videoRef}
-            playing={showsPause}
-            currentTime={currentTime}
-            duration={duration}
-            playbackError={playbackError}
-            playerFullscreenMode={playerFullscreenMode}
-            isFullscreen={isFullscreen}
-            isImmersiveViewport={isImmersiveViewport}
-            onError={handlePlayerError}
-            onPlayingChange={setPlaying}
-            onTimeUpdate={() => {
-              // An emptied source reads 0, and the seek bar would jump there.
-              const video = videoRef.current;
-              if (video) setCurrentTime(viewerSec(video));
-            }}
-            onDurationChange={sec => setLoadedEnd({ url: playerUrlRef.current, sec })}
-            onEnded={() => {
-              // `ended` follows a `pause`, which already cleared `playing`.
-              const video = videoRef.current;
-              if (video) ended(video);
-            }}
-            onSeek={seek}
-            onSeekBackward={seekBackward}
-            onSeekForward={seekForward}
-            onTogglePlay={() => void togglePlay()}
-            onToggleFullscreen={togglePlayerFullscreen}
-          />
+          {fileChange ? (
+            <WatchRoomFileChanged
+              message={fileChangeMessage(fileChange, room.is_owner)}
+              onReopen={onReopen}
+            />
+          ) : (
+            <WatchRoomPlayerPanel
+              playerRef={playerRef}
+              room={room}
+              posterUrl={posterUrl}
+              streamUrl={streamUrl}
+              videoPlayerRef={videoPlayerRef}
+              source={source ?? null}
+              onActualStart={sec => setMeasuredStart({ window: streamWindowId, sec })}
+              subtitleTrack={subtitleTrack}
+              waitingForCapacity={waitingForCapacity}
+              catchUpNotice={showCatchUpNotice}
+              reconnecting={connectionState === "reconnecting"}
+              onSessionLost={streamWindow.sessionLost}
+              onCapacityBusy={streamWindow.capacityBusy}
+              onManifestLoaded={streamWindow.manifestLoaded}
+              onStreamLength={setStreamLengthSec}
+              videoRef={videoRef}
+              playing={showsPause}
+              currentTime={currentTime}
+              duration={duration}
+              playbackError={playbackError}
+              playerFullscreenMode={playerFullscreenMode}
+              isFullscreen={isFullscreen}
+              isImmersiveViewport={isImmersiveViewport}
+              onError={handlePlayerError}
+              onPlayingChange={setPlaying}
+              onTimeUpdate={() => {
+                // An emptied source reads 0, and the seek bar would jump there.
+                const video = videoRef.current;
+                if (video) setCurrentTime(viewerSec(video));
+              }}
+              onDurationChange={sec => setLoadedEnd({ url: playerUrlRef.current, sec })}
+              onEnded={() => {
+                // `ended` follows a `pause`, which already cleared `playing`.
+                const video = videoRef.current;
+                if (video) ended(video);
+              }}
+              onSeek={seek}
+              onSeekBackward={seekBackward}
+              onSeekForward={seekForward}
+              onTogglePlay={() => void togglePlay()}
+              onToggleFullscreen={togglePlayerFullscreen}
+            />
+          )}
           {!playerFullscreenMode ? (
             <WatchRoomMembersPanel
               members={room.members}
               ownerId={room.owner.id}
               connectedUserIds={connectedUserIds}
-              presenceKnown={connectionState === "live"}
+              presenceKnown={connectionState === "live" && !fileChange}
             />
           ) : null}
         </div>
@@ -743,7 +702,9 @@ type WatchRoomHeaderProps = {
   inert: boolean;
   room: WatchRoomDetailType;
   connectedCount: number;
-  connectionState: WatchRoomConnectionState;
+  /** Null once playback has stopped for a changed file. */
+  connectionState: WatchRoomConnectionState | null;
+  focusHeading: boolean;
   deleteButtonRef: RefObject<HTMLButtonElement | null>;
   editButtonRef: RefObject<HTMLButtonElement | null>;
   leaveButtonRef: RefObject<HTMLButtonElement | null>;
@@ -766,6 +727,7 @@ function WatchRoomHeader({
   room,
   connectedCount,
   connectionState,
+  focusHeading,
   deleteButtonRef,
   editButtonRef,
   leaveButtonRef,
@@ -776,6 +738,12 @@ function WatchRoomHeader({
   onChangeSettings,
   onBackHome,
 }: WatchRoomHeaderProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The button that opened the room again is gone.
+  useEffect(() => {
+    if (focusHeading) headingRef.current?.focus();
+  }, [focusHeading]);
+
   return (
     <header
       inert={inert}
@@ -787,7 +755,11 @@ function WatchRoomHeader({
             <Radio className="size-3.5" aria-hidden="true" />
             Shared Watch Room
           </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="mt-2 text-2xl font-semibold tracking-tight text-foreground outline-hidden md:text-3xl"
+          >
             {room.movie_title}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -853,27 +825,29 @@ function WatchRoomHeader({
       </div>
       {/* One chip a row on a phone, and the count's place kept while the room
           is not live: the player below must not move as it connects. */}
-      <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center">
-        <span
-          role="status"
-          className={cn(
-            "rounded-full border px-3 py-1",
-            connectionState === "reconnecting"
-              ? "border-destructive/30 bg-destructive/10 text-destructive"
-              : "border-border bg-background/60",
-          )}
-        >
-          {CONNECTION_STATE_LABELS[connectionState]}
-        </span>
-        <span
-          className={cn(
-            "rounded-full border border-border bg-background/60 px-3 py-1",
-            connectionState !== "live" && "invisible",
-          )}
-        >
-          {connectedCount} connected now
-        </span>
-      </div>
+      {connectionState && (
+        <div className="flex flex-col items-start gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center">
+          <span
+            role="status"
+            className={cn(
+              "rounded-full border px-3 py-1",
+              connectionState === "reconnecting"
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
+                : "border-border bg-background/60",
+            )}
+          >
+            {CONNECTION_STATE_LABELS[connectionState]}
+          </span>
+          <span
+            className={cn(
+              "rounded-full border border-border bg-background/60 px-3 py-1",
+              connectionState !== "live" && "invisible",
+            )}
+          >
+            {connectedCount} connected now
+          </span>
+        </div>
+      )}
     </header>
   );
 }

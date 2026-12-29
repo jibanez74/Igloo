@@ -566,7 +566,7 @@ func TestCreateWatchRoom_HTTP_KeepsARoomWhoseSettingsAreBeingSaved(t *testing.T)
 	app.watchRoomSettingsMu.RLock()
 	close(proceed)
 	waitForSettingsWriter(t, app)
-	app.WatchRoomHub.settingsChanged(database.UpdateWatchRoomSettingsParams{ID: rooms[0].ID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, 0, true)
+	app.WatchRoomHub.settingsChanged(database.UpdateWatchRoomSettingsParams{ID: rooms[0].ID, PlaybackMode: helpers.HLS_PROFILE_720P_3MBPS}, true)
 	app.watchRoomSettingsMu.RUnlock()
 
 	must.Status(t, <-created, http.StatusCreated)

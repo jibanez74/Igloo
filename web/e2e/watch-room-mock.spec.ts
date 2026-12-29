@@ -236,7 +236,7 @@ test.describe("Watch rooms", () => {
     const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
     const { page: guestPage } = await guestViewer(browser, guest);
     for (const page of [owner.page, guestPage]) {
-      await page.route("**/subtitles/0/web.vtt?*", route =>
+      await page.route("**/subtitles/0/web.vtt*", route =>
         route.fulfill({ contentType: "text/vtt", body: "WEBVTT\n" }),
       );
       await page.goto(`/watch-rooms/${roomId}`);
@@ -320,6 +320,33 @@ test.describe("Watch rooms", () => {
     await expect(
       page.getByText("This room no longer exists or you were not invited."),
     ).toBeVisible();
+  });
+
+  test("a changed file stops the room for everyone, and each opens it again from the start", async ({ browser }) => {
+    const guest = await createGuest(owner.context.request, "File Guest");
+    const roomId = await createWatchRoom(owner.context.request, MOCK_MOVIE_ID, [guest.id]);
+    const { page: guestPage } = await guestViewer(browser, guest);
+    const pages = [owner.page, guestPage];
+    for (const page of pages) await page.goto(`/watch-rooms/${roomId}`);
+    for (const page of pages) await expectLive(page, 2);
+    await owner.page.getByRole("button", { name: `Fast-forward ${MOVIE_SEEK_STEP_SEC} seconds` }).click();
+    await expect.poll(() => videoCurrentTime(guestPage)).toBeCloseTo(MOVIE_SEEK_STEP_SEC, 0);
+
+    const change = await owner.context.request.post(`/api/e2e/watch-rooms/${roomId}/change-file`);
+    expect(change.ok()).toBe(true);
+
+    for (const page of pages) {
+      await expect(page.getByRole("alert")).toContainText("This movie's file has changed");
+      await expect(page.locator("video")).toHaveCount(0);
+    }
+    for (const page of pages) {
+      await page.getByRole("button", { name: "Open room again" }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    }
+    for (const page of pages) {
+      await expectLive(page, 2);
+      expect(await videoCurrentTime(page)).toBe(0);
+    }
   });
 
   // A handshake nobody answers fires neither open nor close: the page gives
