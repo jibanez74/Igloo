@@ -5598,7 +5598,10 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
-    it("ignores a tracks-changed answer when the host has chosen again since", async () => {
+    it.each([
+      ["the host has chosen again", settingsChanged({}), null],
+      ["the room has stopped", { type: "movie_file_changed", room_id: 7 }, /playback stopped for everyone/],
+    ])("ignores a tracks-changed answer that comes once %s", async (_what, event, message) => {
       const socket = await openRoom();
       const { onError } = lastVideoPlayerProps.current as unknown as {
         onError: (message: string) => void;
@@ -5610,14 +5613,15 @@ describe("WatchRoomPageContent", () => {
       ));
       act(() => onError("Stream error"));
       await act(async () => {
-        socket.emitMessage(settingsChanged({}));
+        socket.emitMessage(event);
       });
 
       await act(async () => {
         probe.resolve(new Response(null, { status: 409 }));
       });
 
-      expect(screen.queryByText("This movie's file has changed")).not.toBeInTheDocument();
+      if (message) expect(screen.getByRole("alert")).toHaveTextContent(message);
+      else expect(screen.queryByText("This movie's file has changed")).not.toBeInTheDocument();
     });
 
     const reopenButton = { name: "Open room again" };

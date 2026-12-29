@@ -498,3 +498,13 @@ func TestUpdateWatchRoomSettings_StartsNoStreamFromZeroForOlderSettings(t *testi
 	s.manifest("", http.StatusOK)
 	assertRunHLSProfiles(t, s.fake, helpers.HLS_PROFILE_720P_3MBPS)
 }
+
+func TestCloseRoom_StartsNoStreamFromZeroForARequestReadBefore(t *testing.T) {
+	s := newStreamRoomTest(t)
+	read := watchRoomStreamRequest{room: s.room, sourceVersion: s.app.WatchRoomHub.settingsOf(s.room).sourceVersion}
+	s.app.WatchRoomHub.closeRoom(s.room.ID, "movie_file_changed")
+
+	_, err := s.app.requestedWatchRoomSession(t.Context(), read, nil)
+	must.Eq(t, "refused", errors.Is(err, errHLSSessionNotFound), true)
+	s.manifest("", http.StatusOK)
+}

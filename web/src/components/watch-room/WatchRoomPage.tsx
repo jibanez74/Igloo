@@ -214,7 +214,8 @@ function WatchRoomVisit({ roomId, reopened, onReopen }: WatchRoomVisitProps) {
   };
 
   const stopForFile = (change: "stopped" | "tracks") => {
-    setFileChange(change);
+    // The first message stays: a late answer to a failed player must not replace it.
+    setFileChange(current => current ?? change);
     setPlaying(false);
     exitFullscreenIfActive();
     setSettingsDialogOpen(false);

@@ -290,6 +290,8 @@ func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSetti
 	if !ok {
 		settings = watchRoomEventSettingsOf(watchRoomSettingsOf(room))
 		settings.Version = hub.nextNumberLocked()
+		// Not that of a request read before the room was closed for another file.
+		settings.sourceVersion = settings.Version
 		hub.settings[room.ID] = settings
 	}
 	return settings
