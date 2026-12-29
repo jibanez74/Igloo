@@ -296,16 +296,16 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		if err != nil {
 			return err
 		}
+		before, after = watchRoomSettingsOf(room), settings.UpdateWatchRoomSettingsParams
+		after.ID = room.ID
+		if before == after {
+			return nil
+		}
 		if req.Mode != watchRoomPlaybackModeDirect {
 			err = checkWatchRoomStreamable(ctx, qtx, movie)
 			if err != nil {
 				return err
 			}
-		}
-		before, after = watchRoomSettingsOf(room), settings.UpdateWatchRoomSettingsParams
-		after.ID = room.ID
-		if before == after {
-			return nil
 		}
 		return qtx.UpdateWatchRoomSettings(ctx, after)
 	})

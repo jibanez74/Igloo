@@ -23,6 +23,7 @@ import {
   PLAYBACK_FAILED_MESSAGE,
   TMDB_POSTER_SIZE,
   WATCH_ROOM_CATCH_UP_NOTICE_DELAY_MS,
+  WATCH_ROOM_TRACKS_RETRY_MS,
 } from "@/lib/constants";
 import { formatTimecode } from "@/lib/format";
 import { apiErrorMessage } from "@/lib/is-api-failure";
@@ -194,20 +195,30 @@ export function WatchRoomPage({ roomId }: WatchRoomPageProps) {
     const outdated = () =>
       sessionEndedSince(session) || knownSettingsRef.current?.version !== settings.version;
     const { queryKey } = techDetailsOpts;
+    const readTracks = async () => {
+      const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
+      if (tech.error || outdated()) return undefined;
+      // One that began before would undo this answer.
+      await queryClient.cancelQueries({ queryKey });
+      if (outdated()) return undefined;
+      queryClient.setQueryData(queryKey, tech);
+      return tech.data;
+    };
     // The file can be another one since this page read its tracks. Without an
     // answer the player goes on with those, and the next page reads them again.
     void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
-    const tech = await getMovieTechnicalDetails(room?.movie_id ?? 0);
-    // One that began before would undo this answer.
-    if (!tech.error && !outdated()) await queryClient.cancelQueries({ queryKey });
+    let tracks = await readTracks();
     const before = announcedSettingsRef.current;
     // The notice of the newer settings names these changes too.
     if (!before || outdated()) return;
     announcedSettingsRef.current = settings;
-    if (!tech.error) queryClient.setQueryData(queryKey, tech);
-    const streams = tech.error ? undefined : tech.data;
-    const notice = watchRoomSettingsNotice(before, settings, streams);
+    const notice = watchRoomSettingsNotice(before, settings, tracks);
     if (notice) showInfo("Room playback changed", notice);
+    // The old tracks can lack the subtitles that the room has now.
+    while (!tracks && !outdated()) {
+      await new Promise(resolve => setTimeout(resolve, WATCH_ROOM_TRACKS_RETRY_MS));
+      if (!outdated()) tracks = await readTracks();
+    }
   };
 
   const {

@@ -224,23 +224,25 @@ func TestUpdateWatchRoomSettings_RefusesBadRequests(t *testing.T) {
 // Its members would all be left with a stream that the server refuses to start.
 func TestUpdateWatchRoomSettings_RefusesAStreamTheMovieCannotHave(t *testing.T) {
 	for _, tt := range []struct {
-		name, statement string
+		name, statement, mode string
+		status                int
 	}{
-		{"no length", "UPDATE movies SET duration = NULL"},
-		{"no video", "DELETE FROM video_streams"},
+		{"no length", "UPDATE movies SET duration = NULL", "direct", http.StatusBadRequest},
+		{"no video", "DELETE FROM video_streams", "direct", http.StatusBadRequest},
+		{"no length, nothing changed", "UPDATE movies SET duration = NULL", "remux", http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := setupSessionTestApp(t)
 			ownerID, movieID := createTestUserAndMovie(t, app)
 			insertWatchRoomTestVideoStream(t, app, movieID, "High")
-			room := createTestRoom(t, app, ownerID, movieID)
+			room := createTestRoomWithMode(t, app, ownerID, movieID, tt.mode)
 			addMembersToRoom(t, app, room.ID, ownerID)
 			_, err := app.DB.ExecContext(t.Context(), tt.statement)
 			must.NoErr(t, err)
 			before := app.WatchRoomHub.settingsOf(room)
 
 			req := settingsRequest(room.ID, `{"mode":"remux"}`)
-			serveOpenAPIExchange(t, authenticatedRouter(t, app, ownerID), "updateWatchRoomSettings", req, http.StatusBadRequest)
+			serveOpenAPIExchange(t, authenticatedRouter(t, app, ownerID), "updateWatchRoomSettings", req, tt.status)
 
 			must.Eq(t, "stored settings", watchRoomSettingsOf(loadTestRoom(t, app, room.ID, ownerID)), watchRoomSettingsOf(room))
 			must.Eq(t, "version", app.WatchRoomHub.settingsOf(room).Version, before.Version)

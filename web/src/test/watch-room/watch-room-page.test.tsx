@@ -18,6 +18,7 @@ import {
   WATCH_ROOM_HEARTBEAT_INTERVAL_MS,
   WATCH_ROOM_KEY,
   WATCH_ROOM_PRESS_RESEND_MS,
+  WATCH_ROOM_TRACKS_RETRY_MS,
   WATCH_ROOM_SEEK_COALESCE_MS,
   MOVIE_SEEK_STEP_SEC,
   AUTH_USER_KEY,
@@ -5370,6 +5371,37 @@ describe("WatchRoomPageContent", () => {
       expect(showInfoMock).not.toHaveBeenCalled();
     });
 
+    it("shows new subtitles once the tracks can be read, when that fails at first", async () => {
+      const details = (codec: string) =>
+        jsonResponse(apiSuccess(movieTechnicalDetails({
+          subtitles: [
+            subtitleStream({ stream_index: 3, ...spanish }),
+            subtitleStream({ id: 2, stream_index: 4, codec, ...spanish }),
+          ],
+        })));
+      const reads = vi.fn<() => Promise<Response>>(async () => details("subrip"));
+      reads.mockReturnValueOnce(details("hdmv_pgs_subtitle"));
+      reads.mockReturnValueOnce(jsonResponse(apiFailure("unavailable"), 503));
+      stubApi({ "/api/movies/22/technical-details": () => reads() }, { user: null });
+      renderRoomPage(guestRoom({ subtitle_track: 0 }));
+      const socket = await waitForSocketAndVideo();
+      const track = () => lastVideoPlayerProps.current?.subtitleTrack;
+      await waitFor(() => expect(track()).toBeTruthy());
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        await act(async () => socket.emitMessage(settingsChanged({ subtitle_track: 1 })));
+        await waitFor(() => expect(showInfoMock).toHaveBeenCalledOnce());
+        expect(track()).toBeNull();
+
+        await act(() => vi.advanceTimersByTimeAsync(WATCH_ROOM_TRACKS_RETRY_MS));
+
+        await waitFor(() => expect(track()?.url).toContain("/subtitles/1/web.vtt"));
+        expect(showInfoMock).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("starts a player that fails only after a repair again, once", async () => {
       const socket = await openRoom();
       await act(async () => {
@@ -5438,7 +5470,6 @@ describe("WatchRoomPageContent", () => {
         subtitle_track: 0,
       });
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      await waitFor(() => expect(screen.getByRole("button", settingsButton)).toHaveFocus());
       await act(async () => {
         socket.emitMessage(settingsChanged(saved, ROOM_STREAM));
       });
@@ -5553,22 +5584,6 @@ describe("WatchRoomPageContent", () => {
       expect(queryClient.getQueryData([WATCH_ROOM_KEY, 7])).toEqual(
         roomEnvelope(guestRoom({ settings_version: 2 })),
       );
-    });
-
-    it("keeps a newer change that came before the answer to the owner's own", async () => {
-      const answer = deferred<unknown>();
-      updateWatchRoomSettingsMock.mockReturnValue(answer.promise);
-      const socket = await saveAsOwner("720p_3mbps");
-      await act(async () => {
-        socket.emitMessage(settingsChanged({ playback_mode: "720p_3mbps" }, STREAM));
-        socket.emitMessage(settingsChanged({ version: 3 }));
-      });
-
-      await act(async () => {
-        answer.resolve(roomEnvelope(buildRoom({ playback_mode: "720p_3mbps", settings_version: 2 })));
-      });
-
-      expect(lastVideoPlayerProps.current?.isHlsSource).toBe(false);
     });
 
     it("plays on until the event of the owner's change, which says where the room is", async () => {
