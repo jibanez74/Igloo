@@ -2066,7 +2066,8 @@ require the full playback test pass.
   `VideoPlayer` — shows that poster on black, so the dialog never floats
   over a bare box). It renders
   **in-shell** as a windowed player
-  (header bar: media icon + title + Back; controls footer below the video —
+  (header bar: media icon + title + Back, where a long title truncates and
+  the icon and Back keep their size; controls footer below the video —
   progress group, time readouts in `tabular-nums`, rewind / play-pause /
   fast-forward cluster, quality chip, chapter menu, volume, fullscreen).
   The transport buttons are `PlayerIconButton` (40 px, muted, filled on

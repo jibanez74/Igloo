@@ -1034,23 +1034,23 @@ function VideoPlaybackSession({
           chromeFullscreenMode
             ? cn(
                 MOTION_PLAYER_CHROME_PANEL_CLASS,
-                "absolute inset-x-0 top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur-lg",
+                "absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-lg",
                 controlsVisible
                   ? "translate-y-0 opacity-100"
                   : "pointer-events-none -translate-y-full opacity-0",
               )
-            : "flex shrink-0 items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur-lg"
+            : "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-lg"
         }
       >
-        <div className="flex items-center gap-3">
-          <HeaderIcon className="size-5 text-primary" aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <HeaderIcon className="size-5 shrink-0 text-primary" aria-hidden="true" />
           <h1 className="truncate text-base font-semibold text-foreground">{title}</h1>
         </div>
         <button
           type="button"
           ref={backButtonRef}
           onClick={handleBack}
-          className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent")}
+          className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 shrink-0 hover:bg-accent")}
           aria-label="Back to previous page"
         >
           <ArrowLeft className="size-5" aria-hidden="true" />
