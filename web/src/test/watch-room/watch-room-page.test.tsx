@@ -456,7 +456,7 @@ function playback(
   };
 }
 
-/** What a room says after its last viewer's connection closed: it started over. */
+/** What a room says that was empty meanwhile. At 0, so a test sees whose place wins. */
 function forgottenRoom(extra: Record<string, unknown> = {}) {
   serverRoom = newServerRoom;
   return playback("room_snapshot", true, 0, extra);
@@ -3439,25 +3439,20 @@ describe("WatchRoomPageContent", () => {
       expect(opened()).toEqual(source(next, 3600));
     });
 
-    // With others here, the first one back can be putting the room where it was.
-    it.each([
-      ["asks for a stream that holds", "alone", [2], [{ type: "seek", position_sec: 0 }]],
-      ["leaves to the others", "among them", [1, 2], []],
-    ])("%s the start of a room whose last viewers left theirs, %s", async (
-      _does,
-      _who,
-      connected_user_ids,
-      sends,
-    ) => {
+    it("opens an empty room paused where its last viewer left it", async () => {
       mockVideoController.originSec = 3588;
       renderRoomPage(midFilmRoom());
       const socket = await waitForSocket();
 
       await act(async () =>
-        socket.emitMessage(forgottenRoom({ connected_user_ids, stream: LATE })),
+        socket.emitMessage(
+          playback("room_snapshot", true, 3600, { connected_user_ids: [2], stream: LATE }),
+        ),
       );
 
-      expect(sent(socket)).toEqual(sends);
+      expect(mockVideoController.currentTime).toBe(12);
+      expect(mockVideoController.playCalls).toBe(0);
+      expect(sent(socket)).toEqual([]);
     });
 
     // The stream starts at the key frame before the window's start.
@@ -4462,9 +4457,9 @@ describe("WatchRoomPageContent", () => {
       expect(navigateMock).not.toHaveBeenCalled();
     });
 
-    // A room left empty forgets its place (server restart, or this viewer was
-    // its last connection). Back alone, the viewer puts it back, as IglooTV
-    // does; a snapshot without the list of who is connected may have others
+    // A room left empty is paused (server restart, or this viewer was its last
+    // connection). Back alone, the viewer puts it back, as IglooTV does; a
+    // snapshot without the list of who is connected may have others
     // there, so this viewer must not overwrite the room.
     it.each([
       ["puts it back", "alone", { connected_user_ids: [2] }, 50, [{ type: "pause", position_sec: 50 }]],
@@ -5913,7 +5908,7 @@ describe("WatchRoomPageContent", () => {
       });
     });
 
-    // The server also forgets where the room was: only the viewer's picture tells.
+    // The room was empty meanwhile: only the viewer's picture tells where they are.
     describe("changed while a viewer who lags behind the room was away alone", () => {
       const DIRECT = guestRoom({ movie_duration_sec: 7200 });
       const REMUX = guestRoom({ playback_mode: "remux", movie_duration_sec: 7200, stream: STREAM });

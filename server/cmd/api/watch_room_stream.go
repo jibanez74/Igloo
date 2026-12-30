@@ -26,10 +26,6 @@ const (
 	watchRoomWholeFilmWindow = int64(0)
 )
 
-// How long the first client back has to put a room that the server forgot where
-// it was: a round trip, and its player's start.
-var watchRoomPutBackWait = 3 * time.Second
-
 // The room's current stream window: one HLS session with a fixed start that
 // every member plays. Windows only grow, across restarts too unless the clock was
 // set back, so a client never takes a new one for one it knows.
@@ -70,24 +66,6 @@ func (hub *WatchRoomHub) startStreamLocked(roomID int64, positionSec float64) wa
 	return stream
 }
 
-// Whether the room's stream outlived its state and starts after its position,
-// where no client can follow. Requires hub.mu.
-func (hub *WatchRoomHub) strandedLocked(roomID int64) bool {
-	session, connected := hub.sessions[roomID]
-	stream, ok := hub.streams[roomID]
-	return connected && ok && session.state.ChangedAt == nil && float64(stream.StartSec) > session.state.PositionSec
-}
-
-// Nobody has put the room back where its stream is, so the stream comes to it.
-func (hub *WatchRoomHub) unstrand(roomID int64) {
-	hub.mu.Lock()
-	defer hub.mu.Unlock()
-	if hub.closed || hub.ending[roomID] || !hub.strandedLocked(roomID) {
-		return
-	}
-	hub.renewStreamLocked(roomID)
-}
-
 // Opens a window at the room's position and tells its members. Requires hub.mu.
 func (hub *WatchRoomHub) renewStreamLocked(roomID int64) watchRoomStream {
 	playback := hub.playbackLocked(roomID, time.Now().UTC())
@@ -104,11 +82,11 @@ func (hub *WatchRoomHub) renewStreamLocked(roomID int64) watchRoomStream {
 	return next
 }
 
-// Requires hub.mu. A room nobody is in is paused at 0.
+// Requires hub.mu. A room nobody is in is paused where it was left.
 func (hub *WatchRoomHub) playbackLocked(roomID int64, now time.Time) watchRoomPlaybackState {
 	session, ok := hub.sessions[roomID]
 	if !ok {
-		return watchRoomPlaybackState{Paused: true, UpdatedAt: now}
+		return watchRoomPlaybackState{Paused: true, PositionSec: hub.places[roomID], UpdatedAt: now}
 	}
 	return session.state.snapshot(now)
 }
@@ -272,10 +250,12 @@ type playingWatchRoom struct {
 
 // Requires watchRoomSettingsMu since the row was read.
 func (app *Application) playingWatchRoomOf(room database.WatchRoom) playingWatchRoom {
+	// First, as the hub learns from it where the stream has to start.
+	settings := app.WatchRoomHub.settingsOf(room)
 	return playingWatchRoom{
 		WatchRoom:       room,
 		stream:          app.watchRoomStreamOf(room),
-		settingsVersion: app.WatchRoomHub.settingsOf(room).Version,
+		settingsVersion: settings.Version,
 	}
 }
 
@@ -395,4 +375,19 @@ func (app *Application) wholeFilmWatchRoomWindow(request watchRoomStreamRequest)
 	// Opens the room's window if it has none.
 	app.currentWatchRoomStream(roomID)
 	return app.WatchRoomHub.startWholeFilm(roomID), true
+}
+
+// Where the last viewer left the room, for after a restart. Of two at once the later
+// one writes the newer place, as both read it under the lock.
+func (app *Application) saveWatchRoomPlace(roomID int64) {
+	app.watchRoomPlaceMu.Lock()
+	defer app.watchRoomPlaceMu.Unlock()
+
+	err := app.Queries.UpdateWatchRoomPosition(context.Background(), database.UpdateWatchRoomPositionParams{
+		PositionSec: app.WatchRoomHub.place(roomID),
+		ID:          roomID,
+	})
+	if err != nil {
+		app.Logger.Warn("failed to save the watch room's position", "error", err, "room_id", roomID)
+	}
 }

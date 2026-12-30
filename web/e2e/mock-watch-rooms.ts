@@ -453,8 +453,12 @@ export function createMockWatchRooms(deps: WatchRoomDeps) {
     const remaining = connectedIds(socket.roomId);
     if (!room) return;
     if (remaining.length === 0) {
-      // An emptied room forgets where it was, as the server's does.
-      room.playback = { paused: true, positionSec: 0, updatedAt: Date.now() };
+      // An emptied room is paused where it was left, as the server's is.
+      room.playback = {
+        paused: true,
+        positionSec: playbackSnapshot(room).position_sec,
+        updatedAt: Date.now(),
+      };
       return;
     }
     if (!remaining.includes(socket.userId)) {

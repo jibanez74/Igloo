@@ -116,7 +116,7 @@ type WatchRoomEndReason = "deleted" | "revoked" | "file-changed";
 
 type UseWatchRoomConnectionOptions = {
   currentRoomId: number | null;
-  /** So a room the server forgot can be put back. */
+  /** So a room that was empty meanwhile can be put back. */
   selfUserId: number | null;
   movieTitle: string;
   streamUrl: string;
@@ -641,8 +641,8 @@ export function useWatchRoomConnection({
     // playback.
     const alone =
       connected !== undefined && selfUserId !== null && connected.every(id => id === selfUserId);
-    // The server forgets a room its last viewer left. Back alone, this viewer is
-    // its only memory and puts it back. IglooTV does the same.
+    // The server pauses a room its last viewer left. Back alone, this viewer only
+    // lost the link, and the room goes on from their picture. IglooTV does the same.
     const restores = alone && last?.changed_at !== undefined && playback.changed_at === undefined;
     const untouched = last === null || last.changed_at === playback.changed_at;
     const takenBack = press?.type === PAUSE && own.play !== null;
@@ -651,8 +651,8 @@ export function useWatchRoomConnection({
       if (!untouched || own.play?.reconnecting) settlePlay("withdrawn", playback.position_sec);
     }
 
-    // The answer names the window for the place of a room put back; the
-    // snapshot's is for 0. Until then this viewer keeps the source they have.
+    // The answer names the window for the place of a room put back. Until then
+    // this viewer keeps the source they have.
     const changesMode = (namedStream === undefined) !== (roomWindowRef.current === 0);
     const modeStream = changesMode && !restores ? namedStream : undefined;
     socketSettingsRef.current = settings ?? null;
@@ -662,7 +662,7 @@ export function useWatchRoomConnection({
 
     // Pressed since this socket opened: the room has it or gets it, and its
     // answer comes. The page never sends `join`, so a socket brings one
-    // snapshot. A seek does not tell a room that forgot whether it plays.
+    // snapshot. A seek does not tell a room that was empty whether it plays.
     const pressedHere = press !== null && press.socket === socketRef.current;
     if (pressedHere && !(restores && press.type === SEEK)) return;
     own.command = null;
@@ -681,16 +681,6 @@ export function useWatchRoomConnection({
     }
 
     if (!outdated) enterRoomWindow(stream, playback);
-    // The stream outlives a room its last viewer left. A command at the room's
-    // own position moves it there. Not with others here: the first one back can
-    // be about to put the room where it was.
-    const forgotten = playback.changed_at === undefined;
-    if (alone && forgotten && stream && playback.position_sec < stream.start_sec) {
-      sendCommand({ type: SEEK, positionSec: playback.position_sec, pressedAt: Date.now() });
-      await followRoom(playback);
-      return;
-    }
-
     const recent = press && Date.now() - press.pressedAt < WATCH_ROOM_PRESS_RESEND_MS;
     if (untouched && recent && !takenBack) {
       await keepOwn(press.type, press.pressedAt);

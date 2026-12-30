@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"igloo/cmd/internal/database"
+	"igloo/cmd/internal/helpers"
 	"igloo/cmd/internal/must"
 
 	"github.com/gorilla/websocket"
@@ -1134,7 +1135,7 @@ func TestWatchRoomWebSocket_ConcurrentPlaybackEventsDoNotDeadlock(t *testing.T) 
 	}
 }
 
-func TestWatchRoomWebSocket_PlaybackStateSurvivesPartialDisconnectAndResetsWhenEmpty(t *testing.T) {
+func TestWatchRoomWebSocket_PlaybackStateSurvivesPartialDisconnectAndPausesWhenEmpty(t *testing.T) {
 	app := setupTestApp(t)
 
 	ownerID, movieID := createTestUserAndMovie(t, app)
@@ -1168,8 +1169,7 @@ func TestWatchRoomWebSocket_PlaybackStateSurvivesPartialDisconnectAndResetsWhenE
 	_ = readUntilEventType(t, ownerConn, "member_left")
 	_ = ownerConn.Close()
 
-	// Once the room fully empties, its in-memory session is discarded and
-	// a fresh connection starts from the default paused state.
+	// Once the room fully empties it is paused where the owner left it.
 	var rejoinSnapshot watchRoomWSTestEvent
 	for attempt := 0; attempt < 20; attempt++ {
 		rejoinConn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
@@ -1182,9 +1182,48 @@ func TestWatchRoomWebSocket_PlaybackStateSurvivesPartialDisconnectAndResetsWhenE
 		// give it a moment and retry.
 		time.Sleep(50 * time.Millisecond)
 	}
-	if rejoinSnapshot.Playback == nil || !rejoinSnapshot.Playback.Paused || rejoinSnapshot.Playback.PositionSec != 0 {
-		t.Fatalf("expected fresh paused snapshot after room emptied, got %+v", rejoinSnapshot.Playback)
+	if rejoinSnapshot.Playback == nil || !rejoinSnapshot.Playback.Paused {
+		t.Fatalf("expected a paused snapshot after room emptied, got %+v", rejoinSnapshot.Playback)
 	}
+	if rejoinSnapshot.Playback.PositionSec < 100 || rejoinSnapshot.Playback.PositionSec > 105 {
+		t.Fatalf("position after room emptied = %.3f, want ~100", rejoinSnapshot.Playback.PositionSec)
+	}
+	must.Eq(t, "changed_at of an emptied room", rejoinSnapshot.Playback.ChangedAt == nil, true)
+}
+
+// A restart stops a playing room at its place, and the next server finds it there.
+func TestWatchRoomWebSocket_PlaceSurvivesARestart(t *testing.T) {
+	app := setupTestApp(t)
+	ownerID, movieID := createTestUserAndMovie(t, app)
+	room := createTestRoomWithMode(t, app, ownerID, movieID, helpers.HLS_PROFILE_720P_3MBPS)
+	addMembersToRoom(t, app, room.ID, ownerID)
+	server := setupWatchRoomWSTestServer(t, app)
+
+	conn, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+	defer conn.Close()
+	must.NoErr(t, conn.WriteJSON(map[string]any{"type": "play", "position_sec": 100}))
+	_ = readUntilEventType(t, conn, watchRoomPlaybackChangedEvent)
+	app.WatchRoomHub.Shutdown()
+	app.Wait.Wait()
+
+	stored := loadTestRoom(t, app, room.ID, ownerID).PositionSec
+	if stored < 100 || stored > 105 {
+		t.Fatalf("stored position = %.3f, want ~100", stored)
+	}
+
+	app.WatchRoomHub = NewWatchRoomHub()
+	app.WatchRoomAuthCache = newWatchRoomAuthCache()
+	// The first visit looks and leaves: that changes nothing.
+	for range 2 {
+		again, _ := dialWatchRoomSocket(t, app, server.URL, room.ID, ownerID)
+		snapshot := readUntilEventType(t, again, "room_snapshot")
+		must.Eq(t, "paused", snapshot.Playback.Paused, true)
+		must.Eq(t, "position", snapshot.Playback.PositionSec, stored)
+		must.Eq(t, "start of the stream", snapshot.Stream.StartSec, int(stored)-watchRoomStreamRewindSec)
+		_ = again.Close()
+		app.Wait.Wait()
+	}
+	must.Eq(t, "position stored after a visit", loadTestRoom(t, app, room.ID, ownerID).PositionSec, stored)
 }
 
 func dialWatchRoomSocketWithBearer(t *testing.T, serverURL string, roomID int64, token string) (*websocket.Conn, *http.Response) {

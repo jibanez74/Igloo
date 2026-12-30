@@ -68,7 +68,7 @@ INSERT INTO watch_rooms (
 )
 VALUES
   (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, owner_user_id, movie_id, playback_mode, audio_track, subtitle_track, audio_stream_index, audio_language, subtitle_stream_index, subtitle_language, created_at
+RETURNING id, owner_user_id, movie_id, playback_mode, audio_track, subtitle_track, audio_stream_index, audio_language, subtitle_stream_index, subtitle_language, position_sec, created_at
 `
 
 type CreateWatchRoomParams struct {
@@ -107,6 +107,7 @@ func (q *Queries) CreateWatchRoom(ctx context.Context, arg CreateWatchRoomParams
 		&i.AudioLanguage,
 		&i.SubtitleStreamIndex,
 		&i.SubtitleLanguage,
+		&i.PositionSec,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -138,7 +139,7 @@ func (q *Queries) GetWatchRoomByID(ctx context.Context, id int64) (int64, error)
 }
 
 const getWatchRoomForMember = `-- name: GetWatchRoomForMember :one
-SELECT wr.id, wr.owner_user_id, wr.movie_id, wr.playback_mode, wr.audio_track, wr.subtitle_track, wr.audio_stream_index, wr.audio_language, wr.subtitle_stream_index, wr.subtitle_language, wr.created_at
+SELECT wr.id, wr.owner_user_id, wr.movie_id, wr.playback_mode, wr.audio_track, wr.subtitle_track, wr.audio_stream_index, wr.audio_language, wr.subtitle_stream_index, wr.subtitle_language, wr.position_sec, wr.created_at
 FROM watch_rooms AS wr
 INNER JOIN watch_room_members AS wrm
   ON wrm.room_id = wr.id
@@ -168,6 +169,7 @@ func (q *Queries) GetWatchRoomForMember(ctx context.Context, arg GetWatchRoomFor
 		&i.AudioLanguage,
 		&i.SubtitleStreamIndex,
 		&i.SubtitleLanguage,
+		&i.PositionSec,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -175,7 +177,7 @@ func (q *Queries) GetWatchRoomForMember(ctx context.Context, arg GetWatchRoomFor
 
 const getWatchRoomForMemberWithSummary = `-- name: GetWatchRoomForMemberWithSummary :one
 SELECT
-  wr.id, wr.owner_user_id, wr.movie_id, wr.playback_mode, wr.audio_track, wr.subtitle_track, wr.audio_stream_index, wr.audio_language, wr.subtitle_stream_index, wr.subtitle_language, wr.created_at,
+  wr.id, wr.owner_user_id, wr.movie_id, wr.playback_mode, wr.audio_track, wr.subtitle_track, wr.audio_stream_index, wr.audio_language, wr.subtitle_stream_index, wr.subtitle_language, wr.position_sec, wr.created_at,
   u.name AS member_name,
   u.avatar AS member_avatar
 FROM watch_rooms AS wr
@@ -204,6 +206,7 @@ type GetWatchRoomForMemberWithSummaryRow struct {
 	AudioLanguage       sql.NullString `json:"audio_language"`
 	SubtitleStreamIndex sql.NullInt64  `json:"subtitle_stream_index"`
 	SubtitleLanguage    sql.NullString `json:"subtitle_language"`
+	PositionSec         float64        `json:"position_sec"`
 	CreatedAt           string         `json:"created_at"`
 	MemberName          string         `json:"member_name"`
 	MemberAvatar        sql.NullString `json:"member_avatar"`
@@ -225,6 +228,7 @@ func (q *Queries) GetWatchRoomForMemberWithSummary(ctx context.Context, arg GetW
 		&i.AudioLanguage,
 		&i.SubtitleStreamIndex,
 		&i.SubtitleLanguage,
+		&i.PositionSec,
 		&i.CreatedAt,
 		&i.MemberName,
 		&i.MemberAvatar,
@@ -554,6 +558,23 @@ func (q *Queries) RemoveWatchRoomMember(ctx context.Context, arg RemoveWatchRoom
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateWatchRoomPosition = `-- name: UpdateWatchRoomPosition :exec
+UPDATE watch_rooms
+SET
+  position_sec = ?
+WHERE id = ?
+`
+
+type UpdateWatchRoomPositionParams struct {
+	PositionSec float64 `json:"position_sec"`
+	ID          int64   `json:"id"`
+}
+
+func (q *Queries) UpdateWatchRoomPosition(ctx context.Context, arg UpdateWatchRoomPositionParams) error {
+	_, err := q.exec(ctx, q.updateWatchRoomPositionStmt, updateWatchRoomPosition, arg.PositionSec, arg.ID)
+	return err
 }
 
 const updateWatchRoomSettings = `-- name: UpdateWatchRoomSettings :exec

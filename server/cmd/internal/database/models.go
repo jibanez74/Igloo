@@ -314,5 +314,6 @@ type WatchRoom struct {
 	AudioLanguage       sql.NullString `json:"audio_language"`
 	SubtitleStreamIndex sql.NullInt64  `json:"subtitle_stream_index"`
 	SubtitleLanguage    sql.NullString `json:"subtitle_language"`
+	PositionSec         float64        `json:"position_sec"`
 	CreatedAt           string         `json:"created_at"`
 }
