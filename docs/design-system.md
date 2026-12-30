@@ -2339,9 +2339,10 @@ require the full playback test pass.
   starting a **new** track opens the **fullscreen Now Playing** view
   (`DialogFullscreenContent`, gradient `from-background via-muted
   to-background`, large art with disc-icon fallback, transport + volume +
-  "Track N of M"; the like heart sits on the title line, centred on it behind
-  a mirrored `size-10` spacer so the title stays centred, with the artist line
-  beneath on its own; below the header the body scrolls, centred by auto
+  "Track N of M"; a long album title wraps in the header, where Minimize and
+  Close keep their size; the like heart sits on the title line, centred on it
+  behind a mirrored `size-10` spacer so the title stays centred, with the artist
+  line beneath on its own; below the header the body scrolls, centred by auto
   margins so a short viewport starts it at the top and Next stays reachable;
   the focused control (Play/Pause on open) is scrolled into view when keyboard
   focus enters the body, since the focus trap wraps Tab without scrolling

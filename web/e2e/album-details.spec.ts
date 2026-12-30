@@ -154,6 +154,54 @@ test("the mini bar leaves the title room to read at every width", async ({ page 
   }
 });
 
+for (const viewport of [{ width: 360, height: 800 }, VIEWPORTS.phone]) {
+  for (const { label, title } of [
+    {
+      label: "a long album title",
+      title: "The Rise and Fall of Ziggy Stardust and the Spiders from Mars",
+    },
+    { label: "an album title without spaces", title: "Supercalifragilistic".repeat(4) },
+  ]) {
+    test(`${label} leaves the player's header buttons whole at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      await mockAlbumDetailsApi(page, {
+        ...glacierSessions,
+        album: { ...glacierSessions.album, title },
+      });
+
+      await page.setViewportSize(viewport);
+      await page.goto(`/music/album/${GLACIER_SESSIONS_ID}`);
+      await page.getByRole("button", { name: "Play Northern Drift" }).click();
+
+      const dialog = page.getByRole("dialog");
+      const minimize = dialog.getByRole("button", { name: /^Minimize player/ });
+      const close = dialog.getByRole("button", { name: "Stop playback and close player" });
+      const albumTitle = dialog.getByText(title, { exact: true });
+
+      // Retried: the entrance zooms the dialog in, so its boxes start smaller.
+      await expect(async () => {
+        const [left, right, text] = await Promise.all([
+          minimize.boundingBox(),
+          close.boundingBox(),
+          albumTitle.boundingBox(),
+        ]);
+        if (!left || !right || !text) throw new Error("the header must be rendered");
+        expect(left, "Minimize").toMatchObject({ width: 40, height: 40 });
+        expect(right, "Close").toMatchObject({ width: 40, height: 40 });
+        expect(text.x, "the title clears Minimize").toBeGreaterThan(left.x + left.width);
+        expect(text.x + text.width, "the title clears Close").toBeLessThan(right.x);
+        expect(text.x + text.width / 2, "the title is centred").toBeCloseTo(viewport.width / 2, 0);
+      }).toPass({ timeout: 5000 });
+      await expect(minimize).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+      // A box can fit while its text spills out of it.
+      expect(await albumTitle.evaluate(line => line.scrollWidth <= line.clientWidth)).toBe(true);
+      await expectNoOverflowingElements(page);
+    });
+  }
+}
+
 test("the player says which format the browser cannot play", async ({ page }) => {
   // Chromium rejects a source of this type without fetching it.
   await mockAlbumDetailsApi(page, {
