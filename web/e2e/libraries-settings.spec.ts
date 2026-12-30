@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 
 import type { SettingsType } from "../src/types/settings";
 import {
+  apiResponse,
   fulfillJSON,
   getApiData,
   putApiData,
@@ -13,8 +14,8 @@ import {
 } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { expectedRefusalRules } from "./e2e-browser-issues";
-import { isRealInstance } from "./e2e-env";
-import { auditResponsiveControls } from "./e2e-layout";
+import { isRealInstance, requireMockApi } from "./e2e-env";
+import { auditResponsiveControls, VIEWPORTS } from "./e2e-layout";
 
 const requiredControlNames = [
   "Movies library path",
@@ -347,6 +348,93 @@ test.describe("Libraries settings", () => {
       if (tempRoot) {
         await rm(tempRoot, { recursive: true, force: true });
       }
+    }
+  });
+
+  test("keeps large counts inside their tiles and the save bar's title whole", async ({
+    page,
+  }) => {
+    requireMockApi();
+    await loginPageViaApi(page);
+    // The mock only stores directories that exist; any will do.
+    await putApiData(page.context().request, "/api/settings/libraries", {
+      movies_dir: tmpdir(),
+      shows_dir: tmpdir(),
+      music_dir: tmpdir(),
+    });
+    await page.route("**/api/music/stats", route =>
+      fulfillJSON(
+        route,
+        apiResponse({ total_albums: 12_345, total_tracks: 123_456, total_musicians: 54_321 }),
+      ),
+    );
+    await page.route("**/api/shows/stats", route =>
+      fulfillJSON(
+        route,
+        apiResponse({ total_shows: 1_234, total_seasons: 12_345, total_episodes: 123_456 }),
+      ),
+    );
+
+    const groups = [
+      { name: "Music library statistics", largest: "123,456" },
+      { name: "TV shows library statistics", largest: "123,456" },
+    ];
+    const barTitle = page.getByText("Library path settings", { exact: true });
+
+    await page.goto("/settings/libraries");
+    for (const { label, size, icons, barTitleShown } of [
+      { label: "phone", size: VIEWPORTS.phone, icons: false, barTitleShown: false },
+      // The docked sidebar leaves the page about as narrow as a phone's.
+      { label: "tablet", size: VIEWPORTS.tablet, icons: false, barTitleShown: false },
+      // The page is 576 px here, `@xl`: room for the bar's title, not for an
+      // icon beside six figures.
+      { label: "@xl page", size: { width: 880, height: 900 }, icons: false, barTitleShown: true },
+      // And 672 px here, `@2xl`: the narrowest page with icons.
+      { label: "@2xl page", size: { width: 976, height: 900 }, icons: true, barTitleShown: true },
+      { label: "desktop", size: VIEWPORTS.desktop, icons: true, barTitleShown: true },
+    ]) {
+      await page.setViewportSize(size);
+
+      for (const { name, largest } of groups) {
+        const group = page.getByRole("group", { name });
+        await expect(group.getByText(largest, { exact: true })).toBeVisible();
+
+        const tiles = await group.evaluate(element =>
+          Array.from(element.children, tile => {
+            const box = tile.getBoundingClientRect();
+            // The text's own box, not its paragraph's: a paragraph narrower
+            // than its number still reports the narrow width.
+            const text = Array.from(tile.querySelectorAll("p"), paragraph => {
+              const range = document.createRange();
+              range.selectNodeContents(paragraph);
+              return range.getBoundingClientRect();
+            });
+            return {
+              text: tile.textContent,
+              top: box.top,
+              fits: text.every(line => line.left >= box.left && line.right <= box.right),
+              icon: Boolean(tile.querySelector("svg")?.getBoundingClientRect().width),
+            };
+          }),
+        );
+        expect(tiles, `${label}: ${name}`).toHaveLength(3);
+        for (const tile of tiles) {
+          expect(tile, `${label}: ${name}`).toMatchObject({
+            fits: true,
+            icon: icons,
+            // One row of three at every width.
+            top: tiles[0].top,
+          });
+        }
+      }
+
+      const title = await barTitle.evaluate(element => ({
+        shown: element.clientWidth > 0,
+        clipped: element.scrollWidth > element.clientWidth,
+      }));
+      expect(title, `${label}: save bar title`).toEqual({ shown: barTitleShown, clipped: false });
+      // Icon-only without the title, and named all the same.
+      await expect(page.getByRole("button", { name: "Reset library paths" })).toBeVisible();
     }
   });
 });

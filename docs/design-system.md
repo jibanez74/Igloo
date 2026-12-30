@@ -2471,8 +2471,10 @@ require the full playback test pass.
   the form differs from what is saved, and its Reset and Save are disabled
   when there is nothing to do, with the status line reading "No unsaved
   changes" — unless a success or error message is standing ("Library paths
-  saved."), which wins. Below `sm` it is one row: the status, an icon-only
-  Reset keeping its accessible name, and Save. The Playback page's one bar
+  saved."), which wins. Its form follows the page's width, not the window's
+  (`SettingsPage` is the `@container`): below `@xl` it is one row, the status,
+  an icon-only Reset keeping its accessible name, and Save; from `@xl` the
+  title and Reset's label show. The Playback page's one bar
   belongs to the admin "Server" card and renders `embedded` in that card's
   `CardFooter`, so it cannot be mistaken for saving the device and account
   cards above it, which save as they change.
@@ -2483,12 +2485,15 @@ require the full playback test pass.
   space at tablet width read as orphaned.
 - **Library stat tiles stay a `grid-cols-3` row at every width.** The Music
   and TV Shows cards on Settings → Libraries render their counts as `StatItem`
-  grids ("Music library statistics", "TV shows library statistics"); below
-  `sm` a tile drops its icon box and tightens to `gap-2 p-3` with the figure at
-  `text-lg` and its label at `text-xs`, which is what three tiles need inside
-  the ~278 px a 360 px phone leaves in the card, and from `sm` the icon,
-  `gap-4 p-4` and `text-2xl` return. TV Shows counts Shows, Seasons and
-  Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
+  grids ("Music library statistics", "TV shows library statistics"). The
+  tile's form follows the page's width (`SettingsPage` is the `@container`):
+  below `@2xl` it drops its icon box and tightens to `gap-2 p-3` with the figure
+  at `text-lg` and its label at `text-xs`, which is what three tiles need
+  inside the ~278 px a 360 px phone leaves in the card and beside the docked
+  sidebar of a 768 px window, and from `@2xl` the icon, `gap-4 p-4` and
+  `text-2xl` return. That is one step later than the Save bar's `@xl`, where a
+  six-figure count beside an icon still crosses the tile's edge. TV Shows
+  counts Shows, Seasons and Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
   panel's per-run "local episodes" figure.
 - **The music scan panel adds one line for the background lookups**, after
   the scan's own lines and outside its live region, named for the stage its
