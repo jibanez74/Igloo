@@ -110,3 +110,93 @@ for (const theme of ["light", "dark"]) {
     });
   }
 }
+
+// The profile takes its form from the page's width: the docked sidebar leaves
+// a tablet about as much of it as a large phone has.
+for (const { label, viewport, collapsed, sideBySide } of [
+  { label: "a tablet with the sidebar open", viewport: VIEWPORTS.tablet, collapsed: false, sideBySide: false },
+  // 800 px, not 768: there the text column is 384 px, the very width the
+  // name's size turns on, and a scrollbar takes it below.
+  { label: "a tablet with the sidebar collapsed", viewport: { width: 800, height: 1024 }, collapsed: true, sideBySide: true },
+  { label: "1024 px", viewport: { width: 1024, height: 768 }, collapsed: false, sideBySide: true },
+  { label: "desktop", viewport: VIEWPORTS.desktop, collapsed: false, sideBySide: true },
+]) {
+  test(`the portrait is ${sideBySide ? "beside" : "above"} the name on ${label}`, async ({ page }) => {
+    if (collapsed) {
+      await page.addInitScript(() => localStorage.setItem("igloo-sidebar", "collapsed"));
+    }
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const profile = personProfile();
+    profile.person.name = "John Krasinski";
+    await mockPeople(page, profile);
+    await page.goto("/people/9001");
+
+    const heading = page.getByRole("heading", { level: 1, name: "John Krasinski" });
+    await expect(heading).toBeVisible();
+    const portrait = (await page.getByRole("img", { name: "Photo of John Krasinski" }).first().boundingBox())!;
+    const title = (await heading.boundingBox())!;
+    if (sideBySide) {
+      expect(title.x).toBeGreaterThanOrEqual(portrait.x + portrait.width);
+      expect(title.y).toBeLessThan(portrait.y + portrait.height);
+    } else {
+      expect(title.y).toBeGreaterThanOrEqual(portrait.y + portrait.height);
+    }
+
+    // One box per line the surname is on, so a split word has two.
+    const surname = await heading.evaluate(element => {
+      const range = document.createRange();
+      const text = element.firstChild!;
+      range.setStart(text, "John ".length);
+      range.setEnd(text, "John Krasinski".length);
+      return { lines: range.getClientRects().length, overflow: element.scrollWidth - element.clientWidth };
+    });
+    expect(surname).toEqual({ lines: 1, overflow: 0 });
+    await expect(heading).toHaveCSS("font-size", "48px");
+
+    // Two columns of facts only where each has room for a date or a place.
+    const facts = page.getByRole("region", { name: "Personal information" }).getByRole("term");
+    const widths = await facts.evaluateAll(terms => terms.map(term => term.getBoundingClientRect().width));
+    expect(widths.length).toBeGreaterThan(0);
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(180);
+    await expectPageHasNoHorizontalScroll(page);
+  });
+}
+
+// Beside the portrait the text column is narrow, so the name is smaller there.
+for (const { label, viewport, collapsed } of [
+  { label: "a 700 px window", viewport: { width: 700, height: 900 }, collapsed: false },
+  { label: "a tablet with the sidebar collapsed", viewport: VIEWPORTS.tablet, collapsed: true },
+]) {
+  test(`a long surname stays whole beside the portrait on ${label}`, async ({ page }) => {
+    if (collapsed) {
+      await page.addInitScript(() => localStorage.setItem("igloo-sidebar", "collapsed"));
+    }
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const profile = personProfile();
+    profile.person.name = "Olivia Featherstonehaugh";
+    await mockPeople(page, profile);
+    await page.goto("/people/9001");
+    // The room a desktop browser's scrollbar takes; the test browser hides it.
+    await page.addStyleTag({ content: "body { padding-right: 15px; }" });
+
+    const heading = page.getByRole("heading", { level: 1, name: profile.person.name });
+    await expect(heading).toBeVisible();
+    const portrait = (await page.getByRole("img", { name: /^Photo of/ }).first().boundingBox())!;
+    expect((await heading.boundingBox())!.x).toBeGreaterThanOrEqual(portrait.x + portrait.width);
+
+    // One box per line a word is on, so a broken word has two.
+    const lines = await heading.evaluate(element => {
+      const text = element.firstChild!;
+      return Array.from(element.textContent.matchAll(/\S+/g), word => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        return range.getClientRects().length;
+      });
+    });
+    expect(lines).toEqual([1, 1]);
+    await expect(heading).toHaveCSS("font-size", "30px");
+  });
+}

@@ -46,10 +46,14 @@ type ShowSeasonEpisodeListProps = {
   isAdmin?: boolean;
 };
 
-const LIST_CLASS = cn(DETAIL_TRACK_LIST_CONTAINER_CLASS, "list-none divide-y divide-border/60");
-const ROW_CLASS = "flex gap-3 p-3 sm:gap-4 sm:p-4";
+// The container its rows take their form from: compact, or roomy from @xl.
+const LIST_CLASS = cn(
+  DETAIL_TRACK_LIST_CONTAINER_CLASS,
+  "@container list-none divide-y divide-border/60",
+);
+const ROW_CLASS = "flex gap-3 p-3 @xl:gap-4 @xl:p-4";
 const STILL_CLASS =
-  "relative aspect-video w-32 shrink-0 overflow-hidden rounded-md bg-muted sm:w-40";
+  "relative aspect-video w-32 shrink-0 self-start overflow-hidden rounded-md bg-muted @xl:w-40";
 
 type EpisodeRowProps = {
   showId: number;
@@ -154,7 +158,7 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
         {/* h4: the season heading above this list is the h3. */}
         <h4
           id={headingId}
-          className="text-sm font-semibold wrap-break-word text-foreground sm:text-base"
+          className="text-sm font-semibold wrap-break-word text-foreground @xl:text-base"
         >
           <span className="text-muted-foreground">{episode.episode_number}.</span>{" "}
           {episode.name}
@@ -179,7 +183,7 @@ function EpisodeRow({ showId, seasonNumber, episode, isAdmin }: EpisodeRowProps)
           <p className="mt-1.5 line-clamp-2 text-sm/relaxed text-muted-foreground">{overview}</p>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-start">
+      <div className="flex shrink-0 flex-col items-end gap-1 @xl:flex-row @xl:items-start">
         <Link
           to="/tv-shows/$id/episodes/$episodeId/play"
           params={{ id: String(showId), episodeId: String(episode.id) }}

@@ -295,3 +295,37 @@ test("the top bar searches from any page, says when nothing matches, and opens a
   // A page without a query leaves the box empty.
   await expect(searchInput).toHaveValue("");
 });
+
+for (const { label, query } of [
+  { label: "a long title", query: "The Lord of the Rings: The Fellowship of the Ring" },
+  { label: "a word with no matches", query: "zzqxylophonezz" },
+  { label: "one word wider than the page", query: "zzqxylophonezz".repeat(4) },
+]) {
+  test(`the results heading wraps ${label} beside the open sidebar`, async ({ page }) => {
+    await mockSearchApi(page);
+
+    await page.setViewportSize(VIEWPORTS.tablet);
+    await page.goto(`/search?${new URLSearchParams({ q: query })}`);
+
+    const heading = page.getByRole("heading", {
+      level: 1,
+      name: `Search results for ‘${query}’`,
+    });
+    await expect(heading).toBeVisible();
+    // The docked sidebar is what makes the page this narrow.
+    await expect(page.getByRole("link", { name: "TV Shows", exact: true })).toBeInViewport();
+
+    // The content column clips, so the document's width never shows this.
+    const right = await heading.evaluate(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return {
+        heading: element.getBoundingClientRect().right,
+        text: Math.max(...Array.from(text.getClientRects(), rect => rect.right)),
+        row: element.parentElement!.getBoundingClientRect().right,
+      };
+    });
+    expect(right.heading, "the heading ends inside its row").toBeLessThanOrEqual(right.row + 1);
+    expect(right.text, "the query ends inside its row").toBeLessThanOrEqual(right.row + 1);
+  });
+}

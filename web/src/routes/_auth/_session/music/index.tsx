@@ -33,7 +33,7 @@ import { useTrackPlaybackMatcher } from "@/hooks/useTrackPlaybackMatcher";
 import {
   ALBUMS_PER_PAGE,
   LIKED_TRACKS_PER_PAGE,
-  MUSIC_CARD_GRID_CLASS,
+  MUSICIAN_CARD_GRID_CLASS,
   MUSICIANS_PER_PAGE,
   TRACK_LIST_CONTAINER_CLASS,
   VIRTUAL_LIST_LETTER_HEIGHT,
@@ -172,7 +172,7 @@ function MusicPage() {
         perPage={MUSICIANS_PER_PAGE}
         noun={LIBRARY_NOUNS.musician}
         emptyIcon={Users}
-        gridClassName={MUSIC_CARD_GRID_CLASS}
+        gridClassName={MUSICIAN_CARD_GRID_CLASS}
         skeletonCard={<MusicianCardSkeleton />}
         onPageChange={page => patchSearch({ musiciansPage: page })}
       />
@@ -203,7 +203,7 @@ function MusicPage() {
     );
   }
   return (
-    <div className="min-w-0">
+    <div className="@container min-w-0">
       <PageHeader
         icon={Music}
         title="Music Library"

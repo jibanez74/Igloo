@@ -57,8 +57,11 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
             </div>
           )}
         </div>
-        <div className="text-center">
-          <h3 className="truncate text-sm font-semibold text-foreground">{name}</h3>
+        {/* Half the card's side padding, so a long word fits on one line. */}
+        <div className="-mx-2 text-center">
+          <h3 className="line-clamp-2 text-sm font-semibold wrap-break-word text-foreground">
+            {name}
+          </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {pluralize(album_count, "album")} · {pluralize(track_count, "track")}
           </p>

@@ -1,7 +1,10 @@
 import { expect, test } from "./e2e-test";
 import type { Page } from "@playwright/test";
+import type { ShowEpisodePlaybackDataType } from "../src/types/shows";
+import { readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { requireMockApi } from "./e2e-env";
+import { expectPageHasNoHorizontalScroll, VIEWPORTS } from "./e2e-layout";
 import {
   expectURLParams,
   holdMediaRequests,
@@ -68,6 +71,38 @@ test("direct play titles the player and streams from the episode route", async (
   expect(new URL(mediaRequests[0]).pathname).toBe(streamPath);
   expect(movieRouteRequests).toEqual([]);
 });
+
+for (const viewport of [{ width: 360, height: 800 }, VIEWPORTS.phone]) {
+  test(`a long episode title leaves Back whole at ${viewport.width}px`, async ({ page }) => {
+    const title = "Batman: The Animated Series · S1 E3 · The Cat and the Claw: Part I";
+    await page.route(`**${mediaApiPath(episode)}`, async route => {
+      const response = await route.fetch();
+      const body = await readJSON<ShowEpisodePlaybackDataType>(response);
+      body.data!.show.name = "Batman: The Animated Series";
+      body.data!.episode.name = "The Cat and the Claw: Part I";
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize(viewport);
+    await openEpisodePlayer(page, directSearch);
+    await expect(playButton(page)).toBeVisible();
+
+    const back = page.getByRole("button", { name: "Back to previous page" });
+    const expectHeaderFits = async () => {
+      await expect(back).toBeInViewport({ ratio: 1 });
+      expect(await back.boundingBox()).toMatchObject({ width: 40, height: 40 });
+      await expectPageHasNoHorizontalScroll(page);
+      await expect(
+        page.getByRole("heading", { level: 1, name: title, exact: true }),
+      ).toBeVisible();
+    };
+    await expectHeaderFits();
+
+    // The fullscreen chrome is the header's other form.
+    await page.getByRole("button", { name: /^Fullscreen/ }).click();
+    await expect(page.getByRole("button", { name: /^Exit fullscreen/ })).toBeVisible();
+    await expectHeaderFits();
+  });
+}
 
 test("HLS mode requests the episode manifest with the shared query contract", async ({
   page,

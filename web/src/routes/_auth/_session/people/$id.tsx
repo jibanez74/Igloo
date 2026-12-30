@@ -74,10 +74,13 @@ export const Route = createFileRoute("/_auth/_session/people/$id")({
 
 function PersonSkeleton() {
   return (
-    <SkeletonStatus label="Loading person profile" className={MOTION_LOADING_STATE_CLASS}>
+    <SkeletonStatus
+      label="Loading person profile"
+      className={cn("@container", MOTION_LOADING_STATE_CLASS)}
+    >
       <Skeleton className="mb-6 h-9 w-24 rounded-md" />
-      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
-        <Skeleton className="aspect-2/3 w-48 shrink-0 rounded-xl md:w-64" />
+      <div className="flex flex-col gap-6 @xl:flex-row @xl:gap-8">
+        <Skeleton className="aspect-2/3 w-48 shrink-0 rounded-xl @xl:w-64" />
         <div className="min-w-0 flex-1 space-y-6">
           <Skeleton className="h-12 w-3/4 rounded-md" />
           <Skeleton className="h-5 w-32 rounded-md" />
@@ -313,7 +316,7 @@ function PersonContent({ data, onRetry, isFetching }: {
         ? "TMDB is not configured. Showing stored information and library credits."
         : "This person is no longer available on TMDB. Showing stored information and library credits.";
   return (
-    <div className={cn("min-w-0", DETAIL_PAGE_CONTENT_ENTER_CLASS)}>
+    <div className={cn("@container min-w-0", DETAIL_PAGE_CONTENT_ENTER_CLASS)}>
       <DetailSkipLinks
         titleHref="#person-heading"
         titleLabel="Skip to person"
@@ -338,16 +341,16 @@ function PersonContent({ data, onRetry, isFetching }: {
           {status === "unavailable" && !isFetching && <RetryButton onRetry={onRetry} />}
         </div>
       )}
-      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
-        <div className="w-48 shrink-0 md:w-64">
+      <div className="flex flex-col gap-6 @xl:flex-row @xl:gap-8">
+        <div className="w-48 shrink-0 @xl:w-64">
           <PersonImage path={person.profile_path} name={person.name} />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="@container min-w-0 flex-1">
           <h1
             id="person-heading"
             tabIndex={-1}
             className={cn(
-              "rounded-sm text-3xl font-semibold tracking-tight wrap-anywhere text-foreground sm:text-5xl",
+              "rounded-sm text-3xl font-semibold tracking-tight wrap-anywhere text-foreground @sm:text-5xl",
               FOCUS_VISIBLE_RING_CLASS,
             )}
           >
@@ -362,7 +365,7 @@ function PersonContent({ data, onRetry, isFetching }: {
               <h2 id="personal-info-heading" className={DETAIL_SECTION_HEADING_CLASS}>
                 Personal information
               </h2>
-              <dl className="grid gap-4 sm:grid-cols-2">
+              <dl className="grid gap-4 @sm:grid-cols-2">
                 {facts.map(
                   ([label, value]) =>
                     value && (
