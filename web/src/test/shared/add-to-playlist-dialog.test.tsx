@@ -484,6 +484,34 @@ describe("AddToPlaylistDialog", () => {
       },
     );
 
+    it("keeps the created playlist listed when the list cannot be read again", async () => {
+      const user = userEvent.setup();
+      const picker = EMPTY_PICKERS[0];
+      renderEmptyPicker(picker);
+      picker.list.mockResolvedValueOnce(apiFailure("failed to list playlists", 500));
+      picker.create.mockResolvedValue(picker.created());
+
+      await user.click(await screen.findByRole("button", { name: "New playlist" }));
+      const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+      await user.type(within(form).getByLabelText(/^Name/), "Road Trip{Enter}");
+
+      // The selection stays in sight, so it can be read and taken back.
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your playlists.");
+      const row = screen.getByRole("button", { name: picker.row });
+      expect(row).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(row).toHaveFocus());
+      expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+
+      await user.click(row);
+      expect(row).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+
+      picker.list.mockResolvedValue(picker.listed());
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(screen.getAllByRole("button", { name: picker.row })).toHaveLength(1);
+    });
+
     it.each([
       ["Cancel", (user: ReturnType<typeof userEvent.setup>, form: HTMLElement) =>
         user.click(within(form).getByRole("button", { name: "Cancel" }))],

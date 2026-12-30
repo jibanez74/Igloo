@@ -205,7 +205,8 @@ export default function AddToPlaylistDialog({
         {loadFailed && (
           <LoadErrorAlert message="Couldn’t load your playlists." onRetry={() => void refetch()} />
         )}
-        {!loadFailed && (
+        {/* A playlist made here stays listed under that alert: it is selected. */}
+        {(!loadFailed || createdPlaylist) && (
           // -m-1 p-1: room for a row's focus ring inside the scroll box.
           <div className="-m-1 max-h-64 overflow-y-auto p-1">
             {isPending ? (

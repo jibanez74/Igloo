@@ -1531,7 +1531,9 @@ new playlist's row, which has taken the button's place (§1.7). The form
 reports the server's playlist through `onCreated`. The picker lists it at
 once, without waiting for the list the form invalidated, clears the search
 text, selects it and announces "{name} selected. 1 playlist selected." (the
-toast has said that it was created). Nothing is
+toast has said that it was created). If the list then cannot be read again,
+its row stays under the load error, so the selection can still be read and
+taken back. Nothing is
 added until the reader presses "Add to 1 Playlist", and closing the picker
 still returns focus to the menu button or hero button that opened it.
 Leaving a playlist asks nothing (it is reversible) and toasts
