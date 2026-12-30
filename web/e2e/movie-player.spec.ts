@@ -1,10 +1,14 @@
 import { expect, test } from "./e2e-test";
 import type { ConsoleMessage, Page, Response, Route } from "@playwright/test";
-import type { MovieTechnicalDetailsResponse } from "../src/types/movies";
+import type {
+  LibraryMovieDetailsResponse,
+  MovieTechnicalDetailsResponse,
+} from "../src/types/movies";
 import { gateRoute, nullableString, readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { isApiResourceEcho } from "./e2e-browser-issues";
 import { requireMockApi } from "./e2e-env";
+import { expectPageHasNoHorizontalScroll, VIEWPORTS } from "./e2e-layout";
 import {
   CLIP_SECOND_PART_AT,
   expectURLParams,
@@ -107,6 +111,37 @@ test("Play on the movie's page opens the player on its stream", async ({ page })
   await expect.poll(() => mediaRequests.length).toBeGreaterThan(0);
   expect(new URL(mediaRequests[0]).pathname).toBe(`${movieApiPath}/stream`);
 });
+
+for (const viewport of [{ width: 360, height: 800 }, VIEWPORTS.phone]) {
+  test(`a long movie title leaves Back whole at ${viewport.width}px`, async ({ page }) => {
+    const title = "13 Hours: The Secret Soldiers of Benghazi";
+    await page.route(`**/api/movies/details/${MOCK_MOVIE_ID}`, async route => {
+      const response = await route.fetch();
+      const body = await readJSON<LibraryMovieDetailsResponse>(response);
+      body.data!.movie.title = title;
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize(viewport);
+    await openMoviePlayer(page, "mode=direct&audio_track=0&subtitle_track=off&start=0");
+    await expect(playButton(page)).toBeVisible();
+
+    const back = page.getByRole("button", { name: "Back to previous page" });
+    const expectHeaderFits = async () => {
+      await expect(back).toBeInViewport({ ratio: 1 });
+      expect(await back.boundingBox()).toMatchObject({ width: 40, height: 40 });
+      await expectPageHasNoHorizontalScroll(page);
+      await expect(
+        page.getByRole("heading", { level: 1, name: title, exact: true }),
+      ).toBeVisible();
+    };
+    await expectHeaderFits();
+
+    // The fullscreen chrome is the header's other form.
+    await page.getByRole("button", { name: /^Fullscreen/ }).click();
+    await expect(page.getByRole("button", { name: /^Exit fullscreen/ })).toBeVisible();
+    await expectHeaderFits();
+  });
+}
 
 for (const { label, search } of [
   { label: "an omitted subtitle track", search: "mode=direct&audio_track=0&start=0" },

@@ -22,9 +22,9 @@ export default function PageHeader({
     <header className={cn("mb-6 sm:mb-7", MOTION_SECTION_ENTER_CLASS)}>
       {/* Reading order; on a phone the counts wrap under the title. */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <h1 className="order-1 flex min-w-0 flex-1 items-center gap-3 text-3xl font-semibold tracking-tight text-foreground sm:flex-none md:text-4xl">
+        <h1 className="order-1 flex min-w-0 flex-1 items-center gap-3 text-3xl font-semibold tracking-tight text-foreground sm:flex-initial md:text-4xl">
           <Icon className="size-6 shrink-0 text-primary" aria-hidden="true" />
-          <span>{title}</span>
+          <span className="min-w-0 wrap-break-word">{title}</span>
         </h1>
         {meta ? (
           <div className="order-3 min-w-0 basis-full sm:order-2 sm:basis-auto">{meta}</div>

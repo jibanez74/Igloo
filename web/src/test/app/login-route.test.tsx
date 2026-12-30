@@ -195,6 +195,20 @@ describe("login fields", () => {
   });
 });
 
+describe("login visibility control", () => {
+  it("keeps the shared ring's width, inset and at full strength on the glass field", async () => {
+    await renderLoginRoute("/login");
+
+    const eye = screen.getByRole("button", { name: "Show password" });
+    expect(eye).toHaveClass(
+      "focus-visible:ring-[3px]",
+      "focus-visible:ring-inset",
+      "focus-visible:ring-primary",
+    );
+    expect(eye).not.toHaveClass("focus-visible:ring-ring/50");
+  });
+});
+
 describe("login inline validation", () => {
   it("marks empty fields inline, focuses the first, and sends nothing", async () => {
     const user = userEvent.setup();
@@ -206,8 +220,15 @@ describe("login inline validation", () => {
 
     const email = screen.getByLabelText("Email");
     const password = screen.getByLabelText("Password", { exact: true });
-    expect(screen.getByText("Email is required.")).toHaveAttribute("role", "alert");
-    expect(screen.getByText("Password is required.")).toHaveAttribute("role", "alert");
+    for (const [message, id] of [
+      ["Email is required.", "email-error"],
+      ["Password is required.", "password-error"],
+    ]) {
+      const error = screen.getByText(message);
+      expect(error).toHaveAttribute("data-slot", "field-error");
+      expect(error).toHaveAttribute("role", "alert");
+      expect(error).toHaveAttribute("id", id);
+    }
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(email).toHaveAttribute("aria-describedby", "email-error");
     expect(password).toHaveAttribute("aria-invalid", "true");

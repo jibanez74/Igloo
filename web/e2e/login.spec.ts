@@ -1,11 +1,17 @@
 import { expect, test, type BrowserIssueOptions } from "./e2e-test";
-import type { BrowserContext, Page, Response } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Response } from "@playwright/test";
 
 import { readE2EEnv, requireRealInstance } from "./e2e-env";
 import { isApiResourceEcho, isSessionEndedResponse } from "./e2e-browser-issues";
 import { readJSON } from "./e2e-api";
 import { loginPageViaApi, submitLogin } from "./e2e-auth";
-import { auditResponsiveControls } from "./e2e-layout";
+import {
+  auditResponsiveControls,
+  expectNoHorizontalOverflow,
+  expectPageHasNoHorizontalScroll,
+  VIEWPORTS,
+} from "./e2e-layout";
+import { decodePng } from "./visual/png";
 
 function isExpectedLoggedOutAuthResponse(response: Response) {
   return response.status() === 401 && response.url().includes("/api/auth/user");
@@ -78,6 +84,69 @@ async function expectLoginControls(page: Page) {
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 }
 
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("the element to measure has no box");
+  return box;
+}
+
+type Rgb = [number, number, number];
+
+/** WCAG 2.x contrast ratio of two sRGB pixels. */
+function pixelContrast(a: Rgb, b: Rgb) {
+  const luminance = (pixel: Rgb) => {
+    const [r, g, b] = pixel.map(value => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const RING_WIDTH_PX = 3;
+const FIELD_BORDER_PX = 1;
+const RING_GAP_PX = 3;
+
+/**
+ * The focused control's ring keeps a gap from the field's border and stands
+ * out from its surface (§1.7). The ring is inset, so the control's own box is
+ * its outer edge. The colours come from the rendered page, since the field is
+ * translucent over a photograph.
+ */
+async function expectRingOnField(page: Page, control: Locator, field: Locator, state: string) {
+  await expect(control).toBeFocused();
+  const inner = await boxOf(control);
+  const outer = await boxOf(field);
+  const gaps = {
+    top: inner.y - outer.y,
+    right: outer.x + outer.width - (inner.x + inner.width),
+    bottom: outer.y + outer.height - (inner.y + inner.height),
+  };
+  for (const [side, gap] of Object.entries(gaps)) {
+    expect(gap, `${state}: gap between ring and border at the ${side}`).toBeGreaterThanOrEqual(
+      RING_GAP_PX + FIELD_BORDER_PX,
+    );
+  }
+
+  // Finishes the ring's transition, so its colour is the settled one.
+  const shot = decodePng(await page.screenshot({ animations: "disabled", scale: "css" }));
+  const pixelAt = (x: number, y: number): Rgb => {
+    const at = (Math.floor(y) * shot.width + Math.floor(x)) * shot.channels;
+    return [shot.data[at], shot.data[at + 1], shot.data[at + 2]];
+  };
+  const middle = inner.y + inner.height / 2;
+  const ring = pixelAt(inner.x + RING_WIDTH_PX / 2, middle);
+  // Further out than a ring drawn outside the control would reach: one there
+  // leaves both samples on the bare field, and fails.
+  const surface = pixelAt(inner.x - RING_WIDTH_PX - 4, middle);
+  expect(
+    pixelContrast(ring, surface),
+    `${state}: ring ${ring.join()} against field ${surface.join()}`,
+  ).toBeGreaterThanOrEqual(3);
+}
+
 test.describe("Login screen", () => {
   test.use({ browserIssueOptions: loginIssueRules });
 
@@ -127,6 +196,75 @@ test.describe("Login screen", () => {
 
     await expectUnauthenticated(context);
     expect(loginRequests, "an invalid form should not submit").toBe(0);
+  });
+
+  test("sets both validation messages at the form type scale on a small phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/login");
+    await expectLoginControls(page);
+    await page.getByRole("button", { name: "Sign in" }).click();
+
+    for (const message of ["Email is required.", "Password is required."]) {
+      const error = page.getByRole("alert").filter({ hasText: message });
+      await expect(error).toBeVisible();
+      await expect(error).toHaveCSS("font-size", "14px");
+      await expectNoHorizontalOverflow(error, message);
+    }
+    await expectPageHasNoHorizontalScroll(page);
+  });
+
+  for (const theme of ["light", "dark"]) {
+    test(`rings the visibility control clear of its field in ${theme}`, async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem("igloo-theme", value), theme);
+      await page.setViewportSize(VIEWPORTS.phone);
+      // The card's entrance would still be moving the boxes measured here.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/login");
+      await expectLoginControls(page);
+
+      const email = page.getByLabel("Email");
+      const password = page.getByLabel("Password", { exact: true });
+      const eye = page.getByRole("button", { name: "Show password" });
+      const signIn = page.getByRole("button", { name: "Sign in" });
+
+      await expect(email).toBeFocused();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expectRingOnField(page, eye, password, "normal");
+
+      await page.keyboard.press("Tab");
+      await expect(signIn).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(password).toHaveAttribute("aria-invalid", "true");
+      await expect(email).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(password).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expectRingOnField(page, eye, password, "invalid");
+
+      await page.keyboard.press("Tab");
+      await expect(signIn).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(eye).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(password).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(email).toBeFocused();
+    });
+  }
+
+  test("a tap beside the visibility control places the caret in the field", async ({ page }) => {
+    await page.goto("/login");
+    await expectLoginControls(page);
+    const password = page.getByLabel("Password", { exact: true });
+    const eyeBox = await boxOf(page.getByRole("button", { name: "Show password" }));
+
+    await page.mouse.click(eyeBox.x - 4, eyeBox.y + eyeBox.height / 2);
+
+    await expect(password).toBeFocused();
+    await expect(password).toHaveAttribute("type", "password");
   });
 
   test("shows login failure without creating a session", async ({

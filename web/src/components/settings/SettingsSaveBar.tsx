@@ -37,7 +37,7 @@ const CLEAN_STATUS = "No unsaved changes";
 /**
  * Always rendered, sticky only while dirty (§3.7). Save and Reset disable
  * themselves while focused, so focus moves to the status line and returns if
- * the save failed.
+ * the save failed. Its `@xl:` classes read the width of `SettingsPage`.
  */
 export default function SettingsSaveBar({
   title,
@@ -66,16 +66,16 @@ export default function SettingsSaveBar({
     <div
       data-dirty={isDirty || undefined}
       className={cn(
-        "flex items-center justify-between gap-3 bg-card p-3 sm:gap-4 sm:p-4",
+        "flex items-center justify-between gap-3 bg-card p-3 @xl:gap-4 @xl:p-4",
         embedded
-          ? "border-t border-border/50 bg-transparent px-6 pb-0 sm:px-6 sm:pb-0"
+          ? "border-t border-border/50 bg-transparent px-6 pb-0 @xl:px-6 @xl:pb-0"
           : "rounded-lg border border-border/50 shadow-lg shadow-black/10",
         isDirty && stickyClassName && cn("sticky z-10", stickyClassName),
         className,
       )}
     >
       <div className="min-w-0 flex-1">
-        <p className="hidden truncate text-sm font-medium text-foreground sm:block">{title}</p>
+        <p className="hidden truncate text-sm font-medium text-foreground @xl:block">{title}</p>
         <p
           ref={statusRef}
           id={statusId}
@@ -83,7 +83,7 @@ export default function SettingsSaveBar({
           tabIndex={-1}
           className={cn(
             MOTION_MICRO_COLORS_CLASS,
-            "line-clamp-2 text-xs outline-hidden sm:mt-1 sm:line-clamp-none sm:text-sm",
+            "line-clamp-2 text-xs outline-hidden @xl:mt-1 @xl:line-clamp-none @xl:text-sm",
             TONE_CLASS[statusTone],
           )}
           aria-live="polite"
@@ -96,10 +96,10 @@ export default function SettingsSaveBar({
           variant="outline"
           onClick={onReset}
           disabled={resetDisabled ?? actionsDisabled}
-          className="px-3 sm:px-4"
+          className="px-3 @xl:px-4"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
-          <span className="sr-only sm:not-sr-only">{resetLabel}</span>
+          <span className="sr-only @xl:not-sr-only">{resetLabel}</span>
         </Button>
         <Button type="submit" variant="accent" disabled={saveDisabled ?? actionsDisabled}>
           {isPending ? (

@@ -349,6 +349,70 @@ test("musicians tab renders accessible count text and URL-backed pagination", as
   await expect(page.getByRole("link", { name: "Northern Signal, 3 albums, 27 tracks" })).toBeVisible();
 });
 
+// The columns follow the page's width, so the docked sidebar takes columns
+// away instead of cutting the names.
+for (const { label, viewport, collapsed, columns } of [
+  { label: "a phone", viewport: VIEWPORTS.phone, collapsed: false, columns: 2 },
+  { label: "a tablet with the sidebar open", viewport: VIEWPORTS.tablet, collapsed: false, columns: 3 },
+  // 800 px, not 768: there the page is 672 px, the very width four columns
+  // start at, and a scrollbar takes it below.
+  { label: "a tablet with the sidebar collapsed", viewport: { width: 800, height: 1024 }, collapsed: true, columns: 4 },
+  { label: "desktop", viewport: VIEWPORTS.desktop, collapsed: false, columns: 5 },
+]) {
+  test(`musician names are readable in ${columns} columns on ${label}`, async ({ page }) => {
+    const names = [
+      "Abel Pintos",
+      "Ace Frehley",
+      "Alejandro Fernández",
+      "Aterciopelados",
+      "Christian Nodal",
+      "Joaquín Sabina",
+      "The Smashing Pumpkins",
+      "The Academy of Ancient Music and the Choir of Christ Church Cathedral, Oxford",
+    ];
+    await mockMusicIndexApi(page);
+    await page.route(/\/api\/music\/musicians\?/, async route => {
+      const musicians = names.map((name, index) => simpleMusician({ id: index + 1, name }));
+      await fulfillJSON(
+        route,
+        apiResponse(
+          pagedList(new URL(route.request().url()), "musicians", musicians, {
+            total: musicians.length,
+            perPage: MUSICIANS_PER_PAGE,
+          }),
+        ),
+      );
+    });
+    if (collapsed) {
+      await page.addInitScript(() => localStorage.setItem("igloo-sidebar", "collapsed"));
+    }
+    await page.setViewportSize(viewport);
+    await page.goto("/music?tab=musicians");
+
+    const headings = page.getByRole("tabpanel").getByRole("heading", { level: 3 });
+    await expect(headings).toHaveCount(names.length);
+    const boxes = await headings.evaluateAll(elements =>
+      elements.map(element => ({
+        name: element.textContent,
+        x: Math.round(element.getBoundingClientRect().x),
+        lines: Math.round(
+          element.clientHeight / Number.parseFloat(getComputedStyle(element).lineHeight),
+        ),
+        cut:
+          element.scrollWidth > element.clientWidth ||
+          element.scrollHeight > element.clientHeight,
+      })),
+    );
+    expect(new Set(boxes.map(box => box.x)).size).toBe(columns);
+    // Only the name too long for two lines may end in an ellipsis.
+    expect(boxes.slice(0, -1).filter(box => box.cut)).toEqual([]);
+    expect(boxes.at(-1)).toMatchObject({ lines: 2, cut: true });
+    // One word: a second line would mean it was broken.
+    expect(boxes.find(box => box.name === "Aterciopelados")?.lines).toBe(1);
+    await expectNoOverflowingElements(page);
+  });
+}
+
 test("musicians tab shows an inline error with a working retry", async ({ page }) => {
   await mockMusicIndexApi(page);
 

@@ -13,6 +13,7 @@ import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -197,14 +198,13 @@ function LoginPage() {
                     if (errors.email) setErrors(current => ({ ...current, email: undefined }));
                   }}
                   variant="glass"
+                  size="lg"
                   className="pl-10"
                   disabled={isSubmitting}
                 />
               </div>
               {errors.email && (
-                <p id={EMAIL_ERROR_ID} className="text-xs text-destructive" role="alert">
-                  {errors.email}
-                </p>
+                <FieldError id={EMAIL_ERROR_ID}>{errors.email}</FieldError>
               )}
             </div>
             <div className="space-y-1">
@@ -225,6 +225,7 @@ function LoginPage() {
                     if (errors.password) setErrors(current => ({ ...current, password: undefined }));
                   }}
                   variant="glass"
+                  size="lg"
                   className="px-10"
                   disabled={isSubmitting}
                 />
@@ -233,6 +234,7 @@ function LoginPage() {
                   className={cn(
                     "absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-2",
                     FOCUS_VISIBLE_RING_CLASS,
+                    "focus-visible:ring-inset",
                     MOTION_MICRO_COLORS_CLASS,
                     lightInputActionClassName,
                   )}
@@ -248,13 +250,17 @@ function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p id={PASSWORD_ERROR_ID} className="text-xs text-destructive" role="alert">
-                  {errors.password}
-                </p>
+                <FieldError id={PASSWORD_ERROR_ID}>{errors.password}</FieldError>
               )}
             </div>
             <div className="pt-2">
-              <Button type="submit" variant="accent" className="w-full" disabled={isSubmitting}>
+              <Button
+                type="submit"
+                variant="accent"
+                size="lg"
+                className="w-full"
+                disabled={isSubmitting}
+              >
                 <LogIn className="size-4" aria-hidden="true" />
                 <span>{isSubmitting ? "Signing in..." : "Sign in"}</span>
               </Button>

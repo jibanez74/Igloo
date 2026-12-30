@@ -528,6 +528,9 @@ export const LIBRARY_POSTER_GRID_CLASS =
   "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6";
 export const MUSIC_CARD_GRID_CLASS =
   "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5";
+/** By the width of the page, which is the `@container`. */
+export const MUSICIAN_CARD_GRID_CLASS =
+  "grid grid-cols-2 gap-4 @md:grid-cols-3 @2xl:grid-cols-4 @4xl:grid-cols-5";
 /** Skip-link targets (`tabIndex={-1}`), so they carry the focus ring. */
 export const DETAIL_SECTION_HEADING_CLASS = `mb-3 rounded-sm text-lg font-semibold text-foreground sm:text-xl ${FOCUS_VISIBLE_RING_CLASS}`;
 export const DETAIL_RAIL_HEADING_CLASS = `mb-4 rounded-sm text-xl font-semibold text-foreground sm:text-2xl ${FOCUS_VISIBLE_RING_CLASS}`;

@@ -87,8 +87,9 @@ const DEFAULT_FEEDBACK: FormFeedback = {
   tone: "neutral",
 };
 
-// The tile compacts below `sm` so three fit a 360 px phone.
-const LIBRARY_STATS_GRID_CLASS = "grid grid-cols-3 gap-2 sm:gap-4";
+// The tile compacts by the page's width, not the window's: three must fit a
+// 360 px phone and the column beside a docked sidebar.
+const LIBRARY_STATS_GRID_CLASS = "grid grid-cols-3 gap-2 @2xl:gap-4";
 
 const LIBRARY_SECTIONS: LibrarySectionConfig[] = [
   {
@@ -602,11 +603,11 @@ function LibraryStats({ name, loading, items }: LibraryStatsProps) {
       aria-label={`${name} library statistics`}
     >
       {items.map(([label, value, Icon]) => (
-        <div key={label} className="min-w-0 rounded-lg border border-border/50 bg-card/50 p-3 sm:p-4">
+        <div key={label} className="min-w-0 rounded-lg border border-border/50 bg-card/50 p-3 @2xl:p-4">
           <div className="flex items-center gap-3">
             <div
               className={cn(
-                "hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex",
+                "hidden size-10 shrink-0 items-center justify-center rounded-lg @2xl:flex",
                 "bg-primary/10",
               )}
               aria-hidden="true"
@@ -620,7 +621,7 @@ function LibraryStats({ name, loading, items }: LibraryStatsProps) {
               </div>
             ) : (
               <div className="min-w-0">
-                <p className="text-lg font-bold text-foreground tabular-nums sm:text-2xl">
+                <p className="text-lg font-bold text-foreground tabular-nums @2xl:text-2xl">
                   {value == null ? (
                     <>
                       <span aria-hidden="true">—</span>
@@ -628,7 +629,7 @@ function LibraryStats({ name, loading, items }: LibraryStatsProps) {
                     </>
                   ) : (value.toLocaleString())}
                 </p>
-                <p className="text-xs text-muted-foreground sm:text-sm">{label}</p>
+                <p className="text-xs text-muted-foreground @2xl:text-sm">{label}</p>
               </div>
             )}
           </div>

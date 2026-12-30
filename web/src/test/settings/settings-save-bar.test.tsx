@@ -58,11 +58,11 @@ describe("SettingsSaveBar", () => {
     expect(bar).toHaveClass("border-t");
   });
 
-  it("keeps the Reset name while its label is icon-only on phones", () => {
+  it("keeps the Reset name while its label is icon-only in a narrow page", () => {
     renderBar({ isDirty: true, resetLabel: "Reset library paths" });
 
     const reset = screen.getByRole("button", { name: "Reset library paths" });
-    expect(reset.querySelector("span")).toHaveClass("sr-only", "sm:not-sr-only");
+    expect(reset.querySelector("span")).toHaveClass("sr-only", "@xl:not-sr-only");
   });
 
   it("disables both actions while a save is pending", () => {

@@ -592,6 +592,16 @@ of its own, as tall as its text: the size for the two link variants).
   themselves, and `ui/sidebar.tsx`, which rings on the sidebar's own
   `--sidebar-ring` token set.
 
+  **One colour exception: an action inside a glass field** (the sign-in page's
+  Show password). It keeps the recipe's width and takes the colour at full
+  strength from `lightInputActionClassName`: `primary`, the deeper glacier in
+  light and the ring's own colour in dark. At half strength the ring measured 1.64:1 (light) and 2.80:1 (dark)
+  against the field; at full strength it is 5.68:1 and 6.84:1, over the 3:1 a
+  focus indicator needs. The ring is also inset (`focus-visible:ring-inset`),
+  so in a `size="lg"` field a 32 px action's ring keeps 3 px from the field's
+  border, which is red when the field is invalid (`e2e/login.spec.ts` checks
+  the contrast and the gap).
+
   When suppressing the browser outline in favor of a ring, always use
   `outline-hidden`, never `outline-none`: rings are box-shadows, which
   forced-colors mode strips, and `outline-hidden` keeps a transparent outline
@@ -813,6 +823,16 @@ of its own, as tall as its text: the size for the two link variants).
 - The only global CSS: `@layer base` applies `border-border outline-ring/50`
   to `*` and `bg-background text-foreground` to `body`. Keep `styles.css`
   minimal — component styling belongs in components.
+- **A layout inside the shell that changes form with width reads its
+  container, not the window.** From `md` the sidebar is docked and leaves about
+  449 px of a 768 px window, less than a 640 px window without it, so `sm:` and
+  `md:` choose the wide form in the narrowest column. Put `@container` on the
+  page's own wrapper (`SettingsPage`, the music and person pages) or on the
+  component's (the episode list), never on `main` in `AppShell`, and use the
+  named variants (`@md`, `@xl`, `@2xl`, …). Window breakpoints remain for the
+  shell itself and for what is shown outside it (the players, the sign-in
+  page). Layouts not moved yet still use them too (`PageHeader`, the poster
+  and album grids, the person page's filters); move one when it is changed.
 - Gradients use the v4 syntax (`bg-linear-to-t`, `bg-linear-to-br`).
 - Scrollbar styling uses the v4 core utilities (`scrollbar-thin`,
   `scrollbar-thumb-primary/50`) on horizontal media rails; the lint plugin
@@ -1272,7 +1292,8 @@ the labelled region alone. A new home row is a `HomeMediaSection` with one of th
   `title` as the page's one `h1`, an optional one-line `description`, and the
   section entrance (§1.5). The Movies, TV Shows and Music libraries and both
   states of Search use it; a `title` may be markup ("Search results for
-  ‘…’"). A library puts its counts (`meta`: the `LibraryStats` region) and
+  ‘…’"), and a title wider than the row wraps inside it, breaking a word only
+  when the word alone is wider. A library puts its counts (`meta`: the `LibraryStats` region) and
   its More menu (`actions`) on the title's own row. On a phone the counts
   take a line of their own under the title and the menu stays at the end of
   the title's line. Libraries carry no description
@@ -1455,7 +1476,10 @@ when the list has at least two items to order — an empty or single-item list
 and a failed load hide it. Its `gridClassName` and
 `skeletonCard` swap the 2:3 poster grid for another card geometry — the Albums
 tab keeps the poster grid with `AlbumCardSkeleton`, the Musicians tab passes
-its five-column round-thumb grid with `MusicianCardSkeleton`. The tab owns one
+its round-thumb grid, `MUSICIAN_CARD_GRID_CLASS`, with `MusicianCardSkeleton`.
+That grid takes its columns from the width of the music page's root, an
+`@container`: two, then three from `@md`, four from `@2xl` and five from
+`@4xl`. A name wraps to a second line before it is cut. The tab owns one
 toolbar — page info on the right, then the sort toggle, with `toolbarStartSlot`
 for anything a page puts on the left — and renders it identically while
 loading and loaded, reserving its height while loading so the grid does not
@@ -1630,8 +1654,11 @@ reads "Skip to crew". Both words come from `crewSectionLabels`
 heading keeps `id="crew-heading"` either way.
 
 Person profiles (`/people/$id`, using the TMDB person ID) have a portrait-led
-header: a rounded 2:3 portrait beside the name and biography at desktop widths,
-stacked on mobile. The main portrait uses the same-origin `original` image
+header: a rounded 2:3 portrait beside the name and biography when the page is
+at least `@xl` wide, above them when it is narrower (a phone, or a tablet with
+the sidebar open). When the text column is at least `@sm` wide, the name is
+`text-5xl` instead of `text-3xl` and the personal facts take two columns. The
+main portrait uses the same-origin `original` image
 proxy; additional portraits use `w185` thumbnails in `ScrollRail`, with labelled
 links to full-size proxied images. All portraits have the shared image fallback.
 Biography paragraphs are preserved; text longer than 600 characters has an
@@ -1779,6 +1806,12 @@ idiom inside `DETAIL_TRACK_LIST_CONTAINER_CLASS`. It owns its own skeleton,
 empty and error states because its query is separate from its page's, and
 announces the loaded and empty ones through `LiveAnnouncer` since the tab
 change itself says nothing; the error state is left to its alert (§3.4).
+
+The list is an `@container` and its rows have two forms. From `@xl` a row is
+roomy: a 160 px still and the actions side by side. Below that (a phone, or a
+tablet with the sidebar open) it is compact: a 128 px still, less padding and
+the actions stacked, so an admin's three do not squeeze the text. The still
+keeps 16:9 in both (`self-start`), however tall the text gets.
 
 Each episode row is playable: a round accent `Play` icon link
 (`buttonVariants({ variant: "accent", size: "icon" })`, min 40px) named in full
@@ -2121,7 +2154,8 @@ require the full playback test pass.
   `VideoPlayer` — shows that poster on black, so the dialog never floats
   over a bare box). It renders
   **in-shell** as a windowed player
-  (header bar: media icon + title + Back; controls footer below the video —
+  (header bar: media icon + title + Back, where a long title truncates and
+  the icon and Back keep their size; controls footer below the video —
   progress group, time readouts in `tabular-nums`, rewind / play-pause /
   fast-forward cluster, quality chip, chapter menu, volume, fullscreen).
   The transport buttons are `PlayerIconButton` (40 px, muted, filled on
@@ -2462,7 +2496,8 @@ require the full playback test pass.
 
   - `FieldHint` and `FieldError` (`ui/field.tsx`) are the only help and error
     text of a field: both `text-sm`, muted and destructive. `FieldError` is a
-    `role="alert"`. No hand-set `<p className="text-xs …">` beside a control.
+    `role="alert"`. No hand-set `<p className="text-xs …">` beside a control,
+    the sign-in page included.
   - `TextField` (`ui/field.tsx`) is that order for a plain `Input`: `label`,
     `hint` and `error` props, the input described by the hint then the error.
     Prefer it for a new field; build the parts by hand when the control shares
@@ -2524,8 +2559,10 @@ require the full playback test pass.
   the form differs from what is saved, and its Reset and Save are disabled
   when there is nothing to do, with the status line reading "No unsaved
   changes" — unless a success or error message is standing ("Library paths
-  saved."), which wins. Below `sm` it is one row: the status, an icon-only
-  Reset keeping its accessible name, and Save. The Playback page's one bar
+  saved."), which wins. Its form follows the page's width, not the window's
+  (`SettingsPage` is the `@container`): below `@xl` it is one row, the status,
+  an icon-only Reset keeping its accessible name, and Save; from `@xl` the
+  title and Reset's label show. The Playback page's one bar
   belongs to the admin "Server" card and renders `embedded` in that card's
   `CardFooter`, so it cannot be mistaken for saving the device and account
   cards above it, which save as they change.
@@ -2536,12 +2573,15 @@ require the full playback test pass.
   space at tablet width read as orphaned.
 - **Library stat tiles stay a `grid-cols-3` row at every width.** The Music
   and TV Shows cards on Settings → Libraries render their counts as `StatItem`
-  grids ("Music library statistics", "TV shows library statistics"); below
-  `sm` a tile drops its icon box and tightens to `gap-2 p-3` with the figure at
-  `text-lg` and its label at `text-xs`, which is what three tiles need inside
-  the ~278 px a 360 px phone leaves in the card, and from `sm` the icon,
-  `gap-4 p-4` and `text-2xl` return. TV Shows counts Shows, Seasons and
-  Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
+  grids ("Music library statistics", "TV shows library statistics"). The
+  tile's form follows the page's width (`SettingsPage` is the `@container`):
+  below `@2xl` it drops its icon box and tightens to `gap-2 p-3` with the figure
+  at `text-lg` and its label at `text-xs`, which is what three tiles need
+  inside the ~278 px a 360 px phone leaves in the card and beside the docked
+  sidebar of a 768 px window, and from `@2xl` the icon, `gap-4 p-4` and
+  `text-2xl` return. That is one step later than the Save bar's `@xl`, where a
+  six-figure count beside an icon still crosses the tile's edge. TV Shows
+  counts Shows, Seasons and Episodes from `GET /api/shows/stats`: library totals, distinct from the scan
   panel's per-run "local episodes" figure.
 - **The music scan panel adds one line for the background lookups**, after
   the scan's own lines and outside its live region, named for the stage its
@@ -2565,6 +2605,8 @@ require the full playback test pass.
   the `glass` field variant: the frosted light treatment from
   `lib/input-styles.ts` — the sanctioned raw-color exception (§1.2); its
   contract is pinned by `shared/input-styles.test.ts`.
+  The sign-in form is `size="lg"` throughout, fields and button (40 px), which
+  keeps the Show password button's focus ring clear of the border (§1.7).
 - A multi-line field is a `Textarea`, never a hand-styled `<textarea>`; it
   takes the same variants as `Input` (`test/ui/field-variants.test.tsx`).
 - File inputs, checkboxes, selects: use the primitives; selects in
