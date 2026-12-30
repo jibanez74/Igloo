@@ -103,16 +103,16 @@ export default function NowPlayingDialog({
           {showShortcutHints && (
             <DialogDescription className="sr-only">Press Escape to minimize.</DialogDescription>
           )}
-          <header className="flex items-center justify-between px-6 py-4">
+          <header className="flex items-center justify-between gap-3 px-6 py-4">
             <button
               type="button"
               onClick={onMinimize}
-              className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent/50")}
+              className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 shrink-0 hover:bg-accent/50")}
               aria-label={withShortcut("Minimize player", "Escape")}
             >
               <ChevronDown className="size-5" aria-hidden="true" />
             </button>
-            <div className="text-center" id="player-header">
+            <div className="min-w-0 text-center wrap-break-word" id="player-header">
               <p className="text-xs tracking-widest text-muted-foreground uppercase">Now Playing</p>
               <p className="mt-0.5 text-sm text-muted-foreground">{albumTitle}</p>
             </div>
@@ -120,13 +120,13 @@ export default function NowPlayingDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 hover:bg-accent/50")}
+                className={cn(PLAYER_ICON_BUTTON_CLASS, "size-10 shrink-0 hover:bg-accent/50")}
                 aria-label="Stop playback and close player"
               >
                 <X className="size-5" aria-hidden="true" />
               </button>
             ) : (
-              <div className="size-10" aria-hidden="true" />
+              <div className="size-10 shrink-0" aria-hidden="true" />
             )}
           </header>
           {/* Scrolls on short screens so the transport stays reachable. Auto
