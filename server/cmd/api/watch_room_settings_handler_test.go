@@ -368,7 +368,7 @@ func TestUpdateWatchRoomSettings_WaitsForAScanToClearItsCaches(t *testing.T) {
 			saved <- w
 		}()
 		time.Sleep(200 * time.Millisecond)
-		app.invalidateCommittedMovie(movieID)
+		app.invalidateCommittedMovie(movieID, false)
 	})
 	must.NoErr(t, err)
 

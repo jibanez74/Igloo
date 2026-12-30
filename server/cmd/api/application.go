@@ -84,6 +84,7 @@ type Application struct {
 	QuickConnect           *QuickConnectBroker
 	AuthLimiter            *rateLimiter
 	DeviceLastSeen         *cache.Cache
+	PlaybackFiles          *cache.Cache
 	DeviceAuthCache        *generationCache[*deviceAuth]
 	SessionVersionCache    *cache.Cache
 	WatchRoomAuthCache     *watchRoomAuthCache
@@ -571,14 +572,17 @@ func (app *Application) stopWatchRooms(roomIDs []int64) {
 }
 
 // A cache missing from this list serves pre-rescan data until its TTL expires.
-// A method so the test harness wires the same list.
-func (app *Application) invalidateCommittedMovie(movieID int64) {
+// A method so the test harness wires the same list. sameFile says that only the
+// name or metadata changed: a running stream has the file open and goes on.
+func (app *Application) invalidateCommittedMovie(movieID int64, sameFile bool) {
 	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindMovie, movieID)
 	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindMovie), movieID))
 	app.StreamFileCache.invalidate(movieStreamFileKey(movieID))
 	app.MovieStreamsCache.invalidate(movieStreamsKey(movieID))
-	app.HLS.invalidateFile(mediaKindMovie, movieID)
+	if !sameFile {
+		app.HLS.invalidateFile(mediaKindMovie, movieID)
+	}
 }
 
 // The subtitle cache and HLS sessions key on the physical file, so one call
@@ -586,14 +590,16 @@ func (app *Application) invalidateCommittedMovie(movieID int64) {
 // episode, so the scanner passes the ids it linked (or read before the cascade
 // removed the links). No MovieStreamsCache twin: it only serves watch-room
 // pins.
-func (app *Application) invalidateCommittedShowFile(fileID int64, episodeIDs []int64) {
+func (app *Application) invalidateCommittedShowFile(fileID int64, episodeIDs []int64, sameFile bool) {
 	// Track copies first, so a new WebVTT generation cannot convert an old copy.
 	app.invalidateSubtitleTrackCache(mediaKindEpisode, fileID)
 	app.SubtitleVTTCache.invalidatePrefix(helpers.SubtitleCachePrefix(string(mediaKindEpisode), fileID))
 	for _, episodeID := range episodeIDs {
 		app.StreamFileCache.invalidate(episodeStreamFileKey(episodeID))
 	}
-	app.HLS.invalidateFile(mediaKindEpisode, fileID)
+	if !sameFile {
+		app.HLS.invalidateFile(mediaKindEpisode, fileID)
+	}
 }
 
 func (app *Application) initRuntimeCaches() {
@@ -617,6 +623,7 @@ func (app *Application) initRuntimeCaches() {
 	app.QuickConnect = NewQuickConnectBroker()
 	app.AuthLimiter = newRateLimiter()
 
+	app.PlaybackFiles = cache.New(playbackFileTTL, playbackFileSweep)
 	app.DeviceLastSeen = cache.New(deviceLastSeenTTL, deviceLastSeenTTL)
 
 	app.DeviceAuthCache = newGenerationCache[*deviceAuth](deviceAuthCacheTTL, deviceAuthCacheTTL)

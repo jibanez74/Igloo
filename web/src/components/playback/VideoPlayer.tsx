@@ -36,6 +36,7 @@ import {
   opensAtSameStart,
   releaseResponseBody,
   shouldRebaseHlsSession,
+  VIDEO_FILE_CHANGED_MESSAGE,
 } from "@/lib/video-playback";
 import { clearTimeoutRef } from "@/lib/utils";
 import type { PlaybackBeforeRecovery } from "@/types/playback";
@@ -867,6 +868,11 @@ export default function VideoPlayer({
 
           if (!data.fatal) return;
 
+          if (responseCode === 409) {
+            reportError(VIDEO_FILE_CHANGED_MESSAGE);
+            return;
+          }
+
           // A fragment 503 is the long-poll timing out before the encoder got
           // there.
           if (responseCode === 503 && data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR) {
@@ -1005,6 +1011,11 @@ export default function VideoPlayer({
         // The native player would surface only a generic media error.
         const handledLostSession = response.status === 404 && reportSessionLostAtStart();
         if (handledLostSession) return;
+
+        if (response.status === 409) {
+          reportError(VIDEO_FILE_CHANGED_MESSAGE);
+          return;
+        }
 
         reportManifestMetadata(response.ok ? response.headers : null);
         if (!cancelled) {

@@ -568,7 +568,7 @@ func TestInvalidateCommittedShowFile_EvictsOnlyThatFile(t *testing.T) {
 	_, err := app.episodeStreamFile(context.Background(), fixture.Episode1)
 	must.NoErr(t, err, "warm stream file cache")
 
-	app.invalidateCommittedShowFile(fixture.FileID, []int64{fixture.Episode1, fixture.Episode2})
+	app.invalidateCommittedShowFile(fixture.FileID, []int64{fixture.Episode1, fixture.Episode2}, false)
 	app.Wait.Wait()
 
 	if _, ok := app.HLS.sessions.Get(episodeKey); ok {

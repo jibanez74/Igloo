@@ -703,9 +703,9 @@ func TestSubtitleWebVTT_ConcurrentInvalidation(t *testing.T) {
 			app.SubtitleVTTCache.entries.Set(siblingKey, []byte("WEBVTT\n"), subtitleCacheTTL)
 			// Through the scanner's commit hooks, so dropping the WebVTT step there fails this.
 			if kind == mediaKindMovie {
-				app.invalidateCommittedMovie(fileID)
+				app.invalidateCommittedMovie(fileID, false)
 			} else {
-				app.invalidateCommittedShowFile(fileID, episodeIDs)
+				app.invalidateCommittedShowFile(fileID, episodeIDs, false)
 			}
 			_, siblingCached := app.SubtitleVTTCache.entries.Get(siblingKey)
 			if siblingCached {
@@ -838,7 +838,7 @@ func TestSubtitleWebVTT_ARequestResolvedBeforeARescanMakesNoTrackCopy(t *testing
 	case <-time.After(5 * time.Second):
 		t.Fatal("source query did not start")
 	}
-	app.invalidateCommittedMovie(movieID)
+	app.invalidateCommittedMovie(movieID, false)
 	app.Wait.Wait()
 	close(db.release)
 	select {

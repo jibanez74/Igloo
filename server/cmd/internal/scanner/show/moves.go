@@ -161,7 +161,7 @@ func (s *Scanner) moveFile(ctx context.Context, scan *showScanContext, report *s
 		err = refreshEpisodeNames(ctx, q, entry.Episodes, entry.Episodes, nil)
 		return err == nil, err
 	}, func() {
-		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes)
+		s.InvalidateCommittedShowFile(entry.ID, entry.Episodes, true)
 	})
 	contextErr := ctx.Err()
 	if contextErr != nil {

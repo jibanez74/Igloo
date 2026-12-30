@@ -62,6 +62,11 @@ func writeHLSSessionError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if errors.Is(err, errPlaybackFileChanged) {
+		helpers.ErrorJSON(w, err, http.StatusConflict)
+		return
+	}
+
 	if errors.Is(err, errHLSSessionNotFound) || errors.Is(err, errHLSSessionEmpty) {
 		message := "HLS session not found"
 		if errors.Is(err, errHLSSessionEmpty) {

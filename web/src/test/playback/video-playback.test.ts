@@ -46,7 +46,7 @@ describe("media refs", () => {
 describe("buildStreamUrl", () => {
   it("direct-plays an episode from the episode stream route", () => {
     expect(buildStreamUrl(episodeMediaRef(9), "direct", 0, 0, 0, session)).toBe(
-      "/api/shows/episodes/9/stream",
+      `/api/shows/episodes/9/stream?playback_session=${session}`,
     );
   });
 

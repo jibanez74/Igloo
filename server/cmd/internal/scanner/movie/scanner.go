@@ -28,7 +28,7 @@ type Dependencies struct {
 	// Must be the shared scanner write mutex; New's private default is for tests.
 	ScannerDBMu                 *sync.Mutex
 	CurrentMoviesDirectory      func() sql.NullString
-	InvalidateCommittedMovie    func(movieID int64)
+	InvalidateCommittedMovie    func(movieID int64, sameFile bool)
 	InvalidateDeletedWatchRooms func(roomIDs []int64)
 	// The movie of these rooms has another file under its path now.
 	StopWatchRooms func(roomIDs []int64)
@@ -66,7 +66,7 @@ func New(deps Dependencies) *Scanner {
 		deps.CurrentMoviesDirectory = func() sql.NullString { return sql.NullString{} }
 	}
 	if deps.InvalidateCommittedMovie == nil {
-		deps.InvalidateCommittedMovie = func(int64) {}
+		deps.InvalidateCommittedMovie = func(int64, bool) {}
 	}
 	if deps.StopWatchRooms == nil {
 		deps.StopWatchRooms = func([]int64) {}

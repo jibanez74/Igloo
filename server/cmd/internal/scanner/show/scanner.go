@@ -32,7 +32,7 @@ type Dependencies struct {
 	CurrentShowsDirectory func() sql.NullString
 	// InvalidateCommittedShowFile runs under the scanner mutex after a file's
 	// rows commit, with the episode ids it backs (and backed before a relink).
-	InvalidateCommittedShowFile func(fileID int64, episodeIDs []int64)
+	InvalidateCommittedShowFile func(fileID int64, episodeIDs []int64, sameFile bool)
 	ScanFinished                func(scoped bool)
 }
 
@@ -80,7 +80,7 @@ func New(deps Dependencies) *Scanner {
 		deps.CurrentShowsDirectory = func() sql.NullString { return sql.NullString{} }
 	}
 	if deps.InvalidateCommittedShowFile == nil {
-		deps.InvalidateCommittedShowFile = func(int64, []int64) {}
+		deps.InvalidateCommittedShowFile = func(int64, []int64, bool) {}
 	}
 	s := &Scanner{
 		Dependencies: deps,
@@ -392,6 +392,7 @@ func (s *Scanner) recordLocal(report *scanReport, scan *showScanContext, root st
 
 func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result probeResult) error {
 	local, file, baseline, inspection, info := result.local, result.job.file, result.job.baseline, result.inspection, result.info
+	sameFile := baseline.HasFingerprint && baseline.SameContent(inspection.Fingerprint)
 	var entry showScanEntry
 	// evicted covers episodes the file backed before or after this commit: a
 	// reader can refill the former's caches after a move re-keyed the file.
@@ -491,7 +492,7 @@ func (s *Scanner) persistFile(ctx context.Context, scan *showScanContext, result
 	}, func() {
 		// Evicting before commit lets a concurrent reader republish the
 		// pre-rescan file before the new rows land.
-		s.InvalidateCommittedShowFile(entry.ID, evicted)
+		s.InvalidateCommittedShowFile(entry.ID, evicted, sameFile)
 	})
 	if err != nil {
 		return err
@@ -596,6 +597,6 @@ func (s *Scanner) deleteMissing(ctx context.Context, r *scanner.Reconciliation, 
 		}
 		return true, nil
 	}, func() {
-		s.InvalidateCommittedShowFile(file.ID, episodeIDs)
+		s.InvalidateCommittedShowFile(file.ID, episodeIDs, false)
 	})
 }

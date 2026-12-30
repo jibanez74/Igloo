@@ -14,6 +14,7 @@ import VideoPlayer, {
 import { useStreamWindow } from "@/hooks/useStreamWindow";
 import type { BrowserCapabilities } from "@/lib/browser-capabilities";
 import type { StreamWindowDecision } from "@/lib/stream-window";
+import { VIDEO_FILE_CHANGED_MESSAGE } from "@/lib/video-playback";
 import {
   HLS_CAPACITY_RETRY_FALLBACK_SEC,
   HLS_JS_LOAD_TIMEOUT_MS,
@@ -1595,6 +1596,18 @@ describe("VideoPlayer native HLS manifest preflight", () => {
     // hand the dead session's 404 to the native player as a generic error.
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();
+    expect(video).not.toHaveAttribute("src");
+  });
+
+  it("says that the file was changed when the preflight answers 409", async () => {
+    stubNativeFetch(vi.fn().mockResolvedValue(nativeManifestResponse(409).response));
+    const onError = vi.fn();
+
+    const { video } = renderPlayer({ ...nativeHls, onError, onActualStart: vi.fn() });
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledExactlyOnceWith(VIDEO_FILE_CHANGED_MESSAGE);
+    });
     expect(video).not.toHaveAttribute("src");
   });
 

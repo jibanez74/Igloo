@@ -25,7 +25,7 @@ func TestPersistResolvedMovieInvalidatesAfterCommit(t *testing.T) {
 
 	var invalidatedID int64
 	callbackObservedCommittedRow := false
-	testScanner.scanner.InvalidateCommittedMovie = func(movieID int64) {
+	testScanner.scanner.InvalidateCommittedMovie = func(movieID int64, _ bool) {
 		invalidatedID = movieID
 		movie, err := testScanner.queries.GetMovieByID(context.Background(), movieID)
 		callbackObservedCommittedRow = err == nil && movie.ID == movieID
@@ -100,7 +100,7 @@ func TestLocalCommitReconcilesRetryState(t *testing.T) {
 				must.NoErr(t, err)
 			}
 			invalidations := 0
-			s.InvalidateCommittedMovie = func(int64) { invalidations++ }
+			s.InvalidateCommittedMovie = func(int64, bool) { invalidations++ }
 			err = s.persistLocalMovie(ctx, scan, resolved)
 			entry := scan.movieIndex[path]
 			stored := nextMovieScan(t, s).movieIndex[path]

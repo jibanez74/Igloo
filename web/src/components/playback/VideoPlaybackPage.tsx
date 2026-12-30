@@ -29,6 +29,8 @@ import {
   isInterruptedPlayError,
   isSourceFailurePlayError,
   opensAtSameStart,
+  streamConflicted,
+  VIDEO_FILE_CHANGED_MESSAGE,
 } from "@/lib/video-playback";
 import {
   markNextEpisodesStale,
@@ -71,6 +73,8 @@ import type { PlaybackMediaRef, UpNextItem } from "@/types/playback";
 
 /** `warmup`: the last trailer plays over the movie, which already loads. */
 type PrerollStage = "trailers" | "warmup" | "over";
+
+const DIRECT_FILE_CHECK_TIMEOUT_MS = 3_000;
 
 type ChapterAnnouncement = { key: number; text: string };
 
@@ -487,6 +491,18 @@ function VideoPlaybackSession({
     }));
   };
 
+  const failPlayback = async (message: string) => {
+    const signal = AbortSignal.timeout(DIRECT_FILE_CHECK_TIMEOUT_MS);
+    const changed =
+      !isHlsPlayback && (await streamConflicted(streamUrl, { method: "HEAD", signal }));
+    // Not over a stream the viewer has changed to meanwhile.
+    setLeavingError({
+      streamUrl,
+      message: changed ? VIDEO_FILE_CHANGED_MESSAGE : message,
+      stays: true,
+    });
+  };
+
   const streamWindow = useStreamWindow({
     windowKey: sessionWindowKey,
     streamUrl,
@@ -522,7 +538,7 @@ function VideoPlaybackSession({
           // Try again opens at a seek the failed source never served.
           const seekSec = decision.atSec ?? pendingSeekSec();
           if (seekSec !== null) retryPositionRef.current = seekSec;
-          setPlaybackError(decision.message);
+          void failPlayback(decision.message);
           return;
         }
       }
@@ -901,6 +917,19 @@ function VideoPlaybackSession({
     // A second press while the URL is still changing.
     if (retryPendingRef.current) return;
     if (techError) void refetchTech();
+    const place = () => {
+      const { pathname, search: at } = router.state.location;
+      return `${pathname}#${at.start}`;
+    };
+    const fromPlace = place();
+    if (playbackError === VIDEO_FILE_CHANGED_MESSAGE) {
+      // The new file can have other tracks, and is another playback to the server.
+      retryPendingRef.current = true;
+      await refetchTech();
+      retryPendingRef.current = false;
+      if (place() !== fromPlace) return;
+      setPlaybackSession({ mediaKey: currentMediaKey, id: createPlaybackSessionId() });
+    }
     streamWindow.resetRecovery();
     carriedPlayRef.current = false;
     // The URL start is only rewritten by a rebase, so it can be far behind
@@ -920,11 +949,10 @@ function VideoPlaybackSession({
       // the old start's stream first.
       retryPendingRef.current = true;
       // The guard's own check, so a session it accepts is fresh for it.
-      const fromHref = router.state.location.href;
       const session = await signedInUser(queryClient);
       // The viewer moved meanwhile: the update would land on the new page, or
-      // replace the start they went to.
-      if (router.state.location.href !== fromHref) {
+      // replace the start they went to. New tracks can rewrite the rest.
+      if (place() !== fromPlace) {
         retryPendingRef.current = false;
         return;
       }

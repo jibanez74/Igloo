@@ -29,7 +29,7 @@ func (s *Scanner) deleteMissingMovie(ctx context.Context, scan *movieScanContext
 		return rows > 0, nil
 	}, func() {
 		s.InvalidateDeletedWatchRooms(roomIDs)
-		s.InvalidateCommittedMovie(file.ID)
+		s.InvalidateCommittedMovie(file.ID, false)
 	})
 	if err != nil || !deleted {
 		return false, err

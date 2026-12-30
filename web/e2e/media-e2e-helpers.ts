@@ -85,6 +85,11 @@ export async function openHeldPlayer(
 }
 
 const clip = readFileSync(new URL("./fixtures/black-60s.mp4", import.meta.url));
+/**
+ * Seconds 40 to 60 of the clip begin here. An empty `free` box puts them a
+ * whole 32 KB in: Chrome plays nothing of a smaller piece of a file.
+ */
+export const CLIP_SECOND_PART_AT = 32_768;
 
 /**
  * Answers the media's direct stream with a 60-second, 64x36 black H.264 MP4

@@ -3,6 +3,7 @@ package movie
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"igloo/cmd/internal/must"
@@ -38,6 +39,9 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 			s.scan(root)
 			id := movieWatchedAt(t, fixture, old)
 			revision := s.Status().CatalogRevision
+			// By the move, and by the re-probe that the new ctime brings.
+			var sameFile []bool
+			s.InvalidateCommittedMovie = func(_ int64, same bool) { sameFile = append(sameFile, same) }
 
 			renamed := filepath.Join(root, "Heat (1995) [Remux]", "Heat 1080p.mkv")
 			err := os.MkdirAll(filepath.Dir(renamed), 0o755)
@@ -69,6 +73,9 @@ func TestMovieRenameKeepsTheMovieAndItsProgress(t *testing.T) {
 			// The web client refreshes its lists when the revision moves.
 			if status.CatalogRevision <= revision {
 				t.Fatalf("catalog revision %d after the rename, was %d", status.CatalogRevision, revision)
+			}
+			if len(sameFile) == 0 || slices.Contains(sameFile, false) {
+				t.Fatalf("the rename was reported as the same file: %v, want only true", sameFile)
 			}
 		})
 	}

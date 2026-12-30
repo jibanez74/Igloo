@@ -23,6 +23,7 @@ import {
   AUTH_USER_KEY,
 } from "@/lib/constants";
 import { movieTechnicalDetailsQueryOpts } from "@/lib/query-opts";
+import { VIDEO_FILE_CHANGED_MESSAGE } from "@/lib/video-playback";
 import type { WatchRoomDetailType, WatchRoomStreamType } from "@/types/watch-rooms";
 import type { QueryClient } from "@tanstack/react-query";
 import { apiFailure, apiSuccess, deferred, jsonResponse, stubApi } from "@/test/helpers/api";
@@ -4392,6 +4393,17 @@ describe("WatchRoomPageContent", () => {
         expect.stringMatching(ROOM_FILE),
         expect.objectContaining({ method: "HEAD" }),
       );
+    });
+
+    it("says at once in the room's words that a stream's 409 stopped it", async () => {
+      const { fetchMock, reportError } = await openWithStreamStatus(500);
+      fetchMock.mockClear();
+      reportError(VIDEO_FILE_CHANGED_MESSAGE);
+
+      expect(screen.getByRole("alert")).toHaveTextContent("This movie's file has changed");
+      expect(screen.getByRole("button", { name: "Open room again" })).toBeVisible();
+      expect(document.body).not.toHaveTextContent(VIDEO_FILE_CHANGED_MESSAGE);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("writes members_changed into the room and the rooms list", async () => {

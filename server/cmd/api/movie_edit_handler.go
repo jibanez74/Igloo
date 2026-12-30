@@ -239,7 +239,7 @@ func (app *Application) DeleteMovie(w http.ResponseWriter, r *http.Request) {
 		return qtx.DeleteMovie(ctx, id)
 	}, func() {
 		app.invalidateDeletedWatchRooms(roomIDs)
-		app.invalidateCommittedMovie(id)
+		app.invalidateCommittedMovie(id, false)
 	})
 	if err != nil {
 		app.serverError(w, err, "failed to delete movie", "failed to delete movie", "id", id)

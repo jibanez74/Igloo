@@ -63,7 +63,7 @@ func (s *Scanner) moveMovie(ctx context.Context, scan *movieScanContext, report 
 		}
 		return true, err
 	}, func() {
-		s.InvalidateCommittedMovie(move.From.ID)
+		s.InvalidateCommittedMovie(move.From.ID, true)
 	})
 	contextErr := ctx.Err()
 	if contextErr != nil {
