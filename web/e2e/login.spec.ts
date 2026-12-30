@@ -5,7 +5,11 @@ import { readE2EEnv, requireRealInstance } from "./e2e-env";
 import { isApiResourceEcho, isSessionEndedResponse } from "./e2e-browser-issues";
 import { readJSON } from "./e2e-api";
 import { loginPageViaApi, submitLogin } from "./e2e-auth";
-import { auditResponsiveControls } from "./e2e-layout";
+import {
+  auditResponsiveControls,
+  expectNoHorizontalOverflow,
+  expectPageHasNoHorizontalScroll,
+} from "./e2e-layout";
 
 function isExpectedLoggedOutAuthResponse(response: Response) {
   return response.status() === 401 && response.url().includes("/api/auth/user");
@@ -127,6 +131,23 @@ test.describe("Login screen", () => {
 
     await expectUnauthenticated(context);
     expect(loginRequests, "an invalid form should not submit").toBe(0);
+  });
+
+  test("sets both validation messages at the form type scale on a small phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/login");
+    await expectLoginControls(page);
+    await page.getByRole("button", { name: "Sign in" }).click();
+
+    for (const message of ["Email is required.", "Password is required."]) {
+      const error = page.getByRole("alert").filter({ hasText: message });
+      await expect(error).toBeVisible();
+      await expect(error).toHaveCSS("font-size", "14px");
+      await expectNoHorizontalOverflow(error, message);
+    }
+    await expectPageHasNoHorizontalScroll(page);
   });
 
   test("shows login failure without creating a session", async ({

@@ -206,8 +206,15 @@ describe("login inline validation", () => {
 
     const email = screen.getByLabelText("Email");
     const password = screen.getByLabelText("Password", { exact: true });
-    expect(screen.getByText("Email is required.")).toHaveAttribute("role", "alert");
-    expect(screen.getByText("Password is required.")).toHaveAttribute("role", "alert");
+    for (const [message, id] of [
+      ["Email is required.", "email-error"],
+      ["Password is required.", "password-error"],
+    ]) {
+      const error = screen.getByText(message);
+      expect(error).toHaveAttribute("data-slot", "field-error");
+      expect(error).toHaveAttribute("role", "alert");
+      expect(error).toHaveAttribute("id", id);
+    }
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(email).toHaveAttribute("aria-describedby", "email-error");
     expect(password).toHaveAttribute("aria-invalid", "true");

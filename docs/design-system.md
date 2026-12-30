@@ -2409,7 +2409,8 @@ require the full playback test pass.
 
   - `FieldHint` and `FieldError` (`ui/field.tsx`) are the only help and error
     text of a field: both `text-sm`, muted and destructive. `FieldError` is a
-    `role="alert"`. No hand-set `<p className="text-xs …">` beside a control.
+    `role="alert"`. No hand-set `<p className="text-xs …">` beside a control,
+    the sign-in page included.
   - `TextField` (`ui/field.tsx`) is that order for a plain `Input`: `label`,
     `hint` and `error` props, the input described by the hint then the error.
     Prefer it for a new field; build the parts by hand when the control shares

@@ -13,6 +13,7 @@ import { getActiveTheme, subscribeTheme } from "@/lib/theme";
 import loginBgDark from "@/assets/images/login-bg-dark.webp";
 import loginBgLight from "@/assets/images/login-bg-light.webp";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -202,9 +203,7 @@ function LoginPage() {
                 />
               </div>
               {errors.email && (
-                <p id={EMAIL_ERROR_ID} className="text-xs text-destructive" role="alert">
-                  {errors.email}
-                </p>
+                <FieldError id={EMAIL_ERROR_ID}>{errors.email}</FieldError>
               )}
             </div>
             <div className="space-y-1">
@@ -248,9 +247,7 @@ function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p id={PASSWORD_ERROR_ID} className="text-xs text-destructive" role="alert">
-                  {errors.password}
-                </p>
+                <FieldError id={PASSWORD_ERROR_ID}>{errors.password}</FieldError>
               )}
             </div>
             <div className="pt-2">
