@@ -190,6 +190,44 @@ describe("PlaylistFormDialog", () => {
     expect(queryClient.getQueryState([PLAYLISTS_KEY])?.isInvalidated).toBe(true);
   });
 
+  it("reports the playlist the server created before it closes", async () => {
+    const created = { id: 9, name: "Road Trip" };
+    apiMocks.createPlaylist.mockResolvedValue(apiSuccess({ playlist: created }));
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const onCreated = vi.fn(() => calls.push("created"));
+    const onOpenChange = vi.fn(() => calls.push("closed"));
+    renderWithQueryClient(
+      <PlaylistFormDialog
+        kind="music"
+        mode="create"
+        open
+        onOpenChange={onOpenChange}
+        onCreated={onCreated}
+      />,
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), "  Road Trip  {Enter}");
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith(created);
+    expect(calls).toEqual(["created", "closed"]);
+  });
+
+  it("reports nothing when the server refuses the playlist", async () => {
+    apiMocks.createPlaylist.mockResolvedValue(apiFailure("playlist name already exists", 409));
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    renderWithQueryClient(
+      <PlaylistFormDialog kind="music" mode="create" open onOpenChange={vi.fn()} onCreated={onCreated} />,
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), "Road Trip{Enter}");
+
+    await waitFor(() => expect(toastMocks.showActionFailed).toHaveBeenCalled());
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
   it("holds Create until the name has more than spaces", async () => {
     const user = userEvent.setup();
     renderCreateDialog();

@@ -21,15 +21,25 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import BusyButton from "@/components/shared/BusyButton";
-import { PLAYLIST_KINDS, type EditablePlaylist, type PlaylistKind } from "@/lib/playlist-kinds";
+import {
+  PLAYLIST_KINDS,
+  type CreatedPlaylist,
+  type EditablePlaylist,
+  type PlaylistKind,
+} from "@/lib/playlist-kinds";
 import { unwrapString, unwrapStringOrUndefined } from "@/lib/nullable";
 import { playlistFieldsError } from "@/lib/form-validation";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import { sessionEndedSince, sessionStamp } from "@/lib/session";
 
-type CreateModeProps = { mode: "create"; playlist?: never };
+type CreateModeProps = {
+  mode: "create";
+  playlist?: never;
+  /** Called with the server's playlist before the dialog closes. */
+  onCreated?: (playlist: CreatedPlaylist) => void;
+};
 
-type EditModeProps = { mode: "edit"; playlist: EditablePlaylist };
+type EditModeProps = { mode: "edit"; playlist: EditablePlaylist; onCreated?: never };
 
 type PlaylistFormDialogProps = {
   kind: PlaylistKind;
@@ -67,6 +77,7 @@ export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
         kind={kind}
         mode={mode}
         playlist={mode === "edit" ? props.playlist : undefined}
+        onCreated={props.onCreated}
         onOpenChange={onOpenChange}
         restoreFocusRef={restoreFocusRef}
       />
@@ -78,11 +89,19 @@ type PlaylistFormProps = {
   kind: PlaylistKind;
   mode: "create" | "edit";
   playlist?: EditablePlaylist;
+  onCreated?: (playlist: CreatedPlaylist) => void;
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
 };
 
-function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: PlaylistFormProps) {
+function PlaylistForm({
+  kind,
+  mode,
+  playlist,
+  onCreated,
+  onOpenChange,
+  restoreFocusRef,
+}: PlaylistFormProps) {
   const config = DIALOG_CONFIG[mode];
   const api = PLAYLIST_KINDS[kind];
   const queryClient = useQueryClient();
@@ -106,6 +125,7 @@ function PlaylistForm({ kind, mode, playlist, onOpenChange, restoreFocusRef }: P
       }
       void queryClient.invalidateQueries({ queryKey: [api.listKey] });
       showCreated("Playlist", `"${name}" has been created successfully.`);
+      onCreated?.(data.data.playlist);
       handleClose();
     },
     onError: () => {

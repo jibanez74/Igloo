@@ -1,8 +1,8 @@
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { showAdded, showActionFailed, showInfo } from "@/lib/toast-helpers";
-import { Check, ListMusic, ListVideo, type LucideIcon } from "lucide-react";
+import { Check, ListMusic, ListVideo, Plus, type LucideIcon } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +18,9 @@ import { playlistPickerQueryOpts } from "@/lib/query-opts";
 import {
   invalidatePlaylistContents,
   PLAYLIST_KINDS,
+  type CreatedPlaylist,
   type PlaylistKind,
+  type PlaylistPickerRow,
 } from "@/lib/playlist-kinds";
 import { capitalize, pluralize } from "@/lib/format";
 import {
@@ -29,10 +31,13 @@ import {
 import BusyButton from "@/components/shared/BusyButton";
 import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
+import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
 import type { ApiFailureType } from "@/types/api";
 
 const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = { music: ListMusic, movie: ListVideo };
+
+const NO_PLAYLISTS_MESSAGE = "No playlists yet. Create one to get started.";
 
 type AddToPlaylistDialogProps = {
   kind: PlaylistKind;
@@ -55,6 +60,12 @@ export default function AddToPlaylistDialog({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylists, setSelectedPlaylists] = useState<Set<number>>(new Set());
   const [announcement, setAnnouncement] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  // Listed at once: the list the create form asks for again answers later.
+  const [createdPlaylist, setCreatedPlaylist] = useState<PlaylistPickerRow | null>(null);
+  // Where the create form returns focus: the button that opened it, or the
+  // new playlist's row once that has taken the button's place.
+  const createReturnRef = useRef<HTMLButtonElement | null>(null);
   const queryClient = useQueryClient();
   const { addItems, itemNoun } = PLAYLIST_KINDS[kind];
   const itemLabel = capitalize(itemNoun.singular);
@@ -66,7 +77,12 @@ export default function AddToPlaylistDialog({
   });
   const loadFailed = playlists === null;
 
-  const editablePlaylists = (playlists ?? []).filter((p) => p.can_edit);
+  const listedPlaylists = (playlists ?? []).filter((p) => p.can_edit);
+  const editablePlaylists =
+    createdPlaylist && !listedPlaylists.some((p) => p.id === createdPlaylist.id)
+      ? [...listedPlaylists, createdPlaylist]
+      : listedPlaylists;
+  const hasNoPlaylists = !loadFailed && !isPending && editablePlaylists.length === 0;
 
   const filteredPlaylists = !searchQuery.trim()
     ? editablePlaylists
@@ -112,6 +128,7 @@ export default function AddToPlaylistDialog({
     setSearchQuery("");
     setSelectedPlaylists(new Set());
     setAnnouncement("");
+    setCreatedPlaylist(null);
     onOpenChange(false);
   };
 
@@ -141,14 +158,36 @@ export default function AddToPlaylistDialog({
     );
   };
 
+  // Selected, not added: the reader still sends it with the Add button.
+  const handleCreated = ({ id, name }: CreatedPlaylist) => {
+    const next = new Set(selectedPlaylists).add(id);
+    setCreatedPlaylist({ id, name, can_edit: true, item_count: 0 });
+    setSelectedPlaylists(next);
+    // The search text is out of sight in the empty state, and would hide the row.
+    setSearchQuery("");
+    // The toast says it was created.
+    setAnnouncement(`${name} selected. ${pluralize(next.size, "playlist")} selected.`);
+  };
+
   const handleAdd = () => {
     if (selectedPlaylists.size === 0) return;
     mutation.mutate(Array.from(selectedPlaylists));
   };
   return (
     <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
-      <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
-        <LiveAnnouncer message={announcement} />
+      {/* One card at a time: the picker is out of sight under the create
+          form. transition-none, because the content's duration makes the way
+          back a transition, and a row can then still be hidden in the frame
+          where the form returns focus to it. */}
+      <DialogContent
+        className={showCreate ? "invisible transition-none" : "transition-none"}
+        onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
+      >
+        {/* The list often answers after focus has gone to Cancel, below the
+            empty box, so the box is said as well as shown. */}
+        <LiveAnnouncer
+          message={announcement || (open && hasNoPlaylists ? NO_PLAYLISTS_MESSAGE : "")}
+        />
         <DialogHeader>
           <DialogTitle>Add to Playlist</DialogTitle>
           <DialogDescription>Add "{itemTitle}" to one or more playlists.</DialogDescription>
@@ -166,7 +205,8 @@ export default function AddToPlaylistDialog({
         {loadFailed && (
           <LoadErrorAlert message="Couldn’t load your playlists." onRetry={() => void refetch()} />
         )}
-        {!loadFailed && (
+        {/* A playlist made here stays listed under that alert: it is selected. */}
+        {(!loadFailed || createdPlaylist) && (
           // -m-1 p-1: room for a row's focus ring inside the scroll box.
           <div className="-m-1 max-h-64 overflow-y-auto p-1">
             {isPending ? (
@@ -179,10 +219,20 @@ export default function AddToPlaylistDialog({
                   <EmptyIcon className="size-5 text-primary/40" aria-hidden="true" />
                 </div>
                 <p className="text-muted-foreground">
-                  {editablePlaylists.length === 0
-                    ? "No playlists yet. Create one to get started."
-                    : "No playlists match your search."}
+                  {hasNoPlaylists ? NO_PLAYLISTS_MESSAGE : "No playlists match your search."}
                 </p>
+                {hasNoPlaylists && (
+                  <Button
+                    ref={createReturnRef}
+                    variant="accent"
+                    shape="pill"
+                    onClick={() => setShowCreate(true)}
+                    className="mt-4 min-h-10"
+                  >
+                    <Plus className="size-4 shrink-0" aria-hidden="true" />
+                    New playlist
+                  </Button>
+                )}
               </div>
             ) : (
               <ul className="space-y-1">
@@ -191,6 +241,7 @@ export default function AddToPlaylistDialog({
                     {/* eslint-disable-next-line no-restricted-syntax -- the
                         whole row is the toggle: checkbox, name and count. */}
                     <button
+                      ref={playlist.id === createdPlaylist?.id ? createReturnRef : undefined}
                       type="button"
                       onClick={() => togglePlaylist(playlist.id, playlist.name)}
                       aria-pressed={selectedPlaylists.has(playlist.id)}
@@ -241,6 +292,15 @@ export default function AddToPlaylistDialog({
               : `Add to ${pluralize(selectedPlaylists.size, "Playlist")}`}
           </BusyButton>
         </DialogFooter>
+        {/* A dialog of its own over the picker, which keeps its state. */}
+        <PlaylistFormDialog
+          kind={kind}
+          mode="create"
+          open={showCreate}
+          onOpenChange={setShowCreate}
+          onCreated={handleCreated}
+          restoreFocusRef={createReturnRef}
+        />
       </DialogContent>
     </Dialog>
   );

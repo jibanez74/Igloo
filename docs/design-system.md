@@ -1453,8 +1453,8 @@ reason in its accessible name, its tooltip (beside the menu, on focus and
 hover) and an `sr-only` tail, since a disabled menu item otherwise announces
 only its label; the page owns the status query, because one mounted inside the dropdown
 would not fetch until the menu opened), `LibraryAllTab` (the paginated grid and its skeleton),
-`LibraryGenresTab` (the genre-tile facet with focus restoration after Clear,
-and its skeleton), `LibrarySortToggle` (the single A–Z / Z–A button, an
+`LibraryGenresTab` (the genre-tile facet with its "View results" link and
+focus restoration after Clear, and its skeleton), `LibrarySortToggle` (the single A–Z / Z–A button, an
 `outline` `sm` pill like the genre tab's Clear) and
 `LibraryEmptyState` (the minimal empty variant, §3.4), and `LibraryTabs` (the
 tab list, from `{ value, label, icon, ref? }` entries, and the panel that fades
@@ -1538,6 +1538,28 @@ one request per playlist. The server reports a duplicate as skipped rather
 than failing, so the dialog only learns "already in" from the counts
 afterwards; a refused request (an error envelope) is told apart from a
 skip and toasts through `showActionFailed`, with the dialog left open.
+A viewer with no playlist to add to makes the first one in the picker: its
+"no playlists yet" box carries the "New playlist" pill of the Playlists tab
+toolbar. The loading, failed and "no match" states do not, and a picker that
+lists playlists does not either. The box is announced through `LiveAnnouncer`
+as well, because the list usually answers after focus has settled on Cancel,
+below the box. The button opens the same `PlaylistFormDialog` in create mode
+as a dialog of its own over the picker. It is the app's one dialog opened
+from a dialog, and the case to follow for another: the picker stays mounted
+with its item and its selection, and is `invisible` meanwhile, so one card is
+on screen (with `transition-none`: with `DialogContent`'s duration it can
+still be hidden in the frame where focus comes back); Escape and Cancel close
+only the form; and the form returns focus through `restoreFocusRef` as every
+dialog does, to "New playlist" when it was left, and after a create to the
+new playlist's row, which has taken the button's place (§1.7). The form
+reports the server's playlist through `onCreated`. The picker lists it at
+once, without waiting for the list the form invalidated, clears the search
+text, selects it and announces "{name} selected. 1 playlist selected." (the
+toast has said that it was created). If the list then cannot be read again,
+its row stays under the load error, so the selection can still be read and
+taken back. Nothing is
+added until the reader presses "Add to 1 Playlist", and closing the picker
+still returns focus to the menu button or hero button that opened it.
 Leaving a playlist asks nothing (it is reversible) and toasts
 `showRemoved`: a track from its row menu, a movie from its card menu, both
 only when the detail response says `can_edit`. A removed card takes its
@@ -1572,6 +1594,37 @@ selected genre's results within reach), three to seven per row by the room
 left beside the sidebar. The tile is a raw `<button>` with its own classes:
 its whole surface is the control, as a card's is its link, and it takes no
 `Button` look. Its "Clear" control is a `Button` (`outline`, `sm`, pill).
+
+**View results.** A selected genre's results open under the grid, and with a
+full genre list their heading starts below the first screen of a phone. So
+while a genre is selected, its list item also holds a "View results" link:
+
+- It is the tile's sibling in the `<li>`, after it, so it is the next Tab
+  stop. Nothing interactive goes inside the tile button.
+- Its name is "View results for {genre}" (`aria-label`), which opens with the
+  words it shows.
+- It is an in-page link to the results `h2` (`href` to the heading's id) whose
+  press the tab handles: focus moves to the `h2` and the heading scrolls to
+  the top of the page, smoothly unless the reader prefers reduced motion. The
+  address is left alone: no fragment, no history entry. The `h2` is a target
+  the reader jumps to, so it rings like a skip-link target (§1.7:
+  `tabIndex={-1}` and `FOCUS_VISIBLE_RING_CLASS`), and `scroll-mt-20` lands
+  it clear of the sticky app header.
+- Choosing a genre still does not move focus and does not scroll to the
+  results: people compare genres, and the live region reports the results.
+- It is a 24 px pill astride the tile's top edge (`-top-2`, centred,
+  `max-w-full`), absolutely positioned so that no row changes height. Under a
+  two-line name a phone tile has 18 px free above its band; the link takes 16
+  of them and 8 of the row gap, and never covers the band. Do not move it
+  into the tile or grow it without measuring that case.
+- Its look is the outline pill of Clear and the sort toggle at a smaller
+  size, drawn in place: opaque `bg-background` with `text-foreground`, so it
+  keeps its contrast on any backdrop, on the fallback tile and in both
+  themes, and a `border-primary` that ties it to the pressed tile. A primary
+  fill was tried and dropped: under a two-line name it runs into the pressed
+  band, and the focus ring, the same hue in dark, barely shows around it.
+  The arrow shows from `sm`; at 360 px the words alone (96 px) fit the
+  104 px tile.
 
 #### Detail pages
 
@@ -1930,7 +1983,9 @@ is unknown or empty.
   *whole library* that is empty (the home sections, a show with no episodes).
   Adjacent tabs on one page therefore share one style, and an action gets one
   call to action: a tab whose toolbar already offers "New playlist" does not
-  repeat it inside its empty state. Empty states announce via `LiveAnnouncer`
+  repeat it inside its empty state. A surface with no toolbar carries it in
+  the box: the Add to Playlist picker's "no playlists yet" state (§3.2).
+  Empty states announce via `LiveAnnouncer`
   (`LibraryAllTab` says `No {plural} found` beside its `LibraryEmptyState`).
 - **Error, by shape.** Detection is uniform:
   `isError || isApiFailure(data)` (`lib/is-api-failure.ts`, reading the API

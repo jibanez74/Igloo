@@ -6,15 +6,24 @@ import {
   TRACKS_INFINITE_PAGE_SIZE,
   VIRTUAL_LIST_TRACK_HEIGHT,
 } from "../src/lib/constants";
-import { VIEWPORTS, expectNoOverflowingElements } from "./e2e-layout";
 import {
+  VIEWPORTS,
+  expectNoHorizontalOverflow,
+  expectNoOverflowingElements,
+  expectPageHasNoHorizontalScroll,
+  tabTo,
+} from "./e2e-layout";
+import {
+  apiResponse,
   expectApiRequest,
+  gateRoute,
   nullableInt64,
   nullableString,
   pagedList,
 } from "./e2e-api";
 import { apiReply, fulfillEmptyTrackStream, mockApi } from "./e2e-mock-api";
 import {
+  playlist,
   playlistSummary,
   simpleAlbum,
   simpleMusician,
@@ -69,7 +78,10 @@ const mockPlaylist = playlistSummary({
   total_duration: 360000,
 });
 
-async function mockMusicApi(page: Page) {
+type MockRoutes = NonNullable<Parameters<typeof mockApi>[1]>["routes"];
+
+/** `routes` answers before, and instead of, the routes below. */
+async function mockMusicApi(page: Page, routes: MockRoutes = {}) {
   const trackCursors: string[] = [];
   let trackIds = Array.from({ length: TOTAL_TRACKS }, (_, index) => index + 1);
   const tracksApi = { failing: false };
@@ -126,6 +138,7 @@ async function mockMusicApi(page: Page) {
           ...(hasMore ? { next_cursor: String(rest[limit - 1]) } : {}),
         };
       },
+      ...routes,
     },
     // A started queue loads its track.
     handle: fulfillEmptyTrackStream,
@@ -364,4 +377,108 @@ test("a track row plays on past the pages the list has loaded", async ({ page })
   await expect(
     page.getByRole("heading", { name: "Track 0053", exact: true }),
   ).toBeVisible();
+});
+
+// The picker only said to create a playlist first: the reader had to leave
+// the track, find the Playlists tab, create one and come back.
+test("a first playlist is created from a track's Add to Playlist, by keyboard on a small phone", async ({
+  page,
+}) => {
+  let created: ReturnType<typeof playlistSummary>[] = [];
+  const addRequests: unknown[] = [];
+  await mockMusicApi(page, {
+    "/api/music/playlists": () => ({ playlists: created }),
+    "POST /api/music/playlists": ({ route }) => {
+      const { name } = route.request().postDataJSON() as { name: string };
+      created = [playlistSummary({ id: 9, name })];
+      return apiReply(apiResponse({ playlist: playlist({ id: 9, name }) }), 201);
+    },
+    "POST /api/music/playlists/9/tracks": ({ route }) => {
+      addRequests.push(route.request().postDataJSON());
+      return { added: 1, skipped: 0 };
+    },
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/music?tab=tracks");
+
+  const trackMenu = page.getByRole("button", { name: "More actions for Track 0001" });
+  await expect(trackMenu).toBeVisible();
+  await tabTo(page, trackMenu);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Add to Playlist" })).toBeFocused();
+
+  // The list is read when the picker opens, so focus has settled on Cancel
+  // by the time it answers: held here so the order is the same on every run.
+  const playlistsGate = await gateRoute(page, /\/api\/music\/playlists$/);
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Add to Playlist" });
+  await expect(picker.getByRole("button", { name: "Cancel" })).toBeFocused();
+  playlistsGate.release();
+
+  const newPlaylist = picker.getByRole("button", { name: "New playlist" });
+  await expect(newPlaylist).toBeVisible();
+  // Said as well as shown: focus is past the empty box by now.
+  await expect(
+    picker.getByRole("status").filter({ hasText: "No playlists yet. Create one to get started." }),
+  ).toHaveCount(1);
+  await expect(picker.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+  await expectNoHorizontalOverflow(picker, "the empty picker");
+  await expectNoHorizontalOverflow(newPlaylist, "New playlist");
+  await expectPageHasNoHorizontalScroll(page);
+  // Inside the picker's box as well, not only inside the viewport.
+  expect(await picker.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+
+  // The button is the stop before Cancel.
+  await page.keyboard.press("Shift+Tab");
+  await expect(newPlaylist).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  const form = page.getByRole("dialog", { name: "Create New Playlist" });
+  const name = form.getByRole("textbox", { name: /^Name/ });
+  await expect(name).toBeFocused();
+  // One card at a time: the picker waits out of sight, still mounted.
+  const cards = page.locator('[data-slot="dialog-content"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toBeHidden();
+  await expectNoHorizontalOverflow(form, "the create form");
+  await expectPageHasNoHorizontalScroll(page);
+
+  // Leaving the form puts the reader back on the button, in the same picker.
+  await page.keyboard.type("Not this one");
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
+  await expect(picker).toBeVisible();
+  await expect(newPlaylist).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("");
+  await page.keyboard.type("Road Trip");
+  await page.keyboard.press("Enter");
+
+  // Created, listed, selected and focused; nothing is added yet.
+  await expect(form).toHaveCount(0);
+  const row = picker.getByRole("button", { name: "Road Trip 0 tracks" });
+  await expect(row).toBeFocused();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Playlist created")).toBeVisible();
+  await expect(
+    picker.getByRole("status").filter({ hasText: "Road Trip selected. 1 playlist selected." }),
+  ).toHaveCount(1);
+  await expect(picker.getByText('Add "Track 0001" to one or more playlists.')).toBeVisible();
+  await expect(newPlaylist).toHaveCount(0);
+  await expectNoHorizontalOverflow(picker, "the picker with its new playlist");
+  expect(addRequests).toEqual([]);
+
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Add to 1 Playlist" })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Track added to 1 playlist")).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  expect(addRequests).toEqual([{ track_ids: [1] }]);
+  // The picker gives focus back to what opened it, two dialogs later.
+  await expect(trackMenu).toBeFocused();
 });

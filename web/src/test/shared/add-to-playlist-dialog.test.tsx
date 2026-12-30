@@ -1,7 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import AddToPlaylistDialog from "@/components/shared/AddToPlaylistDialog";
 import {
   FOCUS_VISIBLE_RING_CLASS,
@@ -10,16 +10,21 @@ import {
   MOVIE_PLAYLISTS_KEY,
   PLAYLISTS_KEY,
 } from "@/lib/constants";
-import type { PlaylistKind } from "@/lib/playlist-kinds";
+import { PLAYLIST_KINDS, type PlaylistKind } from "@/lib/playlist-kinds";
 import type { ApiResponseType } from "@/types/api";
 import type { MoviePlaylistsListResponseType } from "@/types/movies";
 import type { PlaylistsListResponseType } from "@/types/music";
-import { addMoviesToMoviePlaylist, addTracksToPlaylist } from "@/lib/api";
-import { showActionFailed, showAdded, showInfo } from "@/lib/toast-helpers";
+import {
+  addMoviesToMoviePlaylist,
+  addTracksToPlaylist,
+  createMoviePlaylist,
+  createPlaylist,
+} from "@/lib/api";
+import { showActionFailed, showAdded, showCreated, showInfo } from "@/lib/toast-helpers";
 import { apiFailure, apiSuccess, deferred } from "../helpers/api";
 import { expectDialogHeld, expectDialogReleased } from "../helpers/held-dialog";
-import { moviePlaylistSummary } from "../helpers/movies";
-import { playlistSummary } from "../helpers/music";
+import { moviePlaylist, moviePlaylistSummary } from "../helpers/movies";
+import { playlist, playlistSummary } from "../helpers/music";
 import { goOffline } from "../helpers/offline";
 import { createTestQueryClient, renderWithQueryClient } from "../helpers/render";
 
@@ -27,7 +32,10 @@ const getPlaylistsMock = vi.fn();
 const getMoviePlaylistsMock = vi.fn();
 const addTracksToPlaylistMock = vi.mocked(addTracksToPlaylist);
 const addMoviesToMoviePlaylistMock = vi.mocked(addMoviesToMoviePlaylist);
+const createPlaylistMock = vi.mocked(createPlaylist);
+const createMoviePlaylistMock = vi.mocked(createMoviePlaylist);
 const showAddedMock = vi.mocked(showAdded);
+const showCreatedMock = vi.mocked(showCreated);
 const showInfoMock = vi.mocked(showInfo);
 const showActionFailedMock = vi.mocked(showActionFailed);
 
@@ -40,15 +48,95 @@ vi.mock("@/lib/api", async importOriginal => {
     })),
     addTracksToPlaylist: vi.fn(),
     addMoviesToMoviePlaylist: vi.fn(),
+    createPlaylist: vi.fn(),
+    createMoviePlaylist: vi.fn(),
   };
 });
 
 vi.mock("@/lib/toast-helpers", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/toast-helpers")>()),
   showAdded: vi.fn(),
+  showCreated: vi.fn(),
   showInfo: vi.fn(),
   showActionFailed: vi.fn(),
 }));
+
+// The create form reloads a renamed playlist's route; the tests render
+// without a router.
+vi.mock("@tanstack/react-router", async () =>
+  (await import("../helpers/router-link-mock")).routerWith({
+    useRouter: () => ({ invalidate: vi.fn() }),
+  }),
+);
+
+const EMPTY_COPY = "No playlists yet. Create one to get started.";
+
+type EmptyPicker = {
+  kind: PlaylistKind;
+  list: Mock;
+  create: Mock;
+  add: Mock;
+  /** A first answer with no playlist the viewer may edit. */
+  nothingEditable: () => unknown;
+  created: () => unknown;
+  listed: () => unknown;
+  row: string;
+  item: string;
+};
+
+// One row per library: the picker is shared, so each case runs for both.
+const EMPTY_PICKERS: EmptyPicker[] = [
+  {
+    kind: "music",
+    list: getPlaylistsMock,
+    create: createPlaylistMock,
+    add: addTracksToPlaylistMock,
+    // Shared for viewing only: still nothing to add to.
+    nothingEditable: () =>
+      apiSuccess({
+        playlists: [playlistSummary({ id: 4, name: "Guest Mix", is_owner: false, can_edit: false })],
+      }),
+    created: () => apiSuccess({ playlist: playlist({ id: 9, name: "Road Trip" }) }),
+    listed: () => apiSuccess({ playlists: [playlistSummary({ id: 9, name: "Road Trip" })] }),
+    row: "Road Trip 0 tracks",
+    item: "Track",
+  },
+  {
+    kind: "movie",
+    list: getMoviePlaylistsMock,
+    create: createMoviePlaylistMock,
+    add: addMoviesToMoviePlaylistMock,
+    nothingEditable: () => apiSuccess({ playlists: [] }),
+    created: () => apiSuccess({ playlist: moviePlaylist({ id: 9, name: "Road Trip" }) }),
+    listed: () => apiSuccess({ playlists: [moviePlaylistSummary({ id: 9, name: "Road Trip" })] }),
+    row: "Road Trip 0 movies",
+    item: "Movie",
+  },
+];
+
+function renderEmptyPicker({ kind, list, nothingEditable }: EmptyPicker) {
+  list.mockResolvedValueOnce(nothingEditable());
+  const onOpenChange = vi.fn();
+  renderWithQueryClient(
+    <AddToPlaylistDialog
+      kind={kind}
+      open
+      onOpenChange={onOpenChange}
+      itemId={7}
+      itemTitle="First Contact"
+    />,
+  );
+  return { onOpenChange };
+}
+
+/** The empty box's own line: the live region says the same words. */
+function emptyCopy() {
+  return screen.queryByText(EMPTY_COPY, { selector: "p" });
+}
+
+function announcements() {
+  return screen.getAllByRole("status").map(region => region.textContent);
+}
 
 function musicPlaylists(): ApiResponseType<PlaylistsListResponseType> {
   return apiSuccess({
@@ -113,6 +201,9 @@ beforeEach(() => {
   getMoviePlaylistsMock.mockReset();
   addTracksToPlaylistMock.mockReset();
   addMoviesToMoviePlaylistMock.mockReset();
+  createPlaylistMock.mockReset();
+  createMoviePlaylistMock.mockReset();
+  showCreatedMock.mockReset();
 });
 
 describe("AddToPlaylistDialog", () => {
@@ -139,6 +230,7 @@ describe("AddToPlaylistDialog", () => {
     expect(
       screen.queryByText("No playlists yet. Create one to get started."),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -164,6 +256,7 @@ describe("AddToPlaylistDialog", () => {
 
     const emptyCopy = "No playlists yet. Create one to get started.";
     expect(screen.queryByText(emptyCopy)).toBeNull();
+    expect(screen.queryByRole("button", { name: "New playlist" })).toBeNull();
     expect(screen.getByLabelText("Loading")).toBeInTheDocument();
 
     act(() => onlineManager.setOnline(true));
@@ -302,5 +395,169 @@ describe("AddToPlaylistDialog", () => {
     await expectDialogReleased(dialog, "Add to 1 Playlist");
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  describe("with no playlist to add to", () => {
+    it.each(EMPTY_PICKERS)("offers New playlist in the empty $kind picker", async picker => {
+      renderEmptyPicker(picker);
+
+      expect(await screen.findByRole("button", { name: "New playlist" })).toBeInTheDocument();
+      expect(emptyCopy()).toBeInTheDocument();
+      // The list can answer after focus has settled on Cancel, so it is said too.
+      await waitFor(() => expect(announcements()).toContain(EMPTY_COPY));
+      expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+    });
+
+    it("keeps New playlist out of a picker that lists playlists", () => {
+      renderDialog("movie");
+
+      expect(screen.getByRole("button", { name: /^Friday Feature/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+    });
+
+    it("keeps New playlist out of a search that matches nothing", async () => {
+      const user = userEvent.setup();
+      renderDialog("music");
+
+      await user.type(screen.getByLabelText("Search playlists"), "zzz");
+
+      expect(screen.getByText("No playlists match your search.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+      expect(announcements()).not.toContain(EMPTY_COPY);
+    });
+
+    it.each(EMPTY_PICKERS)(
+      "creates a $kind playlist there, selects it and adds only on Add",
+      async picker => {
+        const user = userEvent.setup();
+        const { onOpenChange } = renderEmptyPicker(picker);
+        // The list the form asks for again stays out until the test lets it in.
+        const listedAgain = deferred<unknown>();
+        picker.list.mockReturnValueOnce(listedAgain.promise);
+        picker.create.mockResolvedValue(picker.created());
+
+        await user.click(await screen.findByRole("button", { name: "New playlist" }));
+        const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+        expect(form).toHaveAccessibleDescription(PLAYLIST_KINDS[picker.kind].createDescription);
+        await user.type(within(form).getByLabelText(/^Name/), "Road Trip{Enter}");
+
+        // Back in the picker, with the new playlist listed, pressed and focused.
+        const row = await screen.findByRole("button", { name: picker.row });
+        expect(form).not.toBeInTheDocument();
+        expect(row).toHaveAttribute("aria-pressed", "true");
+        await waitFor(() => expect(row).toHaveFocus());
+        expect(screen.getByRole("dialog", { name: "Add to Playlist" })).toHaveAccessibleDescription(
+          'Add "First Contact" to one or more playlists.',
+        );
+        expect(emptyCopy()).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+        await waitFor(() =>
+          expect(announcements()).toContain("Road Trip selected. 1 playlist selected."),
+        );
+        expect(picker.create).toHaveBeenCalledExactlyOnceWith({
+          name: "Road Trip",
+          description: undefined,
+          is_public: false,
+        });
+        expect(showCreatedMock).toHaveBeenCalledOnce();
+        expect(picker.add).not.toHaveBeenCalled();
+        expect(onOpenChange).not.toHaveBeenCalled();
+
+        // The list read again keeps the row, its press and its focus.
+        listedAgain.resolve(picker.listed());
+        await waitFor(() => expect(picker.list).toHaveBeenCalledTimes(2));
+        await act(() => listedAgain.promise);
+        expect(screen.getAllByRole("button", { name: picker.row })).toEqual([row]);
+        expect(row).toHaveAttribute("aria-pressed", "true");
+        expect(row).toHaveFocus();
+
+        // The add refreshes the list once more.
+        picker.list.mockResolvedValue(picker.listed());
+        picker.add.mockResolvedValue(apiSuccess({ added: 1, skipped: 0 }));
+        await user.click(screen.getByRole("button", { name: "Add to 1 Playlist" }));
+
+        await waitFor(() => {
+          expect(showAddedMock).toHaveBeenCalledWith(picker.item, "to 1 playlist");
+        });
+        expect(picker.add).toHaveBeenCalledExactlyOnceWith(9, [7]);
+        expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+      },
+    );
+
+    it("keeps the created playlist listed when the list cannot be read again", async () => {
+      const user = userEvent.setup();
+      const picker = EMPTY_PICKERS[0];
+      renderEmptyPicker(picker);
+      picker.list.mockResolvedValueOnce(apiFailure("failed to list playlists", 500));
+      picker.create.mockResolvedValue(picker.created());
+
+      await user.click(await screen.findByRole("button", { name: "New playlist" }));
+      const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+      await user.type(within(form).getByLabelText(/^Name/), "Road Trip{Enter}");
+
+      // The selection stays in sight, so it can be read and taken back.
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your playlists.");
+      const row = screen.getByRole("button", { name: picker.row });
+      expect(row).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(row).toHaveFocus());
+      expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+
+      await user.click(row);
+      expect(row).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+
+      picker.list.mockResolvedValue(picker.listed());
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+      expect(screen.getAllByRole("button", { name: picker.row })).toHaveLength(1);
+    });
+
+    it.each([
+      ["Cancel", (user: ReturnType<typeof userEvent.setup>, form: HTMLElement) =>
+        user.click(within(form).getByRole("button", { name: "Cancel" }))],
+      ["Escape", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+      // The form's own overlay is the last one; an overlay has no role or name.
+      ["a press outside it", (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(Array.from(document.querySelectorAll('[data-slot="dialog-overlay"]')).at(-1)!)],
+    ] as const)("returns to the unchanged picker when the form is left with %s", async (_, leave) => {
+      const user = userEvent.setup();
+      const picker = EMPTY_PICKERS[0];
+      const { onOpenChange } = renderEmptyPicker(picker);
+
+      await user.click(await screen.findByRole("button", { name: "New playlist" }));
+      const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+      await user.type(within(form).getByLabelText(/^Name/), "Road Trip");
+      await leave(user, form);
+
+      expect(form).not.toBeInTheDocument();
+      const create = screen.getByRole("button", { name: "New playlist" });
+      await waitFor(() => expect(create).toHaveFocus());
+      expect(screen.getByRole("dialog", { name: "Add to Playlist" })).toBeInTheDocument();
+      expect(emptyCopy()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+      expect(picker.create).not.toHaveBeenCalled();
+      expect(picker.list).toHaveBeenCalledOnce();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    it("leaves the form open over the empty picker when the server refuses the playlist", async () => {
+      const user = userEvent.setup();
+      const picker = EMPTY_PICKERS[1];
+      const { onOpenChange } = renderEmptyPicker(picker);
+      const failure = apiFailure("playlist name already exists", 409);
+      picker.create.mockResolvedValue(failure);
+
+      await user.click(await screen.findByRole("button", { name: "New playlist" }));
+      const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+      await user.type(within(form).getByLabelText(/^Name/), "Road Trip{Enter}");
+
+      await waitFor(() => {
+        expect(showActionFailedMock).toHaveBeenCalledWith("create playlist", failure);
+      });
+      expect(form).toBeInTheDocument();
+      expect(within(form).getByLabelText(/^Name/)).toHaveValue("Road Trip");
+      expect(screen.queryByRole("button", { name: picker.row })).not.toBeInTheDocument();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
   });
 });
