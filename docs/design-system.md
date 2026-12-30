@@ -1475,7 +1475,10 @@ when the list has at least two items to order — an empty or single-item list
 and a failed load hide it. Its `gridClassName` and
 `skeletonCard` swap the 2:3 poster grid for another card geometry — the Albums
 tab keeps the poster grid with `AlbumCardSkeleton`, the Musicians tab passes
-its five-column round-thumb grid with `MusicianCardSkeleton`. The tab owns one
+its round-thumb grid, `MUSICIAN_CARD_GRID_CLASS`, with `MusicianCardSkeleton`.
+That grid takes its columns from the width of the music page's root, an
+`@container`: two, then three from `@md`, four from `@2xl` and five from
+`@4xl`. A name wraps to a second line before it is cut. The tab owns one
 toolbar — page info on the right, then the sort toggle, with `toolbarStartSlot`
 for anything a page puts on the left — and renders it identically while
 loading and loaded, reserving its height while loading so the grid does not
