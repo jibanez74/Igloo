@@ -592,6 +592,16 @@ of its own, as tall as its text: the size for the two link variants).
   themselves, and `ui/sidebar.tsx`, which rings on the sidebar's own
   `--sidebar-ring` token set.
 
+  **One colour exception: an action inside a glass field** (the sign-in page's
+  Show password). It keeps the recipe's width and takes the colour at full
+  strength from `lightInputActionClassName`: `primary` in light, `ring` in
+  dark. At half strength the ring measured 1.64:1 (light) and 2.80:1 (dark)
+  against the field; at full strength it is 5.68:1 and 6.84:1, over the 3:1 a
+  focus indicator needs. The ring is also inset (`focus-visible:ring-inset`),
+  so in a `size="lg"` field a 32 px action's ring keeps 3 px from the field's
+  border, which is red when the field is invalid (`e2e/login.spec.ts` checks
+  the contrast and the gap).
+
   When suppressing the browser outline in favor of a ring, always use
   `outline-hidden`, never `outline-none`: rings are box-shadows, which
   forced-colors mode strips, and `outline-hidden` keeps a transparent outline
@@ -2518,6 +2528,8 @@ require the full playback test pass.
   the `glass` field variant: the frosted light treatment from
   `lib/input-styles.ts` — the sanctioned raw-color exception (§1.2); its
   contract is pinned by `shared/input-styles.test.ts`.
+  The sign-in form is `size="lg"` throughout, fields and button (40 px), which
+  keeps the Show password button's focus ring clear of the border (§1.7).
 - A multi-line field is a `Textarea`, never a hand-styled `<textarea>`; it
   takes the same variants as `Input` (`test/ui/field-variants.test.tsx`).
 - File inputs, checkboxes, selects: use the primitives; selects in

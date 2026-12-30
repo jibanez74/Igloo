@@ -198,6 +198,7 @@ function LoginPage() {
                     if (errors.email) setErrors(current => ({ ...current, email: undefined }));
                   }}
                   variant="glass"
+                  size="lg"
                   className="pl-10"
                   disabled={isSubmitting}
                 />
@@ -224,6 +225,7 @@ function LoginPage() {
                     if (errors.password) setErrors(current => ({ ...current, password: undefined }));
                   }}
                   variant="glass"
+                  size="lg"
                   className="px-10"
                   disabled={isSubmitting}
                 />
@@ -232,6 +234,7 @@ function LoginPage() {
                   className={cn(
                     "absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-2",
                     FOCUS_VISIBLE_RING_CLASS,
+                    "focus-visible:ring-inset",
                     MOTION_MICRO_COLORS_CLASS,
                     lightInputActionClassName,
                   )}
@@ -251,7 +254,13 @@ function LoginPage() {
               )}
             </div>
             <div className="pt-2">
-              <Button type="submit" variant="accent" className="w-full" disabled={isSubmitting}>
+              <Button
+                type="submit"
+                variant="accent"
+                size="lg"
+                className="w-full"
+                disabled={isSubmitting}
+              >
                 <LogIn className="size-4" aria-hidden="true" />
                 <span>{isSubmitting ? "Signing in..." : "Sign in"}</span>
               </Button>

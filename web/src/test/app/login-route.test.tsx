@@ -195,6 +195,21 @@ describe("login fields", () => {
   });
 });
 
+describe("login visibility control", () => {
+  it("keeps the shared ring's width, inset and at full strength on the glass field", async () => {
+    await renderLoginRoute("/login");
+
+    const eye = screen.getByRole("button", { name: "Show password" });
+    expect(eye).toHaveClass(
+      "focus-visible:ring-[3px]",
+      "focus-visible:ring-inset",
+      "focus-visible:ring-primary",
+      "dark:focus-visible:ring-ring",
+    );
+    expect(eye).not.toHaveClass("focus-visible:ring-ring/50");
+  });
+});
+
 describe("login inline validation", () => {
   it("marks empty fields inline, focuses the first, and sends nothing", async () => {
     const user = userEvent.setup();
