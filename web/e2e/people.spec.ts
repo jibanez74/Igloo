@@ -115,7 +115,9 @@ for (const theme of ["light", "dark"]) {
 // a tablet about as much of it as a large phone has.
 for (const { label, viewport, collapsed, sideBySide } of [
   { label: "a tablet with the sidebar open", viewport: VIEWPORTS.tablet, collapsed: false, sideBySide: false },
-  { label: "a tablet with the sidebar collapsed", viewport: VIEWPORTS.tablet, collapsed: true, sideBySide: true },
+  // 800 px, not 768: there the text column is 384 px, the very width the
+  // name's size turns on, and a scrollbar takes it below.
+  { label: "a tablet with the sidebar collapsed", viewport: { width: 800, height: 1024 }, collapsed: true, sideBySide: true },
   { label: "1024 px", viewport: { width: 1024, height: 768 }, collapsed: false, sideBySide: true },
   { label: "desktop", viewport: VIEWPORTS.desktop, collapsed: false, sideBySide: true },
 ]) {
@@ -155,6 +157,7 @@ for (const { label, viewport, collapsed, sideBySide } of [
     // Two columns of facts only where each has room for a date or a place.
     const facts = page.getByRole("region", { name: "Personal information" }).getByRole("term");
     const widths = await facts.evaluateAll(terms => terms.map(term => term.getBoundingClientRect().width));
+    expect(widths.length).toBeGreaterThan(0);
     expect(Math.min(...widths)).toBeGreaterThanOrEqual(180);
     await expectPageHasNoHorizontalScroll(page);
   });

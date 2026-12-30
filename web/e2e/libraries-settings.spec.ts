@@ -386,11 +386,11 @@ test.describe("Libraries settings", () => {
       { label: "phone", size: VIEWPORTS.phone, icons: false, barTitleShown: false },
       // The docked sidebar leaves the page about as narrow as a phone's.
       { label: "tablet", size: VIEWPORTS.tablet, icons: false, barTitleShown: false },
-      // The page is 576 px here, `@xl`: room for the bar's title, not for an
-      // icon beside six figures.
-      { label: "@xl page", size: { width: 880, height: 900 }, icons: false, barTitleShown: true },
-      // And 672 px here, `@2xl`: the narrowest page with icons.
-      { label: "@2xl page", size: { width: 976, height: 900 }, icons: true, barTitleShown: true },
+      // The page is past `@xl` (576 px) here, with or without a scrollbar:
+      // room for the bar's title, not for an icon beside six figures.
+      { label: "@xl page", size: { width: 900, height: 900 }, icons: false, barTitleShown: true },
+      // And past `@2xl` (672 px) here, where the icons return.
+      { label: "@2xl page", size: { width: 1000, height: 900 }, icons: true, barTitleShown: true },
       { label: "desktop", size: VIEWPORTS.desktop, icons: true, barTitleShown: true },
     ]) {
       await page.setViewportSize(size);

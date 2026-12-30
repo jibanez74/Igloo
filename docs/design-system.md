@@ -594,8 +594,8 @@ of its own, as tall as its text: the size for the two link variants).
 
   **One colour exception: an action inside a glass field** (the sign-in page's
   Show password). It keeps the recipe's width and takes the colour at full
-  strength from `lightInputActionClassName`: `primary` in light, `ring` in
-  dark. At half strength the ring measured 1.64:1 (light) and 2.80:1 (dark)
+  strength from `lightInputActionClassName`: `primary`, the deeper glacier in
+  light and the ring's own colour in dark. At half strength the ring measured 1.64:1 (light) and 2.80:1 (dark)
   against the field; at full strength it is 5.68:1 and 6.84:1, over the 3:1 a
   focus indicator needs. The ring is also inset (`focus-visible:ring-inset`),
   so in a `size="lg"` field a 32 px action's ring keeps 3 px from the field's
@@ -831,7 +831,8 @@ of its own, as tall as its text: the size for the two link variants).
   component's (the episode list), never on `main` in `AppShell`, and use the
   named variants (`@md`, `@xl`, `@2xl`, …). Window breakpoints remain for the
   shell itself and for what is shown outside it (the players, the sign-in
-  page); the poster and album grids still use them.
+  page). Layouts not moved yet still use them too (`PageHeader`, the poster
+  and album grids, the person page's filters); move one when it is changed.
 - Gradients use the v4 syntax (`bg-linear-to-t`, `bg-linear-to-br`).
 - Scrollbar styling uses the v4 core utilities (`scrollbar-thin`,
   `scrollbar-thumb-primary/50`) on horizontal media rails; the lint plugin

@@ -204,7 +204,6 @@ describe("login visibility control", () => {
       "focus-visible:ring-[3px]",
       "focus-visible:ring-inset",
       "focus-visible:ring-primary",
-      "dark:focus-visible:ring-ring",
     );
     expect(eye).not.toHaveClass("focus-visible:ring-ring/50");
   });

@@ -354,7 +354,9 @@ test("musicians tab renders accessible count text and URL-backed pagination", as
 for (const { label, viewport, collapsed, columns } of [
   { label: "a phone", viewport: VIEWPORTS.phone, collapsed: false, columns: 2 },
   { label: "a tablet with the sidebar open", viewport: VIEWPORTS.tablet, collapsed: false, columns: 3 },
-  { label: "a tablet with the sidebar collapsed", viewport: VIEWPORTS.tablet, collapsed: true, columns: 4 },
+  // 800 px, not 768: there the page is 672 px, the very width four columns
+  // start at, and a scrollbar takes it below.
+  { label: "a tablet with the sidebar collapsed", viewport: { width: 800, height: 1024 }, collapsed: true, columns: 4 },
   { label: "desktop", viewport: VIEWPORTS.desktop, collapsed: false, columns: 5 },
 ]) {
   test(`musician names are readable in ${columns} columns on ${label}`, async ({ page }) => {

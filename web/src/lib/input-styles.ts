@@ -10,7 +10,7 @@ export const lightInputClassName =
 export const lightInputActionClassName =
   "text-slate-500 hover:text-slate-800 disabled:text-slate-400 " +
   "dark:text-slate-400 dark:hover:text-slate-100 dark:disabled:text-slate-600 " +
-  "focus-visible:ring-primary dark:focus-visible:ring-ring";
+  "focus-visible:ring-primary";
 
 export const inputIconClassName =
   "absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-slate-500 dark:text-slate-400";

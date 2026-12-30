@@ -227,7 +227,8 @@ for (const { label, viewport, collapsed, compact } of [
 
     const row = page.getByRole("article", { name: /If You're So Smart/ });
     const text = (await row.getByRole("heading", { level: 4 }).boundingBox())!;
-    expect(text.width).toBeGreaterThanOrEqual(126);
+    // The phone has about 126 px; 120 leaves room for a scrollbar.
+    expect(text.width).toBeGreaterThanOrEqual(120);
 
     const still = (await row.locator("img").boundingBox())!;
     expect(Math.abs(still.height - (still.width * 9) / 16)).toBeLessThanOrEqual(1);
