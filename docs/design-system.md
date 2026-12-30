@@ -1750,6 +1750,12 @@ empty and error states because its query is separate from its page's, and
 announces the loaded and empty ones through `LiveAnnouncer` since the tab
 change itself says nothing; the error state is left to its alert (§3.4).
 
+The list is an `@container` and its rows have two forms. From `@xl` a row is
+roomy: a 160 px still and the actions side by side. Below that (a phone, or a
+tablet with the sidebar open) it is compact: a 128 px still, less padding and
+the actions stacked, so an admin's three do not squeeze the text. The still
+keeps 16:9 in both (`self-start`), however tall the text gets.
+
 Each episode row is playable: a round accent `Play` icon link
 (`buttonVariants({ variant: "accent", size: "icon" })`, min 40px) named in full
 — "Play S1 E3 The Thaw", or "Resume …" when a position is saved — leading

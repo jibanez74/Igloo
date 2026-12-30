@@ -9,7 +9,7 @@ import {
 } from "../src/test/helpers/show-details";
 import type { MatchShowEpisodeRequest } from "../src/types/shows";
 import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
-import { apiResponse, fulfillJSON, gateRoute, nullableInt64 } from "./e2e-api";
+import { apiResponse, fulfillJSON, gateRoute, nullableInt64, nullableString } from "./e2e-api";
 import { apiReply, mockApi } from "./e2e-mock-api";
 
 // The page's content, seasons and URL state are unit-tested
@@ -188,6 +188,60 @@ for (const { label, viewport } of [
       page.getByRole("list", { name: /Season 1 episodes, 2 in this library/ }),
     ).toBeVisible();
 
+    await expectPageHasNoHorizontalScroll(page);
+  });
+}
+
+// A row takes its form from the list's width. The compact one stacks its
+// actions, so an admin's three do not squeeze the text.
+for (const { label, viewport, collapsed, compact } of [
+  { label: "a phone", viewport: VIEWPORTS.phone, collapsed: false, compact: true },
+  { label: "a tablet with the sidebar open", viewport: VIEWPORTS.tablet, collapsed: false, compact: true },
+  { label: "a tablet with the sidebar collapsed", viewport: VIEWPORTS.tablet, collapsed: true, compact: false },
+  { label: "desktop", viewport: VIEWPORTS.desktop, collapsed: false, compact: false },
+]) {
+  test(`an admin's episode row is ${compact ? "compact" : "roomy"} on ${label}`, async ({ page }) => {
+    await mockApi(page, {
+      user: { is_admin: true },
+      routes: {
+        [`/api/shows/details/${SHOW_ID}`]: showDetails(),
+        [`/api/shows/${SHOW_ID}/seasons/1/episodes`]: {
+          ...seasonEpisodes(1),
+          episodes: [
+            episode(1, 1, {
+              name: "If You're So Smart, Why Aren't You Rich?",
+              overview: nullableString(
+                "When a genius game designer is cheated out of his royalties, he returns with riddles.",
+              ),
+            }),
+          ],
+        },
+      },
+    });
+    if (collapsed) {
+      await page.addInitScript(() => localStorage.setItem("igloo-sidebar", "collapsed"));
+    }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize(viewport);
+    await page.goto(`/tv-shows/${SHOW_ID}`);
+
+    const row = page.getByRole("article", { name: /If You're So Smart/ });
+    const text = (await row.getByRole("heading", { level: 4 }).boundingBox())!;
+    expect(text.width).toBeGreaterThanOrEqual(126);
+
+    const still = (await row.locator("img").boundingBox())!;
+    expect(Math.abs(still.height - (still.width * 9) / 16)).toBeLessThanOrEqual(1);
+
+    const play = (await row.getByRole("link", { name: /^Play S1 E1/ }).boundingBox())!;
+    const more = (await row.getByRole("button", { name: "More actions for S1 E1" }).boundingBox())!;
+    expect(play.width).toBeGreaterThanOrEqual(40);
+    expect(play.height).toBeGreaterThanOrEqual(40);
+    if (compact) {
+      expect(more.y).toBeGreaterThanOrEqual(play.y + play.height);
+    } else {
+      expect(more.x).toBeGreaterThanOrEqual(play.x + play.width);
+      expect(more.y).toBeCloseTo(play.y, 0);
+    }
     await expectPageHasNoHorizontalScroll(page);
   });
 }
