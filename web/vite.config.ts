@@ -146,8 +146,10 @@ export default defineConfig(({ mode }) => {
         autoCodeSplitting: true,
         // The plugin keeps pendingComponent in the route file by default,
         // which put every detail skeleton in the entry chunk. Split, the
-        // router preloads it together with the route's component and waits
-        // for it before it shows the pending view.
+        // router preloads it together with the route's component, but does
+        // not wait for it before it shows the pending view. A script still on
+        // its way then suspends, which React's development build can report
+        // as an error.
         codeSplittingOptions: {
           defaultBehavior: [
             ["component"],
