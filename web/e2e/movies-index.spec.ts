@@ -759,8 +759,8 @@ for (const [device, viewport] of [
 
     await tile.click();
 
-    // Choosing a genre moves neither focus nor the page: the results start
-    // where the audit found them, under the tiles.
+    // Choosing a genre does not move focus and does not scroll to the
+    // results: they start where the audit found them, under the tiles.
     await expect(firstCard).toBeAttached();
     await expect(tile).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);

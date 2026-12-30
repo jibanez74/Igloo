@@ -1523,14 +1523,15 @@ below the box. The button opens the same `PlaylistFormDialog` in create mode
 as a dialog of its own over the picker. It is the app's one dialog opened
 from a dialog, and the case to follow for another: the picker stays mounted
 with its item and its selection, and is `invisible` meanwhile, so one card is
-on screen (with `transition-none`: `DialogContent`'s duration would otherwise
-hold it hidden past the moment focus comes back); Escape and Cancel close
+on screen (with `transition-none`: with `DialogContent`'s duration it can
+still be hidden in the frame where focus comes back); Escape and Cancel close
 only the form; and the form returns focus through `restoreFocusRef` as every
 dialog does, to "New playlist" when it was left, and after a create to the
 new playlist's row, which has taken the button's place (§1.7). The form
 reports the server's playlist through `onCreated`. The picker lists it at
-once, without waiting for the list the form invalidated, selects it and
-announces "{name} created and selected. 1 playlist selected.". Nothing is
+once, without waiting for the list the form invalidated, clears the search
+text, selects it and announces "{name} selected. 1 playlist selected." (the
+toast has said that it was created). Nothing is
 added until the reader presses "Add to 1 Playlist", and closing the picker
 still returns focus to the menu button or hero button that opened it.
 Leaving a playlist asks nothing (it is reversible) and toasts
@@ -1583,8 +1584,8 @@ while a genre is selected, its list item also holds a "View results" link:
   the reader jumps to, so it rings like a skip-link target (§1.7:
   `tabIndex={-1}` and `FOCUS_VISIBLE_RING_CLASS`), and `scroll-mt-20` lands
   it clear of the sticky app header.
-- Choosing a genre still moves neither focus nor the page: people compare
-  genres, and the live region reports the results.
+- Choosing a genre still does not move focus and does not scroll to the
+  results: people compare genres, and the live region reports the results.
 - It is a 24 px pill astride the tile's top edge (`-top-2`, centred,
   `max-w-full`), absolutely positioned so that no row changes height. Under a
   two-line name a phone tile has 18 px free above its band; the link takes 16

@@ -163,7 +163,10 @@ export default function AddToPlaylistDialog({
     const next = new Set(selectedPlaylists).add(id);
     setCreatedPlaylist({ id, name, can_edit: true, item_count: 0 });
     setSelectedPlaylists(next);
-    setAnnouncement(`${name} created and selected. ${pluralize(next.size, "playlist")} selected.`);
+    // The search text is out of sight in the empty state, and would hide the row.
+    setSearchQuery("");
+    // The toast says it was created.
+    setAnnouncement(`${name} selected. ${pluralize(next.size, "playlist")} selected.`);
   };
 
   const handleAdd = () => {
@@ -174,8 +177,8 @@ export default function AddToPlaylistDialog({
     <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
       {/* One card at a time: the picker is out of sight under the create
           form. transition-none, because the content's duration makes the way
-          back a transition, and a row still hidden cannot take the focus the
-          form returns. */}
+          back a transition, and a row can then still be hidden in the frame
+          where the form returns focus to it. */}
       <DialogContent
         className={showCreate ? "invisible transition-none" : "transition-none"}
         onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}

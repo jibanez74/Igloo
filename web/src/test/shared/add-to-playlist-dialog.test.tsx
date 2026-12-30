@@ -452,7 +452,7 @@ describe("AddToPlaylistDialog", () => {
         expect(emptyCopy()).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
         await waitFor(() =>
-          expect(announcements()).toContain("Road Trip created and selected. 1 playlist selected."),
+          expect(announcements()).toContain("Road Trip selected. 1 playlist selected."),
         );
         expect(picker.create).toHaveBeenCalledExactlyOnceWith({
           name: "Road Trip",

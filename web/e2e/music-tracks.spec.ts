@@ -436,8 +436,10 @@ test("a first playlist is created from a track's Add to Playlist, by keyboard on
   const form = page.getByRole("dialog", { name: "Create New Playlist" });
   const name = form.getByRole("textbox", { name: /^Name/ });
   await expect(name).toBeFocused();
-  // One card at a time: the picker waits out of sight.
-  await expect(picker).toBeHidden();
+  // One card at a time: the picker waits out of sight, still mounted.
+  const cards = page.locator('[data-slot="dialog-content"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toBeHidden();
   await expectNoHorizontalOverflow(form, "the create form");
   await expectPageHasNoHorizontalScroll(page);
 
@@ -461,7 +463,7 @@ test("a first playlist is created from a track's Add to Playlist, by keyboard on
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Playlist created")).toBeVisible();
   await expect(
-    picker.getByRole("status").filter({ hasText: "Road Trip created and selected. 1 playlist selected." }),
+    picker.getByRole("status").filter({ hasText: "Road Trip selected. 1 playlist selected." }),
   ).toHaveCount(1);
   await expect(picker.getByText('Add "Track 0001" to one or more playlists.')).toBeVisible();
   await expect(newPlaylist).toHaveCount(0);
