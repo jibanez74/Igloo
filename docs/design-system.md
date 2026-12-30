@@ -1272,7 +1272,8 @@ the labelled region alone. A new home row is a `HomeMediaSection` with one of th
   `title` as the page's one `h1`, an optional one-line `description`, and the
   section entrance (§1.5). The Movies, TV Shows and Music libraries and both
   states of Search use it; a `title` may be markup ("Search results for
-  ‘…’"). A library puts its counts (`meta`: the `LibraryStats` region) and
+  ‘…’"), and a title wider than the row wraps inside it, breaking a word only
+  when the word alone is wider. A library puts its counts (`meta`: the `LibraryStats` region) and
   its More menu (`actions`) on the title's own row. On a phone the counts
   take a line of their own under the title and the menu stays at the end of
   the title's line. Libraries carry no description
