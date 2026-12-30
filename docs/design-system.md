@@ -1514,6 +1514,25 @@ one request per playlist. The server reports a duplicate as skipped rather
 than failing, so the dialog only learns "already in" from the counts
 afterwards; a refused request (an error envelope) is told apart from a
 skip and toasts through `showActionFailed`, with the dialog left open.
+A viewer with no playlist to add to makes the first one in the picker: its
+"no playlists yet" box carries the "New playlist" pill of the Playlists tab
+toolbar. The loading, failed and "no match" states do not, and a picker that
+lists playlists does not either. The box is announced through `LiveAnnouncer`
+as well, because the list usually answers after focus has settled on Cancel,
+below the box. The button opens the same `PlaylistFormDialog` in create mode
+as a dialog of its own over the picker. It is the app's one dialog opened
+from a dialog, and the case to follow for another: the picker stays mounted
+with its item and its selection, and is `invisible` meanwhile, so one card is
+on screen (with `transition-none`: `DialogContent`'s duration would otherwise
+hold it hidden past the moment focus comes back); Escape and Cancel close
+only the form; and the form returns focus through `restoreFocusRef` as every
+dialog does, to "New playlist" when it was left, and after a create to the
+new playlist's row, which has taken the button's place (§1.7). The form
+reports the server's playlist through `onCreated`. The picker lists it at
+once, without waiting for the list the form invalidated, selects it and
+announces "{name} created and selected. 1 playlist selected.". Nothing is
+added until the reader presses "Add to 1 Playlist", and closing the picker
+still returns focus to the menu button or hero button that opened it.
 Leaving a playlist asks nothing (it is reversible) and toasts
 `showRemoved`: a track from its row menu, a movie from its card menu, both
 only when the detail response says `can_edit`. A removed card takes its
@@ -1928,7 +1947,9 @@ is unknown or empty.
   *whole library* that is empty (the home sections, a show with no episodes).
   Adjacent tabs on one page therefore share one style, and an action gets one
   call to action: a tab whose toolbar already offers "New playlist" does not
-  repeat it inside its empty state. Empty states announce via `LiveAnnouncer`
+  repeat it inside its empty state. A surface with no toolbar carries it in
+  the box: the Add to Playlist picker's "no playlists yet" state (§3.2).
+  Empty states announce via `LiveAnnouncer`
   (`LibraryAllTab` says `No {plural} found` beside its `LibraryEmptyState`).
 - **Error, by shape.** Detection is uniform:
   `isError || isApiFailure(data)` (`lib/is-api-failure.ts`, reading the API
