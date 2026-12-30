@@ -1,15 +1,18 @@
 import { expect, test } from "./e2e-test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   cardFor,
+  expectNoHorizontalOverflow,
   expectNoOverflowingElements,
   expectNoSkippedHeadingLevel,
+  expectPageHasNoHorizontalScroll,
   tapCenter,
   VIEWPORTS,
 } from "./e2e-layout";
-import { MOVIES_PER_PAGE } from "../src/lib/constants";
+import { MOVIES_PER_PAGE, SHOWS_PER_PAGE } from "../src/lib/constants";
 import type {
   CreateMoviePlaylistRequest,
+  MovieGenreWithCountType,
   MoviePlaylistDetailResponseType,
   MoviePlaylistRowType,
   MoviePlaylistSummaryType,
@@ -19,6 +22,7 @@ import type {
   UpdateMoviePlaylistRequest,
 } from "../src/types/movies";
 import type { CreateNotificationRequest } from "../src/types/notifications";
+import type { ShowGenreWithCountType } from "../src/types/shows";
 import {
   apiResponse,
   fulfillJSON,
@@ -34,10 +38,12 @@ import {
   movieCardPreload,
   moviePlaylist,
 } from "./fixtures/movies";
+import { libraryShow, showCardPreload } from "./fixtures/shows";
 
 // The movie-only half of the library page: playlists and the liked view. The
 // tabs, grid, genres, pagination and sort both libraries share are covered by
-// library-index.spec.ts.
+// library-index.spec.ts. The genre tiles' "View results" link is covered at
+// the end of this file, for both libraries.
 
 const moviesPlaylistsPath = "/movies?tab=playlists";
 
@@ -646,4 +652,246 @@ test("playlists and liked views avoid horizontal overflow on a phone and skip no
   await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
   await expectNoOverflowingElements(page);
   await expectNoSkippedHeadingLevel(page);
+});
+
+// "View results" on the genre tiles (LibraryGenresTab). With TMDB's whole
+// genre list, the tile grid pushes a picked genre's results under the first
+// screen of a phone. "Science Fiction" is the third tile: the right-hand
+// column of a phone, with a name that takes two lines there.
+const movieGenres: MovieGenreWithCountType[] = [
+  "Action",
+  "Adventure",
+  "Science Fiction",
+  "Animation",
+  "Comedy",
+  "Crime",
+  "Documentary",
+  "Drama",
+  "Family",
+  "Fantasy",
+  "History",
+  "Horror",
+  "Music",
+  "Mystery",
+  "Romance",
+  "TV Movie",
+  "Thriller",
+  "War",
+  "Western",
+].map((name, index) => ({
+  genre_id: 10 + index,
+  genre_tag: name,
+  movie_count: 25,
+  backdrop_path: index % 2 === 0 ? nullableString(`/genre-${index}.jpg`) : nullableString(),
+}));
+
+async function mockMovieGenresApi(page: Page) {
+  await mockApi(page, {
+    routes: {
+      "/api/movies/stats": { total_movies: 25 },
+      "/api/tmdb/status": { available: true },
+      "/api/movies/genres": { genres: movieGenres },
+    },
+    handle: async ({ route, url, method }) => {
+      if (method !== "GET") return false;
+
+      if (/^\/api\/movies\/genres\/\d+\/movies$/.test(url.pathname)) {
+        await fulfillJSON(
+          route,
+          apiResponse(
+            pagedList(url, "movies", moviePages[0], { total: 25, perPage: MOVIES_PER_PAGE }),
+          ),
+        );
+        return true;
+      }
+
+      // The page scrolls under a resting pointer, which may then sit on a card.
+      const preload = movieCardPreload(url.pathname, moviesById);
+      if (preload === undefined) return false;
+      await fulfillJSON(route, apiResponse(preload));
+      return true;
+    },
+  });
+}
+
+/** The element's whole box is on screen and clear of the sticky app header. */
+async function expectFullyInView(page: Page, locator: Locator, label: string) {
+  // Retried: the jump scrolls smoothly.
+  await expect(async () => {
+    const [box, header] = await Promise.all([
+      locator.boundingBox(),
+      page.getByRole("banner").boundingBox(),
+    ]);
+    const viewport = page.viewportSize();
+    if (!box || !header || !viewport) {
+      throw new Error(`${label}, the app header and the viewport must all have a size`);
+    }
+
+    expect(box.y, `${label} starts under the app header`).toBeGreaterThanOrEqual(
+      header.y + header.height,
+    );
+    expect(box.y + box.height, `${label} ends above the fold`).toBeLessThanOrEqual(
+      viewport.height,
+    );
+    expect(box.x, `${label} starts inside the left edge`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${label} ends inside the right edge`).toBeLessThanOrEqual(
+      viewport.width,
+    );
+  }).toPass({ timeout: 5000 });
+}
+
+for (const [device, viewport] of [
+  ["phone", VIEWPORTS.phone],
+  ["tablet", VIEWPORTS.tablet],
+] as const) {
+  test(`View results takes a ${device} from the picked genre tile to its results`, async ({ page }) => {
+    await mockMovieGenresApi(page);
+    await page.setViewportSize(viewport);
+    await page.goto("/movies?tab=genres");
+
+    const tile = page.getByRole("button", { name: "Action 25 movies" });
+    const viewResults = page.getByRole("link", { name: "View results for Action" });
+    const heading = page.getByRole("heading", { level: 2, name: "Action", exact: true });
+    const firstCard = page.getByRole("link", { name: "Signal Fire 2024", exact: true });
+
+    await expect(tile).toBeVisible();
+    await expect(viewResults).toHaveCount(0);
+
+    await tile.click();
+
+    // Choosing a genre moves neither focus nor the page: the results start
+    // where the audit found them, under the tiles.
+    await expect(firstCard).toBeAttached();
+    await expect(tile).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(firstCard).not.toBeInViewport({ ratio: 1 });
+    if (device === "phone") {
+      expect((await heading.boundingBox())?.y).toBeGreaterThan(viewport.height);
+    }
+
+    await expectFullyInView(page, viewResults, "View results");
+    const pickedUrl = page.url();
+
+    // The next Tab stop after the picked tile.
+    await page.keyboard.press("Tab");
+    await expect(viewResults).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(heading).toBeFocused();
+    await expectFullyInView(page, heading, "the results heading");
+    await expect(firstCard).toBeInViewport();
+    expect(page.url()).toBe(pickedUrl);
+  });
+}
+
+test("View results jumps without a smooth scroll under reduced motion", async ({ page }) => {
+  await mockMovieGenresApi(page);
+  await page.setViewportSize(VIEWPORTS.phone);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/movies?tab=genres&genreId=10");
+
+  const heading = page.getByRole("heading", { level: 2, name: "Action", exact: true });
+  await expect(heading).toBeVisible();
+
+  // The whole distance is covered by the time the press returns: read in the
+  // page, in the same task as the click.
+  const jump = await page
+    .getByRole("link", { name: "View results for Action" })
+    .evaluate((link: HTMLAnchorElement) => {
+      const target = document.querySelector<HTMLElement>(link.hash);
+      if (!target) throw new Error("the link names no element");
+      const before = target.getBoundingClientRect().top;
+      link.click();
+      return { before, after: target.getBoundingClientRect().top, innerHeight: window.innerHeight };
+    });
+
+  expect(jump.before).toBeGreaterThan(jump.innerHeight);
+  expect(jump.after).toBeLessThan(jump.innerHeight / 2);
+  await expect(heading).toBeFocused();
+});
+
+test("View results fits a 360px phone above a two-line genre name and leaves the grid alone", async ({ page }) => {
+  await mockMovieGenresApi(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/movies?tab=genres");
+
+  const grid = page.getByRole("list", { name: "Movie genres" });
+  const tile = page.getByRole("button", { name: "Science Fiction 25 movies" });
+  const tileName = tile.getByText("Science Fiction", { exact: true });
+  const viewResults = page.getByRole("link", { name: "View results for Science Fiction" });
+
+  await expect(tile).toBeVisible();
+  const gridBefore = await grid.boundingBox();
+  const tileBefore = await tile.boundingBox();
+
+  await tile.click();
+
+  await expect(viewResults).toBeVisible();
+  await expectPageHasNoHorizontalScroll(page);
+  await expectNoHorizontalOverflow(viewResults, "View results");
+
+  // No row grew to make room for the link.
+  expect(await grid.boundingBox()).toEqual(gridBefore);
+  expect(await tile.boundingBox()).toEqual(tileBefore);
+
+  const [linkBox, nameBox] = await Promise.all([viewResults.boundingBox(), tileName.boundingBox()]);
+  if (!linkBox || !nameBox || !tileBefore) throw new Error("the link, the name and the tile must be rendered");
+  // The name takes two lines here, the tallest band a tile draws.
+  expect(nameBox.height).toBeGreaterThan(30);
+  expect(linkBox.y + linkBox.height, "the link ends above the genre's name").toBeLessThanOrEqual(
+    nameBox.y,
+  );
+  expect(linkBox.x, "the link starts inside its tile").toBeGreaterThanOrEqual(tileBefore.x);
+  expect(linkBox.x + linkBox.width, "the link ends inside its tile").toBeLessThanOrEqual(
+    tileBefore.x + tileBefore.width,
+  );
+  // Tall enough to press (WCAG 2.5.8), with its words in full.
+  expect(linkBox.height).toBeGreaterThanOrEqual(24);
+  expect(
+    await viewResults
+      .getByText("View results", { exact: true })
+      .evaluate(words => words.scrollWidth <= words.clientWidth),
+    "the link's words are not cut short",
+  ).toBe(true);
+});
+
+test("the TV Shows library offers View results for a picked genre too", async ({ page }) => {
+  const shows = [libraryShow(301, "Sky Relay", 2025, "/sky-relay.jpg")];
+  const showsById = new Map(shows.map(show => [show.id, show]));
+
+  await mockApi(page, {
+    routes: {
+      "/api/shows/stats": { total_shows: 1, total_seasons: 2, total_episodes: 12 },
+      "/api/shows/genres": {
+        genres: [
+          {
+            genre_id: 10,
+            genre_tag: "Drama",
+            show_count: 1,
+            backdrop_path: nullableString("/drama-backdrop.jpg"),
+          },
+        ] satisfies ShowGenreWithCountType[],
+      },
+      "/api/shows/genres/10/shows": ({ url }) =>
+        pagedList(url, "shows", shows, { total: 1, perPage: SHOWS_PER_PAGE }),
+    },
+    handle: async ({ route, url, method }) => {
+      const preload = method === "GET" ? showCardPreload(url.pathname, showsById) : undefined;
+      if (preload === undefined) return false;
+      await fulfillJSON(route, apiResponse(preload));
+      return true;
+    },
+  });
+  await page.setViewportSize(VIEWPORTS.phone);
+  await page.goto("/tv-shows?tab=genres");
+
+  await page.getByRole("button", { name: "Drama 1 show" }).click();
+
+  const viewResults = page.getByRole("link", { name: "View results for Drama" });
+  await expect(viewResults).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(viewResults).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByRole("heading", { level: 2, name: "Drama", exact: true })).toBeFocused();
 });

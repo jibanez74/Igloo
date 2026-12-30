@@ -248,6 +248,17 @@ describe("tv shows route genres", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("offers View results for the selected genre", async () => {
+    await renderShowsRoute("/tv-shows/?tab=genres&genreId=10");
+
+    const heading = await screen.findByRole("heading", { level: 2, name: "Drama" });
+    const viewResults = screen.getByRole("link", { name: "View results for Drama" });
+    expect(viewResults).toHaveAttribute("href", `#${heading.id}`);
+    expect(viewResults.parentElement).toBe(
+      screen.getByRole("button", { name: /^Drama/ }).closest("li"),
+    );
+  });
+
   it("fills a genre's tile with its backdrop and leaves a genre without one bare", async () => {
     await renderShowsRoute("/tv-shows/?tab=genres");
 

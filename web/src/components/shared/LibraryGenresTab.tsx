@@ -1,6 +1,14 @@
-import { Fragment, useEffect, useRef, type ReactNode, type Ref, type RefObject } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
-import { X, type LucideIcon } from "lucide-react";
+import { ArrowDown, X, type LucideIcon } from "lucide-react";
 import {
   LibraryAllTabSkeleton,
   type LibraryNoun,
@@ -27,7 +35,7 @@ import {
 } from "@/lib/constants";
 import { nounForCount } from "@/lib/format";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
-import { scrollWindowToTop } from "@/lib/motion";
+import { getPrefersReducedMotion, scrollWindowToTop } from "@/lib/motion";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { SortOrder } from "@/types/api";
@@ -35,6 +43,14 @@ import type { SortOrder } from "@/types/api";
 // One tile geometry, selected or not, so the grid never re-flows.
 const GENRE_TILE_GRID_CLASS = "mb-5 grid grid-cols-3 gap-2 lg:grid-cols-5 xl:grid-cols-7";
 const GENRE_TILE_HEIGHT_CLASS = "h-20 sm:h-24";
+const GENRE_RESULTS_HEADING_ID = "library-genre-results";
+// Astride the tile's top edge: under a two-line name a phone tile has 18 px
+// free above its band, and the link takes 16 of them.
+const GENRE_RESULTS_LINK_CLASS = cn(
+  "absolute -top-2 left-1/2 flex h-6 max-w-full -translate-x-1/2 items-center gap-1 rounded-full border border-primary bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground",
+  MOTION_MICRO_CONTROL_CLASS,
+  FOCUS_VISIBLE_RING_CLASS,
+);
 export type LibraryGenre = {
   genre_id: number;
   genre_tag: string;
@@ -94,6 +110,7 @@ export default function LibraryGenresTab<
   onSortToggle,
 }: LibraryGenresTabProps<TItem, TData, TGenresData, TKey, TGenresKey>) {
   const genreButtonRefs = useRef<Map<number, HTMLButtonElement> | null>(null);
+  const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const pendingRestoreGenreIdRef = useRef<number | null>(null);
 
   const {
@@ -153,6 +170,20 @@ export default function LibraryGenresTab<
     onClearGenre();
   };
 
+  // Handled here: the anchor's own jump is instant and would leave a fragment
+  // in the address.
+  const handleViewResults = (event: MouseEvent<HTMLAnchorElement>) => {
+    const heading = resultsHeadingRef.current;
+    if (!heading) return;
+
+    event.preventDefault();
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({
+      behavior: getPrefersReducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
   const handlePageChange = (newPage: number) => {
     onPageChange(newPage);
     scrollWindowToTop();
@@ -183,12 +214,13 @@ export default function LibraryGenresTab<
     <div>
       <ul className={GENRE_TILE_GRID_CLASS} aria-label={genresListLabel}>
         {genres.map(g => {
+          const selected = genreId === g.genre_id;
           return (
-            <li key={g.genre_id} className="min-w-0">
+            <li key={g.genre_id} className="relative min-w-0">
               <GenreTile
                 genre={g}
                 noun={noun}
-                selected={genreId === g.genre_id}
+                selected={selected}
                 onSelect={() => onSelectGenre(g.genre_id)}
                 buttonRef={node => {
                   if (genreButtonRefs.current === null) {
@@ -201,6 +233,17 @@ export default function LibraryGenresTab<
                   genreButtonRefs.current.delete(g.genre_id);
                 }}
               />
+              {selected && (
+                <a
+                  href={`#${GENRE_RESULTS_HEADING_ID}`}
+                  onClick={handleViewResults}
+                  className={GENRE_RESULTS_LINK_CLASS}
+                  aria-label={`View results for ${g.genre_tag}`}
+                >
+                  <span className="truncate">View results</span>
+                  <ArrowDown aria-hidden="true" className="hidden size-3 shrink-0 sm:block" />
+                </a>
+              )}
             </li>
           );
         })}
@@ -210,7 +253,15 @@ export default function LibraryGenresTab<
           <LiveAnnouncer message={getAnnouncement()} />
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="text-sm font-medium text-foreground">
+              <h2
+                ref={resultsHeadingRef}
+                id={GENRE_RESULTS_HEADING_ID}
+                tabIndex={-1}
+                className={cn(
+                  "scroll-mt-20 rounded-sm text-sm font-medium text-foreground",
+                  FOCUS_VISIBLE_RING_CLASS,
+                )}
+              >
                 {selectedGenreTag ?? "Genre"}
               </h2>
               <span className="text-sm text-muted-foreground">

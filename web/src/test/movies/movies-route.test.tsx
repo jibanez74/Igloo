@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  FOCUS_VISIBLE_RING_CLASS,
   LIBRARY_MOVIE_DETAILS_KEY,
   MOVIES_PER_PAGE,
   MOVIES_STATS_KEY,
@@ -18,7 +19,12 @@ import {
   type StubApiRoute,
 } from "../helpers/api";
 import { runContentFadeTransitionTimeout } from "../helpers/content-fade-transition";
-import { restoreMatchMedia, nextAnimationFrame, waitOutLiveAnnounceDelay } from "../helpers/dom";
+import {
+  restoreMatchMedia,
+  nextAnimationFrame,
+  setReducedMotionPreference,
+  waitOutLiveAnnounceDelay,
+} from "../helpers/dom";
 import { nullableInt64, nullableString, userSummary } from "../helpers/fixtures";
 import { describeLibraryRouteMotion } from "../helpers/library-route";
 import { goOffline } from "../helpers/offline";
@@ -369,6 +375,84 @@ describe("movies route genres", () => {
     // A pressed tile is a primary control: its glow is the token.
     expect(selected).toHaveClass("shadow-glow");
     expect(selected).not.toHaveClass("shadow-lg");
+  });
+});
+
+describe("movies route genre results link", () => {
+  it("offers View results beside the selected tile, and only while a genre is selected", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    await renderMoviesRoute("/movies/?tab=genres");
+
+    const action = await screen.findByRole("button", { name: /^Action/ });
+    expect(screen.queryByRole("link", { name: /^View results/ })).not.toBeInTheDocument();
+    scrollIntoView.mockClear();
+
+    await user.click(action);
+
+    const viewResults = await screen.findByRole("link", { name: "View results for Action" });
+    expect(screen.getAllByRole("link", { name: /^View results/ })).toHaveLength(1);
+    // The name opens with the words written on the control.
+    expect(viewResults).toHaveTextContent(/^View results$/);
+    // The tile's sibling in its list item, after it, so it is the next Tab
+    // stop; nothing interactive sits inside the tile button.
+    expect(viewResults.parentElement).toBe(action.closest("li"));
+    expect(action.nextElementSibling).toBe(viewResults);
+    expect(action.querySelector("a, button, [tabindex]")).toBeNull();
+    // Choosing a genre leaves focus on its tile and the page where it was.
+    expect(action).toHaveFocus();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Clear genre filter" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: /^View results/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it("moves focus to the results heading and scrolls it into view", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    const { router } = await renderMoviesRoute("/movies/?tab=genres&genreId=10");
+
+    const heading = await screen.findByRole("heading", { level: 2, name: "Action" });
+    const viewResults = screen.getByRole("link", { name: "View results for Action" });
+    expect(heading.id).not.toBe("");
+    expect(viewResults).toHaveAttribute("href", `#${heading.id}`);
+    // A target the user jumps to shows where the jump landed (§1.7).
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(heading).toHaveClass(...FOCUS_VISIBLE_RING_CLASS.split(" "));
+    scrollIntoView.mockClear();
+
+    await user.click(viewResults);
+
+    expect(heading).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth", block: "start" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(heading);
+    // The address keeps its search and gains no fragment.
+    expect(router.state.location.search).toEqual({ tab: "genres", genreId: 10 });
+    expect(router.state.location.hash).toBe("");
+
+    // Clear still hands focus back to the tile.
+    await user.click(screen.getByRole("button", { name: "Clear genre filter" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^Action/ })).toHaveFocus();
+    });
+  });
+
+  it("jumps to the results without a smooth scroll under reduced motion", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    setReducedMotionPreference(true);
+    await renderMoviesRoute("/movies/?tab=genres&genreId=10");
+
+    const viewResults = await screen.findByRole("link", { name: "View results for Action" });
+    scrollIntoView.mockClear();
+    await user.click(viewResults);
+
+    expect(screen.getByRole("heading", { level: 2, name: "Action" })).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "auto", block: "start" });
   });
 });
 
