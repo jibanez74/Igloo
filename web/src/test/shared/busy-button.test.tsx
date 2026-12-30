@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import BusyButton from "@/components/shared/BusyButton";
@@ -36,7 +36,8 @@ describe("BusyButton", () => {
   });
 
   // Two presses before React has rendered `busy`, as on a slow device.
-  it("sends once for a second press that comes before it is busy", async () => {
+  it("sends once for a second press that comes before it is busy", () => {
+    vi.useFakeTimers();
     const onClick = vi.fn();
     const onSubmit = vi.fn((event: React.SubmitEvent) => event.preventDefault());
     render(
@@ -51,10 +52,9 @@ describe("BusyButton", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
 
     // Nothing was sent, such as a form with a missing field: it works again.
-    await waitFor(() => {
-      fireEvent.click(button);
-      expect(onSubmit).toHaveBeenCalledTimes(2);
-    });
+    vi.runAllTimers();
+    fireEvent.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   // The request's own news arrives by a timer that starts at the submit, after
