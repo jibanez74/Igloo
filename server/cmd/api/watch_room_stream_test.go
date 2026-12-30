@@ -548,8 +548,7 @@ func TestWatchRoomStream_WaitsForTheRoomsPosition(t *testing.T) {
 	must.Eq(t, "segments", publishedSegments(recorder), 11)
 }
 
-// A lone viewer whose link broke for a moment comes back to a room the server
-// forgot, while the stream still runs.
+// A lone viewer whose link broke for a moment comes back while the stream runs.
 func TestWatchRoomStream_OutlivesAnEmptyRoom(t *testing.T) {
 	s := newStreamRoomTest(t)
 	s.detail()
@@ -560,51 +559,69 @@ func TestWatchRoomStream_OutlivesAnEmptyRoom(t *testing.T) {
 	s.viewer = newWatchRoomClient(nil, s.room.ID, userSummary{ID: 42})
 	must.Eq(t, "connected", s.app.WatchRoomHub.connect(s.room.ID, s.viewer), true)
 	snapshot := s.events()[0]
-	must.Eq(t, "position", snapshot.Playback.PositionSec, 0.0)
+	must.Eq(t, "position", snapshot.Playback.PositionSec, 3600.0)
 	must.Eq(t, "stream of the snapshot", *snapshot.Stream, *stream)
 	must.Eq(t, "stream of the room put back", *s.command("play", 3605).Stream, *stream)
 	must.Eq(t, "start for a viewer who starts over", s.command("seek", 0).Stream.StartSec, 0)
 }
 
-// The first client back is one that knows no windows, and leaves the room where
-// it is. The next one waits for a stream that has the place.
-func TestWatchRoomStream_ComesToAForgottenRoomThatNobodyPutsBack(t *testing.T) {
+// Nobody is told to load a stream that lacks the start of the film.
+func TestWatchRoomStream_AFilmThatEndedStartsOver(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		putBack bool
-	}{{"left alone", false}, {"put back in time", true}} {
+		name     string
+		left     float64
+		position float64
+		start    int
+	}{
+		{"at the end", 5399.5, 0, 0},
+		{"before the end", 5390, 5390, 5380},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			previousWait := watchRoomPutBackWait
-			watchRoomPutBackWait = 50 * time.Millisecond
-			t.Cleanup(func() { watchRoomPutBackWait = previousWait })
 			s := newStreamRoomTest(t)
+			s.app.WatchRoomHub.sessions[s.room.ID].state.movieDurationSec = 5400
 			s.detail()
-			late := *s.command("seek", 3600).Stream
-			s.window(late.Window, http.StatusOK)
-			s.app.WatchRoomHub.disconnect(s.viewer)
-			for _, userID := range []int64{42, 43} {
-				s.viewer = newWatchRoomClient(nil, s.room.ID, userSummary{ID: userID})
-				must.Eq(t, "connected", s.app.WatchRoomHub.connect(s.room.ID, s.viewer), true)
-			}
-			must.Eq(t, "stream of the snapshot", *s.events()[0].Stream, late)
-			if tt.putBack {
-				s.command("play", 3605)
-				s.events()
-			}
+			s.command("seek", tt.left)
+			must.Eq(t, "place to save", s.app.WatchRoomHub.disconnect(s.viewer), true)
 
-			time.Sleep(4 * watchRoomPutBackWait)
-			events := s.events()
-
-			if tt.putBack {
-				must.Eq(t, "events", len(events), 0)
-				return
-			}
-			must.Eq(t, "events", len(events), 1)
-			must.Eq(t, "event", events[0].Type, "stream_changed")
-			must.Eq(t, "start", events[0].Stream.StartSec, 0)
-			must.Eq(t, "stream of the room", *s.detail().Stream, *events[0].Stream)
+			must.Eq(t, "start of the stream", s.detail().Stream.StartSec, tt.start)
+			s.viewer = newWatchRoomClient(nil, s.room.ID, userSummary{ID: 42})
+			must.Eq(t, "connected", s.app.WatchRoomHub.connect(s.room.ID, s.viewer), true)
+			must.Eq(t, "position", s.events()[0].Playback.PositionSec, tt.position)
 		})
 	}
+}
+
+// Right after a restart too, when no request has told the hub of the room.
+func TestWatchRoomStream_NewSettingsStartWhereTheRoomWasLeft(t *testing.T) {
+	s := newStreamRoomTest(t)
+	s.command("seek", 3600)
+	must.Eq(t, "place to save", s.app.WatchRoomHub.disconnect(s.viewer), true)
+	s.app.saveWatchRoomPlace(s.room.ID)
+	s.app.WatchRoomHub = NewWatchRoomHub()
+
+	owner := database.GetWatchRoomForMemberParams{ID: s.room.ID, UserID: 42}
+	request := watchRoomSettingsRequest{Mode: helpers.HLS_PROFILE_720P_3MBPS}
+	must.NoErr(t, s.app.changeWatchRoomSettings(context.Background(), owner, request))
+
+	stream, ok := s.app.WatchRoomHub.stream(s.room.ID)
+	must.Eq(t, "room has a stream window", ok, true)
+	must.Eq(t, "start of the stream", stream.StartSec, 3590)
+}
+
+// Neither the row nor a copy of it from before may bring the old place back.
+func TestWatchRoom_AnotherFileForgetsThePlace(t *testing.T) {
+	s := newStreamRoomTest(t)
+	s.command("seek", 3600)
+	s.app.WatchRoomHub.disconnect(s.viewer)
+	s.app.saveWatchRoomPlace(s.room.ID)
+	before := loadTestRoom(t, s.app, s.room.ID, 42)
+	must.Eq(t, "stored position", before.PositionSec, 3600.0)
+
+	s.app.stopWatchRooms([]int64{s.room.ID})
+	s.app.WatchRoomHub.settingsOf(before)
+
+	must.Eq(t, "position", s.app.WatchRoomHub.positionSec(s.room.ID), 0.0)
+	must.Eq(t, "stored position", loadTestRoom(t, s.app, s.room.ID, 42).PositionSec, 0.0)
 }
 
 func TestWatchRoomWebSocket_NamesTheStream(t *testing.T) {

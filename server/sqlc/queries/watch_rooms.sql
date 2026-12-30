@@ -160,3 +160,9 @@ SET
   subtitle_stream_index = ?,
   subtitle_language = ?
 WHERE id = ?;
+
+-- name: UpdateWatchRoomPosition :exec
+UPDATE watch_rooms
+SET
+  position_sec = ?
+WHERE id = ?;

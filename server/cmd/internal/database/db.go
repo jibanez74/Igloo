@@ -1389,6 +1389,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.updateUserPinStmt, err = db.PrepareContext(ctx, updateUserPin); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateUserPin: %w", err)
 	}
+	if q.updateWatchRoomPositionStmt, err = db.PrepareContext(ctx, updateWatchRoomPosition); err != nil {
+		return nil, fmt.Errorf("error preparing query UpdateWatchRoomPosition: %w", err)
+	}
 	if q.updateWatchRoomSettingsStmt, err = db.PrepareContext(ctx, updateWatchRoomSettings); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateWatchRoomSettings: %w", err)
 	}
@@ -3747,6 +3750,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing updateUserPinStmt: %w", cerr)
 		}
 	}
+	if q.updateWatchRoomPositionStmt != nil {
+		if cerr := q.updateWatchRoomPositionStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing updateWatchRoomPositionStmt: %w", cerr)
+		}
+	}
 	if q.updateWatchRoomSettingsStmt != nil {
 		if cerr := q.updateWatchRoomSettingsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing updateWatchRoomSettingsStmt: %w", cerr)
@@ -4371,6 +4379,7 @@ type Queries struct {
 	updateUserNameStmt                             *sql.Stmt
 	updateUserPasswordStmt                         *sql.Stmt
 	updateUserPinStmt                              *sql.Stmt
+	updateWatchRoomPositionStmt                    *sql.Stmt
 	updateWatchRoomSettingsStmt                    *sql.Stmt
 	upsertAlbumStmt                                *sql.Stmt
 	upsertArtistStmt                               *sql.Stmt
@@ -4858,6 +4867,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		updateUserNameStmt:                             q.updateUserNameStmt,
 		updateUserPasswordStmt:                         q.updateUserPasswordStmt,
 		updateUserPinStmt:                              q.updateUserPinStmt,
+		updateWatchRoomPositionStmt:                    q.updateWatchRoomPositionStmt,
 		updateWatchRoomSettingsStmt:                    q.updateWatchRoomSettingsStmt,
 		upsertAlbumStmt:                                q.upsertAlbumStmt,
 		upsertArtistStmt:                               q.upsertArtistStmt,

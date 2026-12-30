@@ -219,8 +219,11 @@ func (app *Application) WatchRoomWebSocket(w http.ResponseWriter, r *http.Reques
 	go client.writePump()
 
 	defer func() {
-		app.WatchRoomHub.disconnect(client)
+		moved := app.WatchRoomHub.disconnect(client)
 		client.close()
+		if moved {
+			app.saveWatchRoomPlace(client.roomID)
+		}
 	}()
 
 	if !app.connectWatchRoomClient(r.Context(), client) {

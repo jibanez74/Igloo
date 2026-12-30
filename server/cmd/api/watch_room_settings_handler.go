@@ -288,6 +288,8 @@ func (app *Application) storeWatchRoomSettings(ctx context.Context, owner databa
 		if err != nil {
 			return err
 		}
+		// The new stream starts at the room's place, which the hub may not know yet.
+		app.WatchRoomHub.settingsOf(room)
 		before, after = watchRoomSettingsOf(room), settings.UpdateWatchRoomSettingsParams
 		after.ID = room.ID
 		if before == after {

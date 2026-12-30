@@ -777,6 +777,8 @@ CREATE TABLE IF NOT EXISTS watch_rooms (
   audio_language TEXT,
   subtitle_stream_index INTEGER,
   subtitle_language TEXT,
+  -- Where the room was when its last viewer left.
+  position_sec REAL NOT NULL DEFAULT 0 CHECK (position_sec >= 0),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (movie_id) REFERENCES movies (id) ON DELETE CASCADE ON UPDATE CASCADE

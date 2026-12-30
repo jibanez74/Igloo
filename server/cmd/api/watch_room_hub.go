@@ -10,7 +10,12 @@ import (
 	"igloo/cmd/internal/helpers"
 )
 
-const watchRoomPositionDriftFloor = 0.0
+const (
+	watchRoomPositionDriftFloor = 0.0
+	// A room left this close to the film's stored length has ended: a file is
+	// often a little shorter than that.
+	watchRoomFilmEndSec = 1.0
+)
 
 type watchRoomPlaybackState struct {
 	Paused      bool      `json:"paused"`
@@ -51,6 +56,9 @@ type watchRoomSession struct {
 type WatchRoomHub struct {
 	mu       sync.Mutex
 	sessions map[int64]*watchRoomSession
+	// Where the rooms were left: a viewer who comes to an empty one finds it paused
+	// there. From the row when a client first asks, then newer than it.
+	places map[int64]float64
 	// The HLS rooms' windows. Kept while a room is empty: its stream runs on for a
 	// viewer who comes back.
 	streams    map[int64]watchRoomStream
@@ -74,6 +82,7 @@ type WatchRoomHub struct {
 func NewWatchRoomHub() *WatchRoomHub {
 	return &WatchRoomHub{
 		sessions:  make(map[int64]*watchRoomSession),
+		places:    make(map[int64]float64),
 		streams:   make(map[int64]watchRoomStream),
 		wholeFilm: make(map[int64]int64),
 		settings:  make(map[int64]watchRoomEventSettings),
@@ -92,7 +101,7 @@ func (hub *WatchRoomHub) getOrCreateSession(roomID int64) *watchRoomSession {
 	session = &watchRoomSession{
 		clients:      make(map[*watchRoomClient]bool),
 		connectedIDs: make(map[int64]bool),
-		state:        watchRoomPlaybackState{Paused: true, UpdatedAt: now},
+		state:        watchRoomPlaybackState{Paused: true, PositionSec: hub.places[roomID], UpdatedAt: now},
 	}
 	hub.sessions[roomID] = session
 	return session
@@ -142,37 +151,34 @@ func (hub *WatchRoomHub) connect(roomID int64, client *watchRoomClient) bool {
 			ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
 		})
 	}
-	// A client alone in such a room moves it itself.
-	if len(session.clients) > 1 && hub.strandedLocked(roomID) {
-		time.AfterFunc(watchRoomPutBackWait, func() { hub.unstrand(roomID) })
-	}
 	return true
 }
 
-func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
+// Whether that left the room empty at another place, which is to be saved.
+func (hub *WatchRoomHub) disconnect(client *watchRoomClient) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 
 	session, ok := hub.sessions[client.roomID]
 	if !ok {
-		return
+		return false
 	}
 
 	_, registered := session.clients[client]
 	if !registered {
-		return
+		return false
 	}
 	delete(session.clients, client)
 	for existing := range session.clients {
 		if existing.user.ID == client.user.ID {
-			return
+			return false
 		}
 	}
 	delete(session.connectedIDs, client.user.ID)
 
 	if len(session.clients) == 0 {
 		delete(hub.sessions, client.roomID)
-		return
+		return hub.keepPlaceLocked(client.roomID, session.state)
 	}
 
 	member := client.user
@@ -182,6 +188,31 @@ func (hub *WatchRoomHub) disconnect(client *watchRoomClient) {
 		Member:           &member,
 		ConnectedUserIDs: connectedUserIDs(session.connectedIDs),
 	})
+	return false
+}
+
+// False when nobody moved the room since it was last empty. After the film's end it
+// starts over, and so does a stream that lacks the start. Requires hub.mu.
+func (hub *WatchRoomHub) keepPlaceLocked(roomID int64, state watchRoomPlaybackState) bool {
+	if state.ChangedAt == nil {
+		return false
+	}
+	position := state.currentPosition(time.Now().UTC())
+	ended := state.movieDurationSec > 0 && position >= state.movieDurationSec-watchRoomFilmEndSec
+	if ended {
+		position = 0
+		if hub.streams[roomID].StartSec > 0 {
+			hub.startStreamLocked(roomID, position)
+		}
+	}
+	hub.places[roomID] = position
+	return true
+}
+
+func (hub *WatchRoomHub) place(roomID int64) float64 {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return hub.places[roomID]
 }
 
 // A sender already closed or out of the room changes nothing: its read loop can
@@ -281,7 +312,8 @@ func watchRoomEventSettingsOf(row database.UpdateWatchRoomSettingsParams) watchR
 	}
 }
 
-// A room that has none yet gets one, so a restart gives it a larger one.
+// A room that has none yet gets one, so a restart gives it a larger one. The hub
+// learns the room's place here too.
 func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSettings {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
@@ -293,6 +325,11 @@ func (hub *WatchRoomHub) settingsOf(room database.WatchRoom) watchRoomEventSetti
 		// Not that of a request read before the room was closed for another file.
 		settings.sourceVersion = settings.Version
 		hub.settings[room.ID] = settings
+	}
+	// The row can be older than what the hub knows.
+	_, known := hub.places[room.ID]
+	if !known {
+		hub.places[room.ID] = room.PositionSec
 	}
 	return settings
 }
@@ -420,6 +457,8 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 	delete(hub.settings, roomID)
 	delete(hub.started, roomID)
 	delete(hub.ending, roomID)
+	// Not deleted: a request that read the row before would bring the old one back.
+	hub.places[roomID] = 0
 	session, ok := hub.sessions[roomID]
 	if !ok {
 		return nil
@@ -435,6 +474,9 @@ func (hub *WatchRoomHub) snapshotAndClearClients(roomID int64) []*watchRoomClien
 
 func (hub *WatchRoomHub) deleteRoom(roomID int64) {
 	hub.closeRoom(roomID, "room_deleted")
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	delete(hub.places, roomID)
 }
 
 // Forgets the room's place and stream, and disconnects its members with the
@@ -455,20 +497,16 @@ func (hub *WatchRoomHub) closeRoom(roomID int64, eventType string) {
 	}
 }
 
+// Each socket's read loop then removes it, and the last of a room saves its place.
 func (hub *WatchRoomHub) Shutdown() {
 	hub.mu.Lock()
+	defer hub.mu.Unlock()
+
 	hub.closed = true
-	clients := make([]*watchRoomClient, 0)
 	for _, session := range hub.sessions {
 		for client := range session.clients {
-			clients = append(clients, client)
+			client.close()
 		}
-	}
-	hub.sessions = make(map[int64]*watchRoomSession)
-	hub.mu.Unlock()
-
-	for _, client := range clients {
-		client.close()
 	}
 }
 

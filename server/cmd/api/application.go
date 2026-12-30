@@ -91,8 +91,10 @@ type Application struct {
 	// Read-held while a room's row and its stream window are read together, so that
 	// one cannot come from before a settings change and the other from after it.
 	watchRoomSettingsMu sync.RWMutex
-	StreamFileCache     *generationCache[streamFile]
-	MovieStreamsCache   *generationCache[movieStreams]
+	// Held while a room's place is read from the hub and stored.
+	watchRoomPlaceMu  sync.Mutex
+	StreamFileCache   *generationCache[streamFile]
+	MovieStreamsCache *generationCache[movieStreams]
 	// Ends when shutdown begins. All background work runs on it, not only scans.
 	ScanContext  context.Context
 	ScanCancel   context.CancelFunc
@@ -568,6 +570,7 @@ func (app *Application) invalidateDeletedWatchRooms(roomIDs []int64) {
 func (app *Application) stopWatchRooms(roomIDs []int64) {
 	for _, roomID := range roomIDs {
 		app.WatchRoomHub.closeRoom(roomID, "movie_file_changed")
+		app.saveWatchRoomPlace(roomID)
 	}
 }
 
