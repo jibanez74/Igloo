@@ -31,6 +31,8 @@ export type EditablePlaylist = Pick<
   "id" | "name" | "description" | "cover_image" | "is_public"
 >;
 
+export type CreatedPlaylist = Pick<components["schemas"]["Playlist"], "id" | "name">;
+
 export type PlaylistPickerRow = {
   id: number;
   name: string;
@@ -46,7 +48,7 @@ type PlaylistUpdateBody = PlaylistCreateBody & { cover_image?: string };
 type PlaylistMutationResult = Promise<ApiResponseType<Record<string, unknown>>>;
 
 type PlaylistKindConfig = {
-  create: (data: PlaylistCreateBody) => PlaylistMutationResult;
+  create: (data: PlaylistCreateBody) => Promise<ApiResponseType<{ playlist: CreatedPlaylist }>>;
   update: (id: number, data: PlaylistUpdateBody) => PlaylistMutationResult;
   remove: (id: number) => PlaylistMutationResult;
   /** The server counts duplicates as skipped. */
