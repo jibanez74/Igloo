@@ -1597,8 +1597,11 @@ reads "Skip to crew". Both words come from `crewSectionLabels`
 heading keeps `id="crew-heading"` either way.
 
 Person profiles (`/people/$id`, using the TMDB person ID) have a portrait-led
-header: a rounded 2:3 portrait beside the name and biography at desktop widths,
-stacked on mobile. The main portrait uses the same-origin `original` image
+header: a rounded 2:3 portrait beside the name and biography when the page is
+at least `@xl` wide, above them when it is narrower (a phone, or a tablet with
+the sidebar open). When the text column is at least `@sm` wide, the name is
+`text-5xl` instead of `text-3xl` and the personal facts take two columns. The
+main portrait uses the same-origin `original` image
 proxy; additional portraits use `w185` thumbnails in `ScrollRail`, with labelled
 links to full-size proxied images. All portraits have the shared image fallback.
 Biography paragraphs are preserved; text longer than 600 characters has an
