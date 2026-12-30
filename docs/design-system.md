@@ -823,6 +823,15 @@ of its own, as tall as its text: the size for the two link variants).
 - The only global CSS: `@layer base` applies `border-border outline-ring/50`
   to `*` and `bg-background text-foreground` to `body`. Keep `styles.css`
   minimal — component styling belongs in components.
+- **A layout inside the shell that changes form with width reads its
+  container, not the window.** From `md` the sidebar is docked and leaves about
+  449 px of a 768 px window, less than a 640 px window without it, so `sm:` and
+  `md:` choose the wide form in the narrowest column. Put `@container` on the
+  page's own wrapper (`SettingsPage`, the music and person pages) or on the
+  component's (the episode list), never on `main` in `AppShell`, and use the
+  named variants (`@md`, `@xl`, `@2xl`, …). Window breakpoints remain for the
+  shell itself and for what is shown outside it (the players, the sign-in
+  page); the poster and album grids still use them.
 - Gradients use the v4 syntax (`bg-linear-to-t`, `bg-linear-to-br`).
 - Scrollbar styling uses the v4 core utilities (`scrollbar-thin`,
   `scrollbar-thumb-primary/50`) on horizontal media rails; the lint plugin
