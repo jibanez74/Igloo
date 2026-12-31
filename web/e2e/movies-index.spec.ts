@@ -784,6 +784,62 @@ for (const [device, viewport] of [
   });
 }
 
+for (const { name, genreId, genre, viewport } of [
+  // Its row ends below the first screen.
+  { name: "the last tile on a phone", genreId: 28, genre: "Western", viewport: VIEWPORTS.phone },
+  // Without the results the page ends one screen under the first row.
+  {
+    name: "the first tile on a short phone",
+    genreId: 10,
+    genre: "Action",
+    viewport: { width: 360, height: 640 },
+  },
+]) {
+  test(`clearing a genre from its results shows ${name}, which takes focus`, async ({ page }) => {
+    await mockMovieGenresApi(page);
+    await page.setViewportSize(viewport);
+    await page.goto(`/movies?tab=genres&genreId=${genreId}`);
+
+    const tile = page.getByRole("button", { name: `${genre} 25 movies` });
+    await page.getByRole("link", { name: `View results for ${genre}` }).click();
+    await expectFullyInView(
+      page,
+      page.getByRole("heading", { level: 2, name: genre, exact: true }),
+      "the results heading",
+    );
+    await page.getByRole("button", { name: "Clear genre filter" }).click();
+
+    await expect(tile).toBeFocused();
+    await expectFullyInView(page, tile, "the tile");
+  });
+}
+
+test("no genre name is cut on a small phone", async ({ page }) => {
+  await mockMovieGenresApi(page);
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/movies?tab=genres");
+
+    const tiles = page.getByRole("list", { name: "Movie genres" }).getByRole("button");
+    await expect(tiles).toHaveCount(movieGenres.length);
+    for (const { genre_tag } of movieGenres) {
+      const name = tiles.getByText(genre_tag, { exact: true });
+      expect(
+        await name.evaluate(
+          element =>
+            element.scrollWidth <= element.clientWidth &&
+            element.scrollHeight <= element.clientHeight,
+        ),
+        `${genre_tag} is shown whole at ${width}px`,
+      ).toBe(true);
+    }
+    if (width === 360) {
+      const name = tiles.getByText("Documentary", { exact: true });
+      expect((await name.boundingBox())?.height, "Documentary takes one line").toBeLessThan(25);
+    }
+  }
+});
+
 test("View results jumps without a smooth scroll under reduced motion", async ({ page }) => {
   await mockMovieGenresApi(page);
   await page.setViewportSize(VIEWPORTS.phone);

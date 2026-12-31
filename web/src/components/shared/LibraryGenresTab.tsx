@@ -35,7 +35,7 @@ import {
 } from "@/lib/constants";
 import { nounForCount } from "@/lib/format";
 import { apiErrorMessage, isApiFailure } from "@/lib/is-api-failure";
-import { getPrefersReducedMotion, scrollWindowToTop } from "@/lib/motion";
+import { getPrefersReducedMotion } from "@/lib/motion";
 import { buildTmdbImageUrl } from "@/lib/tmdb-image-url";
 import { cn } from "@/lib/utils";
 import type { SortOrder } from "@/types/api";
@@ -78,11 +78,18 @@ type LibraryGenresTabProps<
   noun: LibraryNoun;
   emptyIcon: LucideIcon;
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
+  /** The route navigates with `resetScroll: false` for these four: the results sit below the tiles. */
   onSelectGenre: (genreId: number) => void;
   onClearGenre: () => void;
   onPageChange: (page: number) => void;
   onSortToggle: () => void;
 };
+
+const scrollToResults = (heading: HTMLHeadingElement | null) =>
+  heading?.scrollIntoView({
+    behavior: getPrefersReducedMotion() ? "auto" : "smooth",
+    block: "start",
+  });
 
 export default function LibraryGenresTab<
   TItem extends { id: number },
@@ -112,6 +119,7 @@ export default function LibraryGenresTab<
   const genreButtonRefs = useRef<Map<number, HTMLButtonElement> | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const pendingRestoreGenreIdRef = useRef<number | null>(null);
+  const scrollOnPageRef = useRef(false);
 
   const {
     data: genresRes,
@@ -143,11 +151,21 @@ export default function LibraryGenresTab<
     if (genreId != null || restoreGenreId == null) return;
 
     pendingRestoreGenreIdRef.current = null;
-    focusDialogRestoreTarget(
-      genreButtonRefs.current?.get(restoreGenreId),
-      fallbackFocusRef.current,
-    );
+    const tile = genreButtonRefs.current?.get(restoreGenreId);
+    // Without the results the page is shorter, and on a short screen its end
+    // leaves the first tiles under the header.
+    tile?.scrollIntoView({ block: "nearest" });
+    focusDialogRestoreTarget(tile, fallbackFocusRef.current);
   }, [fallbackFocusRef, genreId]);
+
+  // Not in the handler: a short last page leaves no room to scroll the heading
+  // to the top until the next page, or its full-length skeleton, is drawn.
+  useEffect(() => {
+    if (!scrollOnPageRef.current) return;
+
+    scrollOnPageRef.current = false;
+    scrollToResults(resultsHeadingRef.current);
+  }, [genresPage]);
 
   // The API does not clamp the page (see LibraryAllTab).
   useEffect(() => {
@@ -173,20 +191,17 @@ export default function LibraryGenresTab<
   // Handled here: the anchor's own jump is instant and would leave a fragment
   // in the address.
   const handleViewResults = (event: MouseEvent<HTMLAnchorElement>) => {
-    const heading = resultsHeadingRef.current;
-    if (!heading) return;
-
     event.preventDefault();
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView({
-      behavior: getPrefersReducedMotion() ? "auto" : "smooth",
-      block: "start",
-    });
+    resultsHeadingRef.current?.focus({ preventScroll: true });
+    scrollToResults(resultsHeadingRef.current);
   };
 
+  // The pagination leaves the page while the next one loads, and would take
+  // focus with it.
   const handlePageChange = (newPage: number) => {
+    scrollOnPageRef.current = true;
     onPageChange(newPage);
-    scrollWindowToTop();
+    resultsHeadingRef.current?.focus({ preventScroll: true });
   };
 
   if (genresLoading) {
@@ -341,7 +356,7 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
       ref={buttonRef}
       onClick={onSelect}
       className={cn(
-        "group relative block w-full min-w-0 overflow-hidden rounded-lg border text-left",
+        "group relative block w-full min-w-0 scroll-mt-20 overflow-hidden rounded-lg border text-left",
         GENRE_TILE_HEIGHT_CLASS,
         MEDIA_FALLBACK_SURFACE_CLASS,
         MOTION_MICRO_CONTROL_CLASS,
@@ -371,10 +386,17 @@ function GenreTile({ genre, noun, selected, onSelect, buttonRef }: GenreTileProp
             selected ? "from-primary" : "from-black/70",
           )}
         />
-        <span className={cn("flex flex-col px-2 pb-2", selected ? "bg-primary" : "bg-black/70")}>
+        <span
+          className={cn(
+            "flex flex-col px-1 pb-2 sm:px-2",
+            selected ? "bg-primary" : "bg-black/70",
+          )}
+        >
           <span
             className={cn(
-              "line-clamp-2 text-sm/tight font-semibold",
+              // Tight on a phone, so "Documentary" fits a 360 px one whole; a
+              // longer word breaks rather than being cut.
+              "line-clamp-2 text-sm/tight font-semibold tracking-tight wrap-break-word sm:tracking-normal",
               selected ? "text-primary-foreground" : "text-white",
             )}
           >

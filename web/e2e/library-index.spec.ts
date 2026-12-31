@@ -73,6 +73,7 @@ type LibraryKind = {
 
 const TOTAL = 25;
 const GENRE_ID = 10;
+const OTHER_GENRE_ID = 20;
 
 function moviesKind(): LibraryKind {
   const fill = (featured: MoviesLibraryListItemType[], prefix: string, startId: number) =>
@@ -133,7 +134,7 @@ function moviesKind(): LibraryKind {
             backdrop_path: nullableString("/action-backdrop.jpg"),
           },
           {
-            genre_id: 20,
+            genre_id: OTHER_GENRE_ID,
             genre_tag: "Drama",
             movie_count: 1,
             backdrop_path: nullableString(),
@@ -213,7 +214,7 @@ function showsKind(): LibraryKind {
             backdrop_path: nullableString("/drama-backdrop.jpg"),
           },
           {
-            genre_id: 20,
+            genre_id: OTHER_GENRE_ID,
             genre_tag: "Comedy",
             show_count: 1,
             backdrop_path: nullableString(),
@@ -256,6 +257,10 @@ async function mockLibraryApi(page: Page, kind: LibraryKind) {
       ...kind.bodies,
       [kind.api.library]: list(kind.pages.library),
       [kind.api.genreItems]: list(kind.pages.genre),
+      // A full page whatever its chip counts: a short one could not stay scrolled.
+      [kind.api.genreItems.replace(`/${GENRE_ID}/`, `/${OTHER_GENRE_ID}/`)]: list(
+        kind.pages.library,
+      ),
     },
     handle: async ({ route, url, method }) => {
       if (method !== "GET") {
@@ -415,6 +420,66 @@ for (const kind of [moviesKind(), showsKind()]) {
       await expect(genresList).toBeVisible();
       await expect(genrePageTwoCard).toHaveCount(0);
       await expect(genreChip).toBeFocused();
+    });
+
+    // A search change navigates, and the router sends the window to the top
+    // unless told otherwise; the results sit below the tiles.
+    test("genre controls keep a phone's place in the results", async ({ page }) => {
+      await mockLibraryApi(page, kind);
+
+      await page.setViewportSize(VIEWPORTS.phone);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(tabPath(kind, "genres"));
+
+      const genreChip = page.getByRole("button", { name: kind.genreChips[0] });
+      const otherChip = page.getByRole("button", { name: kind.genreChips[1] });
+      const heading = page.getByRole("heading", { level: 2, name: kind.genreChips[0].split(" ")[0] });
+      const pageOneCard = page.getByRole("link", { name: kind.cards.genrePageOne, exact: true });
+      const pageTwoCard = page.getByRole("link", { name: kind.cards.genrePageTwo, exact: true });
+      const scrollY = () => page.evaluate(() => window.scrollY);
+      const headingTop = () => heading.evaluate(element => element.getBoundingClientRect().top);
+
+      await genreChip.click();
+      await expect(pageOneCard).toBeVisible();
+      await page.getByRole("link", { name: /^View results/ }).click();
+      const resultsY = await scrollY();
+      const resultsTop = await headingTop();
+      expect(resultsY).toBeGreaterThan(0);
+
+      // Comparing genres from a page scrolled a little.
+      await page.evaluate(() => window.scrollTo(0, 40));
+      await otherChip.click();
+      await expect(
+        page.getByRole("link", { name: kind.cards.posterBacked.name, exact: true }),
+      ).toBeAttached();
+      await expect(otherChip).toBeFocused();
+      expect(await scrollY()).toBe(40);
+      await genreChip.click();
+      await expect(pageOneCard).toBeAttached();
+      expect(await scrollY()).toBe(40);
+
+      await page.getByRole("link", { name: /^View results/ }).click();
+      await page.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }).click();
+      const sorted = page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" });
+      await expect(sorted).toBeFocused();
+      await expect(pageOneCard).toBeVisible();
+      expect(await scrollY()).toBe(resultsY);
+
+      // The pagination leaves while a page loads: focus goes to the results.
+      await page.getByRole("button", { name: "Go to next page" }).click();
+      await expect(pageTwoCard).toBeInViewport();
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+
+      // Back from the short last page, the heading still reaches the top.
+      await page.getByRole("button", { name: "Go to previous page" }).click();
+      await expect(pageOneCard).toBeInViewport();
+      await expect(heading).toBeFocused();
+      expect(await headingTop()).toBeCloseTo(resultsTop, 0);
+
+      await page.getByRole("button", { name: "Clear genre filter" }).click();
+      await expect(genreChip).toBeFocused();
+      await expect(genreChip).toBeInViewport({ ratio: 1 });
     });
 
     test("tabs avoid horizontal overflow on a phone", async ({ page }) => {

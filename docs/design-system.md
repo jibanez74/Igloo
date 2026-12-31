@@ -1599,7 +1599,9 @@ different titles) fills the tile, and the name and count sit in a band along
 the bottom. The band is opaque behind the text (`bg-black/70`, white name,
 `text-white/80` count: §1.2's over-media exception) and fades out above it, so
 the text keeps its contrast on any image and wraps to two lines without
-leaving the band. A genre without a backdrop, or whose image fails, shows
+leaving the band. Below `sm` the band's padding is `px-1` and the name is
+`tracking-tight`, so "Documentary" fits a 360 px phone's tile on one line; on
+anything narrower a long word breaks (`wrap-break-word`) instead of being cut. A genre without a backdrop, or whose image fails, shows
 `MEDIA_FALLBACK_SURFACE_CLASS` under the same band, so tiles look alike in
 both themes. Pressed (`aria-pressed`), the band turns `bg-primary` with
 `text-primary-foreground` and the image stays above it; a see-through primary
@@ -1627,6 +1629,12 @@ while a genre is selected, its list item also holds a "View results" link:
   it clear of the sticky app header.
 - Choosing a genre still does not move focus and does not scroll to the
   results: people compare genres, and the live region reports the results.
+- Nothing in the tab sends the window to the top: its controls navigate with
+  `resetScroll: false` (`searchPatcher`). A pressed tile or sort toggle stays
+  where it was. Clear hands focus back to its genre's tile and scrolls only as
+  far as that tile needs to be in view. Paging does what the link does, since
+  the pagination leaves the page while the next one loads: focus moves to the
+  `h2`, which scrolls to the top once the next page or its skeleton is drawn.
 - It is a 24 px pill astride the tile's top edge (`-top-2`, centred,
   `max-w-full`), absolutely positioned so that no row changes height. Under a
   two-line name a phone tile has 18 px free above its band; the link takes 16
