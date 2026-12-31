@@ -117,6 +117,7 @@ const EMPTY_PICKERS: EmptyPicker[] = [
 function renderEmptyPicker({ kind, list, nothingEditable }: EmptyPicker) {
   list.mockResolvedValueOnce(nothingEditable());
   const onOpenChange = vi.fn();
+  const queryClient = createTestQueryClient();
   renderWithQueryClient(
     <AddToPlaylistDialog
       kind={kind}
@@ -125,8 +126,9 @@ function renderEmptyPicker({ kind, list, nothingEditable }: EmptyPicker) {
       itemId={7}
       itemTitle="First Contact"
     />,
+    { queryClient },
   );
-  return { onOpenChange };
+  return { onOpenChange, queryClient };
 }
 
 /** The empty box's own line: the live region says the same words. */
@@ -193,7 +195,7 @@ function renderDialog(kind: PlaylistKind) {
     { queryClient },
   );
 
-  return { ...view, invalidateSpy, onOpenChange };
+  return { ...view, queryClient, invalidateSpy, onOpenChange };
 }
 
 beforeEach(() => {
@@ -262,6 +264,78 @@ describe("AddToPlaylistDialog", () => {
     act(() => onlineManager.setOnline(true));
     expect(await screen.findByRole("button", { name: /^Playlist 2/ })).toBeInTheDocument();
     expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("starts on its title while the list loads, so the rows arrive after focus", async () => {
+    const user = userEvent.setup();
+    const list = deferred<unknown>();
+    getPlaylistsMock.mockReturnValue(list.promise);
+    renderWithQueryClient(
+      <AddToPlaylistDialog
+        kind="music"
+        open
+        onOpenChange={vi.fn()}
+        itemId={7}
+        itemTitle="First Contact"
+      />,
+    );
+
+    const title = screen.getByRole("heading", { name: "Add to Playlist" });
+    expect(title).toHaveFocus();
+
+    list.resolve(musicPlaylists());
+    const search = await screen.findByLabelText("Search playlists");
+    expect(title).toHaveFocus();
+    await user.tab();
+    expect(search).toHaveFocus();
+  });
+
+  it("starts on the first control when the list is already there", () => {
+    renderDialog("movie");
+
+    expect(screen.getByRole("button", { name: /^Friday Feature/ })).toHaveFocus();
+  });
+
+  it("announces a search that matches nothing, each time it happens", async () => {
+    const user = userEvent.setup();
+    const noMatch = "No playlists match your search.";
+    renderDialog("music");
+
+    // The selection's own line must not keep the search's from being said.
+    await user.click(screen.getByRole("button", { name: /^Playlist 2/ }));
+    await waitFor(() =>
+      expect(announcements()).toContain("Playlist 2 selected. 1 playlist selected."),
+    );
+
+    const search = screen.getByLabelText("Search playlists");
+    await user.type(search, "zz");
+    await waitFor(() => expect(announcements()).toContain(noMatch));
+    const firstRegion = announcements().indexOf(noMatch);
+
+    await user.clear(search);
+    await user.type(search, "zz");
+    // The other region of the pair: said again, not left standing.
+    await waitFor(() => expect(announcements().indexOf(noMatch)).toBe(1 - firstRegion));
+  });
+
+  it("keeps the rows and the selection when the list cannot be read again", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDialog("movie");
+    const row = screen.getByRole("button", { name: /^Solo Picks/ });
+    await user.click(row);
+
+    getMoviePlaylistsMock.mockResolvedValue(apiFailure("failed to list playlists", 500));
+    await act(() => queryClient.refetchQueries({ queryKey: [MOVIE_PLAYLISTS_KEY] }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your playlists.");
+    expect(row).toBeInTheDocument();
+    expect(row).toHaveFocus();
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^Friday Feature/ })).toBeInTheDocument();
+    expect(screen.queryByText("Guest Picks")).not.toBeInTheDocument();
+
+    await user.click(row);
+    expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
   });
 
   it("gives the playlist search input an accessible name", () => {
@@ -538,6 +612,28 @@ describe("AddToPlaylistDialog", () => {
       expect(picker.create).not.toHaveBeenCalled();
       expect(picker.list).toHaveBeenCalledOnce();
       expect(onOpenChange).not.toHaveBeenCalled();
+    });
+
+    // The list is read again behind the open form, and the button goes.
+    it.each([
+      ["brought playlists", () => musicPlaylists()],
+      ["failed", () => apiFailure("failed to list playlists", 500)],
+    ])("returns focus to the picker's title when a refetch %s meanwhile", async (_, answer) => {
+      const user = userEvent.setup();
+      const picker = EMPTY_PICKERS[0];
+      const { queryClient } = renderEmptyPicker(picker);
+
+      await user.click(await screen.findByRole("button", { name: "New playlist" }));
+      const form = screen.getByRole("dialog", { name: "Create New Playlist" });
+      picker.list.mockResolvedValue(answer());
+      await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+      await user.keyboard("{Escape}");
+
+      expect(form).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New playlist" })).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Add to Playlist" })).toHaveFocus(),
+      );
     });
 
     it("leaves the form open over the empty picker when the server refuses the playlist", async () => {

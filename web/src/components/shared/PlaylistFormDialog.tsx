@@ -46,6 +46,8 @@ type PlaylistFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  /** Takes focus when what opened the dialog is gone by the time it closes. */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 } & (CreateModeProps | EditModeProps);
 
 const DIALOG_CONFIG = {
@@ -66,7 +68,7 @@ const DIALOG_CONFIG = {
 } as const;
 
 export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
-  const { kind, open, onOpenChange, mode, restoreFocusRef } = props;
+  const { kind, open, onOpenChange, mode, restoreFocusRef, fallbackFocusRef } = props;
 
   // Remounts the form when the edited playlist changes.
   const formKey = mode === "edit" ? props.playlist.id : "create";
@@ -80,6 +82,7 @@ export default function PlaylistFormDialog(props: PlaylistFormDialogProps) {
         onCreated={props.onCreated}
         onOpenChange={onOpenChange}
         restoreFocusRef={restoreFocusRef}
+        fallbackFocusRef={fallbackFocusRef}
       />
     )
   );
@@ -92,6 +95,7 @@ type PlaylistFormProps = {
   onCreated?: (playlist: CreatedPlaylist) => void;
   onOpenChange: (open: boolean) => void;
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 };
 
 function PlaylistForm({
@@ -101,6 +105,7 @@ function PlaylistForm({
   onCreated,
   onOpenChange,
   restoreFocusRef,
+  fallbackFocusRef,
 }: PlaylistFormProps) {
   const config = DIALOG_CONFIG[mode];
   const api = PLAYLIST_KINDS[kind];
@@ -193,7 +198,7 @@ function PlaylistForm({
   const descriptionLabelId = `${descriptionId}-label`;
   return (
     <Dialog open busy={mutation.isPending} onOpenChange={onOpenChange}>
-      <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}>
+      <DialogContent onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef, fallbackFocusRef)}>
         <DialogHeader>
           <DialogTitle>{config.title}</DialogTitle>
           <DialogDescription>
