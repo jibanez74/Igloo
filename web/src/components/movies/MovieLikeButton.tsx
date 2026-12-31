@@ -48,7 +48,6 @@ export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
     },
   });
 
-  const label = isLiked ? "Unlike this movie" : "Like this movie";
   return (
     <Button
       variant="outline"
@@ -60,7 +59,6 @@ export default function MovieLikeButton({ movieId }: MovieLikeButtonProps) {
       }}
       disabled={mutation.isPending || isLoading}
       className="touch-manipulation px-3 font-semibold sm:px-6"
-      aria-label={label}
       aria-pressed={isLiked}
     >
       <Heart className={cn("size-4", isLiked && "fill-primary text-primary!")} aria-hidden="true" />

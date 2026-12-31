@@ -479,8 +479,8 @@ of its own, as tall as its text: the size for the two link variants).
   - What is being sent does not change: fields, checkboxes and radio cards
     are `busy`, not `disabled`, so Enter in a field keeps its focus too. A
     form's submit handler returns early. What would take the pick or the form
-    away is disabled: a picker's Search, the Edit Movie tabs, a link to
-    another page.
+    away waits too: a picker's search and filters are `busy`, and the Edit
+    Movie tabs and a link to another page are disabled.
   - A refusal leaves it open, with what was typed, to try again, and is said
     once: a toast, or a `FieldError` in the dialog (the user dialogs), not
     both. The one exception is a Save bar's confirmation, which closes: the
@@ -708,7 +708,10 @@ of its own, as tall as its text: the size for the two link variants).
     out. `DropdownMenuContent` skips that when focus is by then in a dialog
     that does not hold the trigger, so a menu item that opens a dialog
     leaves focus there; the dialog returns focus when it closes. A menu
-    inside a dialog still returns to its trigger.
+    inside a dialog still returns to its trigger. A lazy dialog opens from
+    its menu item in a transition, under a `Suspense` that is always mounted
+    (the movie page's More options menu): React holds a shown fallback for
+    300 ms, and the menu would give focus back to its button meanwhile.
   - A button that removes itself focuses what it acted on first ("Clear
     movies library path" focuses the path field; "Try again" above a
     playlist's rows, the Tracks heading; above the Tracks tab's rows, the tab
@@ -1545,7 +1548,15 @@ lists playlists does not either. Both empty boxes, "no playlists yet" and "no
 match", are announced through `LiveAnnouncer` as well, because focus is
 elsewhere when they appear. A picker that opens before its list has answered
 focuses its title (un-ringed, §1.7), so the rows arrive after focus and not
-above it; with the list at hand its first control takes focus. The button opens the same `PlaylistFormDialog` in create mode
+above it, and are then announced ("6 playlists listed."); with the list at
+hand its first control takes focus. When the load error goes, after a "Try
+again" that works or a refetch of its own, the title takes the focus that
+button held. A "Try again" that fails leaves the same alert standing, so the
+live region says "Couldn’t load your playlists." again. The search field of a
+list longer than five stays until the picker is gone, also when a refetch
+shortens the list, and a selected playlist that the list no longer has is not
+sent or counted; if that disables the Add button under focus, the title takes
+it (`useFocusHandoff`). The button opens the same `PlaylistFormDialog` in create mode
 as a dialog of its own over the picker. It is the app's one dialog opened
 from a dialog, and the case to follow for another: the picker stays mounted
 with its item and its selection, and is `invisible` meanwhile, so one card is
@@ -1701,7 +1712,11 @@ below `sm` — Play, Watch, Like, and the More menu with a visible "More" label
 beside its icon — and a wrapping row from `sm` up. The More menu lists
 Playback Settings, Watch Together, Add to Playlist, Edit (admins),
 Technical Details, then Delete (admins) after a separator; every dialog it
-opens is lazy and returns focus to the trigger. An action row that relies
+opens is lazy and returns focus to the trigger. While a dialog's chunk is
+still on its way the trigger is `aria-busy` with the busy look, a live region
+says "Loading…", and another choice from the menu is ignored, so two dialogs
+never open together. Watch and Like are toggles (`aria-pressed`) named by the
+word they show, "Watch" or "Watched", "Like" or "Liked" (§3.7). An action row that relies
 on `flex-wrap` with content that cannot shrink drops its last control onto
 a lonely row at 390 px; a grid never does.
 

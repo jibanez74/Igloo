@@ -211,10 +211,10 @@ describe("MovieLikeButton", () => {
     const user = userEvent.setup();
     const { queryClient, invalidateSpy } = renderLikeButton(false);
 
-    await user.click(screen.getByRole("button", { name: /like this movie/i }));
+    await user.click(screen.getByRole("button", { name: "Like" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /unlike this movie/i }))
+      expect(screen.getByRole("button", { name: "Liked" }))
         .toHaveAttribute("aria-pressed", "true");
     });
 
@@ -239,7 +239,7 @@ describe("MovieLikeButton", () => {
     const user = userEvent.setup();
     const { queryClient } = renderLikeButton(false);
 
-    await user.click(screen.getByRole("button", { name: /like this movie/i }));
+    await user.click(screen.getByRole("button", { name: "Like" }));
 
     await waitFor(() => {
       expect(queryClient.getQueryData([MOVIE_LIKE_STATUS_KEY, 22])).toEqual(
@@ -269,10 +269,10 @@ describe("MovieDetailsHeroActions watched button", () => {
     const user = userEvent.setup();
     const { queryClient } = renderHeroActions(false);
 
-    await user.click(screen.getByRole("button", { name: /mark movie as watched/i }));
+    await user.click(screen.getByRole("button", { name: "Watch" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /mark movie as unwatched/i }))
+      expect(screen.getByRole("button", { name: "Watched" }))
         .toHaveAttribute("aria-pressed", "true");
     });
 
@@ -289,7 +289,7 @@ describe("MovieDetailsHeroActions watched button", () => {
     const user = userEvent.setup();
     const { queryClient } = renderHeroActions(true);
 
-    await user.click(screen.getByRole("button", { name: /mark movie as unwatched/i }));
+    await user.click(screen.getByRole("button", { name: "Watched" }));
 
     await waitFor(() => {
       expect(setMovieWatchedMock).toHaveBeenCalledWith(22, false);
@@ -306,7 +306,7 @@ describe("MovieDetailsHeroActions watched button", () => {
     const user = userEvent.setup();
     const { queryClient } = renderHeroActions(true);
 
-    await user.click(screen.getByRole("button", { name: /mark movie as unwatched/i }));
+    await user.click(screen.getByRole("button", { name: "Watched" }));
 
     await waitFor(() => {
       expect(queryClient.getQueryData([MOVIE_WATCH_PROGRESS_KEY, 22])).toEqual(

@@ -1,10 +1,12 @@
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import AddToPlaylistDialog from "@/components/shared/AddToPlaylistDialog";
 import {
   FOCUS_VISIBLE_RING_CLASS,
+  LIVE_ANNOUNCE_DELAY_MS,
   MOVIE_PLAYLIST_DETAILS_KEY,
   MOVIE_PLAYLIST_MOVIES_KEY,
   MOVIE_PLAYLISTS_KEY,
@@ -336,6 +338,393 @@ describe("AddToPlaylistDialog", () => {
 
     await user.click(row);
     expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+  });
+
+  it("says how many playlists are listed when they arrive after focus", async () => {
+    const list = deferred<unknown>();
+    getPlaylistsMock.mockReturnValue(list.promise);
+    renderWithQueryClient(
+      <AddToPlaylistDialog
+        kind="music"
+        open
+        onOpenChange={vi.fn()}
+        itemId={7}
+        itemTitle="First Contact"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Add to Playlist" })).toHaveFocus();
+
+    list.resolve(musicPlaylists());
+    await waitFor(() => expect(announcements()).toContain("6 playlists listed."));
+  });
+
+  it("says nothing of the list when it was there at the opening", async () => {
+    const user = userEvent.setup();
+    renderDialog("music");
+
+    // Its own line comes through, so the region had the time to speak.
+    await user.click(screen.getByRole("button", { name: /^Playlist 2/ }));
+    await waitFor(() =>
+      expect(announcements()).toContain("Playlist 2 selected. 1 playlist selected."),
+    );
+    expect(announcements()).not.toContain("6 playlists listed.");
+  });
+
+  describe("after a failed load", () => {
+    function renderFailedPicker() {
+      const queryClient = createTestQueryClient();
+      queryClient.setQueryData([PLAYLISTS_KEY], apiFailure("failed to list playlists", 500));
+      const answer = deferred<unknown>();
+      getPlaylistsMock.mockReturnValue(answer.promise);
+      renderWithQueryClient(
+        <AddToPlaylistDialog
+          kind="music"
+          open
+          onOpenChange={vi.fn()}
+          itemId={7}
+          itemTitle="First Contact"
+        />,
+        { queryClient },
+      );
+      const retry = screen.getByRole("button", { name: "Try again" });
+      retry.focus();
+      return { answer, retry, queryClient };
+    }
+
+    // The alert goes, and the pressed button with it.
+    it("moves focus to the title and says the list has come when Try again works", async () => {
+      const user = userEvent.setup();
+      const { answer } = renderFailedPicker();
+
+      await user.keyboard("{Enter}");
+      answer.resolve(musicPlaylists());
+
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Add to Playlist" })).toHaveFocus(),
+      );
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      await waitFor(() => expect(announcements()).toContain("6 playlists listed."));
+    });
+
+    it("leaves focus where the reader went while Try again ran", async () => {
+      const user = userEvent.setup();
+      const { answer } = renderFailedPicker();
+
+      await user.keyboard("{Enter}");
+      await user.tab();
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveFocus();
+      answer.resolve(musicPlaylists());
+
+      await screen.findByLabelText("Search playlists");
+      await waitFor(() => expect(announcements()).toContain("6 playlists listed."));
+      expect(cancel).toHaveFocus();
+    });
+
+    it("keeps focus on Try again when the retry fails too", async () => {
+      const user = userEvent.setup();
+      const { answer, retry } = renderFailedPicker();
+
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(getPlaylistsMock).toHaveBeenCalledOnce());
+      await act(async () => {
+        answer.resolve(apiFailure("failed to list playlists", 500));
+        await answer.promise;
+      });
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load your playlists.");
+      expect(retry).toBeInTheDocument();
+      expect(retry).toHaveFocus();
+      // The alert has not changed, so the live region says that it failed.
+      await waitFor(() => expect(announcements()).toContain("Couldn’t load your playlists."));
+    });
+
+    it("says that the list is empty when it comes after a Try again that failed", async () => {
+      const user = userEvent.setup();
+      const { answer, queryClient } = renderFailedPicker();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(getPlaylistsMock).toHaveBeenCalledOnce());
+      await act(async () => {
+        answer.resolve(apiFailure("failed to list playlists", 500));
+        await answer.promise;
+      });
+      await waitFor(() => expect(announcements()).toContain("Couldn’t load your playlists."));
+
+      getPlaylistsMock.mockResolvedValue(apiSuccess({ playlists: [] }));
+      await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+
+      await waitFor(() => expect(announcements()).toContain(EMPTY_COPY));
+    });
+
+    it("moves focus to the title when a refetch of its own takes Try again away", async () => {
+      const { queryClient } = renderFailedPicker();
+      getPlaylistsMock.mockResolvedValue(musicPlaylists());
+
+      await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Add to Playlist" })).toHaveFocus(),
+      );
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
+  // The track menus keep the picker mounted, and it fades out after a close.
+  // jsdom runs no CSS animations, so the closing dialog gets one here.
+  function holdExitAnimation() {
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+      const style = realGetComputedStyle(element, pseudo);
+      if (!element.matches('[role="dialog"]')) return style;
+      // Radix reads the style object it took at the opening.
+      return new Proxy(style, {
+        get: (target, property) => {
+          if (property === "animationName") {
+            return element.getAttribute("data-state") === "closed" ? "exit" : "none";
+          }
+          const value: unknown = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+  }
+
+  function renderKeptPicker(queryClient: QueryClient) {
+    const KeptPicker = () => {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open again
+          </button>
+          <AddToPlaylistDialog
+            kind="music"
+            open={open}
+            onOpenChange={setOpen}
+            itemId={7}
+            itemTitle="First Contact"
+          />
+        </>
+      );
+    };
+    renderWithQueryClient(<KeptPicker />, { queryClient });
+  }
+
+  it("keeps the search field under focus while the picker fades out", async () => {
+    const user = userEvent.setup();
+    holdExitAnimation();
+    const response = musicPlaylists();
+    getPlaylistsMock.mockResolvedValue(response);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData([PLAYLISTS_KEY], response);
+    renderKeptPicker(queryClient);
+    const dialog = screen.getByRole("dialog", { name: "Add to Playlist" });
+    const search = screen.getByLabelText("Search playlists");
+
+    // Also when the list no longer asks for a search.
+    getPlaylistsMock.mockResolvedValue(
+      apiSuccess({ playlists: [playlistSummary({ id: 1, name: "Playlist 1", track_count: 9 })] }),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+    await screen.findByRole("button", { name: "Playlist 1 9 tracks" });
+    await user.click(search);
+    await user.keyboard("{Escape}");
+
+    expect(dialog).toHaveAttribute("data-state", "closed");
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveFocus();
+  });
+
+  // Closing empties the selection, which disables the Add button under focus.
+  it("leaves focus alone while the picker fades out", async () => {
+    const user = userEvent.setup();
+    holdExitAnimation();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData([PLAYLISTS_KEY], musicPlaylists());
+    renderKeptPicker(queryClient);
+    const dialog = screen.getByRole("dialog", { name: "Add to Playlist" });
+    await user.click(screen.getByRole("button", { name: /^Playlist 2/ }));
+    const add = screen.getByRole("button", { name: "Add to 1 Playlist" });
+    add.focus();
+
+    await user.keyboard("{Escape}");
+
+    expect(dialog).toHaveAttribute("data-state", "closed");
+    expect(add).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Add to Playlist", hidden: true })).not.toHaveFocus();
+  });
+
+  it("does not open with the line of a retry that failed after the last close", async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData([PLAYLISTS_KEY], apiFailure("failed to list playlists", 500));
+    const answer = deferred<unknown>();
+    getPlaylistsMock.mockReturnValue(answer.promise);
+    renderKeptPicker(queryClient);
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(getPlaylistsMock).toHaveBeenCalledOnce());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await act(async () => {
+      answer.resolve(apiFailure("failed to list playlists", 500));
+      await answer.promise;
+    });
+    // The list has come since.
+    act(() => {
+      queryClient.setQueryData([PLAYLISTS_KEY], musicPlaylists());
+    });
+    await user.click(screen.getByRole("button", { name: "Open again", hidden: true }));
+
+    await screen.findByRole("button", { name: /^Playlist 2/ });
+    // The region gets the time to speak; a newer line would only replace it.
+    await act(() => new Promise(resolve => setTimeout(resolve, LIVE_ANNOUNCE_DELAY_MS * 2)));
+    expect(announcements()).not.toContain("Couldn’t load your playlists.");
+  });
+
+  it("says the rows that are shown again when a second Try again works", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDialog("music");
+    const cue = "1 playlist listed.";
+    await user.type(screen.getByLabelText("Search playlists"), "Playlist 2");
+
+    const retry = async () => {
+      getPlaylistsMock.mockResolvedValueOnce(apiFailure("failed to list playlists", 500));
+      await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+      getPlaylistsMock.mockResolvedValueOnce(musicPlaylists());
+      await user.click(await screen.findByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    };
+
+    await retry();
+    await waitFor(() => expect(announcements()).toContain(cue));
+    const firstRegion = announcements().indexOf(cue);
+
+    await retry();
+    // The other region of the pair: said again, not left standing.
+    await waitFor(() => expect(announcements().indexOf(cue)).toBe(1 - firstRegion));
+  });
+
+  describe("when the list no longer has a selected playlist", () => {
+    async function renderAfterDrop() {
+      const user = userEvent.setup();
+      addMoviesToMoviePlaylistMock.mockResolvedValue(apiSuccess({ added: 1, skipped: 0 }));
+      const { queryClient } = renderDialog("movie");
+      const kept = screen.getByRole("button", { name: /^Friday Feature/ });
+
+      await user.click(kept);
+      await user.click(screen.getByRole("button", { name: /^Solo Picks/ }));
+      expect(screen.getByRole("button", { name: "Add to 2 Playlists" })).toBeEnabled();
+
+      getMoviePlaylistsMock.mockResolvedValue(
+        apiSuccess({
+          playlists: [moviePlaylistSummary({ id: 2, name: "Friday Feature", movie_count: 7 })],
+        }),
+      );
+      await act(() => queryClient.refetchQueries({ queryKey: [MOVIE_PLAYLISTS_KEY] }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /^Solo Picks/ })).not.toBeInTheDocument(),
+      );
+      return { user, kept };
+    }
+
+    it("sends only the playlists that are listed", async () => {
+      const { user } = await renderAfterDrop();
+
+      await user.click(screen.getByRole("button", { name: "Add to 1 Playlist" }));
+
+      await waitFor(() => expect(showAddedMock).toHaveBeenCalledWith("Movie", "to 1 playlist"));
+      expect(addMoviesToMoviePlaylistMock).toHaveBeenCalledOnce();
+      expect(addMoviesToMoviePlaylistMock).toHaveBeenCalledWith(2, [7]);
+    });
+
+    it("leaves it out of the count that is said", async () => {
+      const { user, kept } = await renderAfterDrop();
+
+      await user.click(kept);
+
+      await waitFor(() =>
+        expect(announcements()).toContain("Friday Feature deselected. 0 playlists selected."),
+      );
+      expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+    });
+  });
+
+  // The button is disabled then, and would drop the focus it holds.
+  it("moves focus to the title when a refetch takes the last selected playlist away", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDialog("movie");
+    await user.click(screen.getByRole("button", { name: /^Solo Picks/ }));
+    const add = screen.getByRole("button", { name: "Add to 1 Playlist" });
+    add.focus();
+
+    getMoviePlaylistsMock.mockResolvedValue(
+      apiSuccess({
+        playlists: [moviePlaylistSummary({ id: 2, name: "Friday Feature", movie_count: 7 })],
+      }),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: [MOVIE_PLAYLISTS_KEY] }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Add to Playlist" })).toHaveFocus(),
+    );
+    expect(screen.getByRole("button", { name: "Add to Playlists" })).toBeDisabled();
+  });
+
+  it("shows no search field for a short list", () => {
+    renderDialog("movie");
+
+    expect(screen.queryByLabelText("Search playlists")).not.toBeInTheDocument();
+  });
+
+  it("keeps the search field under focus when a refetch shortens the list", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDialog("music");
+    const search = screen.getByLabelText("Search playlists");
+    await user.type(search, "Playlist 2");
+    expect(screen.getAllByRole("button", { name: /^Playlist \d/ })).toHaveLength(1);
+
+    getPlaylistsMock.mockResolvedValue(
+      apiSuccess({
+        playlists: [1, 2, 3].map(id =>
+          playlistSummary({ id, name: `Playlist ${id}`, track_count: 9 }),
+        ),
+      }),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: [PLAYLISTS_KEY] }));
+
+    await screen.findByRole("button", { name: "Playlist 2 9 tracks" });
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("Playlist 2");
+    expect(screen.getAllByRole("button", { name: /^Playlist \d/ })).toHaveLength(1);
+
+    // Emptied, it is still there to type in.
+    await user.clear(search);
+    expect(search).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: /^Playlist \d/ })).toHaveLength(3);
+  });
+
+  it("holds the search while the add runs", async () => {
+    const user = userEvent.setup();
+    const held = deferred<ReturnType<typeof apiFailure>>();
+    addTracksToPlaylistMock.mockReturnValue(held.promise);
+    renderDialog("music");
+    const search = screen.getByLabelText("Search playlists");
+
+    await user.click(screen.getByRole("button", { name: /^Playlist 2/ }));
+    await user.click(screen.getByRole("button", { name: "Add to 1 Playlist" }));
+    await screen.findByRole("button", { name: "Adding..." });
+
+    // Read-only, not disabled: it may be what holds focus.
+    expect(search).toBeEnabled();
+    expect(search).toHaveAttribute("readonly");
+    await user.type(search, "zz");
+    expect(search).toHaveValue("");
+    expect(screen.getAllByRole("button", { name: /^Playlist \d/ })).toHaveLength(6);
+
+    held.resolve(apiFailure("internal_error", 500));
+    await waitFor(() => expect(search).not.toHaveAttribute("readonly"));
   });
 
   it("gives the playlist search input an accessible name", () => {
