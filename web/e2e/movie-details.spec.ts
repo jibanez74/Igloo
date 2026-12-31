@@ -548,11 +548,11 @@ test("liking a movie from its page adds it to the Liked view", async ({ page }) 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: /Signal Fire/ })).toBeVisible();
 
-  const like = page.getByRole("button", { name: "Like this movie" });
+  const like = page.getByRole("button", { name: "Like", exact: true });
   await expect(like).toHaveAttribute("aria-pressed", "false");
   await like.click();
 
-  const unlike = page.getByRole("button", { name: "Unlike this movie" });
+  const unlike = page.getByRole("button", { name: "Liked", exact: true });
   await expect(unlike).toHaveAttribute("aria-pressed", "true");
   await expect(unlike).toHaveText("Liked");
   await expect.poll(() => likeRequests).toEqual([movieId]);

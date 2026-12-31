@@ -1,4 +1,4 @@
-import { lazy, startTransition, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState, useTransition } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { restoreOptimistic, writeOptimistically } from "@/lib/optimistic";
@@ -24,7 +24,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import MovieLikeButton from "@/components/movies/MovieLikeButton";
+import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import { setMovieWatched } from "@/lib/api";
+import { BUSY_CONTROL_CLASS } from "@/lib/constants";
 import { movieMediaRef } from "@/lib/media-ref";
 import { movieWatchProgressQueryOpts } from "@/lib/query-opts";
 import { playbackSettingsToPlaySearch } from "@/lib/route-search";
@@ -108,6 +110,13 @@ export default function MovieDetailsHeroActions({
   const [playbackFormResetKey, setPlaybackFormResetKey] = useState(0);
   const [createWatchRoomOpen, setCreateWatchRoomOpen] = useState(false);
   const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false);
+  // Pending while a dialog's chunk loads, which on a slow line can be seen.
+  const [dialogLoading, startOpening] = useTransition();
+
+  // A second choice meanwhile would open two dialogs.
+  const openFromMenu = (open: () => void) => {
+    if (!dialogLoading) startOpening(open);
+  };
 
   const preloadMoreOptionsDialogs = () => {
     void loadPlaybackSettingsDialog();
@@ -178,7 +187,6 @@ export default function MovieDetailsHeroActions({
         }}
         disabled={watchedMutation.isPending || watchProgressLoading}
         className="touch-manipulation px-3 font-semibold sm:px-6"
-        aria-label={isWatched ? "Mark movie as unwatched" : "Mark movie as watched"}
         aria-pressed={isWatched}
       >
         <Check className={cn("size-4", isWatched && "text-success!")} aria-hidden="true" />
@@ -189,8 +197,13 @@ export default function MovieDetailsHeroActions({
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={moreOptionsButtonRef}
-          className={cn(buttonVariants({ variant: "outline", size: "xl" }), "touch-manipulation")}
+          className={cn(
+            buttonVariants({ variant: "outline", size: "xl" }),
+            "touch-manipulation",
+            dialogLoading && BUSY_CONTROL_CLASS,
+          )}
           aria-label="More options"
+          aria-busy={dialogLoading || undefined}
           onFocus={preloadMoreOptionsDialogs}
           onPointerDown={preloadMoreOptionsDialogs}
           onPointerEnter={preloadMoreOptionsDialogs}
@@ -200,28 +213,26 @@ export default function MovieDetailsHeroActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem
-            onSelect={() => startTransition(() => handlePlaybackSettingsOpenChange(true))}
+            onSelect={() => openFromMenu(() => handlePlaybackSettingsOpenChange(true))}
           >
             <Settings2 className="size-4" aria-hidden="true" />
             Playback Settings
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => startTransition(() => setCreateWatchRoomOpen(true))}>
+          <DropdownMenuItem onSelect={() => openFromMenu(() => setCreateWatchRoomOpen(true))}>
             <Radio className="size-4" aria-hidden="true" />
             Watch Together
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => startTransition(() => setAddToPlaylistOpen(true))}>
+          <DropdownMenuItem onSelect={() => openFromMenu(() => setAddToPlaylistOpen(true))}>
             <ListPlus className="size-4" aria-hidden="true" />
             Add to Playlist
           </DropdownMenuItem>
           {user?.is_admin && (
-            <DropdownMenuItem onSelect={() => startTransition(() => onEditOpenChange(true))}>
+            <DropdownMenuItem onSelect={() => openFromMenu(() => onEditOpenChange(true))}>
               <Pencil className="size-4" aria-hidden="true" />
               Edit
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => startTransition(() => onTechnicalDetailsOpenChange(true))}
-          >
+          <DropdownMenuItem onSelect={() => openFromMenu(() => onTechnicalDetailsOpenChange(true))}>
             <Info className="size-4" aria-hidden="true" />
             Technical Details
           </DropdownMenuItem>
@@ -229,7 +240,7 @@ export default function MovieDetailsHeroActions({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onSelect={() => startTransition(() => onDeleteOpenChange(true))}
+                onSelect={() => openFromMenu(() => onDeleteOpenChange(true))}
                 variant="destructive"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -239,6 +250,7 @@ export default function MovieDetailsHeroActions({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {dialogLoading && <LiveAnnouncer message="Loading…" />}
       {/* The dialogs are lazy. Each opens in a transition, under a Suspense
           that is always mounted: React holds a shown fallback for 300 ms, and
           the closing menu gives focus back to its button before that. */}

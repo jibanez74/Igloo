@@ -33,12 +33,24 @@ import LiveAnnouncer from "@/components/shared/LiveAnnouncer";
 import LoadErrorAlert from "@/components/shared/LoadErrorAlert";
 import PlaylistFormDialog from "@/components/shared/PlaylistFormDialog";
 import { restoreFocusOnClose } from "@/hooks/useDialogFocusRestore";
+import { useFocusHandoff } from "@/hooks/useFocusHandoff";
 import type { ApiFailureType } from "@/types/api";
 
 const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = { music: ListMusic, movie: ListVideo };
 
 const NO_PLAYLISTS_MESSAGE = "No playlists yet. Create one to get started.";
 const NO_MATCH_MESSAGE = "No playlists match your search.";
+const LOAD_FAILED_MESSAGE = "Couldn’t load your playlists.";
+
+// "Try again" may hold focus when the alert goes, after a press or a refetch
+// of its own: the picker's title takes it. Called before the alert is removed.
+const handOffAlertFocus = (alert: HTMLDivElement) => () => {
+  if (!alert.contains(document.activeElement)) return;
+  alert
+    .closest('[role="dialog"]')
+    ?.querySelector<HTMLElement>('[data-slot="dialog-title"]')
+    ?.focus();
+};
 
 type AddToPlaylistDialogProps = {
   kind: PlaylistKind;
@@ -61,9 +73,6 @@ export default function AddToPlaylistDialog({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylists, setSelectedPlaylists] = useState<Set<number>>(new Set());
   const [announcement, setAnnouncement] = useState("");
-  // Once shown, the search field stays until the picker closes: a list that
-  // shrinks would take it from under focus and leave its filter out of sight.
-  const [searchShown, setSearchShown] = useState(false);
   // Focus waits on the title, or on "Try again", for a list that is then said.
   const [awaitsList, setAwaitsList] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -73,6 +82,10 @@ export default function AddToPlaylistDialog({
   // new playlist's row once that has taken the button's place.
   const createReturnRef = useRef<HTMLButtonElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  // A refetch can take the last selected playlist away, which disables the
+  // Add button under focus.
+  useFocusHandoff(footerRef, titleRef);
   const queryClient = useQueryClient();
   const { addItems, itemNoun } = PLAYLIST_KINDS[kind];
   const itemLabel = capitalize(itemNoun.singular);
@@ -98,7 +111,6 @@ export default function AddToPlaylistDialog({
   const selectedIds = editablePlaylists
     .filter((p) => selectedPlaylists.has(p.id))
     .map((p) => p.id);
-  if (open && editablePlaylists.length > 5 && !searchShown) setSearchShown(true);
 
   const filteredPlaylists = !searchQuery.trim()
     ? editablePlaylists
@@ -109,10 +121,12 @@ export default function AddToPlaylistDialog({
     setLastPlaylists(playlists);
     if (awaitsList) {
       setAwaitsList(false);
-      // Either empty box has its own line.
-      if (filteredPlaylists.length > 0) {
-        setAnnouncement(`${pluralize(filteredPlaylists.length, "playlist")} listed.`);
-      }
+      // Either empty box has its own line, which nothing older may hide.
+      setAnnouncement(
+        filteredPlaylists.length > 0
+          ? `${pluralize(filteredPlaylists.length, "playlist")} listed.`
+          : "",
+      );
     }
   }
 
@@ -160,7 +174,6 @@ export default function AddToPlaylistDialog({
     setSearchQuery("");
     setSelectedPlaylists(new Set());
     setAnnouncement("");
-    setSearchShown(false);
     setAwaitsList(false);
     setCreatedPlaylist(null);
     onOpenChange(false);
@@ -214,17 +227,13 @@ export default function AddToPlaylistDialog({
     mutation.mutate(selectedIds);
   };
 
-  // A retry that works takes the alert away, and the pressed button with it.
   const handleRetry = async () => {
     setAwaitsList(true);
-    // Or the same count would not be said a second time.
+    // Or the same words would not be said a second time.
     setAnnouncement("");
     const { data: retried } = await refetch();
-    if (!retried) return;
-    // Still on the button, or fallen to the dialog or the body with it.
-    if (document.activeElement?.matches('body, [role="dialog"], [role="alert"] button')) {
-      titleRef.current?.focus();
-    }
+    // The alert is the one that stood there, so it says nothing by itself.
+    if (!retried) setAnnouncement(LOAD_FAILED_MESSAGE);
   };
   return (
     <Dialog open={open} busy={mutation.isPending} onOpenChange={handleOpenChange}>
@@ -237,6 +246,8 @@ export default function AddToPlaylistDialog({
         // The title, not Cancel: the rows are missing while the list loads,
         // and would arrive above it.
         onOpenAutoFocus={(event) => {
+          // A retry that failed after the last close left its line behind.
+          setAnnouncement("");
           if (!isPending) return;
           event.preventDefault();
           titleRef.current?.focus();
@@ -254,22 +265,18 @@ export default function AddToPlaylistDialog({
           </DialogTitle>
           <DialogDescription>Add "{itemTitle}" to one or more playlists.</DialogDescription>
         </DialogHeader>
-        {/* The length too: the latch is reset while a kept picker fades out. */}
-        {(searchShown || editablePlaylists.length > 5) && (
-          <Input
-            type="text"
-            placeholder="Search playlists..."
-            aria-label="Search playlists"
-            value={searchQuery}
-            // Another search would hide the playlists that are being sent.
-            busy={mutation.isPending}
-            onChange={(e) => handleSearchChange(e.target.value)}
-          />
-        )}
+        <PickerSearch
+          long={editablePlaylists.length > 5}
+          value={searchQuery}
+          // Another search would hide the playlists that are being sent.
+          busy={mutation.isPending}
+          onChange={handleSearchChange}
+        />
         {/* A failed load is not "no playlists". */}
         {loadFailed && (
           <LoadErrorAlert
-            message="Couldn’t load your playlists."
+            ref={handOffAlertFocus}
+            message={LOAD_FAILED_MESSAGE}
             onRetry={() => void handleRetry()}
           />
         )}
@@ -342,7 +349,8 @@ export default function AddToPlaylistDialog({
             )}
           </div>
         )}
-        <DialogFooter>
+        {/* Not while it fades out: closing empties the selection too. */}
+        <DialogFooter ref={open ? footerRef : undefined}>
           <Button variant="outline" onClick={handleClose} disabled={mutation.isPending}>
             Cancel
           </Button>
@@ -370,5 +378,34 @@ export default function AddToPlaylistDialog({
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+type PickerSearchProps = {
+  /** The list is long enough to need a search. */
+  long: boolean;
+  value: string;
+  busy: boolean;
+  onChange: (value: string) => void;
+};
+
+/**
+ * Once shown it stays until the picker is gone: a list that shrinks would take
+ * it from under focus and leave its filter out of sight.
+ */
+function PickerSearch({ long, value, busy, onChange }: PickerSearchProps) {
+  const [shown, setShown] = useState(false);
+  if (long && !shown) setShown(true);
+
+  if (!shown) return null;
+  return (
+    <Input
+      type="text"
+      placeholder="Search playlists..."
+      aria-label="Search playlists"
+      value={value}
+      busy={busy}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
