@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionMutation } from "@/hooks/useSessionMutation";
 import { restoreOptimistic, writeOptimistically } from "@/lib/optimistic";
@@ -207,7 +207,10 @@ export default function MovieDetailsHeroActions({
             <Radio className="size-4" aria-hidden="true" />
             Watch Together
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setAddToPlaylistOpen(true)}>
+          {/* In a transition, with its Suspense always mounted: React holds a
+              shown fallback for 300 ms, and the closing menu gives focus back
+              to its button before that. */}
+          <DropdownMenuItem onSelect={() => startTransition(() => setAddToPlaylistOpen(true))}>
             <ListPlus className="size-4" aria-hidden="true" />
             Add to Playlist
           </DropdownMenuItem>
@@ -260,8 +263,8 @@ export default function MovieDetailsHeroActions({
           />
         </Suspense>
       )}
-      {addToPlaylistOpen && (
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        {addToPlaylistOpen && (
           <AddToPlaylistDialog
             kind="movie"
             itemId={movieId}
@@ -270,8 +273,8 @@ export default function MovieDetailsHeroActions({
             onOpenChange={setAddToPlaylistOpen}
             restoreFocusRef={moreOptionsButtonRef}
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
       {user?.is_admin && editOpen && (
         <Suspense fallback={null}>
           <EditMovieDialog

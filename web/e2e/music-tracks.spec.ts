@@ -407,17 +407,17 @@ test("a first playlist is created from a track's Add to Playlist, by keyboard on
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem", { name: "Add to Playlist" })).toBeFocused();
 
-  // The list is read when the picker opens, so focus has settled on Cancel
+  // The list is read when the picker opens, so focus has settled on the title
   // by the time it answers: held here so the order is the same on every run.
   const playlistsGate = await gateRoute(page, /\/api\/music\/playlists$/);
   await page.keyboard.press("Enter");
   const picker = page.getByRole("dialog", { name: "Add to Playlist" });
-  await expect(picker.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(picker.getByRole("heading", { name: "Add to Playlist" })).toBeFocused();
   playlistsGate.release();
 
   const newPlaylist = picker.getByRole("button", { name: "New playlist" });
   await expect(newPlaylist).toBeVisible();
-  // Said as well as shown: focus is past the empty box by now.
+  // Said as well as shown: focus is on the title, before the empty box.
   await expect(
     picker.getByRole("status").filter({ hasText: "No playlists yet. Create one to get started." }),
   ).toHaveCount(1);
@@ -428,8 +428,8 @@ test("a first playlist is created from a track's Add to Playlist, by keyboard on
   // Inside the picker's box as well, not only inside the viewport.
   expect(await picker.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
 
-  // The button is the stop before Cancel.
-  await page.keyboard.press("Shift+Tab");
+  // The button is the first stop after the title.
+  await page.keyboard.press("Tab");
   await expect(newPlaylist).toBeFocused();
   await page.keyboard.press("Enter");
 

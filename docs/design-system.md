@@ -1541,9 +1541,11 @@ skip and toasts through `showActionFailed`, with the dialog left open.
 A viewer with no playlist to add to makes the first one in the picker: its
 "no playlists yet" box carries the "New playlist" pill of the Playlists tab
 toolbar. The loading, failed and "no match" states do not, and a picker that
-lists playlists does not either. The box is announced through `LiveAnnouncer`
-as well, because the list usually answers after focus has settled on Cancel,
-below the box. The button opens the same `PlaylistFormDialog` in create mode
+lists playlists does not either. Both empty boxes, "no playlists yet" and "no
+match", are announced through `LiveAnnouncer` as well, because focus is
+elsewhere when they appear. A picker that opens before its list has answered
+focuses its title (un-ringed, §1.7), so the rows arrive after focus and not
+above it; with the list at hand its first control takes focus. The button opens the same `PlaylistFormDialog` in create mode
 as a dialog of its own over the picker. It is the app's one dialog opened
 from a dialog, and the case to follow for another: the picker stays mounted
 with its item and its selection, and is `invisible` meanwhile, so one card is
@@ -1551,13 +1553,15 @@ on screen (with `transition-none`: with `DialogContent`'s duration it can
 still be hidden in the frame where focus comes back); Escape and Cancel close
 only the form; and the form returns focus through `restoreFocusRef` as every
 dialog does, to "New playlist" when it was left, and after a create to the
-new playlist's row, which has taken the button's place (§1.7). The form
+new playlist's row, which has taken the button's place (§1.7). When a refetch
+took the button away meanwhile, the picker's title takes focus
+(`fallbackFocusRef`). The form
 reports the server's playlist through `onCreated`. The picker lists it at
 once, without waiting for the list the form invalidated, clears the search
 text, selects it and announces "{name} selected. 1 playlist selected." (the
-toast has said that it was created). If the list then cannot be read again,
-its row stays under the load error, so the selection can still be read and
-taken back. Nothing is
+toast has said that it was created). If the list cannot be read again,
+the rows the picker had, the created one included, stay under the load error,
+so the selection can still be read and taken back. Nothing is
 added until the reader presses "Add to 1 Playlist", and closing the picker
 still returns focus to the menu button or hero button that opened it.
 Leaving a playlist asks nothing (it is reversible) and toasts

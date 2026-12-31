@@ -38,6 +38,7 @@ import type { ApiFailureType } from "@/types/api";
 const PICKER_EMPTY_ICONS: Record<PlaylistKind, LucideIcon> = { music: ListMusic, movie: ListVideo };
 
 const NO_PLAYLISTS_MESSAGE = "No playlists yet. Create one to get started.";
+const NO_MATCH_MESSAGE = "No playlists match your search.";
 
 type AddToPlaylistDialogProps = {
   kind: PlaylistKind;
@@ -66,6 +67,7 @@ export default function AddToPlaylistDialog({
   // Where the create form returns focus: the button that opened it, or the
   // new playlist's row once that has taken the button's place.
   const createReturnRef = useRef<HTMLButtonElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
   const queryClient = useQueryClient();
   const { addItems, itemNoun } = PLAYLIST_KINDS[kind];
   const itemLabel = capitalize(itemNoun.singular);
@@ -77,7 +79,12 @@ export default function AddToPlaylistDialog({
   });
   const loadFailed = playlists === null;
 
-  const listedPlaylists = (playlists ?? []).filter((p) => p.can_edit);
+  // A failed refetch replaces the list in the cache, so the rows are kept here:
+  // the selection stays in sight and can be taken back.
+  const [lastPlaylists, setLastPlaylists] = useState<PlaylistPickerRow[]>([]);
+  if (playlists && playlists !== lastPlaylists) setLastPlaylists(playlists);
+
+  const listedPlaylists = (playlists ?? lastPlaylists).filter((p) => p.can_edit);
   const editablePlaylists =
     createdPlaylist && !listedPlaylists.some((p) => p.id === createdPlaylist.id)
       ? [...listedPlaylists, createdPlaylist]
@@ -87,6 +94,11 @@ export default function AddToPlaylistDialog({
   const filteredPlaylists = !searchQuery.trim()
     ? editablePlaylists
     : editablePlaylists.filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
+  const hasNoMatch = editablePlaylists.length > 0 && filteredPlaylists.length === 0;
+
+  let emptyMessage = "";
+  if (hasNoPlaylists) emptyMessage = NO_PLAYLISTS_MESSAGE;
+  else if (hasNoMatch) emptyMessage = NO_MATCH_MESSAGE;
 
   const mutation = useSessionMutation({
     networkMode: "always",
@@ -140,6 +152,12 @@ export default function AddToPlaylistDialog({
     handleClose();
   };
 
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    // Or the last selection's line would stand in for "no match".
+    setAnnouncement("");
+  };
+
   const togglePlaylist = (id: number, playlistName: string) => {
     if (mutation.isPending) return;
     // Outside the updater: React may invoke it twice, and announcing from
@@ -181,15 +199,23 @@ export default function AddToPlaylistDialog({
           where the form returns focus to it. */}
       <DialogContent
         className={showCreate ? "invisible transition-none" : "transition-none"}
+        // The title, not Cancel: the rows are missing while the list loads,
+        // and would arrive above it.
+        onOpenAutoFocus={(event) => {
+          if (!isPending) return;
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
         onCloseAutoFocus={restoreFocusOnClose(restoreFocusRef)}
       >
-        {/* The list often answers after focus has gone to Cancel, below the
-            empty box, so the box is said as well as shown. */}
-        <LiveAnnouncer
-          message={announcement || (open && hasNoPlaylists ? NO_PLAYLISTS_MESSAGE : "")}
-        />
+        {/* Focus is elsewhere when either empty box appears, so it is said as
+            well as shown. */}
+        <LiveAnnouncer message={announcement || (open ? emptyMessage : "")} />
         <DialogHeader>
-          <DialogTitle>Add to Playlist</DialogTitle>
+          {/* Focused from script, so no ring (§1.7). */}
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-hidden">
+            Add to Playlist
+          </DialogTitle>
           <DialogDescription>Add "{itemTitle}" to one or more playlists.</DialogDescription>
         </DialogHeader>
         {editablePlaylists.length > 5 && (
@@ -198,15 +224,15 @@ export default function AddToPlaylistDialog({
             placeholder="Search playlists..."
             aria-label="Search playlists"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
           />
         )}
         {/* A failed load is not "no playlists". */}
         {loadFailed && (
           <LoadErrorAlert message="Couldn’t load your playlists." onRetry={() => void refetch()} />
         )}
-        {/* A playlist made here stays listed under that alert: it is selected. */}
-        {(!loadFailed || createdPlaylist) && (
+        {/* Rows already read, or made here, stay listed under that alert. */}
+        {(!loadFailed || editablePlaylists.length > 0) && (
           // -m-1 p-1: room for a row's focus ring inside the scroll box.
           <div className="-m-1 max-h-64 overflow-y-auto p-1">
             {isPending ? (
@@ -218,9 +244,7 @@ export default function AddToPlaylistDialog({
                 <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-linear-to-br from-muted via-muted to-primary/40">
                   <EmptyIcon className="size-5 text-primary/40" aria-hidden="true" />
                 </div>
-                <p className="text-muted-foreground">
-                  {hasNoPlaylists ? NO_PLAYLISTS_MESSAGE : "No playlists match your search."}
-                </p>
+                <p className="text-muted-foreground">{emptyMessage}</p>
                 {hasNoPlaylists && (
                   <Button
                     ref={createReturnRef}
@@ -300,6 +324,7 @@ export default function AddToPlaylistDialog({
           onOpenChange={setShowCreate}
           onCreated={handleCreated}
           restoreFocusRef={createReturnRef}
+          fallbackFocusRef={titleRef}
         />
       </DialogContent>
     </Dialog>

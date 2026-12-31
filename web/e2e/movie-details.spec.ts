@@ -432,6 +432,45 @@ test("plays an extra video in the YouTube player and returns to the details page
   ).toBeVisible();
 });
 
+// The picker is a lazy chunk. Shown late, it lost focus to the More button for
+// about 170 ms, and a screen reader read that button before the dialog.
+// Without motion the menu is gone at once, so the picker has the least time.
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`Add to Playlist takes focus from the menu without a stop on More options, motion: ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await mockMovieDetailsApi(page);
+    await page.goto(`/movies/${movieId}`);
+    const more = page.getByRole("button", { name: "More options" });
+    // Focus on the button is what loads the chunk, before the menu opens.
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Playback Settings" })).toBeFocused();
+    await page.evaluate(() => {
+      const stops: string[] = [];
+      (window as unknown as { focusStops: string[] }).focusStops = stops;
+      document.addEventListener("focusin", event => {
+        const target = event.target as HTMLElement;
+        stops.push(target.getAttribute("aria-label") ?? target.textContent ?? "");
+      });
+    });
+    await page.getByRole("menuitem", { name: "Add to Playlist" }).press("Enter");
+
+    const dialog = page.getByRole("dialog", { name: "Add to Playlist" });
+    await expect(dialog).toBeVisible();
+    // The menu hands focus back only once it has faded out.
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+    expect(
+      await page.evaluate(() => (window as unknown as { focusStops: string[] }).focusStops),
+    ).not.toContain("More options");
+
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  });
+}
+
 test("adds the movie to a playlist from the More menu", async ({ page }) => {
   const { playlistAddRequests } = await mockMovieDetailsApi(page);
 
