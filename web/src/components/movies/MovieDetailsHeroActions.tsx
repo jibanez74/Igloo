@@ -199,35 +199,39 @@ export default function MovieDetailsHeroActions({
           <span className="sm:hidden">More</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onSelect={() => handlePlaybackSettingsOpenChange(true)}>
+          <DropdownMenuItem
+            onSelect={() => startTransition(() => handlePlaybackSettingsOpenChange(true))}
+          >
             <Settings2 className="size-4" aria-hidden="true" />
             Playback Settings
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setCreateWatchRoomOpen(true)}>
+          <DropdownMenuItem onSelect={() => startTransition(() => setCreateWatchRoomOpen(true))}>
             <Radio className="size-4" aria-hidden="true" />
             Watch Together
           </DropdownMenuItem>
-          {/* In a transition, with its Suspense always mounted: React holds a
-              shown fallback for 300 ms, and the closing menu gives focus back
-              to its button before that. */}
           <DropdownMenuItem onSelect={() => startTransition(() => setAddToPlaylistOpen(true))}>
             <ListPlus className="size-4" aria-hidden="true" />
             Add to Playlist
           </DropdownMenuItem>
           {user?.is_admin && (
-            <DropdownMenuItem onSelect={() => onEditOpenChange(true)}>
+            <DropdownMenuItem onSelect={() => startTransition(() => onEditOpenChange(true))}>
               <Pencil className="size-4" aria-hidden="true" />
               Edit
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => onTechnicalDetailsOpenChange(true)}>
+          <DropdownMenuItem
+            onSelect={() => startTransition(() => onTechnicalDetailsOpenChange(true))}
+          >
             <Info className="size-4" aria-hidden="true" />
             Technical Details
           </DropdownMenuItem>
           {user?.is_admin && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => onDeleteOpenChange(true)} variant="destructive">
+              <DropdownMenuItem
+                onSelect={() => startTransition(() => onDeleteOpenChange(true))}
+                variant="destructive"
+              >
                 <Trash2 className="size-4" aria-hidden="true" />
                 Delete
               </DropdownMenuItem>
@@ -235,8 +239,11 @@ export default function MovieDetailsHeroActions({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {playbackSettingsOpen && (
-        <Suspense fallback={null}>
+      {/* The dialogs are lazy. Each opens in a transition, under a Suspense
+          that is always mounted: React holds a shown fallback for 300 ms, and
+          the closing menu gives focus back to its button before that. */}
+      <Suspense fallback={null}>
+        {playbackSettingsOpen && (
           <PlaybackSettingsDialog
             movieId={movieId}
             open={playbackSettingsOpen}
@@ -249,10 +256,8 @@ export default function MovieDetailsHeroActions({
             restoreFocusRef={moreOptionsButtonRef}
             formResetKey={playbackFormResetKey}
           />
-        </Suspense>
-      )}
-      {createWatchRoomOpen && (
-        <Suspense fallback={null}>
+        )}
+        {createWatchRoomOpen && (
           <CreateWatchRoomDialog
             movieId={movieId}
             movieTitle={movieTitle}
@@ -261,9 +266,7 @@ export default function MovieDetailsHeroActions({
             onOpenChange={setCreateWatchRoomOpen}
             restoreFocusRef={moreOptionsButtonRef}
           />
-        </Suspense>
-      )}
-      <Suspense fallback={null}>
+        )}
         {addToPlaylistOpen && (
           <AddToPlaylistDialog
             kind="movie"
@@ -274,9 +277,7 @@ export default function MovieDetailsHeroActions({
             restoreFocusRef={moreOptionsButtonRef}
           />
         )}
-      </Suspense>
-      {user?.is_admin && editOpen && (
-        <Suspense fallback={null}>
+        {user?.is_admin && editOpen && (
           <EditMovieDialog
             key={movieId}
             movieId={movieId}
@@ -285,20 +286,16 @@ export default function MovieDetailsHeroActions({
             onOpenChange={onEditOpenChange}
             restoreFocusRef={moreOptionsButtonRef}
           />
-        </Suspense>
-      )}
-      {technicalDetailsOpen && (
-        <Suspense fallback={null}>
+        )}
+        {technicalDetailsOpen && (
           <TechnicalDetailsDialog
             movieId={movieId}
             open={technicalDetailsOpen}
             onOpenChange={onTechnicalDetailsOpenChange}
             restoreFocusRef={moreOptionsButtonRef}
           />
-        </Suspense>
-      )}
-      {user?.is_admin && deleteOpen && (
-        <Suspense fallback={null}>
+        )}
+        {user?.is_admin && deleteOpen && (
           <DeleteMovieDialog
             movieId={movieId}
             movieTitle={movieTitle}
@@ -306,8 +303,8 @@ export default function MovieDetailsHeroActions({
             onOpenChange={onDeleteOpenChange}
             restoreFocusRef={moreOptionsButtonRef}
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
     </div>
   );
 }
