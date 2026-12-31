@@ -95,11 +95,16 @@ function TvShowsPage() {
         noun={LIBRARY_NOUNS.show}
         emptyIcon={Tv}
         fallbackFocusRef={genresTabTriggerRef}
-        onSelectGenre={id => patchSearch({ genreId: id, genresPage: 1 })}
-        onClearGenre={() => patchSearch({ genreId: undefined, genresPage: 1 })}
-        onPageChange={page => patchSearch({ genresPage: page })}
+        onSelectGenre={id => patchSearch({ genreId: id, genresPage: 1 }, { resetScroll: false })}
+        onClearGenre={() =>
+          patchSearch({ genreId: undefined, genresPage: 1 }, { resetScroll: false })
+        }
+        onPageChange={page => patchSearch({ genresPage: page }, { resetScroll: false })}
         onSortToggle={() =>
-          patchSearch(prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", genresPage: 1 }))
+          patchSearch(
+            prev => ({ sort: prev.sort === "asc" ? "desc" : "asc", genresPage: 1 }),
+            { resetScroll: false },
+          )
         }
       />
     ) : (

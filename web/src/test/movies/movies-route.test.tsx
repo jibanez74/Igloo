@@ -456,6 +456,39 @@ describe("movies route genre results link", () => {
   });
 });
 
+describe("movies route genre paging", () => {
+  const genrePage = (page: number, name: string) => ({
+    [`/api/movies/genres/10/movies?page=${page}&per_page=${MOVIES_PER_PAGE}&sort=asc`]: {
+      movies: [movie(page, name, 1988)],
+      total: 25,
+      page,
+      per_page: MOVIES_PER_PAGE,
+      total_pages: 2,
+    },
+  });
+
+  it("takes focus and the window to the results heading, not to the top of the page", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    const scrollTo = vi.mocked(window.scrollTo);
+    await renderMoviesRoute("/movies/?tab=genres&genreId=10", {
+      routes: { ...genrePage(1, "Die Hard"), ...genrePage(2, "Point Break") },
+    });
+    await screen.findByText("Die Hard");
+    scrollIntoView.mockClear();
+    scrollTo.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("Point Break")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 2, name: "Action" });
+    expect(heading).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth", block: "start" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(heading);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
 describe("movies route genre failures", () => {
   it("offers to retry genres that failed to load", async () => {
     let fail = true;

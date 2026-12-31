@@ -88,22 +88,29 @@ type SearchNavigate<To, S> = (options: {
   to: To;
   search: (prev: S) => S;
   replace: true;
+  resetScroll?: boolean;
 }) => Promise<void>;
 
 /**
  * Replaces the history entry. A function patch reads the latest params, as
  * a toggle must. Usage: `searchPatcher(Route.useNavigate(), "/movies")`.
+ * The router sends the window to the top after every navigation; a control
+ * that sits further down the page passes `resetScroll: false`.
  */
 export function searchPatcher<To extends keyof LibrarySearch>(
   navigate: SearchNavigate<NoInfer<To>, LibrarySearch[NoInfer<To>]>,
   to: To,
 ) {
   type S = LibrarySearch[To];
-  return (patch: Partial<S> | ((prev: S) => Partial<S>)) =>
+  return (
+    patch: Partial<S> | ((prev: S) => Partial<S>),
+    { resetScroll }: { resetScroll?: boolean } = {},
+  ) =>
     navigate({
       to,
       search: prev => ({ ...prev, ...(typeof patch === "function" ? patch(prev) : patch) }),
       replace: true,
+      resetScroll,
     });
 }
 
