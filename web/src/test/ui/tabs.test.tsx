@@ -7,7 +7,7 @@ import { expectNoClass } from "../helpers/dom";
 // is the `shadow-glow` token (design-system §1.4), so its strength is set in
 // one place for the tab and for every primary button beside it.
 describe("TabsTrigger", () => {
-  it("lights the active tab with the glow token, not a literal shadow", () => {
+  const renderTabs = () =>
     render(
       <Tabs value="all">
         <TabsList>
@@ -16,6 +16,9 @@ describe("TabsTrigger", () => {
         </TabsList>
       </Tabs>,
     );
+
+  it("lights the active tab with the glow token, not a literal shadow", () => {
+    renderTabs();
 
     const active = screen.getByRole("tab", { name: "All movies" });
     expect(active).toHaveAttribute("data-state", "active");
@@ -33,5 +36,16 @@ describe("TabsTrigger", () => {
     const resting = screen.getByRole("tab", { name: "Genres" });
     expect(resting).toHaveAttribute("data-state", "inactive");
     expect(resting).toHaveClass("data-[state=active]:shadow-glow");
+  });
+
+  // e2e/library-index.spec.ts measures the frame and the focus outline.
+  it("frames the active tab in forced colors, which take its fill", () => {
+    renderTabs();
+
+    expect(screen.getByRole("tab", { name: "All movies" })).toHaveClass(
+      "forced-colors:data-[state=active]:after:border-3",
+      "forced-colors:data-[state=active]:after:border-[Highlight]",
+      "forced-colors:focus-visible:outline-offset-1",
+    );
   });
 });

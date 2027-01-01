@@ -12,6 +12,28 @@ it("hides the browser's outline only while it has keyboard focus", () => {
   expect(classes).not.toContain("outline-hidden");
 });
 
+// Forced colors take the fills away, and a button without a border would be
+// plain text there (§1.7). The link variants are text everywhere.
+describe("Button border in forced colors", () => {
+  it.each([
+    "default",
+    "accent",
+    "destructive",
+    "ghost",
+    "ghost-muted",
+    "ghost-destructive",
+  ] as const)("gives %s one there and nowhere else", variant => {
+    const classes = buttonVariants({ variant }).split(" ");
+
+    expect(classes).toContain("forced-colors:border");
+    expect(classes).not.toContain("border");
+  });
+
+  it.each(["link", "link-muted"] as const)("leaves %s as text", variant => {
+    expect(buttonVariants({ variant }).split(" ")).not.toContain("forced-colors:border");
+  });
+});
+
 // A native button defaults to submit. Inside a form that turned an action
 // button (an invitee chip's remove in the create-room form) into a submit.
 describe("Button type", () => {

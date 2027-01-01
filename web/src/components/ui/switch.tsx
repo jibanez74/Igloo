@@ -51,6 +51,8 @@ function Switch({
         aria-hidden="true"
         className={cn(
           "absolute top-1/2 left-0 size-4 -translate-y-1/2 rounded-full bg-white shadow-sm",
+          // eslint-disable-next-line shadcn/no-arbitrary-values -- a system color, which forced colors keep; they would paint the thumb like the page.
+          "forced-colors:bg-[ButtonText]",
           MOTION_CONTROL_THUMB_TRANSFORM_CLASS,
           checked ? "translate-x-5" : "translate-x-1"
         )}

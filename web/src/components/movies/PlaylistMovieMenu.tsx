@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { focusDialogRestoreTarget } from "@/hooks/useDialogFocusRestore";
-import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, FORCED_COLORS_EDGE_CLASS, MOTION_MICRO_COLORS_CLASS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type PlaylistMovieMenuProps = {
@@ -36,6 +36,7 @@ export default function PlaylistMovieMenu({
           aria-label={`More actions for ${movieTitle}`}
           className={cn(
             "flex size-9 items-center justify-center rounded-full bg-black/60 text-white shadow-md hover:bg-black/80 disabled:opacity-50",
+            FORCED_COLORS_EDGE_CLASS,
             FOCUS_VISIBLE_RING_CLASS,
             MOTION_MICRO_COLORS_CLASS,
           )}

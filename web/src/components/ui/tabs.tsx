@@ -33,6 +33,11 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       data-slot="tabs-trigger"
       className={cn(
         "inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,box-shadow] duration-micro hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-glow motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        // Forced colors take the fill that shows the selected tab, so there it
+        // gets a frame (§1.7), in ::after: a border would move the tabs beside
+        // it, and the outline is the focus, kept 1px clear of the frame.
+        // eslint-disable-next-line shadcn/no-arbitrary-values -- a system color, which forced colors keep; the theme has none.
+        "forced-colors:relative forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-1 forced-colors:data-[state=active]:after:absolute forced-colors:data-[state=active]:after:-inset-px forced-colors:data-[state=active]:after:rounded-md forced-colors:data-[state=active]:after:border-3 forced-colors:data-[state=active]:after:border-[Highlight]",
         className
       )}
       {...props}

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { decodePng } from "./visual/png";
 
 export const VIEWPORTS = {
   phone: { width: 390, height: 844 },
@@ -289,4 +290,26 @@ export function pixelContrast(a: Rgb, b: Rgb) {
   };
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * `count` pixels of the row through the middle of `target`, from `from` px to
+ * the right of its left edge (negative: outside it).
+ */
+export async function pixelsFromLeftEdge(
+  page: Page,
+  target: Locator,
+  from: number,
+  count: number,
+): Promise<Rgb[]> {
+  await target.scrollIntoViewIfNeeded();
+  // Before the box is read: the shot finishes the transitions.
+  const shot = decodePng(await page.screenshot({ animations: "disabled", scale: "css" }));
+  const box = await target.boundingBox();
+  if (!box) throw new Error("the element to measure has no box");
+  const row = Math.floor(box.y + box.height / 2) * shot.width;
+  return Array.from({ length: count }, (_, offset): Rgb => {
+    const at = (row + Math.round(box.x) + from + offset) * shot.channels;
+    return [shot.data[at], shot.data[at + 1], shot.data[at + 2]];
+  });
 }

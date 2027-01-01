@@ -5,6 +5,7 @@ import { artworkSrcSet } from "@/lib/artwork-srcset";
 import { useLikeButtonState } from "@/hooks/useTrackLikeToggle";
 import {
   FOCUS_VISIBLE_RING_CLASS,
+  FORCED_COLORS_EDGE_CLASS,
   MOTION_LOADING_STATE_CLASS,
   MOTION_TRACK_PLAY_BUTTON_CLASS,
   MOTION_TRACK_ROW_CLASS,
@@ -125,6 +126,7 @@ export default function TrackItem({
   const playButtonClassName = cn(
     "flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-primary/90",
     FOCUS_VISIBLE_RING_CLASS,
+    FORCED_COLORS_EDGE_CLASS,
     MOTION_TRACK_PLAY_BUTTON_CLASS,
     isCurrentTrack
       ? "bg-primary text-primary-foreground"
