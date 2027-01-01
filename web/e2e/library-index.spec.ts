@@ -10,9 +10,11 @@ import {
   apiResponse,
   expectApiRequest,
   fulfillJSON,
+  gateRoute,
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { ageSessionCheck } from "./e2e-auth";
 import {
   cardFor,
   expectNoOverflowingElements,
@@ -381,6 +383,44 @@ for (const kind of [moviesKind(), showsKind()]) {
 
       await page.keyboard.press("Tab");
       await expect(pageTwoCard).toBeFocused();
+    });
+
+    // The router's loading view would hide the page, which drops the focus to
+    // the body for good.
+    test("changing page during a slow session check never hides the list or loses its focus", async ({
+      page,
+    }) => {
+      await mockLibraryApi(page, kind);
+      await page.clock.install();
+      await page.goto(tabPath(kind, "all"));
+      const nextPage = page.getByRole("button", { name: "Go to next page" });
+      await expect(nextPage).toBeVisible();
+      const title = page.getByRole("heading", { level: 1, name: kind.heading });
+      await title.evaluate(h1 => {
+        const watch = () => {
+          if (!h1.checkVisibility()) h1.dataset.wasHidden = "";
+        };
+        new MutationObserver(watch).observe(document.body, {
+          attributeFilter: ["style"],
+          childList: true,
+          subtree: true,
+        });
+      });
+
+      await ageSessionCheck(page);
+      const check = await gateRoute(page, "**/api/auth/user");
+      await nextPage.press("Enter");
+      await expect.poll(check.requested).toBe(true);
+      // Past the second the router waits before its loading view.
+      await page.clock.runFor(2_000);
+      await expect(page.getByRole("link", { name: kind.cards.pageTwo, exact: true })).toBeVisible();
+
+      const answered = page.waitForResponse("**/api/auth/user");
+      check.release();
+      await answered;
+      await page.clock.runFor(2_000);
+      await expect(page.getByRole("heading", { level: 2, name: /^All / })).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
     });
 
     test("genres tab filters, paginates, sorts and clears through the URL", async ({ page }) => {

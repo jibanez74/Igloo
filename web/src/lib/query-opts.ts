@@ -226,8 +226,13 @@ export async function askSession(queryClient: QueryClient): Promise<AuthUserResp
  * navigations do not wait on the session; past that the server check fails
  * first and shows the load error before an unloadable chunk. A failure is always
  * asked again.
+ *
+ * `inPage`: the page is open and its chunk loaded, so the last answer will do
+ * while the server is asked. A wait would let the router hide the page, and
+ * focus would be lost with it. The shell hears a 401 by itself
+ * (`onSessionExpired`).
  */
-export async function signedInUser(queryClient: QueryClient) {
+export async function signedInUser(queryClient: QueryClient, { inPage = false } = {}) {
   const options = authUserQueryOpts();
   const query = queryClient.getQueryCache().find<AuthUserResponse>({
       queryKey: options.queryKey,
@@ -236,7 +241,12 @@ export async function signedInUser(queryClient: QueryClient) {
   const cached = query?.state.data;
   const fresh = cached?.error === false && !query?.isStaleByTime(STALE_1M);
   if (fresh) return cached;
-  return askSession(queryClient);
+  // Read before asking. After a failed check the next navigation waits.
+  const failed = query?.state.status === "error";
+  const answer = askSession(queryClient);
+  if (!inPage || cached?.error !== false || failed) return answer;
+  void answer.catch(noop);
+  return cached;
 }
 
 export function authUserFrom(res: AuthUserResponse | undefined): AuthUser | null {
