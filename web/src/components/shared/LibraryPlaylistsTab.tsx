@@ -184,6 +184,8 @@ export default function LibraryPlaylistsTab<
 type LikedViewBreadcrumbProps = {
   back: LikedViewBack;
   title: string;
+  /** Shared with the view's `LibraryAllTab`. */
+  headingRef: RefObject<HTMLHeadingElement | null>;
   count?: string;
   /** Holds focus off Back until true (the movie view waits for its page). */
   ready?: boolean;
@@ -192,6 +194,7 @@ type LikedViewBreadcrumbProps = {
 export function LikedViewBreadcrumb({
   back: { focusIntentRef, onExit },
   title,
+  headingRef,
   count,
   ready = true,
 }: LikedViewBreadcrumbProps) {
@@ -217,7 +220,11 @@ export function LikedViewBreadcrumb({
         Playlists
       </Button>
       <span className="text-muted-foreground" aria-hidden="true">/</span>
-      <h2 className="flex items-center gap-2 font-semibold text-foreground">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="flex items-center gap-2 font-semibold text-foreground focus:outline-hidden"
+      >
         <Heart className="size-4 fill-current text-destructive" aria-hidden="true" />
         {title}
       </h2>

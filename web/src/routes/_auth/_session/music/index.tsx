@@ -640,6 +640,7 @@ const LIKED_TRACK_NOUN = { singular: "liked track", plural: "liked tracks" };
 
 function LikedTracks({ back }: { back: LikedViewBack }) {
   const { likedTracksPage: page } = Route.useSearch();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const patchSearch = searchPatcher(Route.useNavigate(), "/music");
   const audioPlayer = useAudioPlayerActions();
   const matchTrackPlayback = useTrackPlaybackMatcher();
@@ -656,6 +657,7 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
   };
   return (
     <LibraryAllTab
+      headingRef={headingRef}
       queryOpts={likedTracksQueryOpts(page)}
       getItems={data => data.tracks}
       renderCard={track => (
@@ -679,6 +681,7 @@ function LikedTracks({ back }: { back: LikedViewBack }) {
         <LikedViewBreadcrumb
           back={back}
           title="Liked Tracks"
+          headingRef={headingRef}
           count={data?.error === false ? pluralize(total, "track") : undefined}
         />
       }

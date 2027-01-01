@@ -226,6 +226,7 @@ test("albums tab renders accessible album cards and URL-backed pagination", asyn
     per_page: String(ALBUMS_PER_PAGE),
   });
   await expect(page.getByRole("link", { name: "Page Two Album by Second Page Artist" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "All albums" })).toBeFocused();
 });
 
 test("tracks tab keeps fetching pages while the virtualized list grows", async ({ page }) => {

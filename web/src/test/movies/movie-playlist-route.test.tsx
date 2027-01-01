@@ -443,6 +443,7 @@ describe("movie playlist route", () => {
         expect(router.state.location.search).toEqual({ page: 2 });
       });
       expect(await screen.findByText("Movie 30")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "Playlist movies" })).toHaveFocus();
 
       // Re-sorting starts over on the first page, which the URL leaves out.
       await user.click(

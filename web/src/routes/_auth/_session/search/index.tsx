@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createFileRoute, Link, redirect, stripSearchParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -300,62 +301,100 @@ type CategoryResultsTabProps = { kind: PagedSearchTab; q: string; page: number }
 
 function CategoryResultsTab({ kind, q, page }: CategoryResultsTabProps) {
   const patchSearch = searchPatcher(Route.useNavigate(), "/search");
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const { data, isPending, isError, refetch } = useQuery(
     searchCategoryQueryOpts(kind, q, page, SEARCH_PER_PAGE),
   );
 
+  // The pagination leaves the page while the next one loads, and would take
+  // focus with it. The heading is there in every state.
   const handlePageChange = (newPage: number) => {
     void patchSearch({ page: newPage });
+    headingRef.current?.focus({ preventScroll: true });
     scrollWindowToTop();
   };
 
-  if (isPending) {
-    return <CategorySkeleton />;
-  }
+  const loaded = !isError && data?.error === false ? data.data : undefined;
+  const hasResults = loaded !== undefined && loaded.results.length > 0;
+  const hasMultiplePages = hasResults && loaded.total_pages > 1;
+  const noun = SEARCH_TAB_NOUNS[kind];
 
-  if (isError || data.error) {
-    return (
-      <LoadErrorAlert
-        message={apiErrorMessage(data, `Couldn’t load ${kind}.`)}
-        onRetry={() => void refetch()}
-      />
-    );
-  }
+  const getAnnouncement = ({
+    results,
+    total,
+    page: currentPage,
+    total_pages: totalPages,
+  }: SearchCategoryData[PagedSearchTab]) => {
+    if (results.length === 0) return `No ${kind} match ${q}`;
+    return `Showing ${results.length} ${nounForCount(results.length, noun)}, page ${currentPage} of ${totalPages}, ${total.toLocaleString()} total`;
+  };
 
-  const { results, total, page: currentPage, total_pages: totalPages } = data.data;
+  const renderBody = () => {
+    if (isPending) return <CategorySkeleton />;
 
-  if (results.length === 0) {
-    return (
-      <>
-        <LiveAnnouncer message={`No ${kind} match ${q}`} announcementKey={`${q}-${kind}-empty`} />
+    if (!loaded) {
+      return (
+        <LoadErrorAlert
+          message={apiErrorMessage(data, `Couldn’t load ${kind}.`)}
+          onRetry={() => void refetch()}
+        />
+      );
+    }
+
+    if (!hasResults) {
+      return (
         <p className="py-12 text-center text-muted-foreground">
           No {kind} match &lsquo;{q}&rsquo;.
         </p>
+      );
+    }
+    return (
+      <>
+        <div className="mb-8">{renderResults(kind, loaded.results)}</div>
+        {hasMultiplePages && (
+          <LibraryPagination
+            currentPage={loaded.page}
+            totalPages={loaded.total_pages}
+            onPageChange={handlePageChange}
+          />
+        )}
       </>
     );
-  }
-
-  const noun = SEARCH_TAB_NOUNS[kind];
-  const announcement = `Showing ${results.length} ${nounForCount(results.length, noun)}, page ${currentPage} of ${totalPages}, ${total.toLocaleString()} total`;
+  };
   return (
     <div>
-      <LiveAnnouncer message={announcement} announcementKey={`${q}-${kind}-${currentPage}`} />
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm text-muted-foreground">
-          {total.toLocaleString()} {nounForCount(total, noun)}
-        </h2>
-        {totalPages > 1 && (
-          <span className="text-sm text-muted-foreground">Page {currentPage} of {totalPages}</span>
-        )}
-      </div>
-      <div className="mb-8">{renderResults(kind, results)}</div>
-      {totalPages > 1 && (
-        <LibraryPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onPageChange={handlePageChange}
+      {/* Unmounted with the results, so it never holds another page's text. */}
+      {loaded && (
+        <LiveAnnouncer
+          message={getAnnouncement(loaded)}
+          announcementKey={`${q}-${kind}-${loaded.page}`}
         />
       )}
+      <div
+        className={cn(
+          (isPending || hasResults) && "mb-5 flex flex-wrap items-center justify-between gap-2",
+        )}
+      >
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className={cn(
+            "focus:outline-hidden",
+            hasResults ? "text-sm text-muted-foreground" : "sr-only",
+          )}
+        >
+          {hasResults
+            ? `${loaded.total.toLocaleString()} ${nounForCount(loaded.total, noun)}`
+            : RESULT_TABS.find(({ value }) => value === kind)?.label}
+        </h2>
+        {isPending && <Skeleton pulse className="h-4 w-32" />}
+        {hasMultiplePages && (
+          <span className="text-sm text-muted-foreground">
+            Page {loaded.page} of {loaded.total_pages}
+          </span>
+        )}
+      </div>
+      {renderBody()}
     </div>
   );
 }
@@ -405,7 +444,6 @@ function EmptyResults({ q }: { q: string }) {
 function CategorySkeleton() {
   return (
     <SkeletonStatus label="Loading search results">
-      <Skeleton pulse className="mb-5 h-4 w-32" />
       <div className={LIBRARY_POSTER_GRID_CLASS}>
         {Array.from({ length: SEARCH_PER_PAGE }).map((_, i) => <PosterCardSkeleton key={i} />)}
       </div>

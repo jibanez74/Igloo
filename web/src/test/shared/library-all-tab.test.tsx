@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { queryOptions } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -40,6 +40,7 @@ function renderTab(
 
   return renderWithQueryClient(
     <LibraryAllTab
+      heading="All shows"
       queryOpts={opts}
       getItems={data => data.items}
       renderCard={item => <article>{item.name}</article>}
@@ -161,6 +162,8 @@ describe("LibraryAllTab", () => {
     await waitFor(() => {
       expect(onPageChange).toHaveBeenCalledWith(2);
     });
+    // Nobody pressed a page button, so focus stays where it was.
+    expect(document.body).toHaveFocus();
   });
 
   it("stays on the empty state when the library itself is empty", async () => {
@@ -217,6 +220,97 @@ describe("LibraryAllTab", () => {
   });
 });
 
+// The pagination is unmounted while a page loads, and takes focus with it.
+describe("LibraryAllTab paging focus", () => {
+  function PagedTab({
+    ownHeading,
+    loadPageTwo,
+  }: {
+    ownHeading: boolean;
+    loadPageTwo: () => Promise<ApiResponseType<Payload>>;
+  }) {
+    const [page, setPage] = useState(1);
+    const headingRef = useRef<HTMLHeadingElement | null>(null);
+    const headingProps = ownHeading ? { headingRef } : { heading: "All shows" };
+    return (
+      <LibraryAllTab
+        {...headingProps}
+        queryOpts={queryOptions({
+          queryKey: ["library-all-tab-paging-test", page],
+          queryFn: () => (page === 1 ? Promise.resolve(pageOf(1, "Frost Harbor")) : loadPageTwo()),
+        })}
+        getItems={data => data.items}
+        renderCard={item => <article>{item.name}</article>}
+        currentPage={page}
+        perPage={1}
+        noun={NOUN}
+        emptyIcon={Tv}
+        onPageChange={setPage}
+        toolbarStartSlot={
+          ownHeading ? (
+            <h2 ref={headingRef} tabIndex={-1}>
+              Liked shows
+            </h2>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  const pageOf = (page: number, name: string) =>
+    apiSuccess({ items: [{ id: page, name }], total: 2, page, per_page: 1, total_pages: 2 });
+
+  for (const { title, ownHeading, name } of [
+    { title: "its hidden heading", ownHeading: false, name: "All shows" },
+    { title: "the page's own heading", ownHeading: true, name: "Liked shows" },
+  ]) {
+    it(`moves focus to ${title} while the next page loads and after`, async () => {
+      const user = userEvent.setup();
+      let resolve: (value: ApiResponseType<Payload>) => void = () => {};
+      renderWithQueryClient(
+        <PagedTab
+          ownHeading={ownHeading}
+          loadPageTwo={() =>
+            new Promise(r => {
+              resolve = r;
+            })
+          }
+        />,
+      );
+      const scrollTo = vi.mocked(window.scrollTo);
+      const next = await screen.findByRole("button", { name: "Go to next page" });
+      expect(document.body).toHaveFocus();
+      scrollTo.mockClear();
+
+      await user.click(next);
+
+      expect(await screen.findByRole("status", { name: /Loading shows/ })).toBeInTheDocument();
+      const heading = screen.getByRole("heading", { level: 2, name });
+      expect(heading).toHaveFocus();
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: "smooth" });
+
+      resolve(pageOf(2, "Quiet Channel"));
+      expect(await screen.findByText("Quiet Channel")).toBeInTheDocument();
+      expect(heading).toHaveFocus();
+    });
+  }
+
+  it("keeps focus on the heading when the next page fails", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <PagedTab
+        ownHeading={false}
+        loadPageTwo={async () => ({ error: true, message: "Shows are unavailable." })}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Shows are unavailable.");
+    expect(screen.getByRole("heading", { level: 2, name: "All shows" })).toHaveFocus();
+  });
+});
+
 // A list whose API does not sort (albums, musicians) passes no sort pair and
 // swaps the poster grid for its own card geometry.
 describe("LibraryAllTab without sort", () => {
@@ -234,6 +328,7 @@ describe("LibraryAllTab without sort", () => {
 
     return renderWithQueryClient(
       <LibraryAllTab
+        heading="All shows"
         queryOpts={opts}
         getItems={data => data.items}
         renderCard={item => <article>{item.name}</article>}
