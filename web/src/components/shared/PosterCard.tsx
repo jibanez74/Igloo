@@ -133,7 +133,7 @@ export default function PosterCard({
             href={detailsLink.href}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
+            className={cn("block rounded-xl", FOCUS_VISIBLE_RING_CLASS)}
             aria-label={detailsLabel}
           >
             {posterContent}
@@ -141,7 +141,7 @@ export default function PosterCard({
         ) : (
           <Link
             {...detailsLink}
-            className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
+            className={cn("block rounded-xl", FOCUS_VISIBLE_RING_CLASS)}
             aria-label={detailsLabel}
           >
             {posterContent}
