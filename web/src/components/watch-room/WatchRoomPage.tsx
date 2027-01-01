@@ -764,7 +764,7 @@ function WatchRoomHeader({
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="mt-2 text-2xl font-semibold tracking-tight text-foreground outline-hidden md:text-3xl"
+            className="mt-2 text-2xl font-semibold tracking-tight text-foreground focus:outline-hidden md:text-3xl"
           >
             {room.movie_title}
           </h1>

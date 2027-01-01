@@ -260,7 +260,7 @@ export default function AddToPlaylistDialog({
         <LiveAnnouncer message={announcement || (open ? emptyMessage : "")} />
         <DialogHeader>
           {/* Focused from script, so no ring (§1.7). */}
-          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-hidden">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="focus:outline-hidden">
             Add to Playlist
           </DialogTitle>
           <DialogDescription>Add "{itemTitle}" to one or more playlists.</DialogDescription>

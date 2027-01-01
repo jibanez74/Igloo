@@ -439,7 +439,7 @@ function LibraryPathSection({
             ref={headingRef}
             id={headingId}
             tabIndex={-1}
-            className="text-lg font-semibold text-foreground outline-hidden"
+            className="text-lg font-semibold text-foreground focus:outline-hidden"
           >
             {config.title}
           </h3>

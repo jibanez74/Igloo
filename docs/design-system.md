@@ -551,10 +551,10 @@ of its own, as tall as its text: the size for the two link variants).
   `DIALOG_SCROLL_BODY_CLASS` on the one element that scrolls. The close
   button is positioned against the non-scrolling box, so it never rides the
   scrollbar track or scrolls out of reach, and a title the dialog focuses on
-  open carries `outline-hidden` with no ring (§1.7). A body with no focusable
-  content of its own (Technical Details) is itself a tab stop — `tabIndex={0}`
-  with the shared focus ring — so a keyboard user can scroll it; a body full
-  of inputs (Edit Movie) needs none.
+  open carries `focus:outline-hidden` with no ring (§1.7). A body with no
+  focusable content of its own (Technical Details) is itself a tab stop —
+  `tabIndex={0}` with the shared focus ring — so a keyboard user can scroll
+  it; a body full of inputs (Edit Movie) needs none.
 - **When to add a variant vs. a constant**: a new *look* for an existing
   primitive (e.g. another Button treatment) → add an entry to its variant
   record, next to its siblings, and to the gallery (§2.5). A *cross-component* treatment (card chrome, motion, focus) → an
@@ -645,14 +645,17 @@ of its own, as tall as its text: the size for the two link variants).
   skip link landed.
 - **A skip-link target rings; a programmatic focus move does not.** The
   distinction is who moved focus. A skip link is a deliberate keyboard
-  navigation, so its landing must be visible — a `tabIndex={-1}` target with a
-  bare `outline-hidden` and no ring is a bug, and one no test catches
-  (`outline-hidden` alone is not a ring declaration, so
-  `focus-contracts.test.ts` sees nothing). Focus that the *app* moves so a
+  navigation, so its landing must be visible — a skip-link target with
+  `focus:outline-hidden` and no ring is a bug, and one no test catches
+  (`focus-contracts.test.ts` cannot tell who moves focus there). Focus that the *app* moves so a
   screen reader announces a change the user did not navigate to —
   `QuickConnectApproveCard`'s wizard-step headings, `AppShell`'s `#main` — is
   correctly left un-ringed: a ring on a non-interactive element the user never
   focused is visual noise. Don't "fix" those.
+  Such an element takes `focus:outline-hidden`, never a bare `outline-hidden`:
+  the transparent outline is visible in forced-colors mode, so without `focus:`
+  the element is boxed there at all times. `focus-contracts.test.ts` checks
+  the classes written on every `tabIndex={-1}` element.
 - **Focus never ends on the page body.** A control that disables or removes
   itself while it holds focus hands focus on first, because a disabled or
   detached element cannot keep it and the next Tab would start from the top:

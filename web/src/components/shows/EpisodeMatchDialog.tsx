@@ -116,7 +116,7 @@ export default function EpisodeMatchDialog({
       >
         <DialogHeader className={DIALOG_SCROLL_HEADER_CLASS}>
           {/* Focused from script on open, so no ring (§1.7). */}
-          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-hidden">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="focus:outline-hidden">
             Fix Episode Match
           </DialogTitle>
           <DialogDescription>

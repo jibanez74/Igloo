@@ -32,7 +32,7 @@ export default function SettingsCardHeader({
         <h2
           ref={titleRef}
           tabIndex={titleRef ? -1 : undefined}
-          className={titleRef ? "outline-hidden" : undefined}
+          className={titleRef ? "focus:outline-hidden" : undefined}
         >
           <Icon className={cn("size-5", !destructive && "text-primary")} aria-hidden="true" />
           {title}

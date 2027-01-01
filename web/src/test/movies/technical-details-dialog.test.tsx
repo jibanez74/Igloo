@@ -95,7 +95,7 @@ describe("TechnicalDetailsDialog", () => {
 
     const title = screen.getByRole("heading", { name: "Technical details" });
     await vi.waitFor(() => expect(title).toHaveFocus());
-    expect(title).toHaveClass("outline-hidden");
+    expect(title).toHaveClass("focus:outline-hidden");
     expect(title.className).not.toMatch(/ring-/);
 
     const content = screen.getByRole("dialog");

@@ -131,6 +131,60 @@ function findRingViolations(name: string, source: string) {
   return violations;
 }
 
+/**
+ * Lines of the elements focused only from script (`tabIndex={-1}`) that hide
+ * the outline at all times. `outline-hidden` is a transparent outline that
+ * forced-colors mode makes visible, so without a focus variant the element is
+ * boxed there whether it has focus or not.
+ */
+function findPermanentOutlines(name: string, source: string) {
+  const violations: string[] = [];
+  const sourceFile = ts.createSourceFile(
+    name,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+
+  const attribute = (node: ts.JsxOpeningLikeElement, name: string) =>
+    node.attributes.properties
+      .filter(ts.isJsxAttribute)
+      .find(property => property.name.getText() === name);
+
+  // Literals only, so a comment inside the attribute is not read as a class.
+  const literalTokens = (node: ts.Node): string[] => [
+    ...(ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)
+      ? node.text.split(/\s+/)
+      : []),
+    ...node.getChildren().flatMap(literalTokens),
+  ];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const className = attribute(node, "className");
+      const scriptFocused = attribute(node, "tabIndex")?.getText().includes("-1");
+      const boxed =
+        className &&
+        literalTokens(className)
+          .map(splitClassToken)
+          .some(
+            ([variants, utility]) =>
+              utility === "outline-hidden" &&
+              !variants.some(variant => variant.startsWith("focus")),
+          );
+      if (scriptFocused && boxed) {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart());
+        violations.push(`${name}:${line + 1}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return violations;
+}
+
 describe("focus contracts", () => {
   it("pins the three shared ring recipes", () => {
     // The whole-card variant is the one deliberate exception: it rings the
@@ -197,6 +251,37 @@ describe("focus contracts", () => {
     const violations = appSourceFiles()
       .filter(({ name }) => !ALLOWED.has(name))
       .flatMap(({ name, source }) => findRingViolations(name, source));
+
+    expect(violations).toEqual([]);
+  });
+
+  it("catches an outline hidden at all times on a script-focused element", () => {
+    const boxed = [
+      '<h2 tabIndex={-1} className="outline-hidden">A</h2>',
+      '<h2 tabIndex={-1} className="text-sm md:outline-hidden">A</h2>',
+      '<h2 tabIndex={ref ? -1 : undefined} className={ref ? "outline-hidden" : undefined}>A</h2>',
+      '<p tabIndex={-1} className={cn(BASE, "text-xs outline-hidden", tone)} />',
+      "<p tabIndex={-1} className={`${BASE} outline-hidden`} />",
+    ];
+    const clean = [
+      '<h2 tabIndex={-1} className="focus:outline-hidden">A</h2>',
+      '<h1 tabIndex={-1} className={cn("text-2xl", FOCUS_VISIBLE_RING_CLASS)}>A</h1>',
+      "<h2 tabIndex={-1}>A</h2>",
+      '<h2 tabIndex={-1} className={cn(/* not outline-hidden */ "focus:outline-hidden")}>A</h2>',
+    ];
+
+    for (const jsx of boxed) {
+      expect(findPermanentOutlines("boxed.tsx", `const a = ${jsx};`), jsx).toHaveLength(1);
+    }
+    for (const jsx of clean) {
+      expect(findPermanentOutlines("clean.tsx", `const a = ${jsx};`), jsx).toEqual([]);
+    }
+  });
+
+  it("hides the outline of script-focused elements only while they have focus", () => {
+    const violations = appSourceFiles()
+      .filter(({ name }) => name.endsWith(".tsx"))
+      .flatMap(({ name, source }) => findPermanentOutlines(name, source));
 
     expect(violations).toEqual([]);
   });

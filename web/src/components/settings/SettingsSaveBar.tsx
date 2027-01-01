@@ -83,7 +83,7 @@ export default function SettingsSaveBar({
           tabIndex={-1}
           className={cn(
             MOTION_MICRO_COLORS_CLASS,
-            "line-clamp-2 text-xs outline-hidden @xl:mt-1 @xl:line-clamp-none @xl:text-sm",
+            "line-clamp-2 text-xs focus:outline-hidden @xl:mt-1 @xl:line-clamp-none @xl:text-sm",
             TONE_CLASS[statusTone],
           )}
           aria-live="polite"

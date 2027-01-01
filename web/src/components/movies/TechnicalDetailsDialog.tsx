@@ -169,7 +169,7 @@ export default function TechnicalDetailsDialog({ movieId, open, onOpenChange, re
           <DialogTitle
             ref={titleRef}
             tabIndex={-1}
-            className="outline-hidden"
+            className="focus:outline-hidden"
           >
             Technical details
           </DialogTitle>
@@ -195,7 +195,7 @@ export default function TechnicalDetailsDialog({ movieId, open, onOpenChange, re
         )}
         {details && (
           <div className="space-y-8">
-            <section aria-label="File" className="rounded-lg outline-hidden">
+            <section aria-label="File">
               <SectionHeading id="td-file">File</SectionHeading>
               <div className="rounded-lg border border-border bg-muted/60 p-3">
                 <div className="space-y-0">
