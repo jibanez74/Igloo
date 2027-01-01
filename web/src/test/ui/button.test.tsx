@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { expectNoClass } from "../helpers/dom";
 
+// Forced colors show the transparent outline of `outline-hidden`: without a
+// variant, every button would be outlined there, focused or not (§1.7).
+it("hides the browser's outline only while it has keyboard focus", () => {
+  const classes = buttonVariants().split(" ");
+
+  expect(classes).toContain("focus-visible:outline-hidden");
+  expect(classes).not.toContain("outline-hidden");
+});
+
 // A native button defaults to submit. Inside a form that turned an action
 // button (an invitee chip's remove in the create-room form) into a submit.
 describe("Button type", () => {
