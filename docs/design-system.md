@@ -628,6 +628,20 @@ of its own, as tall as its text: the size for the two link variants).
   A menu item or a select's option shows focus with a background, which
   forced-colors mode also strips. It takes `focus:outline-hidden`, so there
   the focused one is outlined instead.
+- **Forced colors take fills away, so a button gets a border there and what is
+  selected gets a thicker one.** A control drawn by a fill or by its icon
+  alone would read as plain text. The `Button` variants without a border carry
+  `forced-colors:border`, which on purpose makes a text button 2 px wider
+  there; a raw button (the play reveals, the player's controls, a dialog's
+  close button) takes `FORCED_COLORS_EDGE_CLASS`. The two link variants stay
+  text, and so do a whole row that is a button and a `Badge`, which is not a
+  control. Where a fill shows the state, 3 px do it there: the current page's
+  border, and a frame in the system's `Highlight` inside the selected tab, as
+  on a picked `RadioCard` (§2.2), 1 px clear of the focus outline. Thickness
+  tells them apart, not the color alone. The `Switch`'s thumb takes
+  `ButtonText`. Put these on the `forced-colors:` variant, so nothing changes
+  outside that mode (`e2e/library-index.spec.ts` and
+  `e2e/general-settings.spec.ts` measure them).
 - **Hover/focus parity.** Every `group-hover` reveal pairs with
   `group-focus-within` (cards) or `focus-visible` (rows) so keyboard users get
   the same affordances. Never gate an action behind hover alone.
@@ -1012,7 +1026,8 @@ The styling families:
 - **Focus** — the three ring recipes (§1.7). `DETAIL_SECTION_HEADING_CLASS`,
   `DETAIL_RAIL_HEADING_CLASS`, `SKIP_LINK_CLASS`, `PLAYER_ICON_BUTTON_CLASS`
   and `PLAYER_PRIMARY_BUTTON_CLASS` all compose `FOCUS_VISIBLE_RING_CLASS`
-  rather than restating it.
+  rather than restating it. `FORCED_COLORS_EDGE_CLASS` is the border a raw
+  button gets in forced colors only (§1.7).
 - **Page chrome** — `DETAIL_HERO_*` (hero shell, content, and the three
   literal over-media scrims), `MUSIC_DETAIL_*` (the music detail pages' shell
   over the backdrop band, hero row and Play/Shuffle actions row, shared with

@@ -330,6 +330,12 @@ export const AUDIO_TRACK_MODE_NOTE =
 export const FOCUS_VISIBLE_RING_CLASS =
   "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden";
 
+/**
+ * For a control drawn by a fill or by its icon alone: forced-colors mode takes
+ * the fill away, and a border is what still gives it an edge (§1.7).
+ */
+export const FORCED_COLORS_EDGE_CLASS = "forced-colors:border";
+
 /** The ring of a label whose `peer` input is out of sight (radio cards, file picker). */
 export const PEER_FOCUS_VISIBLE_RING_CLASS =
   "peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-focus-visible:outline-hidden";
@@ -541,12 +547,12 @@ export const DIALOG_SCROLL_CONTENT_CLASS = "flex max-h-[calc(100svh-2rem)] flex-
 export const DIALOG_SCROLL_HEADER_CLASS = "shrink-0 border-b border-border px-6 py-4 pr-12";
 export const DIALOG_SCROLL_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto px-6 py-4";
 
-export const PLAYER_ICON_BUTTON_CLASS = `${MOTION_PLAYER_CHROME_BUTTON_CLASS} flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground ${FOCUS_VISIBLE_RING_CLASS}`;
+export const PLAYER_ICON_BUTTON_CLASS = `${MOTION_PLAYER_CHROME_BUTTON_CLASS} flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground ${FORCED_COLORS_EDGE_CLASS} ${FOCUS_VISIBLE_RING_CLASS}`;
 /**
  * Dims through `aria-disabled`, never `disabled`, which breaks VoiceOver
  * focus on transport controls.
  */
-export const PLAYER_PRIMARY_BUTTON_CLASS = `${MOTION_PLAYER_CHROME_BUTTON_CLASS} flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 aria-disabled:opacity-50 ${FOCUS_VISIBLE_RING_CLASS}`;
+export const PLAYER_PRIMARY_BUTTON_CLASS = `${MOTION_PLAYER_CHROME_BUTTON_CLASS} flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 aria-disabled:opacity-50 ${FORCED_COLORS_EDGE_CLASS} ${FOCUS_VISIBLE_RING_CLASS}`;
 export const PLAYER_TRANSPORT_INERT_CLASS =
   "aria-disabled:cursor-not-allowed aria-disabled:opacity-30";
 

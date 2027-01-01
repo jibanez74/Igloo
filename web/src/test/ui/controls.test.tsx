@@ -51,6 +51,15 @@ describe("Switch", () => {
     expect(off.firstElementChild).toHaveClass("translate-x-1");
   });
 
+  it("paints its thumb in a system color in forced colors, which would hide it", () => {
+    render(<Switch checked onCheckedChange={vi.fn()} aria-label="Autoplay" />);
+
+    expect(screen.getByRole("switch").firstElementChild).toHaveClass(
+      "bg-white",
+      "forced-colors:bg-[ButtonText]",
+    );
+  });
+
   it("does nothing when disabled", () => {
     const onCheckedChange = vi.fn();
     render(

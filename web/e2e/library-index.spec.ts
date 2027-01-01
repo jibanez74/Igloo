@@ -1,5 +1,5 @@
 import { expect, test } from "./e2e-test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { MOVIES_PER_PAGE, SHOWS_PER_PAGE } from "../src/lib/constants";
 import type {
   MovieGenreWithCountType,
@@ -17,6 +17,7 @@ import {
   cardFor,
   expectNoOverflowingElements,
   expectNoSkippedHeadingLevel,
+  pixelsFromLeftEdge,
   VIEWPORTS,
 } from "./e2e-layout";
 import { mockApi } from "./e2e-mock-api";
@@ -524,5 +525,45 @@ for (const kind of [moviesKind(), showsKind()]) {
       await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
       await expectNoOverflowingElements(page);
     });
+  });
+}
+
+// Forced colors (high contrast) take away the fills that draw a button and
+// mark what is selected (design-system §1.7).
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`buttons, the selected tab and the current page keep an edge in forced colors, ${colorScheme}`, async ({
+    page,
+  }) => {
+    const kind = moviesKind();
+    await mockLibraryApi(page, kind);
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto(tabPath(kind, "all"));
+    await expect(
+      page.getByRole("link", { name: kind.cards.posterBacked.name, exact: true }),
+    ).toBeVisible();
+
+    // From 3px outside the control to 5px inside it: what is drawn over the page.
+    const edge = async (target: Locator) => {
+      const pixels = await pixelsFromLeftEdge(page, target, -3, 8);
+      return pixels.map(pixel => (pixel.join() === pixels[7].join() ? "." : "#")).join("");
+    };
+    const selectedTab = page.getByRole("tab", { name: "All Movies" });
+
+    expect(await edge(page.getByRole("button", { name: /^Switch to/ })), "a ghost button").toBe(
+      "...#....",
+    );
+    expect(await edge(page.getByRole("tab", { name: "Genres" })), "a tab").toBe("...#....");
+    expect(await edge(selectedTab), "the selected tab").toBe("...###..");
+    // Keyboard focus without a walk over the sidebar's links, which would preload their pages.
+    await page.keyboard.press("Tab");
+    await selectedTab.focus();
+    expect(await edge(selectedTab), "the selected tab, focused").toBe("##.###..");
+
+    const currentPage = page.getByRole("button", { name: "Page 1, current page" });
+    expect(await edge(page.getByRole("button", { name: "Go to page 2" })), "a page").toBe(
+      "...#....",
+    );
+    expect(await edge(currentPage), "the current page").toBe("...###..");
   });
 }

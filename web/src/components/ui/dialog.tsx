@@ -2,7 +2,7 @@ import * as React from "react"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
-import { FOCUS_VISIBLE_RING_CLASS } from "@/lib/constants"
+import { FOCUS_VISIBLE_RING_CLASS, FORCED_COLORS_EDGE_CLASS } from "@/lib/constants"
 import { cn } from "@/lib/utils"
 
 const DialogBusyContext = React.createContext(false)
@@ -88,6 +88,7 @@ function DialogContent({
             disabled={busy}
             className={cn(
               "absolute top-4 right-4 rounded-xs opacity-70 transition-opacity duration-micro hover:opacity-100 disabled:pointer-events-none disabled:opacity-30 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+              FORCED_COLORS_EDGE_CLASS,
               FOCUS_VISIBLE_RING_CLASS
             )}
           >
