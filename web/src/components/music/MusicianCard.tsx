@@ -35,7 +35,7 @@ export default function MusicianCard({ musician }: MusicianCardProps) {
       <Link
         to="/music/musician/$id"
         params={{ id: id.toString() }}
-        className="block rounded-xl outline-hidden"
+        className="block rounded-xl focus-visible:outline-hidden"
         aria-label={`${name}, ${pluralize(album_count, "album")}, ${pluralize(track_count, "track")}`}
       >
         <div className="relative mx-auto mb-3 aspect-square w-full max-w-32 overflow-hidden rounded-full bg-muted">

@@ -26,7 +26,7 @@ this doc, prefer adding a guard too.
 | Token contrast: body text ≥ 7:1 (AAA), all other fg/surface pairs ≥ 4.5:1 (AA), plus `text-success` on `background`/`card`, both themes | `web/src/test/shared/contrast.test.ts` |
 | Generated theme blocks in `styles.css` / `boot.css` / `index.html` match `src/lib/theme-tokens.ts`; every token's OKLCH↔hex pair round-trips | `web/src/test/shared/theme-drift.test.ts` |
 | Every shared motion constant carries a `motion-reduce:` escape; every `src/` file with an inline transition/animation has the matching `motion-reduce:` escape | `web/src/test/shared/motion-contracts.test.ts` |
-| Every focus indicator in `src/` uses a shared focus-ring recipe — no hand-written widths, offsets, or `focus:` (mouse-visible) rings | `web/src/test/shared/focus-contracts.test.ts` |
+| Every focus indicator in `src/` uses a shared focus-ring recipe — no hand-written widths, offsets, or `focus:` (mouse-visible) rings — and hides the browser outline only on a focus variant | `web/src/test/shared/focus-contracts.test.ts` |
 | No string in `src/` hard-codes a keyboard-shortcut hint suffix (`"Mute (M)"`) — hints go through `useShortcutHints` | `web/src/test/shared/shortcut-hint-contracts.test.ts` |
 | Input styling contracts | `web/src/test/shared/input-styles.test.ts` |
 | Fields share their looks; a dialog's surface, width, elevation and title tone are props; neither takes a colour, a shadow (other than `shadow-glow`) or a fixed height in `className`, directly or through a wrapper component (§1.6) | `web/src/test/ui/field-variants.test.tsx`, `web/src/test/ui/dialog.test.tsx`, ESLint `shadcn/no-restyle` + `no-restricted-syntax` for class constants (**error**) |
@@ -608,6 +608,8 @@ of its own, as tall as its text: the size for the two link variants).
   the OS makes visible there. Put it on the ring's own variant
   (`focus-visible:outline-hidden`), as the three recipes do: without one, the
   control is outlined there whether it has focus or not.
+  `focus-contracts.test.ts` fails on a bare `outline-hidden` in any
+  `.ts` or `.tsx` file under `src/`.
 
   A raw `<button>` that takes no recipe shows the browser's own outline,
   which reads as a different app; every one composes the shared ring. A
@@ -660,8 +662,7 @@ of its own, as tall as its text: the size for the two link variants).
   focused is visual noise. Don't "fix" those.
   Such an element takes `focus:outline-hidden`, never a bare `outline-hidden`:
   the transparent outline is visible in forced-colors mode, so without `focus:`
-  the element is boxed there at all times. `focus-contracts.test.ts` checks
-  the classes written on every `tabIndex={-1}` element.
+  the element is boxed there at all times.
 - **Focus never ends on the page body.** A control that disables or removes
   itself while it holds focus hands focus on first, because a disabled or
   detached element cannot keep it and the next Tab would start from the top:

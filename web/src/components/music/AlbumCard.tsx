@@ -89,7 +89,7 @@ export default function AlbumCard({ album, subtitle }: AlbumCardProps) {
       <Link
         to="/music/album/$id"
         params={{ id: id.toString() }}
-        className={cn("block rounded-xl outline-hidden", FOCUS_VISIBLE_RING_CLASS)}
+        className={cn("block rounded-xl", FOCUS_VISIBLE_RING_CLASS)}
         aria-label={cardLabel}
       >
         <div className="relative aspect-square bg-muted">

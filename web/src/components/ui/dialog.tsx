@@ -74,7 +74,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-modal grid w-full max-w-[calc(100%-2rem)] translate-[-50%] gap-4 rounded-lg border bg-card p-6 outline-hidden duration-standard data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-reduce:animate-none",
+          "fixed top-[50%] left-[50%] z-modal grid w-full max-w-[calc(100%-2rem)] translate-[-50%] gap-4 rounded-lg border bg-card p-6 duration-standard focus:outline-hidden data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-reduce:animate-none",
           DIALOG_SIZES[size],
           DIALOG_ELEVATIONS[elevation],
           className
@@ -109,7 +109,7 @@ function DialogFullscreenContent({
     <DialogPortal data-slot="dialog-portal">
       <DialogPrimitive.Content
         data-slot="dialog-fullscreen-content"
-        className={cn("fixed inset-0 z-modal outline-hidden", className)}
+        className={cn("fixed inset-0 z-modal focus:outline-hidden", className)}
         {...props}
       >
         {children}
