@@ -133,9 +133,9 @@ export default defineConfig(({ mode }) => {
           "src/main.tsx",
           "src/**/*.d.ts",
         ],
-        // Just under the suite's numbers on 2026-12-19, so a change that
+        // Just under the suite's numbers on 2027-01-01 (Vitest 5), so a change that
         // drops coverage fails CI instead of slipping in.
-        thresholds: { lines: 96, statements: 96, functions: 88, branches: 86 },
+        thresholds: { lines: 97, statements: 97, functions: 92, branches: 90 },
       },
     },
 

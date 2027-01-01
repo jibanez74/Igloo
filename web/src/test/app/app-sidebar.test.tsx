@@ -114,7 +114,9 @@ describe("app sidebar navigation", () => {
     within(navigation).getByRole("link", { name: "Movies" }).focus();
     expect(screen.queryByRole("tooltip")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    // By keyboard: after a pointer press, focus alone opens no tooltip.
+    act(() => screen.getByRole("button", { name: "Collapse sidebar" }).focus());
+    await user.keyboard("{Enter}");
     // Collapsing wraps the link in its tooltip, so it is looked up again.
     const movies = within(navigation).getByRole("link", { name: "Movies" });
     act(() => movies.focus());

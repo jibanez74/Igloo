@@ -663,7 +663,7 @@ export function useWatchRoomConnection({
     // Pressed since this socket opened: the room has it or gets it, and its
     // answer comes. The page never sends `join`, so a socket brings one
     // snapshot. A seek does not tell a room that was empty whether it plays.
-    const pressedHere = press !== null && press.socket === socketRef.current;
+    const pressedHere = press?.socket === socketRef.current;
     if (pressedHere && !(restores && press.type === SEEK)) return;
     own.command = null;
 

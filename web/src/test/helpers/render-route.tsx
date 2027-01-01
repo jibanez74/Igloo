@@ -59,10 +59,14 @@ export async function renderRoute(
     <RouterProvider router={router} context={{ queryClient }} />
   );
 
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      {options?.wrapper ? options.wrapper(routerElement) : routerElement}
-    </QueryClientProvider>,
+  // Awaited: a route component reads its script with use(), and React's act
+  // stops there, loaded or not, until it is awaited.
+  const view = await act(async () =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        {options?.wrapper ? options.wrapper(routerElement) : routerElement}
+      </QueryClientProvider>,
+    ),
   );
 
   return {

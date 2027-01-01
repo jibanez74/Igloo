@@ -188,8 +188,13 @@ afterAll(() => {
   }
 });
 
-afterEach(() => {
+// Not in afterEach: the last test's player is still mounted there, and a
+// source it was changing can still build its instance.
+beforeEach(() => {
   fakeHlsInstances.length = 0;
+});
+
+afterEach(() => {
   fakeHlsSupport.supported = true;
   capabilities.nativeHls = false;
 });
