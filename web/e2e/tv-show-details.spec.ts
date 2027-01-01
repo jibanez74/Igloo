@@ -267,6 +267,29 @@ for (const mode of ["light", "dark", "forced colors"] as const) {
   });
 }
 
+test("a click just inside a match card's border picks it", async ({ page }) => {
+  await mockEpisodeMatchApi(page);
+  await page.setViewportSize(VIEWPORTS.desktop);
+  await page.goto(`/tv-shows/${SHOW_ID}`);
+  await page.getByRole("button", { name: "More actions for S1 E2" }).click();
+  await page.getByRole("menuitem", { name: "Fix Match…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Fix Episode Match" });
+  const radio = dialog.getByRole("radio").nth(2);
+  await expect(radio).not.toBeChecked();
+  // Settles the dialog's opening zoom, so the box read next is the final one.
+  await page.screenshot({ animations: "disabled" });
+  const box = await dialog.locator('[data-slot="radio-card"]').nth(2).boundingBox();
+  if (!box) throw new Error("the card to click has no box");
+
+  // Past the 1px border, in the 2px the focus ring keeps clear of it.
+  await page.mouse.click(Math.round(box.x) + 2, box.y + box.height / 2);
+  await expect(radio).toBeChecked();
+
+  // What covers those 2px lies behind the card's content, which takes its own clicks.
+  await dialog.getByText("S1 E1", { exact: true }).click();
+  await expect(dialog.getByRole("radio").nth(0)).toBeChecked();
+});
+
 for (const { label, viewport } of [
   { label: "desktop", viewport: VIEWPORTS.desktop },
   { label: "phone", viewport: VIEWPORTS.phone },

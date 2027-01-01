@@ -207,6 +207,14 @@ describe("RadioCard", () => {
       // The same 8px to the content as a padding alone.
       expect(label).toHaveClass("m-0.5", "p-1.5");
       expectNoClass(label, "mb-1");
+      // A click in the margin still lands on the label, whose content stays on top.
+      expect(label).toHaveClass(
+        "relative",
+        "isolate",
+        "after:absolute",
+        "after:-inset-0.5",
+        "after:-z-10",
+      );
     }
   });
 

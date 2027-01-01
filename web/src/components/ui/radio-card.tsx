@@ -70,8 +70,9 @@ function RadioCard({
         id={labelId}
         htmlFor={id}
         className={cn(
-          // The margin keeps the ring clear of the border, which shows the pick.
-          "m-0.5 flex gap-3 rounded-md p-1.5",
+          // The margin keeps the ring clear of the border, which shows the
+          // pick; ::after, behind the content, gives those 2px back to a click.
+          "relative isolate m-0.5 flex gap-3 rounded-md p-1.5 after:absolute after:-inset-0.5 after:-z-10",
           busy ? "cursor-progress" : "cursor-pointer",
           PEER_FOCUS_VISIBLE_RING_CLASS,
           // Inside the card, whose overflow-hidden would clip the ring. The
