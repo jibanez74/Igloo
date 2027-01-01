@@ -10,7 +10,7 @@ const BUTTON_BASE_CLASS =
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,opacity] duration-micro focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 motion-reduce:transition-none dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
 // Every variant but the links has a border in forced colors (§1.7): its own, or
-// `forced-colors:border` where the fill is all that draws it.
+// `forced-colors:border` where it has none in the themes.
 const BUTTON_VARIANTS = {
   default:
     "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 forced-colors:border",

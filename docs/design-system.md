@@ -629,16 +629,16 @@ of its own, as tall as its text: the size for the two link variants).
   forced-colors mode also strips. It takes `focus:outline-hidden`, so there
   the focused one is outlined instead.
 - **Forced colors take fills away, so a button gets a border there and what is
-  selected gets a thicker one.** A control drawn by a fill or by its icon alone
-  would read as plain text. The `Button` variants without a border carry
-  `forced-colors:border`; a raw button (the play reveals, the player's
-  controls, a dialog's close button) takes `FORCED_COLORS_EDGE_CLASS`. The two
-  link variants stay text, and so do a whole row that is a button and a
-  `Badge`, which is not a control. Where a fill shows the state, 3 px do it
-  there: the current page's border, and a frame in the system's `Highlight`
-  inside the selected tab, as on a picked `RadioCard` (§2.2), 1 px clear of the
-  focus outline. Thickness tells them apart, not the color, because Chromium
-  keeps its own color on a native button's border. The `Switch`'s thumb takes
+  selected gets a thicker one.** A control drawn by a fill or by its icon
+  alone would read as plain text. The `Button` variants without a border carry
+  `forced-colors:border`, which on purpose makes a text button 2 px wider
+  there; a raw button (the play reveals, the player's controls, a dialog's
+  close button) takes `FORCED_COLORS_EDGE_CLASS`. The two link variants stay
+  text, and so do a whole row that is a button and a `Badge`, which is not a
+  control. Where a fill shows the state, 3 px do it there: the current page's
+  border, and a frame in the system's `Highlight` inside the selected tab, as
+  on a picked `RadioCard` (§2.2), 1 px clear of the focus outline. Thickness
+  tells them apart, not the color alone. The `Switch`'s thumb takes
   `ButtonText`. Put these on the `forced-colors:` variant, so nothing changes
   outside that mode (`e2e/library-index.spec.ts` and
   `e2e/general-settings.spec.ts` measure them).
