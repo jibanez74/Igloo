@@ -90,6 +90,9 @@ function ringDrift(token: string): string | undefined {
   }
 }
 
+/** `focus`, `focus-visible` or `focus-within`, its own or a (named) group's or peer's. */
+const FOCUS_VARIANT = /^(?:(?:group|peer)-)?focus(?:-visible|-within)?(?:\/.+)?$/;
+
 /**
  * `outline-hidden` is a transparent outline that forced-colors mode makes
  * visible, so without a focus variant the element is boxed there at all times.
@@ -97,7 +100,7 @@ function ringDrift(token: string): string | undefined {
 function permanentOutline(token: string): string | undefined {
   const [variants, utility] = splitClassToken(token);
   if (utility.replaceAll("!", "") !== "outline-hidden") return;
-  if (variants.some(variant => variant.includes("focus") && !variant.includes("not"))) return;
+  if (variants.some(variant => FOCUS_VARIANT.test(variant))) return;
   return "hides the outline without a focus variant";
 }
 
@@ -229,6 +232,7 @@ describe("focus contracts", () => {
       "md:outline-hidden",
       "not-focus-visible:outline-hidden",
       "[&:not(:focus)]:outline-hidden",
+      "group-hover/focus-area:outline-hidden",
     ]) {
       expect(permanentOutline(token), token).toBeDefined();
     }
@@ -237,6 +241,7 @@ describe("focus contracts", () => {
       "dark:focus-visible:outline-hidden",
       "focus-within:outline-hidden",
       "peer-focus-visible:outline-hidden",
+      "group-focus/note:outline-hidden",
     ]) {
       expect(permanentOutline(token), token).toBeUndefined();
     }
