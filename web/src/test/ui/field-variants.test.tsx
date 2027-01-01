@@ -173,11 +173,13 @@ describe("Textarea and NativeSelect", () => {
       screen.getByRole("combobox", { name: "Sort" }),
     ]) {
       expect(field).toHaveClass(
-        "outline-hidden",
         "focus-visible:border-ring",
         "focus-visible:ring-[3px]",
         "focus-visible:ring-ring/50",
+        "focus-visible:outline-hidden",
       );
+      // Forced colors would outline the field at all times (§1.7).
+      expect(field).not.toHaveClass("outline-hidden");
     }
   });
 });

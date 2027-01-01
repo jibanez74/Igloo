@@ -186,6 +186,19 @@ describe("RadioCard", () => {
     expect(picked).toHaveClass("peer", "sr-only");
   });
 
+  it("draws its focus inside the card, which clips what is outside", () => {
+    renderCards();
+
+    const [card] = screen.getAllByRole("listitem");
+    expect(card).toHaveClass("overflow-hidden");
+    expect(card.querySelector("label")).toHaveClass(
+      "peer-focus-visible:ring-[3px]",
+      "peer-focus-visible:ring-inset",
+      "peer-focus-visible:outline-hidden",
+      "peer-focus-visible:-outline-offset-4",
+    );
+  });
+
   it("picks the card when its label is clicked", () => {
     const onChange = renderCards();
 

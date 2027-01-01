@@ -39,8 +39,8 @@ function NativeSelect({
       onKeyDown={busy ? keepValue : onKeyDown}
       onMouseDown={busy ? keepClosed : onMouseDown}
       className={cn(
-        "w-full rounded-md border border-input px-3 py-2 text-sm outline-hidden disabled:opacity-50",
-        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "w-full rounded-md border border-input px-3 py-2 text-sm disabled:opacity-50",
+        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden",
         FIELD_VARIANTS[variant],
         busy && BUSY_CONTROL_CLASS,
         className

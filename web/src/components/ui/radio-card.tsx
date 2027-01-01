@@ -68,7 +68,9 @@ function RadioCard({
         className={cn(
           "mb-0 flex gap-3 rounded-lg p-2",
           busy ? "cursor-progress" : "cursor-pointer",
-          PEER_FOCUS_VISIBLE_RING_CLASS
+          PEER_FOCUS_VISIBLE_RING_CLASS,
+          // Inside the card, whose overflow-hidden would clip the ring.
+          "peer-focus-visible:-outline-offset-4 peer-focus-visible:ring-inset"
         )}
       >
         {children}

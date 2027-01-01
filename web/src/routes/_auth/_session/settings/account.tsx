@@ -32,6 +32,7 @@ import {
   USER_PASSWORD_MIN_LENGTH,
   BUSY_CONTROL_CLASS,
   MOTION_SETTINGS_SURFACE_CLASS,
+  PEER_FOCUS_VISIBLE_RING_CLASS,
 } from "@/lib/constants";
 import {
   updateUserName,
@@ -572,7 +573,8 @@ function AccountSettings() {
                   htmlFor={avatarUploadId}
                   className={cn(
                     buttonVariants({ variant: "outline" }),
-                    "h-9 flex-1 peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50",
+                    "h-9 flex-1",
+                    PEER_FOCUS_VISIBLE_RING_CLASS,
                     uploadAvatarMutation.isPending ? BUSY_CONTROL_CLASS : "cursor-pointer",
                   )}
                   aria-disabled={uploadAvatarMutation.isPending}
