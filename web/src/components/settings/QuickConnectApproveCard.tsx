@@ -309,7 +309,7 @@ export default function QuickConnectApproveCard() {
             <h3
               ref={stepHeadingRef}
               tabIndex={-1}
-              className="text-sm font-medium text-foreground outline-hidden"
+              className="text-sm font-medium text-foreground focus:outline-hidden"
             >
               Approve this device?
             </h3>
@@ -363,7 +363,7 @@ export default function QuickConnectApproveCard() {
             <h3
               ref={stepHeadingRef}
               tabIndex={-1}
-              className="flex items-center gap-2 text-sm font-medium text-foreground outline-hidden"
+              className="flex items-center gap-2 text-sm font-medium text-foreground focus:outline-hidden"
             >
               <Spinner tone="primary" aria-hidden="true" />
               Waiting for {step.device.device_name} to finish signing in...
@@ -379,7 +379,7 @@ export default function QuickConnectApproveCard() {
             <h3
               ref={stepHeadingRef}
               tabIndex={-1}
-              className="text-sm font-medium text-foreground outline-hidden"
+              className="text-sm font-medium text-foreground focus:outline-hidden"
             >
               {connectedName ? `${connectedName} is connected` : "Device approved"}
             </h3>
