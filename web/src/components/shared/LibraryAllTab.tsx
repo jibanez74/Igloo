@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import LibraryEmptyState from "@/components/shared/LibraryEmptyState";
@@ -29,6 +29,13 @@ type LibrarySortProps =
   | { sort: SortOrder; onSortToggle: () => void }
   | { sort?: undefined; onSortToggle?: undefined };
 
+/** The `h2` over the grid, which takes focus on a page change. */
+type LibraryHeadingProps =
+  /** A hidden one, drawn here. */
+  | { heading: string; headingRef?: undefined }
+  /** The page's own, with `tabIndex={-1}`; it stays while a page loads. */
+  | { heading?: undefined; headingRef: RefObject<HTMLHeadingElement | null> };
+
 type LibraryAllTabProps<
   TItem extends { id: number },
   TData extends LibraryPageData & Record<string, unknown>,
@@ -47,9 +54,8 @@ type LibraryAllTabProps<
   gridClassName?: string;
   skeletonCard?: ReactNode;
   toolbarStartSlot?: ReactNode;
-  /** A hidden `h2` over the grid; leave it out where the page shows one. */
-  heading?: string;
-} & LibrarySortProps;
+} & LibrarySortProps &
+  LibraryHeadingProps;
 
 export default function LibraryAllTab<
   TItem extends { id: number },
@@ -71,7 +77,9 @@ export default function LibraryAllTab<
   skeletonCard,
   toolbarStartSlot,
   heading,
+  headingRef,
 }: LibraryAllTabProps<TItem, TData, TKey>) {
+  const hiddenHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const { data, isPending, isError, refetch } = useQuery(queryOpts);
 
   const items = data?.error === false ? getItems(data.data) : [];
@@ -97,8 +105,11 @@ export default function LibraryAllTab<
     return `Showing ${items.length} ${nounForCount(items.length, noun)}, page ${currentPage} of ${totalPages}`;
   };
 
+  // The pagination leaves the page while the next one loads, and would take
+  // focus with it.
   const handlePageChange = (newPage: number) => {
     onPageChange(newPage);
+    (headingRef ?? hiddenHeadingRef).current?.focus({ preventScroll: true });
     scrollWindowToTop();
   };
 
@@ -171,7 +182,11 @@ export default function LibraryAllTab<
     <div>
       <LiveAnnouncer message={getAnnouncement()} />
       {toolbar}
-      {heading && <h2 className="sr-only">{heading}</h2>}
+      {heading && (
+        <h2 ref={hiddenHeadingRef} tabIndex={-1} className="sr-only focus:outline-hidden">
+          {heading}
+        </h2>
+      )}
       {renderBody()}
     </div>
   );

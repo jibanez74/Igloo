@@ -330,6 +330,63 @@ describe("search route category tabs", () => {
     expect(router.state.location.search).toMatchObject({ tab: "musicians", page: 2 });
   });
 
+  it("moves focus to the results heading while the next page loads and after", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    stubApi({
+      [categoryURL("musicians")]: categoryPage(
+        [simpleMusician({ id: 3, name: "Casino Band" })],
+        { total: 2, totalPages: 2 },
+      ),
+      [categoryURL("musicians", 2)]: async () => {
+        await held;
+        return categoryPage([simpleMusician({ id: 4, name: "Casino Quartet" })], {
+          page: 2,
+          total: 2,
+          totalPages: 2,
+        });
+      },
+    });
+    const user = userEvent.setup();
+    await renderRoute("/search/?q=Casino&tab=musicians");
+
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+
+    expect(
+      await screen.findByRole("status", { name: /Loading search results/ }),
+    ).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 2, name: "Musicians" });
+    expect(heading).toHaveFocus();
+
+    release();
+    expect(await screen.findByText("Casino Quartet")).toBeInTheDocument();
+    expect(heading).toHaveFocus();
+    expect(heading).toHaveTextContent("2 musicians");
+  });
+
+  it("keeps focus on the results heading when the next page fails", async () => {
+    stubApi({
+      [categoryURL("musicians")]: categoryPage(
+        [simpleMusician({ id: 3, name: "Casino Band" })],
+        { total: 2, totalPages: 2 },
+      ),
+      [categoryURL("musicians", 2)]: () =>
+        jsonResponse({ error: true, message: "search index busy" }, 503),
+    });
+    const user = userEvent.setup();
+    await renderRoute("/search/?q=Casino&tab=musicians");
+    await screen.findByText(/^Showing 1 musician, page 1 of 2/);
+
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load musicians.");
+    expect(screen.getByRole("heading", { level: 2, name: "Musicians" })).toHaveFocus();
+    // The live region does not keep the last page's results over the failure.
+    expect(screen.queryByText(/^Showing 1 musician/)).not.toBeInTheDocument();
+  });
+
   it("offers to retry a category that failed to load", async () => {
     let fail = true;
     stubApi({

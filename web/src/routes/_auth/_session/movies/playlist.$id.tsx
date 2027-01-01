@@ -90,6 +90,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const { playlist, is_owner, can_edit, owner } = data;
   const desc = unwrapString(playlist.description);
@@ -153,6 +154,7 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
         </div>
       </header>
       <LibraryAllTab
+        headingRef={listHeadingRef}
         queryOpts={listQueryOpts}
         getItems={data => data.movies}
         renderCard={movie => (
@@ -185,7 +187,15 @@ function MoviePlaylistContent({ playlistId, data }: MoviePlaylistContentProps) {
             replace: true,
           })
         }
-        toolbarStartSlot={<h2 className="text-sm text-muted-foreground">Playlist movies</h2>}
+        toolbarStartSlot={
+          <h2
+            ref={listHeadingRef}
+            tabIndex={-1}
+            className="text-sm text-muted-foreground focus:outline-hidden"
+          >
+            Playlist movies
+          </h2>
+        }
       />
     </div>
   );

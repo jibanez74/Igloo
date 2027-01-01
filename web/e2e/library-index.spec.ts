@@ -361,6 +361,27 @@ for (const kind of [moviesKind(), showsKind()]) {
       ).toBeVisible();
     });
 
+    // The pagination leaves while a page loads, and would take focus with it.
+    test("changing page on a phone moves focus to the list and the window to the top", async ({
+      page,
+    }) => {
+      await mockLibraryApi(page, kind);
+
+      await page.setViewportSize(VIEWPORTS.phone);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(tabPath(kind, "all"));
+
+      await page.getByRole("button", { name: "Go to next page" }).press("Enter");
+
+      const pageTwoCard = page.getByRole("link", { name: kind.cards.pageTwo, exact: true });
+      await expect(pageTwoCard).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: /^All / })).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+      await page.keyboard.press("Tab");
+      await expect(pageTwoCard).toBeFocused();
+    });
+
     test("genres tab filters, paginates, sorts and clears through the URL", async ({ page }) => {
       const { apiRequests } = await mockLibraryApi(page, kind);
 

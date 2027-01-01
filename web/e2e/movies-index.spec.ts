@@ -624,6 +624,7 @@ test("playlists tab opens liked movies subview with URL-backed pagination", asyn
 
   await expect(page).toHaveURL(/playlistsPage=2/);
   await expect(page.getByRole("link", { name: "Verdant Run 2025", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Liked Movies" })).toBeFocused();
   await expect(page.getByRole("link", { name: "Play Verdant Run 2025" })).toHaveAttribute("href", "/movies/201/play");
 
   await page.getByRole("button", { name: "Back to playlists" }).click();

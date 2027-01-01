@@ -670,6 +670,12 @@ of its own, as tall as its text: the size for the two link variants).
     which stays disabled for as long as its scan runs, the dialog's title for
     the episode Fix Match dialog's "Use This Match" when the list read again
     after a refusal no longer has the pick.
+  - A page button of a list leaves with its pagination while the next page
+    loads, so a page change hands focus to the `h2` over the list
+    (un-ringed) and the window goes to the top. The `h2` stays
+    mounted whether the list is loading, loaded or failed. `LibraryAllTab` does this for the
+    library lists, and Search's result tabs do the same. The Genres tab
+    scrolls to its `h2` instead (§3.2).
   - The load error card's "Try again" (§3.4) is removed by its own press:
     the loading view takes the card's place while the retry runs. When the
     retry fails, the card that comes back gives its button focus again, if
@@ -1516,7 +1522,9 @@ announced where the sighted reader sees the mark.
 A grid of cards sits under an `h2`, since a card's title is an `h3`: a visible
 one where the page shows a title or count for it (the picked genre, the liked
 views, "Playlist movies", "3 playlists", a search tab's "12 movies"), else
-`sr-only` through `LibraryAllTab`'s `heading` ("All movies").
+`sr-only` through `LibraryAllTab`'s `heading` ("All movies"). The tab needs one
+or the other, since a page change focuses it (§1.7): a page that shows its own
+`h2` gives it `tabIndex={-1}` and passes its ref as `headingRef`.
 Both liked views open their toolbar with the same breadcrumb: "← Playlists"
 (`link-muted`, named "Back to playlists"), a `/`, then the view's `h2` ("Liked
 Tracks" / "Liked Movies", with a filled heart) and its count. Leaving the liked

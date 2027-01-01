@@ -282,12 +282,14 @@ const LIKED_MOVIE_NOUN = { singular: "liked movie", plural: "liked movies" };
 function LikedMovies({ back }: { back: LikedViewBack }) {
   const { playlistsPage: page, sort } = Route.useSearch();
   const patchSearch = searchPatcher(Route.useNavigate(), "/movies");
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const queryOpts = likedMoviesQueryOpts(page, MOVIES_PER_PAGE, sort);
   // The same key LibraryAllTab runs, so both share one request.
   const { data, isPending } = useQuery(queryOpts);
   const total = data?.error === false ? data.data.total : 0;
   return (
     <LibraryAllTab
+      headingRef={headingRef}
       queryOpts={queryOpts}
       getItems={data => data.movies}
       renderCard={movie => <MovieCard movie={movie} />}
@@ -304,6 +306,7 @@ function LikedMovies({ back }: { back: LikedViewBack }) {
         <LikedViewBreadcrumb
           back={back}
           title="Liked Movies"
+          headingRef={headingRef}
           ready={!isPending}
           count={
             data?.error === false

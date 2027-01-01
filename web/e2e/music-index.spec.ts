@@ -347,6 +347,7 @@ test("musicians tab renders accessible count text and URL-backed pagination", as
     per_page: String(MUSICIANS_PER_PAGE),
   });
   await expect(page.getByRole("link", { name: "Northern Signal, 3 albums, 27 tracks" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "All musicians" })).toBeFocused();
 });
 
 // The columns follow the page's width, so the docked sidebar takes columns
@@ -635,6 +636,7 @@ test("playlists tab opens liked tracks subview with URL-backed pagination", asyn
 
   await expect(page).toHaveURL(/likedTracksPage=2/);
   await expect(page.getByText("Second Favorite")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Liked Tracks" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Remove Second Favorite from liked" })).toBeVisible();
 
   await page.getByRole("button", { name: "Back to playlists" }).click();

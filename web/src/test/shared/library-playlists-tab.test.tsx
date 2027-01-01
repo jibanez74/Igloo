@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { queryOptions } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,9 +32,15 @@ const listed = (count: number): Response =>
   });
 
 function LikedView({ back }: { back: LikedViewBack }) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   return (
     <div data-testid="liked-view">
-      <LikedViewBreadcrumb back={back} title="Liked Tracks" count="2 tracks" />
+      <LikedViewBreadcrumb
+        back={back}
+        title="Liked Tracks"
+        headingRef={headingRef}
+        count="2 tracks"
+      />
     </div>
   );
 }
@@ -42,9 +48,15 @@ function LikedView({ back }: { back: LikedViewBack }) {
 // A liked view whose page lands on demand, as the movie view's does.
 function SlowLikedView({ back }: { back: LikedViewBack }) {
   const [ready, setReady] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   return (
     <>
-      <LikedViewBreadcrumb back={back} title="Liked Movies" ready={ready} />
+      <LikedViewBreadcrumb
+        back={back}
+        title="Liked Movies"
+        headingRef={headingRef}
+        ready={ready}
+      />
       <button type="button" onClick={() => setReady(true)}>
         Land the page
       </button>
