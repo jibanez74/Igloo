@@ -2014,9 +2014,10 @@ is unknown or empty.
   own skeleton covers the wait. One read is waited for: the genre list, when a
   genre is picked, because the title names it; it is only missing if the cache
   dropped it since the pick. Entering or preloading the route still awaits
-  them, so a fresh page arrives complete. Nor does an in-page navigation wait
-  for the session check (below): a wait of a second would put the loading view
-  in the page's place, and a hidden page loses the focus for good. Within a
+  them, so a fresh page arrives complete. An in-page navigation, here any
+  that stays on the same route, so also one album to another, does not wait
+  for the session check either (below): a wait of a second would put the
+  loading view in the page's place, and a hidden page loses the focus for good. Within a
   page, each query renders a **skeleton that
   matches the real layout's grid geometry exactly** (same columns, same aspect
   boxes) so content arrival causes no layout shift — see the shared
@@ -2128,8 +2129,9 @@ is unknown or empty.
     in-page navigation (above) and `router.invalidate()` go ahead with the
     last answer while the server is asked: a 401 still signs the reader out,
     and a failure leaves the page as it is, but the next navigation of any
-    kind waits. The immersive pages (the players, the trailer, the watch
-    room) always wait. The check runs without a connection
+    kind waits. They wait too while this card is on show, since the page behind
+    it may never have loaded. The immersive pages (the players, the trailer,
+    the watch room) always wait. The check runs without a connection
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online, also when it was
     back before the card showed. For the minute in which the guard answers
@@ -2177,7 +2179,8 @@ is unknown or empty.
     shell gives way to `AppLoadingScreen` at once and the document is loaded
     again (`startsOverFor`, `lib/session.ts`). A sign-in tells the other tabs
     who it was (`BroadcastChannel`); a tab that missed it finds out at its next
-    session check. A sign-in as the same user changes nothing, and the music
+    session check, and an in-page navigation then still shows the first user's
+    page until that check answers. A sign-in as the same user changes nothing, and the music
     plays on. Left out: a video's position since its last periodic save is
     lost, because a save by now would go to the new user.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.

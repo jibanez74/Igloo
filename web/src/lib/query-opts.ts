@@ -241,7 +241,7 @@ export async function signedInUser(queryClient: QueryClient, { inPage = false } 
   const cached = query?.state.data;
   const fresh = cached?.error === false && !query?.isStaleByTime(STALE_1M);
   if (fresh) return cached;
-  // Read before asking. After a failed check the next navigation waits.
+  // After a failed check the next navigation waits.
   const failed = query?.state.status === "error";
   const answer = askSession(queryClient);
   if (!inPage || cached?.error !== false || failed) return answer;

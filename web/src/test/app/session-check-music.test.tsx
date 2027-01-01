@@ -597,6 +597,27 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("audio")).toBe(audio);
   });
 
+  it("waits for the check behind the card of a page that crashed", async () => {
+    const { router, queryClient, server } = await playMusic();
+    const { component } = TvShowsRoute.options;
+    onTestFinished(() => void TvShowsRoute.update({ component }));
+    TvShowsRoute.update({
+      component: () => {
+        throw new Error("crash");
+      },
+    });
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load Igloo."),
+    );
+  });
+
   it("still signs out on a 401", async () => {
     const { router, queryClient, server } = await playMusic();
     ageSessionCheck(queryClient);
@@ -724,6 +745,34 @@ describe("music while a page's script is missing", () => {
     expect(document.querySelector("audio")).toBe(audio);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
+  // The page behind the card never loaded, and a reload without a server would
+  // lose the music.
+  it.each([
+    ["the page's link", () => fireEvent.click(screen.getAllByRole("link", { name: "TV Shows" })[0])],
+    [
+      "the connection coming back",
+      () => {
+        act(() => onlineManager.setOnline(false));
+        act(() => onlineManager.setOnline(true));
+      },
+    ],
+  ])("offers Try again once the server is gone too, after %s", async (_name, retry) => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server, audio } = await playMusic();
+    loseTvShowsScript();
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    await screen.findByRole("button", { name: "Reload Igloo" });
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    retry();
+
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(screen.queryByRole("button", { name: "Reload Igloo" })).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
   });
 
   // An immersive page has no sidebar or header, and neither has its card:

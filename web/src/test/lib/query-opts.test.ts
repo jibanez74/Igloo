@@ -346,13 +346,14 @@ describe("the session check", () => {
     });
 
     // A rejection nobody handles would fail the run.
-    it("leaves nothing unhandled when the check is cancelled", async () => {
+    it("leaves nothing unhandled when a sign-out clears the cache meanwhile", async () => {
       const { queryClient } = heldCheck();
       await signedInUser(queryClient, { inPage: true });
 
-      await queryClient.cancelQueries({ queryKey });
+      queryClient.clear();
+      await new Promise(resolve => setTimeout(resolve, 0));
 
-      expect(cachedUser(queryClient)).toMatchObject({ name: "Ada" });
+      expect(cachedUser(queryClient)).toBeNull();
     });
   });
 });

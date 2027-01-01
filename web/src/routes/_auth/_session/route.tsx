@@ -11,9 +11,11 @@ export const Route = createFileRoute("/_auth/_session")({
   // out of its own.
   beforeLoad: ({ context, location, matches }): Promise<void> => {
     const page = matches.at(-1);
+    // Behind the card the page may never have loaded.
+    const pageOnShow = document.querySelector("[data-load-error]") === null;
     return requireSession(context.queryClient, location.href, {
       // The players still wait: their seeks and retries are built on it.
-      inPage: page?.cause === "stay" && !page.staticData.immersive,
+      inPage: pageOnShow && page?.cause === "stay" && !page.staticData.immersive,
     });
   },
   errorComponent: ShellLoadError,

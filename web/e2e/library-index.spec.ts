@@ -283,6 +283,47 @@ async function mockLibraryApi(page: Page, kind: LibraryKind) {
   return { apiRequests };
 }
 
+/**
+ * Opens the All tab with the next session check due, and held until
+ * `answerCheck`. The title gets `data-was-hidden` if the page is ever hidden.
+ */
+async function openWithSlowSessionCheck(page: Page, kind: LibraryKind) {
+  await mockLibraryApi(page, kind);
+  await page.clock.install();
+  await page.goto(tabPath(kind, "all"));
+  await expect(page.getByRole("button", { name: "Go to next page" })).toBeVisible();
+
+  const title = page.getByRole("heading", { level: 1, name: kind.heading });
+  await title.evaluate(h1 => {
+    const watch = () => {
+      if (!h1.checkVisibility()) h1.dataset.wasHidden = "";
+    };
+    new MutationObserver(watch).observe(document.body, {
+      attributeFilter: ["style"],
+      childList: true,
+      subtree: true,
+    });
+  });
+
+  await ageSessionCheck(page);
+  const check = await gateRoute(page, "**/api/auth/user");
+  return {
+    title,
+    /** Resolves past the second the router waits before its loading view. */
+    checkAsked: async () => {
+      await expect.poll(check.requested).toBe(true);
+      await page.clock.runFor(2_000);
+    },
+    answerCheck: async () => {
+      const answered = page.waitForResponse("**/api/auth/user");
+      check.release();
+      await answered;
+      // Real time: a page hidden and shown within one frame keeps its focus.
+      await page.waitForTimeout(1_000);
+    },
+  };
+}
+
 async function expectTabShown(page: Page, tab: LibraryTab) {
   if (tab.param === DEFAULT_TAB) {
     await expect(page).not.toHaveURL(/tab=/);
@@ -390,36 +431,28 @@ for (const kind of [moviesKind(), showsKind()]) {
     test("changing page during a slow session check never hides the list or loses its focus", async ({
       page,
     }) => {
-      await mockLibraryApi(page, kind);
-      await page.clock.install();
-      await page.goto(tabPath(kind, "all"));
-      const nextPage = page.getByRole("button", { name: "Go to next page" });
-      await expect(nextPage).toBeVisible();
-      const title = page.getByRole("heading", { level: 1, name: kind.heading });
-      await title.evaluate(h1 => {
-        const watch = () => {
-          if (!h1.checkVisibility()) h1.dataset.wasHidden = "";
-        };
-        new MutationObserver(watch).observe(document.body, {
-          attributeFilter: ["style"],
-          childList: true,
-          subtree: true,
-        });
-      });
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
 
-      await ageSessionCheck(page);
-      const check = await gateRoute(page, "**/api/auth/user");
-      await nextPage.press("Enter");
-      await expect.poll(check.requested).toBe(true);
-      // Past the second the router waits before its loading view.
-      await page.clock.runFor(2_000);
+      await page.getByRole("button", { name: "Go to next page" }).press("Enter");
+      await checkAsked();
       await expect(page.getByRole("link", { name: kind.cards.pageTwo, exact: true })).toBeVisible();
 
-      const answered = page.waitForResponse("**/api/auth/user");
-      check.release();
-      await answered;
-      await page.clock.runFor(2_000);
+      await answerCheck();
       await expect(page.getByRole("heading", { level: 2, name: /^All / })).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
+    });
+
+    // Nothing gives this button its focus back, as paging does the heading.
+    test("sorting during a slow session check leaves the focus on the button", async ({ page }) => {
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
+
+      await page.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }).press("Enter");
+      await checkAsked();
+      await answerCheck();
+
+      await expect(
+        page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" }),
+      ).toBeFocused();
       await expect(title).not.toHaveAttribute("data-was-hidden");
     });
 
