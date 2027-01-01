@@ -46,6 +46,10 @@ function RadioCard({
         MOTION_MICRO_COLORS_CLASS,
         "overflow-hidden rounded-lg border",
         checked ? "border-primary bg-primary/10" : "border-border bg-muted/60 hover:border-border",
+        // Forced colors replace the border's and the fill's colors, so there
+        // the pick is a frame three times as thick, in the system's selection color.
+        // eslint-disable-next-line shadcn/no-arbitrary-values -- a system color, which forced colors keep; the theme has none.
+        checked && "forced-colors:outline-3 forced-colors:-outline-offset-3 forced-colors:outline-[Highlight]",
         busy && BUSY_CONTROL_CLASS,
         className
       )}
@@ -66,11 +70,17 @@ function RadioCard({
         id={labelId}
         htmlFor={id}
         className={cn(
-          "mb-0 flex gap-3 rounded-lg p-2",
+          // The margin keeps the ring clear of the border, which shows the pick.
+          "m-0.5 flex gap-3 rounded-md p-1.5",
           busy ? "cursor-progress" : "cursor-pointer",
           PEER_FOCUS_VISIBLE_RING_CLASS,
-          // Inside the card, whose overflow-hidden would clip the ring.
-          "peer-focus-visible:-outline-offset-4 peer-focus-visible:ring-inset"
+          // Inside the card, whose overflow-hidden would clip the ring. The
+          // forced-colors outline sits a pixel inside the pick's frame.
+          "peer-focus-visible:-outline-offset-3 peer-focus-visible:ring-inset",
+          // The ring's color, not the label's: at half strength it fades
+          // into the card, and no border shows focus instead (§1.7).
+          // eslint-disable-next-line shadcn/no-restyle
+          "peer-focus-visible:ring-primary"
         )}
       >
         {children}

@@ -1,5 +1,5 @@
 import { expect, test } from "./e2e-test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   SHOW_ID,
   episode,
@@ -8,9 +8,16 @@ import {
   showDetails,
 } from "../src/test/helpers/show-details";
 import type { MatchShowEpisodeRequest } from "../src/types/shows";
-import { expectPageHasNoHorizontalScroll, tabTo, VIEWPORTS } from "./e2e-layout";
+import {
+  expectPageHasNoHorizontalScroll,
+  pixelContrast,
+  tabTo,
+  VIEWPORTS,
+  type Rgb,
+} from "./e2e-layout";
 import { apiResponse, fulfillJSON, gateRoute, nullableInt64, nullableString } from "./e2e-api";
 import { apiReply, mockApi } from "./e2e-mock-api";
+import { decodePng } from "./visual/png";
 
 // The page's content, seasons and URL state are unit-tested
 // (src/test/shows/show-details-route.test.tsx and the show component tests);
@@ -170,6 +177,95 @@ test("the episode match dialog fits a phone", async ({ page }) => {
   expect(box && box.x >= 0 && box.x + box.width <= VIEWPORTS.phone.width).toBe(true);
   await expect(dialog.getByRole("button", { name: "Use This Match" })).toBeInViewport();
 });
+
+/** The pixels from a radio card's left edge inward, along the middle of its label. */
+async function cardEdge(page: Page, card: Locator): Promise<Rgb[]> {
+  // Taken before the boxes are read: it finishes the dialog's opening zoom
+  // and the card's color transition, so boxes and pixels are the settled ones.
+  const shot = decodePng(await page.screenshot({ animations: "disabled", scale: "css" }));
+  const box = await card.boundingBox();
+  const label = await card.locator("label").boundingBox();
+  if (!box || !label) throw new Error("the card to measure has no box");
+  const y = Math.round(label.y + label.height / 2);
+  return Array.from({ length: 8 }, (_, offset): Rgb => {
+    const at = (y * shot.width + Math.round(box.x) + offset) * shot.channels;
+    return [shot.data[at], shot.data[at + 1], shot.data[at + 2]];
+  });
+}
+
+// A radio card's pick and its focus are each seen, and told apart
+// (design-system §2.2): in forced colors, which replace the border and the
+// tint that show the pick, and in both themes, where the shared ring at half
+// strength faded into the card.
+for (const mode of ["light", "dark", "forced colors"] as const) {
+  test(`a match card shows its pick and its focus in ${mode}`, async ({ page }) => {
+    const forcedColors = mode === "forced colors";
+    await page.emulateMedia({ forcedColors: forcedColors ? "active" : "none" });
+    if (!forcedColors) {
+      await page.addInitScript(value => localStorage.setItem("igloo-theme", value), mode);
+    }
+    await mockEpisodeMatchApi(page);
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto(`/tv-shows/${SHOW_ID}`);
+    await page.getByRole("button", { name: "More actions for S1 E2" }).click();
+    await page.getByRole("menuitem", { name: "Fix Match…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Fix Episode Match" });
+    await expect(dialog.getByRole("heading", { name: "Fix Episode Match" })).toBeFocused();
+    const radio = dialog.getByRole("radio").nth(2);
+    const card = dialog.locator('[data-slot="radio-card"]').nth(2);
+    await expect(radio).not.toBeChecked();
+
+    // One card in its four states, so only the state differs between them.
+    const rest = await cardEdge(page, card);
+    // Keyboard focus that picks nothing: a key, then a focus from script.
+    await page.keyboard.press("Tab");
+    await radio.focus();
+    const focused = await cardEdge(page, card);
+    await page.keyboard.press("Space");
+    await expect(radio).toBeChecked();
+    const pickedAndFocused = await cardEdge(page, card);
+    await radio.blur();
+    const picked = await cardEdge(page, card);
+
+    if (forcedColors) {
+      // What is drawn over the card's surface, pixel by pixel from its edge.
+      const surface = rest[7].join();
+      const lines = (edge: Rgb[]) =>
+        edge.map(pixel => (pixel.join() === surface ? "." : "#")).join("");
+      expect(lines(rest), "the border").toBe("#.......");
+      expect(lines(picked), "a frame three times as thick").toBe("###.....");
+      expect(lines(focused), "the border, then the outline").toBe("#...##..");
+      expect(lines(pickedAndFocused), "the frame, then the outline").toBe("###.##..");
+      return;
+    }
+
+    // From the card's edge: its 1px border, 2px of its surface, the 3px ring.
+    const [BORDER, GAP, RING, SURFACE] = [0, 2, 4, 7];
+    for (const [state, edge] of [
+      ["at rest", rest],
+      ["picked", picked],
+    ] as const) {
+      expect(edge[RING], `${state}: no ring`).toEqual(edge[SURFACE]);
+    }
+    for (const [state, edge] of [
+      ["focused", focused],
+      ["picked and focused", pickedAndFocused],
+    ] as const) {
+      expect(
+        pixelContrast(edge[RING], edge[SURFACE]),
+        `${state}: ring ${edge[RING].join()} against the card ${edge[SURFACE].join()}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(edge[GAP], `${state}: the card shows between its border and the ring`).toEqual(
+        edge[SURFACE],
+      );
+    }
+    // The ring has the pick's color, so the border must still tell the two apart.
+    expect(
+      pixelContrast(pickedAndFocused[BORDER], focused[BORDER]),
+      `a focused card's border, picked ${pickedAndFocused[BORDER].join()} against unpicked ${focused[BORDER].join()}`,
+    ).toBeGreaterThanOrEqual(3);
+  });
+}
 
 for (const { label, viewport } of [
   { label: "desktop", viewport: VIEWPORTS.desktop },

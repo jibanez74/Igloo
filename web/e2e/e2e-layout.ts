@@ -275,3 +275,18 @@ export function cardFor(page: Page, name: string) {
     has: page.getByRole("link", { name, exact: true }),
   });
 }
+
+export type Rgb = [number, number, number];
+
+/** WCAG 2.x contrast ratio of two sRGB pixels. */
+export function pixelContrast(a: Rgb, b: Rgb) {
+  const luminance = (pixel: Rgb) => {
+    const [r, g, b] = pixel.map(value => {
+      const channel = value / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}

@@ -592,15 +592,23 @@ of its own, as tall as its text: the size for the two link variants).
   themselves, and `ui/sidebar.tsx`, which rings on the sidebar's own
   `--sidebar-ring` token set.
 
-  **One colour exception: an action inside a glass field** (the sign-in page's
-  Show password). It keeps the recipe's width and takes the colour at full
-  strength from `lightInputActionClassName`: `primary`, the deeper glacier in
+  **One colour exception, in two places. The first is an action inside a glass
+  field** (the sign-in page's Show password). It keeps the recipe's width and
+  takes the colour at full strength from `lightInputActionClassName`:
+  `primary`, the deeper glacier in
   light and the ring's own colour in dark. At half strength the ring measured 1.64:1 (light) and 2.80:1 (dark)
   against the field; at full strength it is 5.68:1 and 6.84:1, over the 3:1 a
   focus indicator needs. The ring is also inset (`focus-visible:ring-inset`),
   so in a `size="lg"` field a 32 px action's ring keeps 3 px from the field's
   border, which is red when the field is invalid (`e2e/login.spec.ts` checks
   the contrast and the gap).
+
+  The second is `RadioCard` (§2.2), for the same reason: its label has no
+  border to show focus instead, and at half strength the ring measured
+  1.51–1.59:1 (light) and 2.68–3.01:1 (dark) against the card, picked or not.
+  At full strength it is 4.74–5.36:1 and 6.12–8.37:1. That is the colour of
+  the border that shows the pick, so the ring keeps 2 px from it
+  (`e2e/tv-show-details.spec.ts` checks the contrast and the gap).
 
   When suppressing the browser outline in favor of a ring, always use
   `outline-hidden`, never `outline-none`: rings are box-shadows, which
@@ -909,7 +917,13 @@ of its own, as tall as its text: the size for the two link variants).
   - `RadioCard` is a radio drawn as a whole card. The native input stays in
     the tree, out of sight, so a group keeps the browser's arrow keys; the
     card is its label, so a click anywhere picks it. Its focus ring is inset,
-    because the card clips anything outside it. `footer` is content
+    because the card clips anything outside it, at full strength (§1.7), and
+    2 px inside the border, so a focused card still shows whether it is
+    picked. Forced-colors mode replaces the border and the tint that show
+    the pick, so there the picked card is framed: a 3 px outline in the
+    system's `Highlight` colour, where the others keep their 1 px border. The
+    focus outline sits a pixel inside that frame
+    (`e2e/tv-show-details.spec.ts` checks all of it). `footer` is content
     under the label that is not part of the radio's name (tie it in with
     `aria-describedby`); `as="li"` when the group is a list. The TMDB movie
     picker, the music request picker and the episode Fix Match dialog are its
