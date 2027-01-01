@@ -35,7 +35,7 @@ export default function PlaylistMovieMenu({
           disabled={disabled}
           aria-label={`More actions for ${movieTitle}`}
           className={cn(
-            "flex size-9 items-center justify-center rounded-full bg-black/60 text-white shadow-md outline-hidden hover:bg-black/80 disabled:opacity-50",
+            "flex size-9 items-center justify-center rounded-full bg-black/60 text-white shadow-md hover:bg-black/80 disabled:opacity-50",
             FOCUS_VISIBLE_RING_CLASS,
             MOTION_MICRO_COLORS_CLASS,
           )}

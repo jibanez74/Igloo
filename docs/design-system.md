@@ -614,6 +614,10 @@ of its own, as tall as its text: the size for the two link variants).
   scroll box clips a ring drawn outside its rows, so a list of focusable rows
   inside one gets `-m-1 p-1` on the scroll box (the Add to Playlist list):
   room for the ring, no change to the layout.
+
+  A menu item or a select's option shows focus with a background, which
+  forced-colors mode also strips. It takes `focus:outline-hidden`, so there
+  the focused one is outlined instead.
 - **Hover/focus parity.** Every `group-hover` reveal pairs with
   `group-focus-within` (cards) or `focus-visible` (rows) so keyboard users get
   the same affordances. Never gate an action behind hover alone.
