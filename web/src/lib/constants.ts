@@ -330,9 +330,9 @@ export const AUDIO_TRACK_MODE_NOTE =
 export const FOCUS_VISIBLE_RING_CLASS =
   "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden";
 
-/** The ring driven by a `peer` sr-only radio (TMDB and Spotify pickers). */
+/** The ring of a label whose `peer` input is out of sight (radio cards, file picker). */
 export const PEER_FOCUS_VISIBLE_RING_CLASS =
-  "peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50";
+  "peer-focus-visible:border-ring peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-focus-visible:outline-hidden";
 
 /** A busy control stays focusable (§3.7), so this shows it is busy. */
 export const BUSY_CONTROL_CLASS = "cursor-progress opacity-70";
@@ -520,7 +520,7 @@ export const CARD_ACTION_REVEAL_CLASS =
  */
 export const CARD_PLAY_TOUCH_CLASS = "pointer-coarse:not-focus-visible:sr-only";
 export const CARD_FOCUS_WITHIN_RING_CLASS =
-  "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background";
+  "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background focus-within:outline-hidden";
 /** Albums are square, so a little wider to stand as tall as the posters. */
 export const HOME_RAIL_POSTER_ITEM_CLASS = "w-32 sm:w-36 lg:w-40";
 export const HOME_RAIL_ALBUM_ITEM_CLASS = "w-36 sm:w-40 lg:w-44";

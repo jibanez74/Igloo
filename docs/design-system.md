@@ -580,9 +580,9 @@ of its own, as tall as its text: the size for the two link variants).
     classes.
   - `CARD_FOCUS_WITHIN_RING_CLASS` — the whole-card variant, on a media card's
     `<article>`, so the card shows focus wherever it lands inside.
-  - `PEER_FOCUS_VISIBLE_RING_CLASS` — for a rich `<Label>` standing in for an
-    `sr-only` radio (`RadioCard`, §2.2), where the ring must follow the peer
-    input's focus rather than the label's.
+  - `PEER_FOCUS_VISIBLE_RING_CLASS` — for a label standing in for an input
+    that is out of sight (`RadioCard`, §2.2, and Account's file picker), where
+    the ring must follow the peer input's focus rather than the label's.
 
   Never hand-write a ring. `focus-contracts.test.ts` parses every file under
   `src/` and fails on a literal declaring its own ring width, a
@@ -605,7 +605,9 @@ of its own, as tall as its text: the size for the two link variants).
   When suppressing the browser outline in favor of a ring, always use
   `outline-hidden`, never `outline-none`: rings are box-shadows, which
   forced-colors mode strips, and `outline-hidden` keeps a transparent outline
-  the OS makes visible there.
+  the OS makes visible there. Put it on the ring's own variant
+  (`focus-visible:outline-hidden`), as the three recipes do: without one, the
+  control is outlined there whether it has focus or not.
 
   A raw `<button>` that takes no recipe shows the browser's own outline,
   which reads as a different app; every one composes the shared ring. A
@@ -901,7 +903,8 @@ of its own, as tall as its text: the size for the two link variants).
     the labelled Settings row built on it.
   - `RadioCard` is a radio drawn as a whole card. The native input stays in
     the tree, out of sight, so a group keeps the browser's arrow keys; the
-    card is its label, so a click anywhere picks it. `footer` is content
+    card is its label, so a click anywhere picks it. Its focus ring is inset,
+    because the card clips anything outside it. `footer` is content
     under the label that is not part of the radio's name (tie it in with
     `aria-describedby`); `as="li"` when the group is a list. The TMDB movie
     picker, the music request picker and the episode Fix Match dialog are its

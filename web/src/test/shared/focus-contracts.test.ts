@@ -195,8 +195,14 @@ describe("focus contracts", () => {
   it("suppresses the browser outline with outline-hidden, never outline-none", () => {
     // Rings are box-shadows, which forced-colors mode strips; outline-hidden
     // keeps a transparent outline the OS can make visible there.
-    expect(FOCUS_VISIBLE_RING_CLASS).toContain("focus-visible:outline-hidden");
-    expect(FOCUS_VISIBLE_RING_CLASS).not.toContain("outline-none");
+    for (const [recipe, variant] of [
+      [FOCUS_VISIBLE_RING_CLASS, "focus-visible"],
+      [PEER_FOCUS_VISIBLE_RING_CLASS, "peer-focus-visible"],
+      [CARD_FOCUS_WITHIN_RING_CLASS, "focus-within"],
+    ]) {
+      expect(recipe.split(" ")).toContain(`${variant}:outline-hidden`);
+      expect(recipe).not.toContain("outline-none");
+    }
   });
 
   it("catches every shape a hand-rolled ring width takes", () => {
