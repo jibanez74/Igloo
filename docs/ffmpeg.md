@@ -178,6 +178,8 @@ Video-only sources omit the audio map and all audio codec options. The web clien
 
 With neither explicit audio parameter, a selected AAC stream whose scanned profile is confirmed as LC is copied (`-c:a copy`), retaining its channels. Every other codec, non-LC AAC profile, and unknown AAC profile is encoded with `-c:a aac -ac 2 -b:a 320k`. No output sample rate is explicitly set in this mode. Copied multichannel AAC still requires a capable client/output device.
 
+A source with more than two channels, or an unknown channel count, is mixed to stereo by `aresample=out_chlayout=stereo` and then passes `alimiter=limit=0.89:level=0:latency=1`. The mix keeps the front channels at full level and adds the center and surrounds, so loud scenes exceed full scale (by up to 5.5 dB in the films measured) and players would clip them. The limiter holds peaks at -1 dBFS, leaves audio that stays below that unchanged, and compensates its own delay; after a gap in the source timestamps, sound can be up to 5 ms late. Explicit Dolby audio scales the whole mix down instead (`rematrix_maxval=1`), which also avoids clipping but makes every scene quieter. Mono and stereo sources get no filter.
+
 This is active default behavior, including watch-room HLS. Its internal key/log token `legacy` does not mean deprecated.
 
 ### Explicit audio profiles

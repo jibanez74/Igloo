@@ -1147,6 +1147,66 @@ func TestExternalFFmpegAudioStartPadLeavesAlignedAudio(t *testing.T) {
 	}
 }
 
+// The default AAC encode of a surround source: loud channels that sum above full
+// scale are held below it, and audio that never gets there is encoded to the
+// same packets at the same times as without the limiter.
+func TestExternalFFmpegStereoDownmixLimiter(t *testing.T) {
+	binary := externalFFmpegPath(t)
+	f := &ffmpeg{bin: binary, capabilities: Capabilities{Probed: true}}
+	run := func(t *testing.T, amplitude string, start float64, downmix bool) string {
+		t.Helper()
+		source := filepath.Join(t.TempDir(), "surround.mkv")
+		tone := amplitude + "*sin(2*PI*100*t)"
+		runExternalFFmpegCommand(t, binary, lavfiSampleArgs(source,
+			"testsrc2=size=160x90:rate=24:duration=12",
+			"aevalsrc="+strings.Join(slices.Repeat([]string{tone}, 6), "|")+":s=48000:d=12:c=5.1",
+			"-g", "48", "-c:a", "wavpack", "-shortest")...)
+		params := basicHLSParams(t.TempDir())
+		params.SourcePath = source
+		params.Profile = helpers.HLS_PROFILE_REMUX
+		params.StartSec = start
+		params.DownmixAudio = downmix
+		runExternalHLSAndWait(t, f, params)
+		return filepath.Join(params.OutDir, helpers.HLS_PLAYLIST_FILENAME)
+	}
+
+	t.Run("loud", func(t *testing.T) {
+		unlimited := audioPeak(t, binary, run(t, "0.8", 0, false))
+		if unlimited < 1.5 {
+			t.Fatalf("unlimited peak = %.2f, want a fixture that overshoots full scale", unlimited)
+		}
+		limited := audioPeak(t, binary, run(t, "0.8", 0, true))
+		if limited > 1 || limited < 0.8 {
+			t.Fatalf("limited peak = %.2f, want just below full scale", limited)
+		}
+	})
+	for _, start := range []float64{0, 3.4} {
+		t.Run(fmt.Sprintf("quiet from %g", start), func(t *testing.T) {
+			want := audioFramecrc(t, binary, run(t, "0.1", start, false))
+			got := audioFramecrc(t, binary, run(t, "0.1", start, true))
+			if got != want {
+				t.Fatalf("the limiter changed quiet audio:\nlimited:\n%s\nunlimited:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// audioPeak returns the highest absolute sample of the HLS output's audio,
+// where 1 is full scale.
+func audioPeak(t *testing.T, ffmpegPath string, playlist string) float64 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), externalFFmpegIntegrationTimeout)
+	defer cancel()
+	pcm, err := exec.CommandContext(ctx, ffmpegPath, "-v", "error", "-i", playlist, "-map", "0:a", "-c:a", "pcm_f32le", "-f", "f32le", "-").Output()
+	must.NoErr(t, err, "decode")
+	peak := 0.0
+	for offset := 0; offset+4 <= len(pcm); offset += 4 {
+		sample := math.Float32frombits(binary.LittleEndian.Uint32(pcm[offset:]))
+		peak = max(peak, math.Abs(float64(sample)))
+	}
+	return peak
+}
+
 // audioFramecrc lists the HLS output's audio packets with their checksums.
 func audioFramecrc(t *testing.T, binary string, playlist string) string {
 	t.Helper()

@@ -412,6 +412,7 @@ func TestCreateHLSSession_AudioTrackOrdinalMapsToAbsoluteStreamIndex(t *testing.
 	if calls[0].CopyAudio {
 		t.Fatal("CopyAudio = true, want false for an ac3 source track")
 	}
+	must.Eq(t, "DownmixAudio for a 5.1 source track", calls[0].DownmixAudio, true)
 }
 
 func explicitAudioRequest(codec helpers.HLSAudioCodec, maxChannels int) *helpers.HLSAudioProfileRequest {
