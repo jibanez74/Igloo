@@ -9,7 +9,9 @@ import {
   auditResponsiveControls,
   expectNoHorizontalOverflow,
   expectPageHasNoHorizontalScroll,
+  pixelContrast,
   VIEWPORTS,
+  type Rgb,
 } from "./e2e-layout";
 import { decodePng } from "./visual/png";
 
@@ -88,21 +90,6 @@ async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error("the element to measure has no box");
   return box;
-}
-
-type Rgb = [number, number, number];
-
-/** WCAG 2.x contrast ratio of two sRGB pixels. */
-function pixelContrast(a: Rgb, b: Rgb) {
-  const luminance = (pixel: Rgb) => {
-    const [r, g, b] = pixel.map(value => {
-      const channel = value / 255;
-      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
-  return (light + 0.05) / (dark + 0.05);
 }
 
 const RING_WIDTH_PX = 3;

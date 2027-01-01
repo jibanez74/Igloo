@@ -195,8 +195,50 @@ describe("RadioCard", () => {
       "peer-focus-visible:ring-[3px]",
       "peer-focus-visible:ring-inset",
       "peer-focus-visible:outline-hidden",
-      "peer-focus-visible:-outline-offset-4",
+      "peer-focus-visible:-outline-offset-3",
     );
+  });
+
+  it("keeps its focus clear of the border, which shows the pick", () => {
+    renderCards();
+
+    for (const card of screen.getAllByRole("listitem")) {
+      const label = card.querySelector("label");
+      // The same 8px to the content as a padding alone.
+      expect(label).toHaveClass("m-0.5", "p-1.5");
+      expectNoClass(label, "mb-1");
+      // A click in the margin still lands on the label, whose content stays on top.
+      expect(label).toHaveClass(
+        "relative",
+        "isolate",
+        "after:absolute",
+        "after:-inset-0.5",
+        "after:-z-10",
+      );
+    }
+  });
+
+  it("rings at full strength, because the shared half strength fades into the card", () => {
+    renderCards();
+
+    for (const card of screen.getAllByRole("listitem")) {
+      const label = card.querySelector("label");
+      expect(label).toHaveClass("peer-focus-visible:ring-primary");
+      expectNoClass(label, "peer-focus-visible:ring-ring/50");
+    }
+  });
+
+  it("frames the picked card in forced colors, which replace its border and tint", () => {
+    renderCards();
+
+    const frame = [
+      "forced-colors:outline-3",
+      "forced-colors:-outline-offset-3",
+      "forced-colors:outline-[Highlight]",
+    ];
+    const [picked, other] = screen.getAllByRole("listitem");
+    expect(picked).toHaveClass(...frame);
+    expectNoClass(other, ...frame);
   });
 
   it("picks the card when its label is clicked", () => {
