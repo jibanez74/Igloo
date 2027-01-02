@@ -628,6 +628,20 @@ of its own, as tall as its text: the size for the two link variants).
   A menu item or a select's option shows focus with a background, which
   forced-colors mode also strips. It takes `focus:outline-hidden`, so there
   the focused one is outlined instead.
+- **Forced colors take fills away, so a button gets a border there and what is
+  selected gets a thicker one.** A control drawn by a fill or by its icon
+  alone would read as plain text. The `Button` variants without a border carry
+  `forced-colors:border`, which on purpose makes a text button 2 px wider
+  there; a raw button (the play reveals, the player's controls, a dialog's
+  close button) takes `FORCED_COLORS_EDGE_CLASS`. The two link variants stay
+  text, and so do a whole row that is a button and a `Badge`, which is not a
+  control. Where a fill shows the state, 3 px do it there: the current page's
+  border, and a frame in the system's `Highlight` inside the selected tab, as
+  on a picked `RadioCard` (§2.2), 1 px clear of the focus outline. Thickness
+  tells them apart, not the color alone. The `Switch`'s thumb takes
+  `ButtonText`. Put these on the `forced-colors:` variant, so nothing changes
+  outside that mode (`e2e/library-index.spec.ts` and
+  `e2e/general-settings.spec.ts` measure them).
 - **Hover/focus parity.** Every `group-hover` reveal pairs with
   `group-focus-within` (cards) or `focus-visible` (rows) so keyboard users get
   the same affordances. Never gate an action behind hover alone.
@@ -1012,7 +1026,8 @@ The styling families:
 - **Focus** — the three ring recipes (§1.7). `DETAIL_SECTION_HEADING_CLASS`,
   `DETAIL_RAIL_HEADING_CLASS`, `SKIP_LINK_CLASS`, `PLAYER_ICON_BUTTON_CLASS`
   and `PLAYER_PRIMARY_BUTTON_CLASS` all compose `FOCUS_VISIBLE_RING_CLASS`
-  rather than restating it.
+  rather than restating it. `FORCED_COLORS_EDGE_CLASS` is the border a raw
+  button gets in forced colors only (§1.7).
 - **Page chrome** — `DETAIL_HERO_*` (hero shell, content, and the three
   literal over-media scrims), `MUSIC_DETAIL_*` (the music detail pages' shell
   over the backdrop band, hero row and Play/Shuffle actions row, shared with
@@ -1999,7 +2014,11 @@ is unknown or empty.
   own skeleton covers the wait. One read is waited for: the genre list, when a
   genre is picked, because the title names it; it is only missing if the cache
   dropped it since the pick. Entering or preloading the route still awaits
-  them, so a fresh page arrives complete. Within a page, each query renders a **skeleton that
+  them, so a fresh page arrives complete. An in-page navigation, here any
+  that stays on the same route, so also one album to another, does not wait
+  for the session check either (below): a wait of a second would put the
+  loading view in the page's place, and a hidden page loses the focus for good. Within a
+  page, each query renders a **skeleton that
   matches the real layout's grid geometry exactly** (same columns, same aspect
   boxes) so content arrival causes no layout shift — see the shared
   `DetailSkeleton` (`withActions` mirrors whether the real hero has an actions
@@ -2104,7 +2123,15 @@ is unknown or empty.
     out, so a failure never sends a signed-in reader to log in, and a check
     without an answer never replaces the signed-in user: the name in the
     sidebar and the admin controls stay (a session on its way out is not
-    kept). The check runs without a connection
+    kept). The guard answers from its cache for a minute. After that it waits
+    for the server on the way to another page, whose script may not have
+    loaded yet, so that a server that is gone shows this card first. An
+    in-page navigation (above) and `router.invalidate()` go ahead with the
+    last answer while the server is asked: a 401 still signs the reader out,
+    and a failure leaves the page as it is, but the next navigation of any
+    kind waits. They wait too while this card is on show, since the page behind
+    it may never have loaded. The immersive pages (the players, the trailer,
+    the watch room) always wait. The check runs without a connection
     too (it would otherwise wait for one with no word), and the card tries
     again by itself when the browser comes back online, also when it was
     back before the card showed. For the minute in which the guard answers
@@ -2152,7 +2179,9 @@ is unknown or empty.
     shell gives way to `AppLoadingScreen` at once and the document is loaded
     again (`startsOverFor`, `lib/session.ts`). A sign-in tells the other tabs
     who it was (`BroadcastChannel`); a tab that missed it finds out at its next
-    session check. A sign-in as the same user changes nothing, and the music
+    session check, and an in-page navigation then still shows the first user's
+    page until that check answers, with what it asks for meanwhile answered
+    for the new one. A sign-in as the same user changes nothing, and the music
     plays on. Left out: a video's position since its last periodic save is
     lost, because a save by now would go to the new user.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.

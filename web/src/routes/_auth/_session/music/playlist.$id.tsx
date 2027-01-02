@@ -633,7 +633,7 @@ function PlaylistTracksList({
   // A removal landing meanwhile falls back to the server's list.
   const trackMap = new Map(tracks.map((track) => [track.id, track]));
   const orderedTracks =
-    dropOrder !== null && dropOrder.length === tracks.length &&
+    dropOrder?.length === tracks.length &&
     dropOrder.every((trackId) => trackMap.has(trackId))
       ? dropOrder.map((trackId) => trackMap.get(trackId))
           .filter((track): track is PlaylistTrackType => track !== undefined)

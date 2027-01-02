@@ -10,6 +10,7 @@ import { getApiData, putApiData, readJSON } from "./e2e-api";
 import { loginPageViaApi } from "./e2e-auth";
 import { expectedRefusalRules } from "./e2e-browser-issues";
 import { isRealInstance } from "./e2e-env";
+import { pixelContrast, pixelsFromLeftEdge } from "./e2e-layout";
 
 function requestFromSettings(
   settings: GeneralSettingsType,
@@ -340,6 +341,32 @@ test.describe("General settings", () => {
       }
     }
   });
+
+  // Forced colors paint a fill like the page, and the thumb's place is what
+  // tells on from off there (design-system §1.7).
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`a switch shows its thumb in forced colors, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      await loginPageViaApi(page);
+      await page.goto("/settings");
+      const control = page.getByRole("switch", { name: "Apple Music lookups" });
+      const initiallyOn = (await control.getAttribute("aria-checked")) === "true";
+
+      for (const on of [initiallyOn, !initiallyOn]) {
+        if (on !== initiallyOn) await control.click();
+        await expect(control).toHaveAttribute("aria-checked", String(on));
+        const row = await pixelsFromLeftEdge(page, control, 0, 44);
+        // The middle of the thumb when off, and when on.
+        const [left, right] = [row[13], row[29]];
+        const [thumb, track] = on ? [right, left] : [left, right];
+        expect(track, `${on ? "on" : "off"}: bare track`).toEqual(row[2]);
+        expect(
+          pixelContrast(thumb, track),
+          `${on ? "on" : "off"}: thumb ${thumb.join()} on ${track.join()}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
 
   test("keeps the edits and marks the directory the server refuses", async ({
     page,

@@ -178,7 +178,7 @@ export function useVideoMediaSession({
 
     const last = lastReportedPositionRef.current;
     const isRedundantUpdate =
-      last !== null && last.duration === state.duration &&
+      last?.duration === state.duration &&
       last.playbackRate === state.playbackRate &&
       last.playing === playing &&
       Math.abs(state.position - last.position) < MEDIA_SESSION_POSITION_MIN_DELTA_SEC;

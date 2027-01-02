@@ -90,9 +90,9 @@ afterAll(() => {
   }
 });
 
-// jsdom implements none of the following, so each is a stub rather than a
-// fallback: matchMedia, scrollIntoView, scrollTo, and ResizeObserver are all
-// undefined under jsdom 29.
+// jsdom lays nothing out, so each of the following is a stub. It has its own
+// matchMedia since 31.1, which answers for a fixed 1024 x 768 screen; the stub
+// matches nothing until a test says so.
 Object.defineProperty(window, "matchMedia", {
   writable: true,
   value: vi.fn().mockImplementation((query: string) => ({

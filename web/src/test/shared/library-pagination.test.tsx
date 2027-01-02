@@ -99,4 +99,14 @@ describe("LibraryPagination", () => {
       screen.getByRole("button", { name: /go to next page/i }),
     ).toBeDisabled();
   });
+
+  it("draws the current page thicker in forced colors, where every page has a border", () => {
+    render(<LibraryPagination currentPage={2} totalPages={3} onPageChange={vi.fn()} />);
+
+    const current = screen.getByRole("button", { name: "Page 2, current page" });
+    const other = screen.getByRole("button", { name: "Go to page 1" });
+    expect(current).toHaveClass("forced-colors:border-3");
+    expect(other).toHaveClass("forced-colors:border");
+    expect(other).not.toHaveClass("forced-colors:border-3");
+  });
 });

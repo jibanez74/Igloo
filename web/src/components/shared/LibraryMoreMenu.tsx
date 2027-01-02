@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
-import { FOCUS_VISIBLE_RING_CLASS, MOTION_MICRO_CONTROL_CLASS } from "@/lib/constants";
+import { FOCUS_VISIBLE_RING_CLASS, FORCED_COLORS_EDGE_CLASS, MOTION_MICRO_CONTROL_CLASS } from "@/lib/constants";
 import { refreshLibraryWithToasts, type Library } from "@/lib/library-cache";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +34,7 @@ export default function LibraryMoreMenu({
         className={cn(
           "inline-flex items-center justify-center rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground",
           MOTION_MICRO_CONTROL_CLASS,
+          FORCED_COLORS_EDGE_CLASS,
           FOCUS_VISIBLE_RING_CLASS,
         )}
         aria-label="More options"

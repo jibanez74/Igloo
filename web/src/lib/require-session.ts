@@ -6,11 +6,15 @@ import { signedInUser } from "@/lib/query-opts";
 import { isSessionEnding, isStartingOver, loggedOutState } from "@/lib/session";
 
 /** A route guard: redirects a signed-out reader to the login page. */
-export async function requireSession(queryClient: QueryClient, href: string) {
+export async function requireSession(
+  queryClient: QueryClient,
+  href: string,
+  options?: { inPage: boolean },
+) {
   const offline = !onlineManager.isOnline();
   // A session on its way out leaves whatever the server says, so nothing waits
   // for its answer: only the login page forgets it.
-  const res = isSessionEnding() ? null : await signedInUser(queryClient);
+  const res = isSessionEnding() ? null : await signedInUser(queryClient, options);
   // Someone else's document is on its way: no page opens in this one.
   if (isStartingOver()) return new Promise<void>(() => {});
 

@@ -65,9 +65,10 @@ describe("PosterCard", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("link", { name: "Play Ember Line 2024" }),
-    ).toHaveAttribute("href", "/movies/7/play");
+    const play = screen.getByRole("link", { name: "Play Ember Line 2024" });
+    expect(play).toHaveAttribute("href", "/movies/7/play");
+    // Forced colors take its fill away (design-system §1.7).
+    expect(play).toHaveClass("forced-colors:border");
     expect(container.querySelector(".bg-black\\/30")).not.toBeNull();
   });
 

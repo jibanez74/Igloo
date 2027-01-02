@@ -73,6 +73,8 @@ describe("constants contracts", () => {
       expect(constant).toContain(MOTION_PLAYER_CHROME_BUTTON_CLASS);
       // No plain `focus:` variants — rings are keyboard-only (focus-visible).
       expect(constant).not.toMatch(/(^|[^-])focus:/);
+      // Forced colors take the fill away, and the icon alone is no button.
+      expect(constant.split(" ")).toContain("forced-colors:border");
     }
     // Loading/inert transport controls stay focusable: aria-disabled, never disabled.
     expect(PLAYER_PRIMARY_BUTTON_CLASS).toContain("aria-disabled:opacity-50");

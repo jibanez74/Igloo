@@ -76,6 +76,12 @@ describe("DialogContent", () => {
     );
   });
 
+  it("gives its close button a border in forced colors (design-system §1.7)", () => {
+    renderDialog();
+
+    expect(screen.getByRole("button", { name: "Close" })).toHaveClass("forced-colors:border");
+  });
+
   it("describes itself with its description", () => {
     expect(renderDialog()).toHaveAccessibleDescription(
       "Create a new user account.",

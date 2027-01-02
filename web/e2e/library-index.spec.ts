@@ -1,5 +1,5 @@
 import { expect, test } from "./e2e-test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { MOVIES_PER_PAGE, SHOWS_PER_PAGE } from "../src/lib/constants";
 import type {
   MovieGenreWithCountType,
@@ -10,13 +10,16 @@ import {
   apiResponse,
   expectApiRequest,
   fulfillJSON,
+  gateRoute,
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { ageSessionCheck } from "./e2e-auth";
 import {
   cardFor,
   expectNoOverflowingElements,
   expectNoSkippedHeadingLevel,
+  pixelsFromLeftEdge,
   VIEWPORTS,
 } from "./e2e-layout";
 import { mockApi } from "./e2e-mock-api";
@@ -280,6 +283,46 @@ async function mockLibraryApi(page: Page, kind: LibraryKind) {
   return { apiRequests };
 }
 
+/**
+ * Opens the All tab with the next session check due, and held until
+ * `answerCheck`. The title gets `data-was-hidden` if the page is ever hidden.
+ */
+async function openWithSlowSessionCheck(page: Page, kind: LibraryKind) {
+  await mockLibraryApi(page, kind);
+  await page.clock.install();
+  await page.goto(tabPath(kind, "all"));
+  await expect(page.getByRole("button", { name: "Go to next page" })).toBeVisible();
+
+  const title = page.getByRole("heading", { level: 1, name: kind.heading });
+  await title.evaluate(h1 => {
+    const watch = () => {
+      if (!h1.checkVisibility()) h1.dataset.wasHidden = "";
+    };
+    new MutationObserver(watch).observe(document.body, {
+      attributeFilter: ["style"],
+      childList: true,
+      subtree: true,
+    });
+  });
+
+  await ageSessionCheck(page);
+  const check = await gateRoute(page, "**/api/auth/user");
+  return {
+    title,
+    /** Resolves past the second the router waits before its loading view. */
+    checkAsked: async () => {
+      await expect.poll(check.requested).toBe(true);
+      await page.clock.runFor(2_000);
+    },
+    answerCheck: async () => {
+      const answered = page.waitForResponse("**/api/auth/user");
+      check.release();
+      await answered;
+      await page.clock.runFor(1_000);
+    },
+  };
+}
+
 async function expectTabShown(page: Page, tab: LibraryTab) {
   if (tab.param === DEFAULT_TAB) {
     await expect(page).not.toHaveURL(/tab=/);
@@ -380,6 +423,36 @@ for (const kind of [moviesKind(), showsKind()]) {
 
       await page.keyboard.press("Tab");
       await expect(pageTwoCard).toBeFocused();
+    });
+
+    // The router's loading view would hide the page, which drops the focus to
+    // the body for good.
+    test("changing page during a slow session check never hides the list or loses its focus", async ({
+      page,
+    }) => {
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
+
+      await page.getByRole("button", { name: "Go to next page" }).press("Enter");
+      await checkAsked();
+      await expect(page.getByRole("link", { name: kind.cards.pageTwo, exact: true })).toBeVisible();
+
+      await answerCheck();
+      await expect(page.getByRole("heading", { level: 2, name: /^All / })).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
+    });
+
+    // Nothing gives this button its focus back, as paging does the heading.
+    test("sorting during a slow session check leaves the focus on the button", async ({ page }) => {
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
+
+      await page.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }).press("Enter");
+      await checkAsked();
+      const sorted = page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" });
+      await expect(sorted).toBeFocused();
+
+      await answerCheck();
+      await expect(sorted).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
     });
 
     test("genres tab filters, paginates, sorts and clears through the URL", async ({ page }) => {
@@ -524,5 +597,45 @@ for (const kind of [moviesKind(), showsKind()]) {
       await expect(page.getByRole("navigation", { name: "pagination" })).toBeVisible();
       await expectNoOverflowingElements(page);
     });
+  });
+}
+
+// Forced colors (high contrast) take away the fills that draw a button and
+// mark what is selected (design-system §1.7).
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`buttons, the selected tab and the current page keep an edge in forced colors, ${colorScheme}`, async ({
+    page,
+  }) => {
+    const kind = moviesKind();
+    await mockLibraryApi(page, kind);
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto(tabPath(kind, "all"));
+    await expect(
+      page.getByRole("link", { name: kind.cards.posterBacked.name, exact: true }),
+    ).toBeVisible();
+
+    // From 3px outside the control to 5px inside it: what is drawn over the page.
+    const edge = async (target: Locator) => {
+      const pixels = await pixelsFromLeftEdge(page, target, -3, 8);
+      return pixels.map(pixel => (pixel.join() === pixels[7].join() ? "." : "#")).join("");
+    };
+    const selectedTab = page.getByRole("tab", { name: "All Movies" });
+
+    expect(await edge(page.getByRole("button", { name: /^Switch to/ })), "a ghost button").toBe(
+      "...#....",
+    );
+    expect(await edge(page.getByRole("tab", { name: "Genres" })), "a tab").toBe("...#....");
+    expect(await edge(selectedTab), "the selected tab").toBe("...###..");
+    // Keyboard focus without a walk over the sidebar's links, which would preload their pages.
+    await page.keyboard.press("Tab");
+    await selectedTab.focus();
+    expect(await edge(selectedTab), "the selected tab, focused").toBe("##.###..");
+
+    const currentPage = page.getByRole("button", { name: "Page 1, current page" });
+    expect(await edge(page.getByRole("button", { name: "Go to page 2" })), "a page").toBe(
+      "...#....",
+    );
+    expect(await edge(currentPage), "the current page").toBe("...###..");
   });
 }

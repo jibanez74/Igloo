@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import {
   FOCUS_VISIBLE_RING_CLASS,
+  FORCED_COLORS_EDGE_CLASS,
   MOTION_MICRO_COLORS_CLASS,
   MOTION_PAGE_ENTER_CLASS,
 } from "@/lib/constants";
@@ -234,6 +235,7 @@ function LoginPage() {
                   className={cn(
                     "absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-2",
                     FOCUS_VISIBLE_RING_CLASS,
+                    FORCED_COLORS_EDGE_CLASS,
                     "focus-visible:ring-inset",
                     MOTION_MICRO_COLORS_CLASS,
                     lightInputActionClassName,

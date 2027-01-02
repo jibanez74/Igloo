@@ -55,6 +55,8 @@ function PaginationLink({
           variant: isActive ? "outline" : "ghost",
           size,
         }),
+        // In forced colors every page has a border (§1.7); the current one's is thicker.
+        isActive && "forced-colors:border-3",
         className
       )}
       {...props}

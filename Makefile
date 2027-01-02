@@ -242,7 +242,7 @@ test-visual: check-web-tools
 # container's root is the caller already, the whole checkout reads as root
 # inside, and a chown would give it away. The mount point is made first, or
 # Docker would create web/node_modules as root.
-VISUAL_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+VISUAL_IMAGE := mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 VISUAL_BUN_VERSION ?= $(shell bun --version 2>/dev/null)
 # Lazy (=), so only the docker targets hash. macOS ships shasum, not sha256sum.
 VISUAL_CHECKOUT_HASH = $(shell printf %s "$(CURDIR)" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)
