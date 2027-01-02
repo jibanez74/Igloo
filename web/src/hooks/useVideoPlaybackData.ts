@@ -146,7 +146,7 @@ export function useVideoPlaybackData({
     );
   const streamUrl = streamUrlAt(playbackStartSec);
   const modeLabel = playbackModeLabel(resolvedMode, techLoaded ? audioStreams : undefined);
-  const modeUnavailable = availableModes !== null && availableModes.length === 0;
+  const modeUnavailable = availableModes?.length === 0;
   const directPlayAvailable = availableModes?.some((m) => m.id === "direct") ?? false;
   const playbackTiming = { isHlsPlayback, mediaDurationSec };
   const subtitleInfo = buildSubtitleTrackInfo({
