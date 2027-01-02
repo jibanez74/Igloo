@@ -318,8 +318,7 @@ async function openWithSlowSessionCheck(page: Page, kind: LibraryKind) {
       const answered = page.waitForResponse("**/api/auth/user");
       check.release();
       await answered;
-      // Real time: a page hidden and shown within one frame keeps its focus.
-      await page.waitForTimeout(1_000);
+      await page.clock.runFor(1_000);
     },
   };
 }
@@ -448,11 +447,11 @@ for (const kind of [moviesKind(), showsKind()]) {
 
       await page.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }).press("Enter");
       await checkAsked();
-      await answerCheck();
+      const sorted = page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" });
+      await expect(sorted).toBeFocused();
 
-      await expect(
-        page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" }),
-      ).toBeFocused();
+      await answerCheck();
+      await expect(sorted).toBeFocused();
       await expect(title).not.toHaveAttribute("data-was-hidden");
     });
 
