@@ -2180,7 +2180,8 @@ is unknown or empty.
     again (`startsOverFor`, `lib/session.ts`). A sign-in tells the other tabs
     who it was (`BroadcastChannel`); a tab that missed it finds out at its next
     session check, and an in-page navigation then still shows the first user's
-    page until that check answers. A sign-in as the same user changes nothing, and the music
+    page until that check answers, with what it asks for meanwhile answered
+    for the new one. A sign-in as the same user changes nothing, and the music
     plays on. Left out: a video's position since its last periodic save is
     lost, because a save by now would go to the new user.
   - A mutation → **toast** via `toast-helpers.ts`, never inline.
