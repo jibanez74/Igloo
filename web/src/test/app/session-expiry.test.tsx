@@ -382,9 +382,9 @@ describe("the shell's guard once someone is signed in", () => {
     expect(server.authRequests).toBe(1);
   });
 
-  it("waits for a fresh check once the user is a minute old", async () => {
+  it("waits for a fresh check on the way to another page once the user is a minute old", async () => {
     const server = countingServer();
-    const { router, queryClient } = await renderShell().view;
+    const { router, queryClient } = await renderShell("/people/invalid").view;
     await screen.findByRole("button", { name: /^Account: / });
 
     ageAuthEntry(queryClient);
@@ -392,7 +392,7 @@ describe("the shell's guard once someone is signed in", () => {
     let settled = false;
     let navigation: Promise<void> | undefined;
     act(() => {
-      navigation = router.invalidate().then(() => {
+      navigation = router.navigate({ to: "/" }).then(() => {
         settled = true;
       });
     });
@@ -407,6 +407,21 @@ describe("the shell's guard once someone is signed in", () => {
     });
     expect(settled).toBe(true);
     expect(router.state.location.pathname).toBe("/");
+  });
+
+  // The page is open: a wait of a second or more would hide it.
+  it("loads the open page again without waiting for the check of a user a minute old", async () => {
+    const server = countingServer();
+    const { router, queryClient } = await renderShell().view;
+    await screen.findByRole("button", { name: /^Account: / });
+
+    ageAuthEntry(queryClient);
+    server.auth = deferredResponse();
+    act(() => void router.invalidate());
+
+    await waitFor(() => expect(server.authRequests).toBe(2));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
+    await act(async () => server.auth!.resolve(jsonResponse(authUser())));
   });
 
   it("checks again, rather than reuse, a session check that failed", async () => {

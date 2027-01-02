@@ -74,7 +74,7 @@ async function openMusicLibrary() {
     server.answer ? server.answer(input) : api(input, init),
   );
   const view = await renderRoute("/music?tab=tracks");
-  return { ...view, server };
+  return { ...view, server, api };
 }
 
 /** The music library with its shuffle playing in the mini bar. */
@@ -597,6 +597,27 @@ describe("music while the shell's session check fails", () => {
     expect(document.querySelector("audio")).toBe(audio);
   });
 
+  it("waits for the check behind the card of a page that crashed", async () => {
+    const { router, queryClient, server } = await playMusic();
+    const { component } = TvShowsRoute.options;
+    onTestFinished(() => void TvShowsRoute.update({ component }));
+    TvShowsRoute.update({
+      component: () => {
+        throw new Error("crash");
+      },
+    });
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this page.");
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load Igloo."),
+    );
+  });
+
   it("still signs out on a 401", async () => {
     const { router, queryClient, server } = await playMusic();
     ageSessionCheck(queryClient);
@@ -609,6 +630,64 @@ describe("music while the shell's session check fails", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     expect(document.querySelector("audio")).toBeNull();
+  });
+
+  // The page is open, so a change within it goes ahead: a second into the wait
+  // the router would hide the page, and lose the focus with it.
+  describe("for a tab of the open page", () => {
+    /** Opens the Albums tab while the server holds its answer to the check. */
+    async function openAlbums() {
+      const view = await openMusicLibrary();
+      await screen.findByRole("button", { name: "Shuffle all tracks" });
+      const check = { asked: 0, answer: deferred<Response>() };
+      view.server.answer = input => {
+        if (requestURL(input) !== "/api/auth/user") return view.api(input);
+        check.asked += 1;
+        return check.answer.promise;
+      };
+      ageSessionCheck(view.queryClient);
+      await userEvent.click(screen.getByRole("tab", { name: "Albums" }));
+      expect(await screen.findByRole("link", { name: /Glacier Sessions/ })).toBeInTheDocument();
+      await waitFor(() => expect(view.router.state.status).toBe("idle"));
+      expect(check.asked).toBe(1);
+      return { ...view, check };
+    }
+
+    it("signs out when the answer is a 401", async () => {
+      const { router, check } = await openAlbums();
+
+      check.answer.resolve(await jsonResponse(apiFailure("not authorized"), 401));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+      // Albums is the default tab: the way back is to the new one.
+      expect(router.state.location.search).toEqual({ redirect: "/music" });
+    });
+
+    it("keeps the page when the check fails, and waits for the next one", async () => {
+      const { router, queryClient, check } = await openAlbums();
+
+      check.answer.reject(new TypeError("Failed to fetch"));
+      await waitFor(() =>
+        expect(queryClient.getQueryState(authUserQueryOpts().queryKey)?.status).toBe("error"),
+      );
+      expect(screen.getByRole("link", { name: /Glacier Sessions/ })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      check.answer = deferred();
+      await userEvent.click(screen.getByRole("tab", { name: "Tracks" }));
+      await waitFor(() => expect(check.asked).toBe(2));
+      expect(router.state.status).toBe("pending");
+      check.answer.reject(new TypeError("Failed to fetch"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+
+      check.answer = deferred();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(check.asked).toBe(3));
+      expect(router.state.status).toBe("pending");
+      check.answer.resolve(await jsonResponse(authUser()));
+      expect(await screen.findByRole("button", { name: "Shuffle all tracks" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 });
 
@@ -666,6 +745,34 @@ describe("music while a page's script is missing", () => {
     expect(document.querySelector("audio")).toBe(audio);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole("search")).toBeInTheDocument();
+  });
+
+  // The page behind the card never loaded, and a reload without a server would
+  // lose the music.
+  it.each([
+    ["the page's link", () => fireEvent.click(screen.getAllByRole("link", { name: "TV Shows" })[0])],
+    [
+      "the connection coming back",
+      () => {
+        act(() => onlineManager.setOnline(false));
+        act(() => onlineManager.setOnline(true));
+      },
+    ],
+  ])("offers Try again once the server is gone too, after %s", async (_name, retry) => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { router, queryClient, server, audio } = await playMusic();
+    loseTvShowsScript();
+    await act(() => router.navigate({ to: "/tv-shows" }));
+    await screen.findByRole("button", { name: "Reload Igloo" });
+    ageSessionCheck(queryClient);
+    server.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    retry();
+
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load Igloo.");
+    expect(screen.queryByRole("button", { name: "Reload Igloo" })).toBeNull();
+    expect(document.querySelector("audio")).toBe(audio);
   });
 
   // An immersive page has no sidebar or header, and neither has its card:

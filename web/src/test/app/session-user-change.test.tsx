@@ -218,6 +218,24 @@ describe("the shell learns by itself that the user changed", () => {
     expect(server.requests).toEqual(["/api/auth/user"]);
   });
 
+  // The page does not wait for the check, so it stays up until the answer.
+  it("from the check of a navigation within the page", async () => {
+    const { router, server, queryClient, cachedUser } = await openHome();
+    const check = deferredResponse();
+    server.held = check.promise;
+    await ageTheCheck(queryClient);
+
+    await act(() => router.invalidate());
+    expect(server.requests).toEqual(["/api/auth/user"]);
+    expect(screen.getByRole("button", { name: "Account: Ada" })).toBeInTheDocument();
+    expect(location.replace).not.toHaveBeenCalled();
+
+    check.resolve(jsonResponse(authUser(GRACE)));
+
+    await expectStartedOver();
+    expect(cachedUser()).toMatchObject({ name: "Ada" });
+  });
+
   it("from the answer to a change of the profile", async () => {
     const { queryClient, cachedUser } = await openHome();
 

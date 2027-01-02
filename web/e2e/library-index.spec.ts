@@ -10,9 +10,11 @@ import {
   apiResponse,
   expectApiRequest,
   fulfillJSON,
+  gateRoute,
   nullableString,
   pagedList,
 } from "./e2e-api";
+import { ageSessionCheck } from "./e2e-auth";
 import {
   cardFor,
   expectNoOverflowingElements,
@@ -281,6 +283,46 @@ async function mockLibraryApi(page: Page, kind: LibraryKind) {
   return { apiRequests };
 }
 
+/**
+ * Opens the All tab with the next session check due, and held until
+ * `answerCheck`. The title gets `data-was-hidden` if the page is ever hidden.
+ */
+async function openWithSlowSessionCheck(page: Page, kind: LibraryKind) {
+  await mockLibraryApi(page, kind);
+  await page.clock.install();
+  await page.goto(tabPath(kind, "all"));
+  await expect(page.getByRole("button", { name: "Go to next page" })).toBeVisible();
+
+  const title = page.getByRole("heading", { level: 1, name: kind.heading });
+  await title.evaluate(h1 => {
+    const watch = () => {
+      if (!h1.checkVisibility()) h1.dataset.wasHidden = "";
+    };
+    new MutationObserver(watch).observe(document.body, {
+      attributeFilter: ["style"],
+      childList: true,
+      subtree: true,
+    });
+  });
+
+  await ageSessionCheck(page);
+  const check = await gateRoute(page, "**/api/auth/user");
+  return {
+    title,
+    /** Resolves past the second the router waits before its loading view. */
+    checkAsked: async () => {
+      await expect.poll(check.requested).toBe(true);
+      await page.clock.runFor(2_000);
+    },
+    answerCheck: async () => {
+      const answered = page.waitForResponse("**/api/auth/user");
+      check.release();
+      await answered;
+      await page.clock.runFor(1_000);
+    },
+  };
+}
+
 async function expectTabShown(page: Page, tab: LibraryTab) {
   if (tab.param === DEFAULT_TAB) {
     await expect(page).not.toHaveURL(/tab=/);
@@ -381,6 +423,36 @@ for (const kind of [moviesKind(), showsKind()]) {
 
       await page.keyboard.press("Tab");
       await expect(pageTwoCard).toBeFocused();
+    });
+
+    // The router's loading view would hide the page, which drops the focus to
+    // the body for good.
+    test("changing page during a slow session check never hides the list or loses its focus", async ({
+      page,
+    }) => {
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
+
+      await page.getByRole("button", { name: "Go to next page" }).press("Enter");
+      await checkAsked();
+      await expect(page.getByRole("link", { name: kind.cards.pageTwo, exact: true })).toBeVisible();
+
+      await answerCheck();
+      await expect(page.getByRole("heading", { level: 2, name: /^All / })).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
+    });
+
+    // Nothing gives this button its focus back, as paging does the heading.
+    test("sorting during a slow session check leaves the focus on the button", async ({ page }) => {
+      const { title, checkAsked, answerCheck } = await openWithSlowSessionCheck(page, kind);
+
+      await page.getByRole("button", { name: "Sorted A to Z, click to sort Z to A" }).press("Enter");
+      await checkAsked();
+      const sorted = page.getByRole("button", { name: "Sorted Z to A, click to sort A to Z" });
+      await expect(sorted).toBeFocused();
+
+      await answerCheck();
+      await expect(sorted).toBeFocused();
+      await expect(title).not.toHaveAttribute("data-was-hidden");
     });
 
     test("genres tab filters, paginates, sorts and clears through the URL", async ({ page }) => {
