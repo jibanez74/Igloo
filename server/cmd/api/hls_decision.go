@@ -55,6 +55,7 @@ type hlsDecision struct {
 	ResolvedAudioProfile  *helpers.HLSResolvedAudioProfile
 	EffectiveAudio        *helpers.HLSResolvedAudioProfile
 	CopyAudio             bool
+	DownmixAudio          bool
 
 	SourceIsHDR  bool
 	VFR          bool
@@ -133,6 +134,9 @@ func decideHLSPlayback(in hlsDecisionInput) (hlsDecision, error) {
 	legacyAudio := in.AudioProfile == nil && selectedAudio != nil
 	if legacyAudio {
 		decision.CopyAudio = isCopySafeAACStream(selectedAudio)
+		// An unknown channel count may hide a surround track.
+		stereoOrMono := selectedAudio.Channels >= 1 && selectedAudio.Channels <= helpers.HLS_LEGACY_AUDIO_CHANNELS
+		decision.DownmixAudio = !decision.CopyAudio && !stereoOrMono
 		decision.EffectiveAudio = legacyEffectiveHLSAudio(selectedAudio, decision.CopyAudio)
 	}
 

@@ -38,6 +38,7 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 		videoIndex int
 		audioIndex int
 		copyAudio  bool
+		downmix    bool
 		videoTag   string
 		want       []string
 		notWant    []string
@@ -65,7 +66,14 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			// the concurrency limiter bounds total CPU pressure. A stray
 			// -threads before -i would throttle only the decoder while leaving
 			// the encoder unbounded.
-			notFlags: []string{"-threads"},
+			notFlags: []string{"-threads", "-af"},
+		},
+		{
+			name:       "remux limits a surround downmix",
+			profile:    helpers.HLS_PROFILE_REMUX,
+			audioIndex: 1,
+			downmix:    true,
+			want:       []string{"-af " + hlsStereoDownmixFilter + " -c:a aac -ac 2 -b:a 320k"},
 		},
 		{
 			name:       "copies audio and transcodes video",
@@ -171,6 +179,7 @@ func TestBuildHLSArgs_CodecSelection(t *testing.T) {
 			params.AudioStreamIndex = tt.audioIndex
 			params.Device = device
 			params.CopyAudio = tt.copyAudio
+			params.DownmixAudio = tt.downmix
 			params.CopyVideoTag = tt.videoTag
 			params.Capabilities = Capabilities{}
 			args := hlsArgs(t, params)

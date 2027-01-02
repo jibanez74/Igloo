@@ -30,6 +30,10 @@ const (
 	// The setparams tag only relabels frames; without this a BT.601 source's
 	// reds and greens shift.
 	hlsBT601ToBT709Matrix = "in_color_matrix=bt601:out_color_matrix=bt709"
+	// Loud surround mixes sum to several dB above full scale in stereo, which
+	// players clip. The limiter holds peaks at -1 dBFS and passes quieter audio
+	// unchanged; level=0 stops its make-up gain and latency=1 its 5 ms delay.
+	hlsStereoDownmixFilter = "aresample=out_chlayout=stereo,alimiter=limit=0.89:level=0:latency=1"
 )
 
 // The pinned resampler logs a failed injection but can still exit successfully.
@@ -53,6 +57,8 @@ type HLSParams struct {
 	Device       string
 	CopyVideoTag string
 	CopyAudio    bool
+	// The default AAC encode mixes a surround source down to stereo.
+	DownmixAudio bool
 	// Nil keeps the legacy CopyAudio/AAC-stereo arguments.
 	AudioProfile *helpers.HLSResolvedAudioProfile
 	StartSec     float64
@@ -291,6 +297,9 @@ func buildHLSArgs(p HLSParams) ([]string, error) {
 		case p.CopyAudio:
 			args = append(args, "-c:a", "copy")
 		default:
+			if p.DownmixAudio {
+				args = append(args, "-af", hlsStereoDownmixFilter)
+			}
 			args = append(args,
 				"-c:a", helpers.HLS_LEGACY_AUDIO_ENCODER,
 				"-ac", strconv.Itoa(helpers.HLS_LEGACY_AUDIO_CHANNELS),

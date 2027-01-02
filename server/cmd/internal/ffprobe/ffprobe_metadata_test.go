@@ -317,7 +317,7 @@ func TestStreamDolbyVisionFromSideDataList(t *testing.T) {
 		wantRecord        bool
 	}{
 		{
-			// What the pinned ffprobe (8.1.3-Igloo) prints for a profile 7
+			// What the pinned ffprobe (8.1.4-Igloo) prints for a profile 7
 			// Blu-ray remux.
 			name:              "profile 7 record",
 			payload:           `{"side_data_list": [{"side_data_type": "DOVI configuration record", "dv_version_major": 1, "dv_version_minor": 0, "dv_profile": 7, "dv_level": 6, "rpu_present_flag": 1, "el_present_flag": 1, "bl_present_flag": 1, "dv_bl_signal_compatibility_id": 6, "dv_md_compression": "none"}]}`,

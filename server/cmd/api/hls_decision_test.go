@@ -450,6 +450,12 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 		})
 	}
 	transcode := requestProfile(helpers.HLS_PROFILE_720P_3MBPS)
+	audio := func(codec string, channels int64) func(*hlsDecisionInput) {
+		return withAudio(func(a *database.AudioStream) {
+			a.Codec = codec
+			a.Channels = channels
+		})
+	}
 
 	tests := []struct {
 		name            string
@@ -458,6 +464,7 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 		wantTonemap     bool
 		wantDeinterlace bool
 		wantCopyAudio   bool
+		wantDownmix     bool
 	}{
 		{name: "ConvertsBT601SourcesOnTranscode/untagged DVD transcode", edits: []func(*hlsDecisionInput){sd("", ""), transcode}, wantBT601: true, wantCopyAudio: true},
 		{name: "ConvertsBT601SourcesOnTranscode/tagged PAL transcode", edits: []func(*hlsDecisionInput){sd("bt470bg", ""), transcode}, wantBT601: true, wantCopyAudio: true},
@@ -472,6 +479,12 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 		},
 		{name: "AACProfileGatesAudioCopy/confirmed LC copies", edits: []func(*hlsDecisionInput){transcode}, wantCopyAudio: true},
 		{name: "AACProfileGatesAudioCopy/unknown profile transcodes", edits: []func(*hlsDecisionInput){transcode, withAudio(func(a *database.AudioStream) { a.CodecProfile = sql.NullString{} })}},
+		{name: "DownmixAudio/copied AAC 5.1", edits: []func(*hlsDecisionInput){audio("aac", 6)}, wantCopyAudio: true},
+		{name: "DownmixAudio/mono", edits: []func(*hlsDecisionInput){audio("ac3", 1)}},
+		{name: "DownmixAudio/stereo", edits: []func(*hlsDecisionInput){audio("ac3", 2)}},
+		{name: "DownmixAudio/2.1", edits: []func(*hlsDecisionInput){audio("ac3", 3)}, wantDownmix: true},
+		{name: "DownmixAudio/7.1", edits: []func(*hlsDecisionInput){audio("truehd", 8)}, wantDownmix: true},
+		{name: "DownmixAudio/unknown channel count", edits: []func(*hlsDecisionInput){audio("ac3", 0)}, wantDownmix: true},
 	}
 
 	for _, tt := range tests {
@@ -483,6 +496,7 @@ func TestDecideHLSPlayback_Flags(t *testing.T) {
 			must.Eq(t, "TonemapHDR", decision.TonemapHDR, tt.wantTonemap)
 			must.Eq(t, "Deinterlace", decision.Deinterlace, tt.wantDeinterlace)
 			must.Eq(t, "CopyAudio", decision.CopyAudio, tt.wantCopyAudio)
+			must.Eq(t, "DownmixAudio", decision.DownmixAudio, tt.wantDownmix)
 			wantLegacyAudio := legacyEffectiveHLSAudio(decision.SelectedAudio, tt.wantCopyAudio)
 			must.Eq(t, "EffectiveAudio", *decision.EffectiveAudio, *wantLegacyAudio)
 		})
