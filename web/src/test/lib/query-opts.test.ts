@@ -11,6 +11,7 @@ import {
   moviePrerollQueryOpts,
   moviesLibraryQueryOpts,
   scanStatusQueryOpts,
+  signedInUser,
   tracksInfiniteQueryOpts,
 } from "@/lib/query-opts";
 import { createQueryClient } from "@/lib/query-client";
@@ -19,6 +20,7 @@ import {
   LIKED_TRACK_IDS_URL,
   apiFailure,
   apiSuccess,
+  deferred,
   jsonResponse,
   likedTrackIds,
   requestURL,
@@ -303,5 +305,55 @@ describe("the session check", () => {
     await expect(askSession(queryClient)).resolves.toMatchObject({ error: false });
 
     expect(cachedUser(queryClient)).toMatchObject({ name: "Grace" });
+  });
+
+  describe("on a navigation within the open page", () => {
+    /** A client whose last answer is `age` ms old, and a check that is held. */
+    function heldCheck(age = 2 * 60_000) {
+      const check = deferred<Response>();
+      const fetchMock = vi.fn(() => check.promise);
+      vi.stubGlobal("fetch", fetchMock);
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(queryKey, authUser({ name: "Ada" }), {
+        updatedAt: Date.now() - age,
+      });
+      return { check, fetchMock, queryClient };
+    }
+    const nameOf = async (answer: ReturnType<typeof signedInUser>) =>
+      authUserFrom(await answer)?.name;
+
+    it("answers from the cache while the server is asked once", async () => {
+      const { check, fetchMock, queryClient } = heldCheck();
+
+      await expect(nameOf(signedInUser(queryClient, { inPage: true }))).resolves.toBe("Ada");
+      await expect(nameOf(signedInUser(queryClient, { inPage: true }))).resolves.toBe("Ada");
+      expect(fetchMock).toHaveBeenCalledOnce();
+
+      check.resolve(await jsonResponse(authUser({ name: "Grace" })));
+      await waitFor(() => expect(cachedUser(queryClient)).toMatchObject({ name: "Grace" }));
+    });
+
+    it("waits for the server after a check that failed", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { check, fetchMock, queryClient } = heldCheck();
+      await signedInUser(queryClient, { inPage: true });
+      check.reject(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(queryClient.getQueryState(queryKey)?.status).toBe("error"));
+
+      fetchMock.mockImplementation(() => jsonResponse(authUser({ name: "Grace" })));
+      await expect(nameOf(signedInUser(queryClient, { inPage: true }))).resolves.toBe("Grace");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // A rejection nobody handles would fail the run.
+    it("leaves nothing unhandled when a sign-out clears the cache meanwhile", async () => {
+      const { queryClient } = heldCheck();
+      await signedInUser(queryClient, { inPage: true });
+
+      queryClient.clear();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(cachedUser(queryClient)).toBeNull();
+    });
   });
 });
